@@ -1234,3 +1234,12 @@ msgstr "إعدادات ما اتطبقتش: {}."
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
 msgstr "البرست ما اتطبقش بالكامل: الجهاز ما أكدش كل الإعدادات."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "هذا الملف يحتوي على ملفات تعريف لا يستطيع هذا الجهاز استخدامها"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "تعذّر تحديث مكتبة ملفات التعريف. الإدخالات المحفوظة لم تتغيّر."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "أكّد الجهاز هذه الإعدادات قبل توقّف التطبيق: {}."

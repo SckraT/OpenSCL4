@@ -1222,3 +1222,12 @@ msgstr "প্রয়োগ হয়নি এমন সেটিংস: {}�
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
 msgstr "প্রিসেটটি সম্পূর্ণভাবে প্রয়োগ হয়নি: ডিভাইসটি সমস্ত সেটিংস নিশ্চিত করেনি।"
+
+msgid "This file contains profiles this device cannot use"
+msgstr "এই ফাইলে এমন প্রোফাইল রয়েছে যা এই ডিভাইস ব্যবহার করতে পারে না"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "প্রোফাইল লাইব্রেরি আপডেট করা যায়নি। সংরক্ষিত এন্ট্রিগুলো অপরিবর্তিত আছে।"
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "প্রয়োগ বন্ধ হওয়ার আগে ডিভাইস এই সেটিংসগুলো নিশ্চিত করেছে: {}।"

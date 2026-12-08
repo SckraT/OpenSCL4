@@ -1260,6 +1260,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_presets_need_both_earbuds(false);
     state.set_preset_skipped(0);
     state.set_preset_partial(false);
+    state.set_preset_confirmed("".into());
     state.set_transfer_note(crate::TransferNote::None);
     state.set_transfer_count(0);
     state.set_import_items(ModelRc::new(VecModel::default()));
@@ -1998,12 +1999,22 @@ mod tests {
         opener: Arc<dyn SessionOpener>,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
+        start_for_test_with_catalog(window, opener, test_catalog(), setup)
+    }
+
+    /// Starts the backend with an explicit catalog, for a scenario whose entry is not the virtual Liberty 4 Pro.
+    fn start_for_test_with_catalog(
+        window: &AppWindow,
+        opener: Arc<dyn SessionOpener>,
+        catalog: Catalog,
+        setup: Setup,
+    ) -> std::sync::mpsc::Receiver<Event> {
         let runtime = build_runtime().expect("the pilot runtime starts");
         let (sender, events) = std::sync::mpsc::channel();
         start(
             window,
             runtime,
-            test_catalog(),
+            catalog,
             opener,
             Arc::new(move |event| {
                 let _ = sender.send(event);
@@ -3814,6 +3825,325 @@ mod tests {
                 "the unconfirmed curve is not published as confirmed"
             );
         }
+        super::stop();
+    }
+
+    /// Applies queued background events until `ready` holds and collects every confirmed snapshot a published view
+    /// carried, so a test can assert a partial application against the device state the session confirmed.
+    fn wait_with_confirmed_views(
+        window: &AppWindow,
+        events: &std::sync::mpsc::Receiver<Event>,
+        description: &str,
+        ready: impl Fn(&AppWindow) -> bool,
+    ) -> Vec<DeviceState> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut confirmed = Vec::new();
+        loop {
+            if ready(window) {
+                return confirmed;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("waiting for {description}: {error}"));
+            if let Event::ViewChanged { view, .. } = &event
+                && let Some(state) = &view.last_confirmed
+            {
+                confirmed.push(*state);
+            }
+            dispatch(event);
+        }
+    }
+
+    /// The catalog of the partial-application regression: the virtual Liberty 4 Pro and a saved P30i. The
+    /// regression needs the A3936 driver, whose mode write the virtual device applies while its curve write is
+    /// acknowledged but not applied.
+    fn p30i_catalog() -> Catalog {
+        Catalog::new(
+            vec![DeviceEntry {
+                id: 0,
+                label: "P30i".to_owned(),
+                model: ModelDriver::A3936,
+                demo: false,
+                source: devices::DeviceSource::Virtual,
+            }],
+            None,
+        )
+    }
+
+    /// An opener that answers the catalog's entries with their models' virtual devices.
+    struct ModelsOpener;
+
+    impl SessionOpener for ModelsOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            let handle = if entry.model == ModelDriver::A3936 {
+                SessionRunner::start_with_policy(
+                    openscl4_transport_mock::VirtualA3936,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                )
+            } else {
+                lifecycle::start_virtual()
+            };
+            Box::pin(async move { Ok(handle) })
+        }
+    }
+
+    /// The stored P30i preset and its store path. The preset's mode is not the fixture's Normal state, so the mode
+    /// write has to be confirmed before the curve write stops the application.
+    fn p30i_library(
+        directory: &std::path::Path,
+    ) -> (super::super::profiles::Store, std::path::PathBuf) {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset, QuickPresetField,
+        };
+
+        let path = directory.join("p30i-profiles.json");
+        let preset = QuickPreset {
+            key: ProfileKey {
+                model: "A3936".to_owned(),
+                name: "Работа".to_owned(),
+            },
+            fields: vec![
+                QuickPresetField {
+                    setting_id: "ambientSoundMode".to_owned(),
+                    value: PresetValue::String("NoiseCanceling".to_owned()),
+                    is_enabled: true,
+                },
+                QuickPresetField {
+                    setting_id: "volumeAdjustments".to_owned(),
+                    value: PresetValue::I16Vec(vec![-120, 0, 134, 0, 0, 0, 0, 0, 0, 0]),
+                    is_enabled: true,
+                },
+            ],
+        };
+        ProfileStore::new(path.clone())
+            .replace(&ProfileSnapshot {
+                quick_presets: vec![preset],
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test stores the P30i preset");
+        (
+            super::super::profiles::Store::open(ProfileStore::new(path.clone())),
+            path,
+        )
+    }
+
+    /// A file whose profiles were parsed but cannot be used with the confirmed model is a typed note, and the
+    /// import writes nothing even though it was confirmed.
+    #[test]
+    fn a_file_with_profiles_the_device_cannot_use_is_a_typed_note_and_keeps_the_library() {
+        use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
+        use openscl4_profiles::ProfileStore;
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let seams = TransferSeams::new(directory.path());
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let events = start_for_test_with(
+            &window,
+            Arc::new(VirtualTestOpener::new()),
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                Presentation::resolve(&crate::config::Settings::default(), || false),
+                library,
+                seams.setup(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let store_path = destination(directory.path());
+        let before = ProfileStore::new(store_path.clone())
+            .load()
+            .expect("the migrated store reads")
+            .expect("the migrated store exists");
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+
+        for (name, gains) in [
+            ("Чужие полосы", vec![1.0, 2.0]),
+            (
+                "Вне диапазона",
+                vec![20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ),
+        ] {
+            let path = directory.path().join(format!("{name}.json"));
+            std::fs::write(
+                &path,
+                profiles_json(&[TransferProfile {
+                    name: name.to_owned(),
+                    volume_adjustments: gains,
+                }]),
+            )
+            .expect("the test writes the profiles file");
+            seams.choose_import(&path);
+            window.global::<Actions>().invoke_eq_import_file();
+            wait(&window, &events, "the blocked import preview", |window| {
+                let app = window.global::<AppState>();
+                app.get_importing()
+                    && app.get_import_blocked()
+                    && app.get_import_items().row_count() == 1
+            });
+            // The dialog disables its Import button for a blocked file; confirming it anyway must still be a
+            // typed cause and must not write the parseable profiles of the file.
+            window
+                .global::<AppState>()
+                .set_transfer_note(TransferNote::None);
+            window.global::<Actions>().invoke_eq_import();
+            wait(&window, &events, "the blocked-file note", |window| {
+                window.global::<AppState>().get_transfer_note()
+                    == TransferNote::IncompatibleProfiles
+            });
+            assert_eq!(
+                vec![PROFILE.to_owned()],
+                saved_profile_names(&window),
+                "a blocked file adds no profile"
+            );
+        }
+
+        let after = ProfileStore::new(store_path)
+            .load()
+            .expect("the store still reads")
+            .expect("the store still exists");
+        assert_eq!(before, after, "a blocked import changes no stored record");
+        super::stop();
+    }
+
+    /// A store refusal is a localized transfer note, not the device error banner, and the store keeps its records.
+    #[test]
+    fn a_store_refusal_is_a_transfer_note_and_not_a_device_error() {
+        let (_directory, window, _events, _opener) = migrated_window();
+        assert_eq!("", window.global::<AppState>().get_error_label().as_str());
+
+        window
+            .global::<Actions>()
+            .invoke_eq_save("   ".into(), false);
+
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                TransferNote::StoreFailed,
+                app.get_transfer_note(),
+                "the refused save is a typed transfer note"
+            );
+            assert_eq!(
+                "",
+                app.get_error_label().as_str(),
+                "a store refusal is not shown as a device write"
+            );
+            assert!(
+                !app.get_error_unconfirmed(),
+                "a store refusal leaves the device untouched"
+            );
+        }
+        assert_eq!(
+            vec![PROFILE.to_owned()],
+            saved_profile_names(&window),
+            "the store keeps its saved profile"
+        );
+        super::stop();
+    }
+
+    /// A preset that stops at its curve still reports the mode field the confirmed device state carries, and the
+    /// confirmed names are derived from that snapshot rather than from re-reading the saved preset.
+    #[test]
+    fn a_partial_preset_names_the_fields_its_confirmed_snapshot_carries() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let (library, store_path) = p30i_library(directory.path());
+        let window = headless_window();
+        let events = start_for_test_with_catalog(
+            &window,
+            Arc::new(ModelsOpener),
+            p30i_catalog(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Presentation::resolve(&crate::config::Settings::default(), || false),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        // The window starts on the virtual Liberty 4 Pro; the P30i is the saved card beside it.
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(&window, &events, "the P30i session", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_preset_cards().row_count() == 1
+        });
+
+        window
+            .global::<Actions>()
+            .invoke_apply_preset("Работа".into());
+        let confirmed = wait_with_confirmed_views(
+            &window,
+            &events,
+            "the partially applied P30i preset",
+            |window| window.global::<AppState>().get_preset_partial(),
+        );
+
+        // The mode write was confirmed before the curve write stopped the application; the curve stays the
+        // device's own, so the confirmed fields are derived from this device state.
+        let state = confirmed
+            .iter()
+            .rev()
+            .find(|state| state.sound_mode == Some(SoundMode::NoiseCanceling))
+            .copied()
+            .expect("the confirmed device state carries the requested mode");
+        let requested_curve =
+            openscq30_lib::client::saved_presets::saved_curve(&[-120, 0, 134, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(
+            state.equalizer_left != Some(requested_curve)
+                && state.equalizer_right != Some(requested_curve),
+            "the unconfirmed curve stays the device's own"
+        );
+        let mut expected = Vec::new();
+        if state.sound_mode == Some(SoundMode::NoiseCanceling) {
+            expected.push(SettingId::AmbientSoundMode.translate());
+        }
+        if state.equalizer_left == Some(requested_curve)
+            && state.equalizer_right == Some(requested_curve)
+        {
+            expected.push(SettingId::VolumeAdjustments.translate());
+        }
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                expected.join(", "),
+                app.get_preset_confirmed().to_string(),
+                "the published fields are the ones the confirmed snapshot carries"
+            );
+            assert_eq!(
+                SettingId::AmbientSoundMode.translate(),
+                app.get_preset_confirmed().to_string(),
+                "the confirmed mode is named and the unconfirmed curve is not"
+            );
+            assert!(
+                preset_marks(&window).iter().all(|(_, status)| *status != 2),
+                "a partial application is not the applied mark"
+            );
+        }
+
+        // Nothing was confirmed as applied, and the saved preset stays in the library and in the store.
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_preset_cards().row_count()
+        );
+        let stored = openscl4_profiles::ProfileStore::new(store_path)
+            .load()
+            .expect("the store still reads")
+            .expect("the store still exists");
+        assert!(
+            stored.quick_preset("A3936", "Работа").is_some(),
+            "the saved preset survives a partial application"
+        );
         super::stop();
     }
 }

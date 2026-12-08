@@ -1219,3 +1219,12 @@ msgstr "適用されない設定: {}。"
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
 msgstr "プリセットは完全には適用されませんでした。デバイスがすべての設定を確認できませんでした。"
+
+msgid "This file contains profiles this device cannot use"
+msgstr "このファイルには、このデバイスで使用できないプロファイルが含まれています"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "プロファイルライブラリを更新できませんでした。保存されたエントリは変更されていません。"
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "適用が停止する前に、デバイスはこれらの設定を確認しました: {}。"

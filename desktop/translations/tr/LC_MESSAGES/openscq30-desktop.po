@@ -1222,3 +1222,12 @@ msgstr "Uygulanmayan ayarlar: {}."
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
 msgstr "Ön ayar tam olarak uygulanmadı: cihaz tüm ayarları doğrulamadı."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "Bu dosya, bu cihazın kullanamayacağı profiller içeriyor"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Profil kitaplığı güncellenemedi. Kayıtlı girişler değişmedi."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "Uygulama durmadan önce cihaz bu ayarları onayladı: {}."

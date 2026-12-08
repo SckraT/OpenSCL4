@@ -32,7 +32,7 @@ use openscq30_lib::{
         SettingMap,
         equalizer::TransferProfile,
         presets::{PresetStatus, preset_summary},
-        saved_presets::{saved_curve, stored_mode, stored_position},
+        saved_presets::{quick_preset_values, saved_curve},
         sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
     equalizer_profiles::{ProfileConstraints, validate_profile},
@@ -269,7 +269,7 @@ impl Library {
         name: &str,
     ) -> Option<(QuickPresetValues, u32)> {
         let preset = self.snapshot.quick_preset(key_model(model), name)?;
-        Some(preset_plan(&preset.fields, model))
+        Some(quick_preset_values(&preset.fields, model))
     }
 
     /// The stored quick preset of `model` with this exact name, for the editor.
@@ -441,7 +441,7 @@ impl Library {
         let Some(preset) = self.snapshot.quick_preset(key_model(model), name) else {
             return false;
         };
-        let Some(applied) = shared_preset(preset_plan(&preset.fields, model).0) else {
+        let Some(applied) = shared_preset(quick_preset_values(&preset.fields, model).0) else {
             return false;
         };
         preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
@@ -499,93 +499,6 @@ fn checked_name(name: &str) -> Result<&str, LibraryError> {
         return Err(LibraryError::EmptyName);
     }
     Ok(name)
-}
-
-/// The enabled quick-preset fields that apply to the session, and how many of them stay in the store.
-///
-/// The shared scale positions decide what the mode fields mean; unknown ids, disabled fields and values of the
-/// wrong kind are skipped rather than turned into a device write. Each manual strength is kept separately, so
-/// a preset that carries both applies the one its mode uses. The strength is clamped and the curve is padded
-/// by the shared [`openscq30_lib::client::saved_presets`] conversions, so the Desktop pilot and the Android
-/// bridge apply a stored 1.x preset the same way.
-///
-/// Only what the confirmed model's measured writes can express enters the request: a mode on a model without the
-/// positioned scale becomes the ambient-mode write, a stored strength stays in the store and is counted as omitted,
-/// and a model that cannot confirm an equalizer write keeps its saved curve without a request. The count is what the
-/// window reports as skipped, so a partially expressed preset is visible instead of silently narrowed.
-fn preset_plan(fields: &[QuickPresetField], model: ModelDriver) -> (QuickPresetValues, u32) {
-    let capabilities = model.capabilities();
-    let mut values = QuickPresetValues::default();
-    let mut omitted = 0_u32;
-    let mut mode = None;
-    let mut noise_canceling = None;
-    let mut transparency = None;
-    let mut strength_fields = 0_u32;
-    for field in fields.iter().filter(|field| field.is_enabled) {
-        match field.setting_id.parse::<SettingId>() {
-            Ok(SettingId::AmbientSoundMode) => {
-                let name = match &field.value {
-                    PresetValue::String(name) => Some(name.as_str()),
-                    PresetValue::OptionalString(Some(name)) => Some(name.as_str()),
-                    _ => None,
-                };
-                mode = name.and_then(stored_mode);
-                if mode.is_none() {
-                    omitted += 1;
-                }
-            }
-            Ok(SettingId::ManualNoiseCanceling) => {
-                if let PresetValue::I32(value) = field.value {
-                    noise_canceling = Some(value);
-                    strength_fields += 1;
-                } else {
-                    omitted += 1;
-                }
-            }
-            Ok(SettingId::ManualTransparency) => {
-                if let PresetValue::I32(value) = field.value {
-                    transparency = Some(value);
-                    strength_fields += 1;
-                } else {
-                    omitted += 1;
-                }
-            }
-            Ok(SettingId::VolumeAdjustments) => match &field.value {
-                // The A3116 writes its own whole-decibel legacy curve; the pilot's stored curve is the measured one.
-                PresetValue::I16Vec(gains)
-                    if model != ModelDriver::A3116 && capabilities.equalizer_write =>
-                {
-                    values.equalizer = Some(saved_curve(gains));
-                }
-                _ => omitted += 1,
-            },
-            _ => omitted += 1,
-        }
-    }
-    if let Some(mode) = mode {
-        let strength = match mode {
-            SoundMode::NoiseCanceling => noise_canceling,
-            SoundMode::Transparency => transparency,
-            SoundMode::Normal | SoundMode::AirplaneMode => None,
-        };
-        if capabilities.positioned_sound_mode_write
-            && let Some(position) = stored_position(mode, strength)
-        {
-            values.sound_mode = Some(SoundModeSetting { mode, position });
-            // The strength of the other stored mode (or of a mode that has none) is not part of the write.
-            omitted += strength_fields - u32::from(strength.is_some());
-        } else if capabilities.ambient_sound_mode_write {
-            values.ambient_sound_mode = Some(mode);
-            // The mode-only write cannot confirm a level, so every stored strength stays outside it.
-            omitted += strength_fields;
-        } else {
-            omitted += 1 + strength_fields;
-        }
-    } else if strength_fields > 0 {
-        // A strength without its mode cannot be expressed as a measured write.
-        omitted += strength_fields;
-    }
-    (values, omitted)
 }
 
 /// The 1.x quick-preset fields of the current sound mode and curve, as the shared scale names them.
@@ -734,6 +647,7 @@ fn key(model: ModelDriver, name: &str) -> ProfileKey {
 #[cfg(test)]
 mod tests {
     use openscl4_models::EQUALIZER_BANDS;
+    use openscq30_lib::client::saved_presets::stored_mode;
 
     use super::*;
 
@@ -922,7 +836,7 @@ mod tests {
         assert_eq!(fields[2].value, PresetValue::I16Vec(gains(60).to_vec()));
         assert!(fields.iter().all(|field| field.is_enabled));
 
-        let values = preset_plan(&fields, ModelDriver::A3954).0;
+        let values = quick_preset_values(&fields, ModelDriver::A3954).0;
         assert_eq!(
             values.sound_mode,
             Some(SoundModeSetting {
@@ -944,7 +858,7 @@ mod tests {
                 }),
                 equalizer: None,
             };
-            let values = preset_plan(&fields_of(current), ModelDriver::A3954).0;
+            let values = quick_preset_values(&fields_of(current), ModelDriver::A3954).0;
             let expected = current.sound_mode;
             assert_eq!(values.sound_mode, expected, "position {position}");
         }
@@ -953,7 +867,7 @@ mod tests {
     #[test]
     fn a_migrated_1_x_preset_uses_the_shared_mode_names() {
         // the 1.x quick presets store the legacy enum names, not the lower-case ids the pilot writes
-        let values = preset_plan(
+        let values = quick_preset_values(
             &[
                 field(
                     SettingId::AmbientSoundMode,
@@ -985,7 +899,9 @@ mod tests {
             field(SettingId::ManualTransparency, PresetValue::I32(5)),
         ];
         assert_eq!(
-            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
+            quick_preset_values(&fields, ModelDriver::A3954)
+                .0
+                .sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 8,
@@ -1000,7 +916,9 @@ mod tests {
             field(SettingId::ManualNoiseCanceling, PresetValue::I32(2)),
         ];
         assert_eq!(
-            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
+            quick_preset_values(&fields, ModelDriver::A3954)
+                .0
+                .sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position: 1,
@@ -1020,7 +938,9 @@ mod tests {
             field(SettingId::ManualNoiseCanceling, PresetValue::I32(9)),
         ];
         assert_eq!(
-            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
+            quick_preset_values(&fields, ModelDriver::A3954)
+                .0
+                .sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 11,
@@ -1034,7 +954,9 @@ mod tests {
             field(SettingId::ManualTransparency, PresetValue::I32(0)),
         ];
         assert_eq!(
-            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
+            quick_preset_values(&fields, ModelDriver::A3954)
+                .0
+                .sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position: 5,
@@ -1045,7 +967,7 @@ mod tests {
     #[test]
     fn an_unknown_field_is_ignored_and_an_airplane_mode_is_not_saved() {
         assert_eq!(
-            preset_plan(
+            quick_preset_values(
                 &[QuickPresetField {
                     setting_id: "somethingElse".to_owned(),
                     value: PresetValue::Bool(true),
@@ -1083,7 +1005,7 @@ mod tests {
             equalizer: Some(saved_curve(&gains(60))),
         };
         let fields = fields_of(current);
-        let applied = shared_preset(preset_plan(&fields, ModelDriver::A3954).0)
+        let applied = shared_preset(quick_preset_values(&fields, ModelDriver::A3954).0)
             .expect("the preset has fields");
 
         // the rule the release clients use says the same thing about the same state
@@ -1485,7 +1407,7 @@ mod tests {
             ),
             field(SettingId::Ldac, PresetValue::Bool(true)),
         ];
-        let (values, omitted) = preset_plan(&fields, ModelDriver::A3954);
+        let (values, omitted) = quick_preset_values(&fields, ModelDriver::A3954);
         assert!(
             values.sound_mode.is_some(),
             "the positioned mode is written"
@@ -1497,7 +1419,7 @@ mod tests {
         );
 
         // The A3062 confirms the ambient mode but no position: the stored strength stays in the store.
-        let (values, omitted) = preset_plan(&fields, ModelDriver::A3062);
+        let (values, omitted) = quick_preset_values(&fields, ModelDriver::A3062);
         assert_eq!(values.sound_mode, None);
         assert_eq!(values.ambient_sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(
@@ -1516,6 +1438,6 @@ mod tests {
                 PresetValue::I16Vec(gains(0).to_vec()),
             ),
         ];
-        assert_eq!(0, preset_plan(&disabled, ModelDriver::A3954).1);
+        assert_eq!(0, quick_preset_values(&disabled, ModelDriver::A3954).1);
     }
 }

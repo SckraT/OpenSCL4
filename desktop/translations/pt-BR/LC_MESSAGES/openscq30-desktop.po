@@ -1222,3 +1222,12 @@ msgstr "Configurações não aplicadas: {}."
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
 msgstr "A predefinição não foi aplicada por completo: o dispositivo não confirmou todas as configurações."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "Este arquivo contém perfis que este dispositivo não pode usar"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Não foi possível atualizar a biblioteca de perfis. As entradas salvas não foram alteradas."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "O dispositivo confirmou estas configurações antes de a aplicação parar: {}."

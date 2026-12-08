@@ -5793,6 +5793,7 @@ dependencies = [
  "nom-language",
  "openscl4-models",
  "openscl4-profiles",
+ "openscl4-session",
  "openscq30-i18n",
  "openscq30-i18n-macros",
  "openscq30-lib-has",
