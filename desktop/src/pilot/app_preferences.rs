@@ -7,13 +7,14 @@
 //! card order are resolved once in [`crate::presentation`], and a change made in the window is saved and applied at
 //! once.
 //!
-//! A change of the appearance, the device colour, the one-earbud badge, the card order or the notification area
-//! never touches the session: the one [`openscl4_session::SessionHandle`] of the window keeps running while the
-//! window redraws. The app language is the one exception: the strings the window already holds were worded with the
-//! language it started in, so a new language is saved and applied on the next start, which is the pilot's previous
-//! behaviour. The notification area's menu sections (battery, sound mode, quick presets, LDAC) are `#268`'s deferred
-//! work: the pilot hides their choice checkboxes instead of showing controls it does not answer, while the icon
-//! itself and `closeToTray` are wired live.
+//! A change of the appearance, the device colour, the one-earbud badge, the card order, the app language or the
+//! notification area never touches the session: the one [`openscl4_session::SessionHandle`] of the window keeps
+//! running while the window redraws. The language is the release client's own live choice: [`crate::model::languages`]
+//! selects the bundled translation, so Slint re-evaluates every `@tr` binding, and the words this window materialized
+//! from the library are filled again through [`Preferences`]' caller (`Backend::retranslate`). The notification
+//! area's menu sections (battery, sound mode, quick presets, LDAC) are `#268`'s deferred work: the pilot hides their
+//! choice checkboxes instead of showing controls it does not answer, while the icon itself and `closeToTray` are
+//! wired live.
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -170,6 +171,9 @@ impl Preferences {
         state.set_tray_ldac(settings.tray_items.ldac);
         // The menu's sections stay with #268: the page does not offer choices the pilot has no menu for.
         state.set_app_tray_items_available(false);
+        // The shared controls take keyboard focus in this window: the release window keeps its previous focus chain
+        // until its own keyboard pass opts in (`app-controls-focusable`).
+        state.set_app_controls_focusable(true);
     }
 
     /// Applies the platform's report about the icon and says whether the shell stopped hosting it.
@@ -242,13 +246,21 @@ impl Preferences {
         self.save_and_apply(window);
     }
 
-    /// The app's language: the first choice is the system's. Saved now, applied on the next start.
-    pub(super) fn set_language(&mut self, window: &AppWindow, index: i32) {
+    /// The app's language: the first choice is the system's. The bundled translation is selected at once (Slint
+    /// re-evaluates every `@tr` binding and the library's words are read again), the page's own values are published
+    /// in it, and the window's bindings fill their materialized words again from [`Backend::retranslate`]. Returns the
+    /// language the window now speaks.
+    pub(super) fn set_language(&mut self, window: &AppWindow, index: i32) -> &'static str {
         self.config.settings.language = usize::try_from(index - 1)
             .ok()
             .and_then(|index| LANGUAGES.get(index))
             .map(|language| language.code.to_string());
-        self.save_and_apply(window);
+        self.config.save();
+        let language = crate::model::languages::apply(self.config.settings.language.as_deref());
+        // The selected language's own names and the page's choice are published in it, without touching the
+        // appearance or the session.
+        self.publish(window);
+        language
     }
 
     /// Shows or takes away the notification-area icon.

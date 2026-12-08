@@ -396,6 +396,9 @@ export global AppState {
     in property <bool> app-close-to-tray;
     // whether this window's notification area has the menu sections those choices drive
     in property <bool> app-tray-items-available;
+    // Whether the shared controls (Toggle, CheckRow, Segmented options, Swatch) take keyboard focus. The release
+    // window keeps its previous focus chain; the closed pilot opts in where its keyboard pass covers them.
+    in property <bool> app-controls-focusable;
     in property <bool> tray-battery;
     in property <bool> tray-modes;
     in property <bool> tray-presets;

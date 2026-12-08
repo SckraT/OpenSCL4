@@ -28,7 +28,10 @@
 //! (`AppState.eq-presets` stays empty).
 
 use std::{
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -232,7 +235,9 @@ pub(super) struct EqBinding {
     session: SessionRef,
     runtime: tokio::runtime::Handle,
     state: Arc<Mutex<EqState>>,
-    numbers: Numbers,
+    /// Whether the window's language writes decimals with a comma. Shared, so a language change while the page is
+    /// open reaches the publish a later settlement performs, not only the next confirmation.
+    comma: Arc<AtomicBool>,
     /// The window's one banner; a refused equalizer value stores its own command identity in it.
     banner: BannerBinding,
 }
@@ -248,9 +253,23 @@ impl EqBinding {
             session,
             runtime,
             state: Arc::new(Mutex::new(EqState::new())),
-            numbers,
+            comma: Arc::new(AtomicBool::new(numbers.comma)),
             banner,
         }
+    }
+
+    /// The numbers as the window's current language writes them.
+    fn numbers(&self) -> Numbers {
+        Numbers {
+            comma: self.comma.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Refills the page in the window's new language: the decimal separator and everything published from the
+    /// equalizer state.
+    pub(super) fn retranslate(&self, window: &AppWindow, numbers: Numbers) {
+        self.comma.store(numbers.comma, Ordering::Relaxed);
+        self.republish(window);
     }
 
     fn lock(&self) -> MutexGuard<'_, EqState> {
@@ -305,11 +324,11 @@ impl EqBinding {
     pub(super) fn publish(&self, window: &AppWindow, view: &SessionView) {
         let mut state = self.lock();
         state.apply_view(view);
-        publish_eq(window, &state, self.numbers);
+        publish_eq(window, &state, self.numbers());
     }
 
     fn republish(&self, window: &AppWindow) {
-        publish_eq(window, &self.lock(), self.numbers);
+        publish_eq(window, &self.lock(), self.numbers());
     }
 
     /// Submits one band position as the session's next live equalizer value.
@@ -441,7 +460,7 @@ impl EqBinding {
         }
         let state = Arc::clone(&self.state);
         let weak = window.as_weak();
-        let numbers = self.numbers;
+        let comma = Arc::clone(&self.comma);
         let task = self.runtime.spawn(async move {
             tokio::time::sleep(PENDING_SETTLE).await;
             let expired = {
@@ -454,7 +473,13 @@ impl EqBinding {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
                     let state = state.lock().unwrap_or_else(|poison| poison.into_inner());
-                    publish_eq(&window, &state, numbers);
+                    publish_eq(
+                        &window,
+                        &state,
+                        Numbers {
+                            comma: comma.load(Ordering::Relaxed),
+                        },
+                    );
                 }
             });
         });

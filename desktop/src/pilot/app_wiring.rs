@@ -843,13 +843,36 @@ impl Backend {
         self.preferences.set_badge(&window, on);
     }
 
-    /// The Settings page's language choice: saved now and applied on the next start, because the strings the window
-    /// already holds were worded with the language it started in. The session is not touched.
+    /// The Settings page's language choice: the release client's live language change. The bundled translation is
+    /// selected at once, so Slint re-evaluates every `@tr` binding, and every word the bindings materialized from the
+    /// library is filled again in the new language. The open session is not touched.
     fn set_app_language(&mut self, index: i32) {
         let Some(window) = self.window() else {
             return;
         };
-        self.preferences.set_language(&window, index);
+        let language = self.preferences.set_language(&window, index);
+        self.retranslate(&window, language);
+    }
+
+    /// Fills the language-dependent words this backend published again, as the release window's render does after
+    /// its language change (its library re-read is this window's typed snapshot, already in hand). Only the text
+    /// changes; the session, its generation and every confirmed value stay.
+    fn retranslate(&mut self, window: &AppWindow, language: &'static str) {
+        let numbers = Numbers {
+            comma: crate::model::languages::find(language)
+                .is_some_and(|language| language.decimal_comma),
+        };
+        let color = self.preferences.color();
+        self.devices.publish(window, color);
+        if let Some(confirmed) = self.devices.confirmed {
+            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+        }
+        self.eq.retranslate(window, numbers);
+        self.library.publish(window);
+        self.publish_overview();
+        self.publish_panels();
+        self.banner.retranslate(window);
+        self.render_tray();
     }
 
     /// The Settings page's notification-area icon: shown or taken away at once, without touching the session.
@@ -2797,7 +2820,162 @@ mod tests {
     }
 
     #[test]
+    fn the_app_language_changes_live_in_the_same_window_and_session() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let strings = window.global::<crate::Strings>();
+        let bundled = |code: &str| {
+            crate::model::languages::LANGUAGES
+                .iter()
+                .position(|language| language.code == code)
+                .expect("the bundled translation") as i32
+                + 1
+        };
+        let ru = bundled("ru");
+        let en = bundled("en");
+
+        // The window starts in the saved English words: the confirmed mode labels, the page's own words and the rows
+        // the device pages materialized from the library.
+        assert_eq!("Normal", state.get_normal_label().as_str());
+        assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
+        assert_eq!(
+            "Follow system",
+            state
+                .get_language_names()
+                .row_data(0)
+                .expect("the system's language")
+                .as_str()
+        );
+        actions.invoke_navigate(Page::About);
+        assert_eq!(
+            Some("Firmware Version".to_owned()),
+            published_label(&window, "firmwareVersion")
+        );
+
+        // The handler the App language Select calls selects the bundled translation at once, publishes the page's
+        // own values in it and fills every word the bindings materialized again.
+        actions.invoke_set_language(ru);
+        assert_eq!(ru, state.get_app_language());
+        assert_eq!(
+            "Обычный",
+            state.get_normal_label().as_str(),
+            "the confirmed mode label is published again in Russian"
+        );
+        assert_eq!(
+            "Настройки",
+            strings.invoke_title(Page::Settings).as_str(),
+            "the page's own words are re-evaluated in Russian"
+        );
+        assert_eq!(
+            "Как в системе",
+            state
+                .get_language_names()
+                .row_data(0)
+                .expect("the system's language")
+                .as_str()
+        );
+        assert_eq!(
+            Some("Версия прошивки".to_owned()),
+            published_label(&window, "firmwareVersion"),
+            "the rows the device pages materialized are filled again in Russian"
+        );
+        assert_eq!(
+            Some("ru".to_owned()),
+            Config::load(path.clone()).settings.language
+        );
+        // Only the words changed: the same window still shows the same one session and connection.
+        assert_eq!(1, opener.opens());
+        assert_eq!(1, opener.handles().len());
+        assert_eq!(ConnectionView::Connected, state.get_connection());
+
+        // Back to English through the same handler.
+        actions.invoke_set_language(en);
+        assert_eq!(en, state.get_app_language());
+        assert_eq!("Normal", state.get_normal_label().as_str());
+        assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
+        assert_eq!(
+            Some("Firmware Version".to_owned()),
+            published_label(&window, "firmwareVersion")
+        );
+        assert_eq!(
+            Some("en".to_owned()),
+            Config::load(path.clone()).settings.language
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the language change reused the one session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_shared_controls_take_keyboard_focus_only_when_the_window_opts_in() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window.show().expect("the headless window shows");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, 820.0));
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        // The closed pilot opts in; the release window leaves the property at its default, false.
+        assert!(state.get_app_controls_focusable());
+
+        // A window that does not opt in keeps its previous focus chain: the Theme options are not Tab stops, so
+        // Space cannot reach or change them. This is what the release window does while it does not opt in.
+        state.set_app_controls_focusable(false);
+        actions.invoke_navigate(Page::Settings);
+        for _ in 0..24 {
+            if state.get_page() != Page::Settings {
+                actions.invoke_navigate(Page::Settings);
+            }
+            press_key(&window, "\t");
+            press_key(&window, " ");
+            assert_eq!(
+                0,
+                state.get_app_theme(),
+                "without the opt-in the Theme choice is not on the Tab chain"
+            );
+        }
+        // The gate changes the keyboard chain only: the page and its published values are the same.
+        actions.invoke_navigate(Page::Settings);
+        assert_eq!(Page::Settings, state.get_page());
+        assert_eq!(
+            crate::model::languages::LANGUAGES.len() + 1,
+            state.get_language_names().row_count()
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
     fn the_settings_saved_in_the_window_are_applied_after_a_restart() {
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
         let window = headless_window();
         let path = test_config_path();
         let _ = std::fs::remove_file(&path);
@@ -2822,6 +3000,8 @@ mod tests {
             actions.invoke_set_palette(1);
             actions.invoke_set_content_scale(1);
             actions.invoke_set_badge(false);
+            // the live language change is saved with them
+            actions.invoke_set_language(ru);
         }
         super::stop();
 
@@ -2862,6 +3042,23 @@ mod tests {
         assert!(
             !state.get_show_one_earbud_badge(),
             "the saved badge choice reaches the next window"
+        );
+        assert_eq!(
+            ru,
+            state.get_app_language(),
+            "the language saved by the previous window reaches the next one"
+        );
+        assert_eq!(
+            "Обычный",
+            state.get_normal_label().as_str(),
+            "the next window is worded in the saved language"
+        );
+        assert_eq!(
+            "Настройки",
+            window
+                .global::<crate::Strings>()
+                .invoke_title(Page::Settings)
+                .as_str()
         );
         assert_eq!(1, opener.opens());
         super::stop();
@@ -3630,6 +3827,17 @@ mod tests {
             .iter()
             .flat_map(|panel| panel.rows.iter().collect::<Vec<_>>())
             .collect()
+    }
+
+    /// One published row's label, without changing the page, so a republish is observed where it happened.
+    fn published_label(window: &AppWindow, id: &str) -> Option<String> {
+        window
+            .global::<AppState>()
+            .get_panels()
+            .iter()
+            .flat_map(|panel| panel.rows.iter().collect::<Vec<_>>())
+            .find(|row| row.id.as_str() == id)
+            .map(|row| row.label.to_string())
     }
 
     #[test]
