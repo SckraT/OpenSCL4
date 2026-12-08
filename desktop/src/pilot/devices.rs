@@ -1,12 +1,18 @@
 //! The pilot's device selector.
 //!
-//! It offers the virtual Liberty 4 Pro used by the reproducible contract tests and the saved Liberty 4 Pro
-//! records from the app's own device list. A saved device is selected by the address kept with the record,
-//! exactly as `cli/src/session.rs` selects a saved device; the record's model is a selection, not a connection
-//! hint. The platform transport discovers the RFCOMM service UUID and the session identifies the device from
-//! the link itself, so a UUID that names another public code wins over the saved record. This pilot's release
-//! gate is the Liberty 4 Pro, so only saved A3954 records are offered; expanding the list is a separate
-//! acceptance step ([#142]).
+//! It offers the virtual Liberty 4 Pro used by the reproducible contract tests and the saved records of the
+//! release client's 1.x device list. Every saved record is matched to the modular core through the shared
+//! [`registry`]: the record's storage model names a public code, and a code with a driver is offered, opened by
+//! its address and confirmed by the session. No second table of model codes exists here or in the window: the
+//! catalog and the card show what the registry implements. A record whose model has no driver is not dropped
+//! silently; it is listed as an [`UnavailableRecord`] with its typed reason, so the window can say why it cannot
+//! be opened.
+//!
+//! A saved device is selected by the address kept with the record, exactly as `cli/src/session.rs` selects a
+//! saved device; the record's model is a selection, not a connection hint. The platform transport discovers the
+//! RFCOMM service UUID and the session identifies the device from the link itself, so the UUID that names another
+//! public code wins over the saved record and the window blocks the record (a later snapshot of that session is
+//! not attributed to the record).
 //!
 //! The metadata of the selected profile and the result of its open attempt are one linked pair: the result is
 //! in progress while the transport and the session open the profile, failed when the opener refuses or the
@@ -17,9 +23,8 @@
 //! reaches the window, the published open result or the trace output: entries are labelled with the model name
 //! (and a ordinal digit when two records would otherwise look alike), while [`RedactedMac`] hides the address
 //! in every formatting context.
-//!
-//! [#142]: https://github.com/SckraT/OpenSCL4/issues/142
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, registry};
@@ -33,19 +38,17 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::lifecycle::OpenError;
 use super::ui::{PilotDevice, PilotDevices, PilotWindow};
 
-/// The public code the pilot opens through a real transport. Other models keep using the release client
-/// until their own pilot acceptance ([#142]).
-///
-/// [#142]: https://github.com/SckraT/OpenSCL4/issues/142
-const PILOT_MODEL: ModelDriver = ModelDriver::A3954;
+/// The model the selector's virtual entry answers as. The virtual responder the reproducible contract tests
+/// replay is the Liberty 4 Pro; the session reads that identity from the state response.
+const VIRTUAL_MODEL: ModelDriver = ModelDriver::A3954;
 
-/// The saved model records that belong to [`PILOT_MODEL`].
-const PILOT_STORAGE_MODEL: DeviceModel = DeviceModel::SoundcoreA3954;
+/// The saved model record that belongs to [`VIRTUAL_MODEL`], for the window's name, code and art helpers.
+const VIRTUAL_STORAGE_MODEL: DeviceModel = DeviceModel::SoundcoreA3954;
 
 /// The database file the release client and the CLI keep their saved devices in, under the config directory.
 const DATABASE_FILE: &str = "database.sqlite";
 
-/// One selectable device: the virtual test device, or one saved record.
+/// One selectable device: the virtual test device, or one saved record the modular core implements.
 #[derive(Clone)]
 pub(super) struct DeviceEntry {
     /// The position in the selector and the value the window passes back.
@@ -75,22 +78,27 @@ impl DeviceEntry {
     pub(super) fn virtual_a3954() -> Self {
         Self {
             id: 0,
-            label: crate::view::model_name(PILOT_STORAGE_MODEL),
-            model: PILOT_MODEL,
+            label: crate::view::model_name(VIRTUAL_STORAGE_MODEL),
+            model: VIRTUAL_MODEL,
             demo: true,
             source: DeviceSource::Virtual,
         }
     }
 
-    /// One saved Liberty 4 Pro record.
-    pub(super) fn saved_a3954(label: String, mac: RedactedMac) -> Self {
+    /// One saved record of a model the modular core implements.
+    pub(super) fn saved(model: ModelDriver, label: String, mac: RedactedMac) -> Self {
         Self {
             id: 0,
             label,
-            model: PILOT_MODEL,
+            model,
             demo: false,
             source: DeviceSource::Saved(mac),
         }
+    }
+
+    /// One saved Liberty 4 Pro record; the comparison stand's tests build their entries with it.
+    pub(super) fn saved_a3954(label: String, mac: RedactedMac) -> Self {
+        Self::saved(VIRTUAL_MODEL, label, mac)
     }
 
     /// The metadata the window shows next to the result of opening this entry: the model name and the public
@@ -109,6 +117,54 @@ impl std::fmt::Debug for DeviceEntry {
             .field("model", &self.model.code())
             .field("demo", &self.demo)
             .finish_non_exhaustive()
+    }
+}
+
+/// A saved record whose model the modular core has no driver for.
+///
+/// The record is not offered as a selection: the window lists it with its model and the reason it cannot be
+/// opened, so the entry is explained instead of disappearing from the user's device list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct UnavailableRecord {
+    /// The storage model the saved record names, for the card's name, code and art.
+    pub(super) model: DeviceModel,
+    /// Why no selection can open it.
+    pub(super) reason: UnavailableReason,
+}
+
+impl UnavailableRecord {
+    /// A saved record of `model` with the reason its driver is missing.
+    pub(super) const fn no_driver(model: DeviceModel) -> Self {
+        Self {
+            model,
+            reason: UnavailableReason::NoDriver,
+        }
+    }
+}
+
+impl std::fmt::Debug for UnavailableRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A saved record carries an address elsewhere; this one is only the storage model and the reason.
+        f.debug_struct("UnavailableRecord")
+            .field("model", &self.model)
+            .field("reason", &self.reason)
+            .finish()
+    }
+}
+
+/// Why a saved record cannot be opened. The stable variant is what the window's reason is keyed by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UnavailableReason {
+    /// The release database has the record, but no modular driver implements its model.
+    NoDriver,
+}
+
+impl UnavailableReason {
+    /// The stable code of the reason, for a log line or a diagnostic; never a device identifier.
+    pub(super) const fn code(self) -> &'static str {
+        match self {
+            Self::NoDriver => "SavedDevice(NoDriver)",
+        }
     }
 }
 
@@ -138,11 +194,13 @@ impl std::fmt::Debug for CatalogError {
 /// What the selector offers and why the saved part may be missing.
 pub(super) struct Catalog {
     entries: Vec<DeviceEntry>,
+    /// Saved records whose model has no driver; they are cards with a reason, never selections.
+    unavailable: Vec<UnavailableRecord>,
     error: Option<CatalogError>,
 }
 
 impl Catalog {
-    /// Puts the virtual entry first and gives every entry its selector id.
+    /// Puts the virtual entry first and gives every selectable entry its selector id.
     pub(super) fn new(saved: Vec<DeviceEntry>, error: Option<CatalogError>) -> Self {
         let mut entries = Vec::with_capacity(saved.len() + 1);
         entries.push(DeviceEntry::virtual_a3954());
@@ -150,11 +208,27 @@ impl Catalog {
         for (id, entry) in entries.iter_mut().enumerate() {
             entry.id = id;
         }
-        Self { entries, error }
+        Self {
+            entries,
+            unavailable: Vec::new(),
+            error,
+        }
     }
 
     pub(super) fn entries(&self) -> &[DeviceEntry] {
         &self.entries
+    }
+
+    /// The saved records that cannot be opened, for the cards that name the reason.
+    pub(super) fn unavailable(&self) -> &[UnavailableRecord] {
+        &self.unavailable
+    }
+
+    /// Adds the saved records whose model has no driver. The loading path fills this from the release database;
+    /// tests also build a catalog with one to exercise the unavailable card.
+    pub(super) fn with_unavailable(mut self, unavailable: Vec<UnavailableRecord>) -> Self {
+        self.unavailable = unavailable;
+        self
     }
 
     /// The stable code of a saved-list failure, or an empty string when the list was read.
@@ -166,7 +240,7 @@ impl Catalog {
     ///
     /// This is the debug-only test seam the UI Automation scenario uses to reach the saved-record path in a fresh
     /// configuration directory; the production catalog is exactly the virtual entry plus the release database's
-    /// saved Liberty 4 Pro records.
+    /// saved records.
     pub(super) fn with_saved(mut self, entry: DeviceEntry) -> Self {
         self.entries.push(entry);
         for (id, entry) in self.entries.iter_mut().enumerate() {
@@ -176,7 +250,7 @@ impl Catalog {
     }
 }
 
-/// Reads the release client's saved devices and keeps the Liberty 4 Pro records.
+/// Reads the release client's saved devices and maps every record through the modular core's registry.
 ///
 /// A missing database means the release client has never saved a device yet; the pilot then offers only the
 /// virtual device and creates no file of its own.
@@ -194,7 +268,18 @@ pub(super) async fn load(config_dir: &Path) -> Catalog {
         }
     };
     match database.fetch_all_paired_devices().await {
-        Ok(records) => Catalog::new(saved_entries(&records), None),
+        Ok(records) => {
+            let (entries, unavailable) = saved_records(&records);
+            for record in &unavailable {
+                // The public model code and the reason are not identifiers, so the log line stays safe.
+                tracing::warn!(
+                    "a saved device record cannot be opened: {} ({})",
+                    record.model,
+                    record.reason.code()
+                );
+            }
+            Catalog::new(entries, None).with_unavailable(unavailable)
+        }
         Err(error) => {
             tracing::warn!("the pilot could not read the saved device list: {error}");
             Catalog::new(Vec::new(), Some(CatalogError::Database))
@@ -202,43 +287,78 @@ pub(super) async fn load(config_dir: &Path) -> Catalog {
     }
 }
 
-/// Selects the saved records that open through the pilot's modular driver.
+/// Selects the saved records that open through the modular core and names the ones that cannot.
 ///
-/// The saved model only has to name the pilot model through its modular driver; the record is opened by its
-/// address and the session identifies the public code from the link. Demonstration records are not offered
-/// again: the virtual entry of the same model is always available. Duplicate labels get an ordinal so the
+/// The record's storage model is matched to a driver through the shared [`registry`]: the catalog holds no model
+/// list of its own, so every registered public code (all forty of them) is offered as soon as the core implements
+/// it. A model the registry does not implement becomes an [`UnavailableRecord`] with its reason. Demonstration
+/// records are not offered: the virtual entry is the reproducible demo device, and the release client's demo
+/// devices are not real saved links the platform transport could open. Duplicate labels get an ordinal so the
 /// selector stays unambiguous without publishing an address.
-fn saved_entries(records: &[PairedDevice]) -> Vec<DeviceEntry> {
-    let selected: Vec<&PairedDevice> = records
-        .iter()
-        .filter(|record| !record.is_demo && driver(record.model) == Some(PILOT_MODEL))
-        .collect();
-    let mut labels = selected
-        .iter()
-        .map(|record| crate::view::model_name(record.model))
-        .collect::<Vec<_>>();
-    let total = labels.len();
-    for (position, label) in labels.iter_mut().enumerate() {
-        if total > 1 {
-            *label = format!("{label} · {}", position + 1);
-        }
+fn saved_records(records: &[PairedDevice]) -> (Vec<DeviceEntry>, Vec<UnavailableRecord>) {
+    let mut entries = Vec::new();
+    let mut unavailable = Vec::new();
+    for record in records.iter().filter(|record| !record.is_demo) {
+        let Some(model) = driver(record.model) else {
+            unavailable.push(UnavailableRecord::no_driver(record.model));
+            continue;
+        };
+        entries.push(DeviceEntry::saved(
+            model,
+            crate::view::model_name(record.model),
+            RedactedMac::from_octets(record.mac_address.into_array()),
+        ));
     }
-    selected
-        .into_iter()
-        .zip(labels)
-        .map(|(record, label)| {
-            DeviceEntry::saved_a3954(
-                label,
-                RedactedMac::from_octets(record.mac_address.into_array()),
-            )
-        })
-        .collect()
+    let mut totals: HashMap<String, usize> = HashMap::new();
+    for entry in &entries {
+        *totals.entry(entry.label.clone()).or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for entry in &mut entries {
+        if totals
+            .get(entry.label.as_str())
+            .copied()
+            .unwrap_or_default()
+            < 2
+        {
+            continue;
+        }
+        let position = seen.entry(entry.label.clone()).or_default();
+        *position += 1;
+        entry.label = format!("{} · {}", entry.label, *position);
+    }
+    (entries, unavailable)
 }
 
 /// Maps a saved storage model to its modular driver, as the CLI does before opening a saved device.
+///
+/// The mapping goes through the public code and the shared registry, never through a list here: a record is
+/// offered exactly when [`registry::by_code`] implements its code.
 fn driver(model: DeviceModel) -> Option<ModelDriver> {
     let code: &'static str = model.into();
     registry::by_code(code.strip_prefix("Soundcore")?)
+}
+
+/// The session model a snapshot confirms for its attempt.
+///
+/// Only a session's own identification may attribute a device to a saved record. The connecting stages carry no
+/// model; a syncing or ready connection and a read-only identity do, and a recovering connection keeps the model
+/// it already confirmed. The window compares that model with the selected record's model, not with the record's
+/// name: a mismatch blocks the record instead of publishing the other device's state under it.
+pub(super) fn confirmed_model(view: &SessionView) -> Option<ModelDriver> {
+    match &view.connection {
+        ConnectionState::SyncingLdac(model) | ConnectionState::SyncingState(model) => Some(*model),
+        ConnectionState::Ready(state) => Some(state.model),
+        ConnectionState::Unidentified(identity) => identity.model,
+        ConnectionState::Reconnecting { last_confirmed, .. } => Some(last_confirmed.model),
+        ConnectionState::Connecting
+        | ConnectionState::ProbingIdentity
+        | ConnectionState::ProbingState(_)
+        | ConnectionState::PoweringOff
+        | ConnectionState::PoweredOff
+        | ConnectionState::Closed
+        | ConnectionState::Failed(_) => None,
+    }
 }
 
 /// The result of opening the selected profile, as the card shows it.
@@ -400,6 +520,7 @@ impl DeviceBinding {
 #[cfg(test)]
 mod tests {
     use macaddr::MacAddr6;
+    use openscl4_models::registry;
     use openscq30_lib::DeviceModel;
 
     use super::*;
@@ -412,32 +533,108 @@ mod tests {
         }
     }
 
+    /// The storage model of a driver, through the code the registry and the storage enum share.
+    fn storage_model(driver: ModelDriver) -> DeviceModel {
+        format!("Soundcore{}", driver.code())
+            .parse()
+            .unwrap_or_else(|_| panic!("{} has a storage model", driver.code()))
+    }
+
     #[test]
-    fn keeps_only_saved_liberty_4_pro_records() {
-        let entries = saved_entries(&[
+    fn every_registered_code_maps_through_the_core_registry() {
+        // The source of truth is the core's own driver list, not a table in this test: a code registered there
+        // must be offered as that driver's entry, and the storage model that names it must not be a second list.
+        let records: Vec<PairedDevice> = registry::DRIVERS
+            .into_iter()
+            .enumerate()
+            .map(|(index, driver)| {
+                let octet = u8::try_from(index + 1).expect("forty codes fit one octet");
+                record([0, 0, 0, 0, 0, octet], storage_model(driver), false)
+            })
+            .collect();
+        assert_eq!(40, records.len(), "the core registry has forty drivers");
+
+        let (entries, unavailable) = saved_records(&records);
+        assert_eq!(records.len(), entries.len());
+        assert!(unavailable.is_empty());
+        for (driver, entry) in registry::DRIVERS.iter().zip(&entries) {
+            assert_eq!(*driver, entry.model);
+            assert!(!entry.demo);
+        }
+        assert_eq!(
+            registry::DRIVERS.map(ModelDriver::code).as_slice(),
+            entries
+                .iter()
+                .map(|entry| entry.model.code())
+                .collect::<Vec<_>>()
+                .as_slice()
+        );
+    }
+
+    #[test]
+    fn a_saved_model_without_a_driver_is_listed_with_its_reason() {
+        let records = [record(
+            [0, 0, 0, 0, 0, 1],
+            DeviceModel::SoundcoreDevelopment,
+            false,
+        )];
+        let (entries, unavailable) = saved_records(&records);
+        assert!(entries.is_empty(), "an unimplemented model is no selection");
+        assert_eq!(
+            vec![UnavailableRecord::no_driver(
+                DeviceModel::SoundcoreDevelopment
+            )],
+            unavailable
+        );
+        assert_eq!(
+            "SavedDevice(NoDriver)",
+            unavailable[0].reason.code(),
+            "the reason has a stable code"
+        );
+
+        // The catalog still starts on the virtual entry and lists the record as a card with its reason.
+        let catalog = Catalog::new(entries, None).with_unavailable(unavailable);
+        assert_eq!(1, catalog.entries().len());
+        assert!(catalog.entries()[0].demo);
+        assert_eq!(1, catalog.unavailable().len());
+        assert_eq!(
+            DeviceModel::SoundcoreDevelopment,
+            catalog.unavailable()[0].model
+        );
+    }
+
+    #[test]
+    fn every_saved_record_of_an_implemented_model_is_offered() {
+        let (entries, unavailable) = saved_records(&[
             record([0, 0, 0, 0, 0, 1], DeviceModel::SoundcoreA3954, false),
-            // a demonstration record is served by the virtual entry instead
+            // a demonstration record is served by the virtual entry instead of a platform transport
             record([0, 0, 0, 0, 0, 2], DeviceModel::SoundcoreA3954, true),
-            // another model keeps using the release client until its own pilot acceptance
-            record([0, 0, 0, 0, 0, 3], DeviceModel::SoundcoreA3028, false),
+            record([0, 0, 0, 0, 0, 3], DeviceModel::SoundcoreA3062, false),
+            record([0, 0, 0, 0, 0, 4], DeviceModel::SoundcoreA3949, false),
         ]);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].model, PILOT_MODEL);
-        assert!(!entries[0].demo);
+        assert!(unavailable.is_empty());
+        assert_eq!(
+            vec![ModelDriver::A3954, ModelDriver::A3062, ModelDriver::A3949],
+            entries.iter().map(|entry| entry.model).collect::<Vec<_>>()
+        );
+        assert!(entries.iter().all(|entry| !entry.demo));
     }
 
     #[test]
     fn duplicate_labels_get_an_ordinal_without_an_address() {
-        let entries = saved_entries(&[
+        let (entries, unavailable) = saved_records(&[
             record([2, 17, 34, 51, 68, 85], DeviceModel::SoundcoreA3954, false),
             record([2, 17, 34, 51, 68, 86], DeviceModel::SoundcoreA3954, false),
+            record([2, 17, 34, 51, 68, 87], DeviceModel::SoundcoreA3062, false),
         ]);
+        assert!(unavailable.is_empty());
         assert_eq!(
             entries
                 .iter()
                 .map(|entry| entry.label.as_str())
                 .collect::<Vec<_>>(),
-            ["Liberty 4 Pro · 1", "Liberty 4 Pro · 2"]
+            ["Liberty 4 Pro · 1", "Liberty 4 Pro · 2", "Space One Pro"],
+            "only duplicate labels get an ordinal"
         );
         for entry in &entries {
             let debug = format!("{entry:?}");
@@ -451,19 +648,97 @@ mod tests {
     #[test]
     fn the_catalog_offers_the_virtual_entry_first_and_numbers_every_entry() {
         let catalog = Catalog::new(
-            vec![DeviceEntry::saved_a3954(
-                "Liberty 4 Pro".to_owned(),
-                RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
-            )],
+            vec![
+                DeviceEntry::saved(
+                    ModelDriver::A3954,
+                    "Liberty 4 Pro".to_owned(),
+                    RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+                ),
+                DeviceEntry::saved(
+                    ModelDriver::A3062,
+                    "Space One Pro".to_owned(),
+                    RedactedMac::from_octets([0, 0, 0, 0, 0, 2]),
+                ),
+            ],
             None,
         );
         let entries = catalog.entries();
-        assert_eq!(entries.len(), 2);
+        assert_eq!(3, entries.len());
         assert_eq!(entries[0].id, 0);
         assert!(entries[0].demo);
         assert_eq!(entries[1].id, 1);
         assert!(!entries[1].demo);
         assert_eq!(entries[1].profile(), "Liberty 4 Pro (A3954)");
+        assert_eq!(entries[2].id, 2);
+        assert_eq!(entries[2].profile(), "Space One Pro (A3062)");
+    }
+
+    #[test]
+    fn a_snapshot_names_its_session_model_only_once_the_session_identified_it() {
+        use openscl4_session::{
+            ConnectionState, SessionError, UnidentifiedReason, UnidentifiedState,
+        };
+
+        let state = |model| {
+            let fixture = match model {
+                ModelDriver::A3954 => {
+                    include_bytes!("../../../core/data/a3954-pilot-state.bin").as_slice()
+                }
+                ModelDriver::A3062 => {
+                    include_bytes!("../../../core/data/a3062-pilot-state.bin").as_slice()
+                }
+                ModelDriver::A3949 => {
+                    include_bytes!("../../../core/data/a3949-pilot-state.bin").as_slice()
+                }
+                other => panic!("no fixture for {}", other.code()),
+            };
+            let mut decoder = openscl4_protocol::FrameDecoder::default();
+            decoder.push(fixture);
+            let frame = decoder
+                .next_frame()
+                .expect("the fixture frame decodes")
+                .expect("a complete frame");
+            model
+                .decode_state(&frame.body)
+                .expect("the measured state is valid for its driver")
+        };
+        let view = |connection| SessionView {
+            revision: 1,
+            generation: 1,
+            connection,
+            last_confirmed: None,
+            peers: None,
+        };
+
+        assert_eq!(None, confirmed_model(&view(ConnectionState::Connecting)));
+        assert_eq!(
+            Some(ModelDriver::A3062),
+            confirmed_model(&view(ConnectionState::SyncingState(ModelDriver::A3062)))
+        );
+        assert_eq!(
+            Some(ModelDriver::A3954),
+            confirmed_model(&view(ConnectionState::Ready(state(ModelDriver::A3954))))
+        );
+        assert_eq!(
+            Some(ModelDriver::A3949),
+            confirmed_model(&view(ConnectionState::Unidentified(UnidentifiedState {
+                model: Some(ModelDriver::A3949),
+                reason: UnidentifiedReason::IncompatibleState,
+            })))
+        );
+        assert_eq!(
+            Some(ModelDriver::A3954),
+            confirmed_model(&view(ConnectionState::Reconnecting {
+                last_confirmed: state(ModelDriver::A3954),
+                reason: SessionError::Closed,
+            }))
+        );
+        assert_eq!(
+            None,
+            confirmed_model(&view(ConnectionState::Failed(SessionError::Timeout(
+                openscl4_session::IoStage::Receive
+            ))))
+        );
     }
 
     #[tokio::test]
@@ -480,36 +755,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reads_the_saved_liberty_4_pro_from_the_release_database() {
+    async fn reads_the_saved_models_and_the_ones_without_a_driver_from_the_release_database() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let path = directory.path().join(DATABASE_FILE);
         {
             let database = OpenSCQ30Database::new_file(path.clone())
                 .await
                 .expect("open the saved device database");
-            database
-                .upsert_paired_device(record(
-                    [0, 0, 0, 0, 0, 1],
-                    DeviceModel::SoundcoreA3954,
-                    false,
-                ))
-                .await
-                .expect("save a Liberty 4 Pro record");
-            database
-                .upsert_paired_device(record(
-                    [0, 0, 0, 0, 0, 2],
-                    DeviceModel::SoundcoreA3028,
-                    false,
-                ))
-                .await
-                .expect("save another saved record");
+            for (octet, model) in [
+                (1, DeviceModel::SoundcoreA3954),
+                (2, DeviceModel::SoundcoreA3062),
+                (3, DeviceModel::SoundcoreDevelopment),
+            ] {
+                database
+                    .upsert_paired_device(record([0, 0, 0, 0, 0, octet], model, false))
+                    .await
+                    .expect("save a record");
+            }
         }
 
         let catalog = load(directory.path()).await;
         assert_eq!(catalog.error_code(), "");
         let entries = catalog.entries();
-        assert_eq!(entries.len(), 2, "the virtual entry, then the saved one");
-        assert_eq!(entries[1].label, "Liberty 4 Pro");
-        assert!(matches!(entries[1].source, DeviceSource::Saved(_)));
+        assert_eq!(
+            3,
+            entries.len(),
+            "the virtual entry, then the two saved ones"
+        );
+        assert!(entries[0].demo);
+        let saved: Vec<(&str, Option<ModelDriver>)> = entries[1..]
+            .iter()
+            .map(|entry| (entry.label.as_str(), Some(entry.model)))
+            .collect();
+        assert!(
+            saved.contains(&("Liberty 4 Pro", Some(ModelDriver::A3954)))
+                && saved.contains(&("Space One Pro", Some(ModelDriver::A3062))),
+            "the database order is not the catalog's order: {saved:?}"
+        );
+        assert!(
+            entries[1..]
+                .iter()
+                .all(|entry| matches!(entry.source, DeviceSource::Saved(_)))
+        );
+        assert_eq!(1, catalog.unavailable().len());
+        assert_eq!(
+            DeviceModel::SoundcoreDevelopment,
+            catalog.unavailable()[0].model
+        );
     }
 }

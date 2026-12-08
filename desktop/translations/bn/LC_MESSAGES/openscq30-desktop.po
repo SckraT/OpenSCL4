@@ -1216,3 +1216,9 @@ msgstr "চীনা"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "এই ডিভাইসটি শনাক্ত করা যায়নি। এটি এই সংস্করণে সমর্থিত নাও হতে পারে।"
+
+msgid "This saved model is not supported by this release."
+msgstr "এই সংরক্ষিত মডেলটি এই সংস্করণে সমর্থিত নয়।"
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "সংযুক্ত ডিভাইসটি {}, সংরক্ষিত {} নয়।"

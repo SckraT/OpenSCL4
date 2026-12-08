@@ -3,11 +3,20 @@
 //!
 //! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
 //! path is untouched. The window presents the same catalog the release clients present ([`devices::Catalog`]): the
-//! virtual Liberty 4 Pro used by the reproducible contract tests, then the saved Liberty 4 Pro records of the
-//! release client. A card's Connect opens that entry through one serialized [`Lifecycle`] worker, which closes the
-//! previous session and waits for its transport release before starting the next one; there is one `SessionRunner`,
-//! one `SessionHandle` and one snapshot subscription at a time ([`SessionRef`]). The device cards, the connection
-//! state and the confirmed values are published from the session's own snapshots.
+//! virtual Liberty 4 Pro used by the reproducible contract tests, then every saved record of the release client whose
+//! model the modular core implements (all forty registered codes, mapped through the shared registry). A saved record
+//! without a driver is a card that names its unavailability instead of disappearing. A card's Connect opens that
+//! entry through one serialized [`Lifecycle`] worker, which closes the previous session and waits for its transport
+//! release before starting the next one; there is one `SessionRunner`, one `SessionHandle` and one snapshot
+//! subscription at a time ([`SessionRef`]). The device cards, the connection state and the confirmed values are
+//! published from the session's own snapshots.
+//!
+//! The session, not the saved record, confirms the model: the snapshot of an attempt belongs to the record only when
+//! the session identified that record's public code. A session that answers as another model is not the saved
+//! device, so the record stays blocked (its card says which models did not match), none of that session's state is
+//! published under the record, and its transport is released. Only a later attempt for the same record can clear the
+//! block. A snapshot of an attempt the window already replaced belongs to its own epoch and is ignored, so a late
+//! result of a previous selection never changes the shown record's state.
 //!
 //! Only confirmed session snapshots reach `AppState`: a requested sound-mode scale position is submitted as a typed
 //! `SessionCommand`, and the scale, the mode text, the batteries, the firmware and the device card change when a fresh
@@ -71,7 +80,8 @@ use super::{
 };
 use crate::{
     Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, ControlSide,
-    DeviceCard, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page, SettingsPanel,
+    DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page,
+    SettingsPanel,
     app::tray::{TrayBinding, TrayHandlers, TraySession},
     config::Config,
     equalizer::Numbers,
@@ -340,6 +350,7 @@ fn start(
         hidden_to_tray: false,
         generation: 0,
         epoch: 0,
+        attempt_rejected: false,
         runtime,
         lifecycle,
         color,
@@ -411,18 +422,33 @@ fn present_window(window: &AppWindow) {
 /// The catalog behind the device cards and the active entry.
 struct AppDevices {
     entries: Vec<DeviceEntry>,
+    /// Saved records the modular core cannot open; they stay visible as cards with their reason.
+    unavailable: Vec<devices::UnavailableRecord>,
     /// The entry the session is being opened for, or is open for.
     active: Option<usize>,
-    /// The last confirmed snapshot, for the active card's firmware.
+    /// The last confirmed snapshot of the active entry, for the active card's firmware.
     confirmed: Option<DeviceState>,
+    /// Saved records whose address answered as another model. The record stays blocked until it is opened again.
+    blocked: Vec<(usize, ProfileMismatch)>,
+}
+
+/// A session identified another model at a saved record's address, so the record cannot be confirmed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ProfileMismatch {
+    /// The saved record's driver.
+    expected: ModelDriver,
+    /// The model the session confirmed instead.
+    actual: ModelDriver,
 }
 
 impl AppDevices {
     fn new(catalog: Catalog) -> Self {
         Self {
             entries: catalog.entries().to_vec(),
+            unavailable: catalog.unavailable().to_vec(),
             active: None,
             confirmed: None,
+            blocked: Vec::new(),
         }
     }
 
@@ -437,7 +463,8 @@ impl AppDevices {
     /// The catalog entry a card's opaque `mac` field names.
     ///
     /// The release window puts the device's address there; the pilot puts the entry's position instead, so no
-    /// address reaches the window and the card still identifies exactly one catalog entry.
+    /// address reaches the window and the card still identifies exactly one catalog entry. A card of an
+    /// unavailable record has no position to parse, so its Connect action opens nothing.
     fn entry_for_card(&self, mac: &str) -> Option<DeviceEntry> {
         let id = mac.parse::<usize>().ok()?;
         self.entry(id)
@@ -453,13 +480,35 @@ impl AppDevices {
         self.active.and_then(|id| self.entries.get(id)).cloned()
     }
 
+    /// Starts a new attempt: the previous confirmed state is dropped and this record is no longer blocked.
     fn opening(&mut self, id: usize) {
         self.active = Some(id);
         self.confirmed = None;
+        // A new attempt with the selected record is the way out of a blocked record.
+        self.blocked.retain(|(blocked, _)| *blocked != id);
+    }
+
+    /// Blocks the record: its address answered as another model, so its session is not the saved device.
+    fn block(&mut self, id: usize, expected: ModelDriver, actual: ModelDriver) {
+        self.active = None;
+        self.confirmed = None;
+        let mismatch = ProfileMismatch { expected, actual };
+        match self.blocked.iter_mut().find(|(blocked, _)| *blocked == id) {
+            Some((_, blocked)) => *blocked = mismatch,
+            None => self.blocked.push((id, mismatch)),
+        }
+    }
+
+    /// Why a record stays blocked, if it does.
+    fn blocked(&self, id: usize) -> Option<ProfileMismatch> {
+        self.blocked
+            .iter()
+            .find(|(blocked, _)| *blocked == id)
+            .map(|(_, mismatch)| *mismatch)
     }
 
     fn publish(&self, window: &AppWindow, color: EarbudsColor) {
-        let cards = self
+        let mut cards = self
             .entries
             .iter()
             .map(|entry| {
@@ -472,6 +521,7 @@ impl AppDevices {
                 } else {
                     String::new()
                 };
+                let block = self.blocked(entry.id);
                 DeviceCard {
                     mac: entry.id.to_string().into(),
                     name: storage
@@ -492,9 +542,36 @@ impl AppDevices {
                     ),
                     current: Some(entry.id) == self.active,
                     demo: entry.demo,
+                    unavailable: block.map_or(DeviceUnavailable::None, |_| {
+                        DeviceUnavailable::ProfileMismatch
+                    }),
+                    unavailable_saved: block
+                        .map_or_else(String::new, |mismatch| mismatch.expected.code().to_owned())
+                        .into(),
+                    unavailable_detected: block
+                        .map_or_else(String::new, |mismatch| mismatch.actual.code().to_owned())
+                        .into(),
                 }
             })
             .collect::<Vec<_>>();
+        cards.extend(
+            self.unavailable
+                .iter()
+                .enumerate()
+                .map(|(position, record)| DeviceCard {
+                    // Not a selectable position: the card's Connect action resolves no catalog entry.
+                    mac: format!("unavailable:{position}").into(),
+                    name: crate::view::model_name(record.model).into(),
+                    code: crate::view::model_code(record.model).into(),
+                    firmware: "".into(),
+                    art: crate::view::art_image(record.model, color),
+                    current: false,
+                    demo: false,
+                    unavailable: DeviceUnavailable::UnsupportedModel,
+                    unavailable_saved: "".into(),
+                    unavailable_detected: "".into(),
+                }),
+        );
         window
             .global::<AppState>()
             .set_devices(ModelRc::new(VecModel::from(cards)));
@@ -532,6 +609,9 @@ struct Backend {
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
+    /// The attempt's session identified another model than the selected record, so the record is blocked and the
+    /// rest of this attempt's snapshots are ignored.
+    attempt_rejected: bool,
     runtime: tokio::runtime::Runtime,
     lifecycle: Lifecycle,
     color: EarbudsColor,
@@ -563,6 +643,7 @@ impl Backend {
         };
         self.epoch += 1;
         self.generation = 0;
+        self.attempt_rejected = false;
         self.session.clear();
         self.devices.opening(entry.id);
         // The banner, the equalizer page and the library marks belong to the session that is being replaced.
@@ -674,6 +755,19 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
+        if self.attempt_rejected {
+            // The attempt was blocked for answering as another model; its later snapshots cannot change that.
+            return;
+        }
+        // The model is confirmed by the session itself, and the snapshot belongs to the selected record only when
+        // the session identified the record's model. Anything else is another device: the record is blocked and
+        // none of the state on this attempt is published under it.
+        if let Some(actual) = devices::confirmed_model(view)
+            && Some(actual) != self.devices.active_model()
+        {
+            self.reject_attempt(actual);
+            return;
+        }
         self.generation = view.generation;
         self.devices.confirmed = view.last_confirmed;
         let profile_ready = matches!(
@@ -706,6 +800,50 @@ impl Backend {
         self.publish_overview();
         self.publish_panels();
         self.banner.apply_generation(&window, view.generation);
+    }
+
+    /// Ends the attempt whose session identified another model than the selected record.
+    ///
+    /// The saved record stays blocked: its address answered as a different public code, so this session is not the
+    /// saved device and no confirmed state of it may be shown under the record's card. Its transport is released
+    /// with the session, and only the next attempt for that record can clear the block.
+    fn reject_attempt(&mut self, actual: ModelDriver) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.attempt_rejected = true;
+        let expected = self.devices.active_model();
+        if let (Some(id), Some(expected)) = (self.devices.active, expected) {
+            tracing::warn!(
+                "the session identified {} at the saved {} record; the record stays blocked",
+                actual.code(),
+                expected.code()
+            );
+            self.devices.block(id, expected, actual);
+        }
+        // Release the transport of the session that is not the selected record instead of keeping it open.
+        if let Some(handle) = self.session.handle() {
+            self.runtime.spawn(async move {
+                let _ = handle.close().await;
+            });
+        }
+        self.session.clear();
+        self.banner.dismiss(&window);
+        self.eq.reset_for_open(&window);
+        self.settings.detach();
+        self.library.detach(&window);
+        self.diagnostics.detach();
+        clear_confirmed(&window);
+        {
+            let state = window.global::<AppState>();
+            state.set_connection(ConnectionView::Failed);
+            state.set_failure_kind(FailureKind::Unidentified);
+            state.set_failure_text("".into());
+        }
+        self.devices.publish(&window, self.color);
+        self.publish_overview();
+        self.publish_panels();
+        self.render_tray();
     }
 
     /// The confirmation a release action may read: only a confirmed state from the shown connection.
@@ -1324,11 +1462,12 @@ pub(super) fn firmware_text(state: &DeviceState) -> String {
 }
 
 /// The element of `DeviceModel` for a pilot driver, for the release window's name, code and art helpers.
+///
+/// The storage enum and the core's driver list name the same forty public codes, so the mapping is the code the
+/// registry gave the driver rather than a second table. An unknown code maps to no storage model instead of
+/// panicking; the card then falls back to the driver's own code.
 pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
-    match driver {
-        ModelDriver::A3954 => Some(DeviceModel::SoundcoreA3954),
-        _ => None,
-    }
+    format!("Soundcore{}", driver.code()).parse().ok()
 }
 
 /// Publishes a session snapshot's connection state into the existing `AppState`.
@@ -1693,10 +1832,20 @@ mod tests {
         crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
     }
 
-    /// An opener that answers every entry with the virtual Liberty 4 Pro and records what it opened.
+    /// How the test opener answers one entry: the virtual responder it starts for that catalog position.
+    #[derive(Clone, Copy)]
+    struct Answer {
+        model: ModelDriver,
+        /// The connection-metadata hint a virtual session needs for the D1202 family's public code.
+        service: Option<[u8; 16]>,
+    }
+
+    /// An opener that answers every entry with the virtual responder for the entry's model, records what it opened
+    /// and lets a test make one entry answer as another model (a mismatch the window must block).
     struct VirtualTestOpener {
         opens: AtomicUsize,
         handles: Mutex<Vec<SessionHandle>>,
+        answers: Mutex<std::collections::HashMap<usize, Answer>>,
     }
 
     impl VirtualTestOpener {
@@ -1704,6 +1853,7 @@ mod tests {
             Self {
                 opens: AtomicUsize::new(0),
                 handles: Mutex::new(Vec::new()),
+                answers: Mutex::new(std::collections::HashMap::new()),
             }
         }
 
@@ -1717,12 +1867,46 @@ mod tests {
                 .expect("the handles are not poisoned")
                 .clone()
         }
+
+        /// Makes the entry at `id` answer as `model` instead of its saved model.
+        fn answer_as(&self, id: usize, model: ModelDriver) {
+            self.answer_with(id, model, None);
+        }
+
+        /// Makes the entry at `id` answer as `model`, with an optional connection-metadata hint.
+        fn answer_with(&self, id: usize, model: ModelDriver, service: Option<[u8; 16]>) {
+            self.answers
+                .lock()
+                .expect("the answers are not poisoned")
+                .insert(id, Answer { model, service });
+        }
+
+        /// Restores the entry's own model as its answer.
+        fn answer_as_saved(&self, id: usize) {
+            self.answers
+                .lock()
+                .expect("the answers are not poisoned")
+                .remove(&id);
+        }
+
+        fn answer(&self, entry: &DeviceEntry) -> Answer {
+            self.answers
+                .lock()
+                .expect("the answers are not poisoned")
+                .get(&entry.id)
+                .copied()
+                .unwrap_or(Answer {
+                    model: entry.model,
+                    service: None,
+                })
+        }
     }
 
     impl SessionOpener for VirtualTestOpener {
-        fn open(&self, _entry: &DeviceEntry) -> lifecycle::OpenFuture {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
             self.opens.fetch_add(1, SeqCst);
-            let handle = lifecycle::start_virtual();
+            let answer = self.answer(entry);
+            let handle = virtual_session(answer);
             self.handles
                 .lock()
                 .expect("the handles are not poisoned")
@@ -1731,16 +1915,63 @@ mod tests {
         }
     }
 
-    /// A saved record the catalog offers next to the virtual device. Its address is made up and reaches no window.
-    fn saved_entry() -> DeviceEntry {
-        DeviceEntry::saved_a3954(
-            "Liberty 4 Pro · saved".to_owned(),
-            RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+    /// The virtual session of one answer: the responder confirms its own model, as a real device identifies itself
+    /// instead of trusting the saved record.
+    fn virtual_session(answer: Answer) -> SessionHandle {
+        use openscl4_session::{ReconnectPolicy, SessionRunner};
+        use openscl4_transport::ConnectTarget;
+        use openscl4_transport_mock::{
+            VirtualA3062, VirtualA3949, VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice,
+        };
+
+        let target = ConnectTarget {
+            mac: RedactedMac::from_octets([0; 6]),
+            service: answer.service,
+        };
+        match answer.model {
+            ModelDriver::A3954 => SessionRunner::start_with_policy(
+                VirtualSoundcoreDevice,
+                target,
+                ReconnectPolicy::Internal,
+            ),
+            ModelDriver::A3062 => {
+                SessionRunner::start_with_policy(VirtualA3062, target, ReconnectPolicy::Internal)
+            }
+            ModelDriver::A3949 => {
+                SessionRunner::start_with_policy(VirtualA3949, target, ReconnectPolicy::Internal)
+            }
+            ModelDriver::D1202 => {
+                SessionRunner::start_with_policy(VirtualD1202, target, ReconnectPolicy::Internal)
+            }
+            ModelDriver::D1202C => {
+                SessionRunner::start_with_policy(VirtualD1202C, target, ReconnectPolicy::Internal)
+            }
+            other => panic!(
+                "the test opener has no virtual responder for {}",
+                other.code()
+            ),
+        }
+    }
+
+    /// One saved record the catalog offers next to the virtual device. Its address is made up and reaches no window.
+    fn saved_entry(model: ModelDriver, label: &str, last: u8) -> DeviceEntry {
+        DeviceEntry::saved(
+            model,
+            label.to_owned(),
+            RedactedMac::from_octets([0, 0, 0, 0, 0, last]),
         )
     }
 
+    /// The records the window starts next to the virtual device: the three models the virtual scenario opens.
     fn test_catalog() -> Catalog {
-        Catalog::new(vec![saved_entry()], None)
+        Catalog::new(
+            vec![
+                saved_entry(ModelDriver::A3954, "Liberty 4 Pro · saved", 1),
+                saved_entry(ModelDriver::A3062, "Space One Pro · saved", 2),
+                saved_entry(ModelDriver::A3949, "P20i / P25i / R50i · saved", 3),
+            ],
+            None,
+        )
     }
 
     /// The card the window shows, by the position the catalog gave it.
@@ -1866,12 +2097,22 @@ mod tests {
         opener: Arc<VirtualTestOpener>,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
+        start_for_test_catalog_with(window, test_catalog(), opener, setup)
+    }
+
+    /// Starts the backend on an explicit catalog, for a test of the unavailable or blocked cards.
+    fn start_for_test_catalog_with(
+        window: &AppWindow,
+        catalog: Catalog,
+        opener: Arc<VirtualTestOpener>,
+        setup: Setup,
+    ) -> std::sync::mpsc::Receiver<Event> {
         let runtime = build_runtime().expect("the pilot runtime starts");
         let (sender, events) = std::sync::mpsc::channel();
         start(
             window,
             runtime,
-            test_catalog(),
+            catalog,
             opener,
             Arc::new(move |event| {
                 let _ = sender.send(event);
@@ -1880,6 +2121,16 @@ mod tests {
         )
         .expect("the pilot backend starts");
         events
+    }
+
+    /// The open attempt the window currently shows.
+    fn current_epoch() -> u64 {
+        BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .epoch
+        })
     }
 
     #[test]
@@ -2070,24 +2321,27 @@ mod tests {
             assert_eq!("", app.get_failure_text().as_str());
         }
 
-        // The live backend starts on the virtual entry; the catalog also publishes the saved record, which the
+        // The live backend starts on the virtual entry; the catalog also publishes the saved records, which the
         // window offers to connect. The worker opens exactly one session at a time.
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, Arc::clone(&opener));
         wait_for_connected(&window, &events);
         {
             let app = window.global::<AppState>();
-            assert_eq!(2, app.get_devices().row_count());
+            assert_eq!(4, app.get_devices().row_count());
             assert_eq!("Liberty 4 Pro", app.get_device_name().as_str());
             assert_ne!("", app.get_device_firmware().as_str());
             let virtual_card = card(&window, 0);
             assert_eq!("0", virtual_card.mac.as_str());
             assert!(virtual_card.current);
             assert!(virtual_card.demo);
-            let saved = card(&window, 1);
-            assert_eq!("1", saved.mac.as_str());
-            assert!(!saved.current);
-            assert!(!saved.demo);
+            for index in 1..4 {
+                let saved = card(&window, index);
+                assert_eq!(index.to_string(), saved.mac.as_str());
+                assert!(!saved.current);
+                assert!(!saved.demo);
+                assert_eq!(DeviceUnavailable::None, saved.unavailable);
+            }
         }
         assert_eq!(1, opener.opens());
         assert!(matches!(
@@ -3193,5 +3447,317 @@ mod tests {
             "the refused request never becomes the confirmed value"
         );
         super::stop();
+    }
+
+    /// Waits until `ready` holds, for a background effect that publishes no window event of its own.
+    fn wait_until(description: &str, ready: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !ready() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waiting for {description}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn every_registered_driver_has_a_storage_model() {
+        use openscl4_models::registry;
+
+        // The storage enum and the core registry name the same forty codes; the mapping is the code itself.
+        for driver in registry::DRIVERS {
+            assert!(
+                storage_model(driver).is_some(),
+                "{} has a storage model",
+                driver.code()
+            );
+        }
+        assert_eq!(40, registry::DRIVERS.len());
+    }
+
+    #[test]
+    fn a_saved_model_without_a_driver_is_a_card_with_its_reason_and_no_connect() {
+        use openscq30_lib::DeviceModel;
+
+        let window = headless_window();
+        let catalog = test_catalog().with_unavailable(vec![devices::UnavailableRecord::no_driver(
+            DeviceModel::SoundcoreDevelopment,
+        )]);
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
+        wait_for_connected(&window, &events);
+        assert_eq!(5, window.global::<AppState>().get_devices().row_count());
+        {
+            let record = card(&window, 4);
+            assert_eq!(DeviceUnavailable::UnsupportedModel, record.unavailable);
+            assert!(!record.current);
+            assert!(!record.demo);
+            assert!(record.firmware.is_empty());
+            assert_eq!(
+                crate::view::model_name(DeviceModel::SoundcoreDevelopment),
+                record.name.to_string()
+            );
+            assert_eq!(
+                crate::view::model_code(DeviceModel::SoundcoreDevelopment),
+                record.code.to_string()
+            );
+            assert!(
+                record.mac.parse::<usize>().is_err(),
+                "an unavailable card is not a selectable position"
+            );
+        }
+        // The card's Connect resolves no catalog entry, so it opens nothing.
+        let mac = card(&window, 4).mac;
+        window.global::<Actions>().invoke_connect(mac);
+        assert_eq!(1, opener.opens(), "the unsupported record opens nothing");
+        super::stop();
+    }
+
+    #[test]
+    fn a_saved_record_answered_as_another_model_stays_blocked_and_releases_its_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        // The saved A3062 record's address answers as the A3954 responder: the session confirms another model.
+        opener.answer_as(2, ModelDriver::A3954);
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the blocked saved record", |window| {
+            card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Failed, app.get_connection());
+            assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
+            assert_eq!("", app.get_device_name().as_str());
+            assert_eq!("", app.get_device_code().as_str());
+            assert_eq!(0, app.get_batteries().row_count());
+            let blocked = card(&window, 2);
+            assert_eq!("A3062", blocked.unavailable_saved.as_str());
+            assert_eq!("A3954", blocked.unavailable_detected.as_str());
+            assert!(!blocked.current);
+            assert!(blocked.firmware.is_empty());
+        }
+        // The session that answered as another model is closed instead of holding the transport.
+        wait_until("the mismatched session to be released", || {
+            opener.handles()[1]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal()
+        });
+        // A late snapshot of the rejected attempt cannot clear the block or publish the other device's state.
+        let late = a3954_state();
+        let rejected_epoch = current_epoch();
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch: rejected_epoch,
+                view: Arc::new(SessionView {
+                    revision: 2,
+                    generation: 1,
+                    connection: ConnectionState::Ready(late),
+                    last_confirmed: Some(late),
+                    peers: None,
+                }),
+            });
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!("", app.get_device_name().as_str());
+            assert_eq!(
+                DeviceUnavailable::ProfileMismatch,
+                card(&window, 2).unavailable
+            );
+        }
+        // Opening another record does not clear the block: the record stays blocked until its own next attempt.
+        window
+            .global::<Actions>()
+            .invoke_connect("3".to_string().into());
+        wait(&window, &events, "the next saved record", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+                && card(window, 3).current
+                && card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        // Retrying the record with its own confirmed model clears the block.
+        opener.answer_as_saved(2);
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the retried saved record", |window| {
+            let app = window.global::<AppState>();
+            card(window, 2).current
+                && card(window, 2).unavailable == DeviceUnavailable::None
+                && app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3062"
+        });
+        assert_eq!(4, opener.opens(), "one attempt per selection");
+        super::stop();
+    }
+
+    #[test]
+    fn a_d1202_record_answered_as_its_family_alias_stays_blocked() {
+        use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID};
+
+        // The core identifies the D1202 and D1202C as public codes selected by the discovered service UUID; it
+        // exposes no family-equivalence rule that would let a D1202C answer confirm a D1202 record. Following the
+        // ticket's strict rule, a differing public code blocks the record. The check below names that decision.
+        assert_ne!(
+            openscl4_session::registry::by_code("D1202").map(ModelDriver::code),
+            openscl4_session::registry::by_code("D1202C").map(ModelDriver::code),
+            "the two public codes stay distinct in the shared registry"
+        );
+
+        let window = headless_window();
+        let catalog = Catalog::new(
+            vec![saved_entry(ModelDriver::D1202, "P31i · saved", 5)],
+            None,
+        );
+        let opener = Arc::new(VirtualTestOpener::new());
+        opener.answer_with(1, ModelDriver::D1202C, Some(D1202C_SERVICE_ID));
+        let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the blocked family record", |window| {
+            card(window, 1).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        {
+            let blocked = card(&window, 1);
+            assert_eq!("D1202", blocked.unavailable_saved.as_str());
+            assert_eq!("D1202C", blocked.unavailable_detected.as_str());
+        }
+        // The same public code as the record confirms it and clears the block.
+        opener.answer_with(1, ModelDriver::D1202, Some(D1202_SERVICE_ID));
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the confirmed family record", |window| {
+            let app = window.global::<AppState>();
+            card(window, 1).current
+                && card(window, 1).unavailable == DeviceUnavailable::None
+                && app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "D1202"
+        });
+        super::stop();
+    }
+
+    #[test]
+    fn saved_records_of_three_models_switch_one_at_a_time_and_ignore_a_late_snapshot() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        assert_eq!(1, opener.opens());
+        assert_eq!(
+            "Liberty 4 Pro",
+            window.global::<AppState>().get_device_name().as_str()
+        );
+
+        let mut previous_epoch = current_epoch();
+        let mut expected_opens = 1;
+        for (id, model) in [
+            (1usize, ModelDriver::A3954),
+            (2, ModelDriver::A3062),
+            (3, ModelDriver::A3949),
+        ] {
+            let storage = storage_model(model).expect("the storage model of a registered driver");
+            let name = crate::view::model_name(storage);
+            let code = crate::view::model_code(storage);
+            // The attempt this switch replaces; its late snapshot must not reach the new record.
+            previous_epoch = current_epoch();
+            window
+                .global::<Actions>()
+                .invoke_connect(id.to_string().into());
+            wait(&window, &events, "the next saved record", |window| {
+                let app = window.global::<AppState>();
+                card(window, id).current
+                    && app.get_connection() == ConnectionView::Connected
+                    && app.get_device_name().as_str() == name
+                    && app.get_device_code().as_str() == code
+            });
+            expected_opens += 1;
+            assert_eq!(expected_opens, opener.opens(), "one open per switch");
+            // The previous transport is released before this session is the one the window shows.
+            let handles = opener.handles();
+            for handle in &handles[..handles.len() - 1] {
+                assert!(
+                    handle.subscribe().borrow().connection.is_terminal(),
+                    "the previous transport is released before the next open"
+                );
+            }
+            assert!(
+                !handles
+                    .last()
+                    .expect("the open session")
+                    .subscribe()
+                    .borrow()
+                    .connection
+                    .is_terminal()
+            );
+            let epoch = current_epoch();
+            assert!(epoch > previous_epoch, "each switch is a new attempt");
+            // Only the shown record's card is current and carries the confirmed firmware.
+            let cards = window.global::<AppState>().get_devices();
+            for index in 0..cards.row_count() {
+                let shown = cards.row_data(index).expect("the card exists");
+                assert!(
+                    shown.mac.parse::<usize>().is_ok(),
+                    "a card carries a catalog position, not an address"
+                );
+                if index == id {
+                    continue;
+                }
+                assert!(!shown.current);
+                assert!(
+                    shown.firmware.is_empty(),
+                    "a confirmed state belongs only to the record it was confirmed for"
+                );
+            }
+            // No address, serial or Bluetooth name of a saved record reaches the card.
+            for text in [card(&window, id).name, card(&window, id).code] {
+                assert!(!text.contains("00:00:00:00:00:01"));
+                assert!(!text.contains("00:00:00:00:00:02"));
+                assert!(!text.contains("00:00:00:00:00:03"));
+            }
+        }
+
+        // A snapshot of the attempt before the last switch cannot replace the shown record's confirmed state.
+        let late = a3954_state();
+        let stale = SessionView {
+            revision: 42,
+            generation: 1,
+            connection: ConnectionState::Ready(late),
+            last_confirmed: Some(late),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch: previous_epoch,
+                view: Arc::new(stale),
+            });
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!("A3949", app.get_device_code().as_str());
+            assert_eq!(
+                crate::view::model_name(
+                    storage_model(ModelDriver::A3949).expect("the A3949 storage model")
+                ),
+                app.get_device_name().to_string()
+            );
+            assert!(card(&window, 1).firmware.is_empty());
+        }
+
+        super::stop();
+        for handle in opener.handles() {
+            assert!(
+                handle.subscribe().borrow().connection.is_terminal(),
+                "leaving the window releases the open session"
+            );
+        }
     }
 }

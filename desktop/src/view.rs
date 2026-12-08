@@ -6,7 +6,7 @@ use openscq30_lib::{DeviceModel, settings::SettingId, storage::PairedDevice};
 use strum::VariantArray;
 
 use crate::{
-    DeviceCard, ModelOption, Page, art,
+    DeviceCard, DeviceUnavailable, ModelOption, Page, art,
     controller::DeviceSnapshot,
     model::{
         device_art::{self, DeviceArt, DeviceKind, EarbudsColor},
@@ -58,6 +58,10 @@ pub fn device_cards(
             art: art_image(device.model, color),
             current: Some(device.mac_address) == current,
             demo: device.is_demo,
+            // the release controller offers every saved model it can open; the card has no blocked reason
+            unavailable: DeviceUnavailable::None,
+            unavailable_saved: "".into(),
+            unavailable_detected: "".into(),
         })
         .collect()
 }
