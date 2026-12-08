@@ -1,0 +1,449 @@
+//! The app's own settings in the closed pilot's existing window: how it looks and speaks, its home screen, the
+//! notification area and the app's own actions.
+//!
+//! `#299` returns the release window's Settings page to `--desktop-pilot`. The page's values and handlers are the
+//! release client's own ([`Config`], [`Presentation`], `crate::app::tray`), so the same `openscl4-config.toml` gives
+//! both entries the window the user saved (`#139`, `#273`): the theme, accent, content scale, device colour and
+//! card order are resolved once in [`crate::presentation`], and a change made in the window is saved and applied at
+//! once.
+//!
+//! A change of the appearance, the device colour, the one-earbud badge, the card order or the notification area
+//! never touches the session: the one [`openscl4_session::SessionHandle`] of the window keeps running while the
+//! window redraws. The app language is the one exception: the strings the window already holds were worded with the
+//! language it started in, so a new language is saved and applied on the next start, which is the pilot's previous
+//! behaviour. The notification area's menu sections (battery, sound mode, quick presets, LDAC) are `#268`'s deferred
+//! work: the pilot hides their choice checkboxes instead of showing controls it does not answer, while the icon
+//! itself and `closeToTray` are wired live.
+
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::{
+    AppState, AppWindow, ToastKind,
+    app::tray::{TrayBinding, TrayStatus},
+    config::{Accent, AppTheme, Config, ContentScale, Settings, SoundModeView},
+    logs,
+    model::{
+        device_art::{EarbudsColor, art_color},
+        languages::LANGUAGES,
+        overview::{OverviewLayout, OverviewPreset},
+    },
+    presentation::Presentation,
+    window_chrome::TitleBar,
+};
+
+/// Creates the notification area from the settings, so a change of the icon or of `closeToTray` can rebuild it
+/// without a second definition of what the pilot's tray is.
+pub(super) type TrayFactory = Box<dyn Fn(&Settings) -> TrayBinding>;
+
+/// What a settings change makes the window publish again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Republish {
+    /// The change is already on screen.
+    Nothing,
+    /// The saved theme or device colour changed the device art, so the cards and the device hero must be filled
+    /// again.
+    Art,
+}
+
+/// The release window's own settings page for the closed pilot.
+pub(super) struct Preferences {
+    config: Config,
+    presentation: Presentation,
+    /// The earbud colour the device art is drawn in, from the saved appearance and device colour.
+    color: EarbudsColor,
+    /// The saved home-screen card order and visibility.
+    layout: OverviewLayout,
+    /// The system title bar's theme, kept for the platform that asks again after each round of events.
+    title_bar: TitleBar,
+    /// The notification area, with the icon the settings show.
+    tray: TrayBinding,
+    make_tray: TrayFactory,
+}
+
+impl Preferences {
+    /// The saved settings page, its resolved appearance and the notification area the start built.
+    pub(super) fn new(
+        config: Config,
+        title_bar: TitleBar,
+        tray: TrayBinding,
+        make_tray: TrayFactory,
+    ) -> Self {
+        let presentation =
+            Presentation::resolve(&config.settings, crate::window_chrome::system_prefers_dark);
+        let color = art_color(presentation.dark(), config.settings.earbuds_color);
+        let layout = presentation.layout().clone();
+        Self {
+            config,
+            presentation,
+            color,
+            layout,
+            title_bar,
+            tray,
+            make_tray,
+        }
+    }
+
+    /// Applies the saved appearance to the window before its first snapshot and publishes the page's values.
+    pub(super) fn start(&mut self, window: &AppWindow) {
+        // The window's own words are selected in the language the saved settings ask for; a later choice is saved
+        // and applied on the next start, because the strings already published were worded with this one.
+        crate::model::languages::apply(self.config.settings.language.as_deref());
+        self.apply_presentation(window);
+        self.publish(window);
+    }
+
+    /// The earbud colour of the device art.
+    pub(super) fn color(&self) -> EarbudsColor {
+        self.color
+    }
+
+    /// The saved home-screen card order and visibility.
+    pub(super) fn layout(&self) -> &OverviewLayout {
+        &self.layout
+    }
+
+    /// The notification area's binding: the close rule, the icon and the menu's session line.
+    pub(super) fn tray(&self) -> &TrayBinding {
+        &self.tray
+    }
+
+    pub(super) fn tray_mut(&mut self) -> &mut TrayBinding {
+        &mut self.tray
+    }
+
+    /// Keeps the system title bar on the saved theme, for the platform that lets Slint set the desktop's own.
+    pub(super) fn keep_title_bar(&mut self, window: &AppWindow) {
+        self.title_bar.keep(window.window());
+    }
+
+    /// Publishes every choice the settings page shows and the values the platform can back.
+    pub(super) fn publish(&self, window: &AppWindow) {
+        let state = window.global::<AppState>();
+        let settings = &self.config.settings;
+        state.set_app_theme(match settings.theme {
+            AppTheme::System => 0,
+            AppTheme::Light => 1,
+            AppTheme::Dark => 2,
+        });
+        state.set_app_palette(match settings.accent {
+            Accent::Purple => 0,
+            Accent::Sage => 1,
+            Accent::Rose => 2,
+        });
+        state.set_app_content_scale(settings.content_scale.index());
+        state.set_app_device_color(match settings.earbuds_color {
+            None => 0,
+            Some(EarbudsColor::Silver) => 1,
+            Some(EarbudsColor::Black) => 2,
+        });
+        // The closed pilot presents only the 1-11 scale, so the tiles/scale choice has nothing to change in this
+        // window: it is not offered instead of being offered and ignored.
+        state.set_app_mode_view(match settings.sound_mode_view {
+            SoundModeView::Tiles => 0,
+            SoundModeView::Scale => 1,
+        });
+        state.set_app_mode_view_applies(false);
+        state.set_app_language(
+            settings
+                .language
+                .as_deref()
+                .and_then(|code| LANGUAGES.iter().position(|language| language.code == code))
+                .map_or(0, |index| index as i32 + 1),
+        );
+        // the first choice, in the window's language
+        let system = window.global::<crate::Strings>().get_system_language();
+        let names: Vec<SharedString> = std::iter::once(system)
+            .chain(
+                LANGUAGES
+                    .iter()
+                    .map(|language| SharedString::from(language.name)),
+            )
+            .collect();
+        state.set_language_names(ModelRc::new(VecModel::from(names)));
+        state.set_show_one_earbud_badge(settings.one_earbud_badge);
+        state.set_app_tray(settings.tray);
+        state.set_app_tray_available(self.tray.hosted());
+        state.set_app_close_to_tray(settings.close_to_tray);
+        state.set_tray_battery(settings.tray_items.battery);
+        state.set_tray_modes(settings.tray_items.modes);
+        state.set_tray_presets(settings.tray_items.presets);
+        state.set_tray_ldac(settings.tray_items.ldac);
+        // The menu's sections stay with #268: the page does not offer choices the pilot has no menu for.
+        state.set_app_tray_items_available(false);
+    }
+
+    /// Applies the platform's report about the icon and says whether the shell stopped hosting it.
+    pub(super) fn apply_tray_status(&mut self, status: TrayStatus) -> bool {
+        self.tray.apply(status)
+    }
+
+    /// Saves the settings and resolves the window they ask for.
+    fn save_and_apply(&mut self, window: &AppWindow) {
+        self.config.save();
+        self.apply_presentation(window);
+        self.publish(window);
+    }
+
+    fn apply_presentation(&mut self, window: &AppWindow) {
+        self.presentation = Presentation::resolve(
+            &self.config.settings,
+            crate::window_chrome::system_prefers_dark,
+        );
+        self.presentation.apply(window);
+        self.presentation
+            .apply_title_bar(window, &mut self.title_bar);
+        self.color = art_color(self.presentation.dark(), self.config.settings.earbuds_color);
+        self.layout = self.presentation.layout().clone();
+    }
+
+    /// The theme choice: as in the system, light, dark.
+    pub(super) fn set_theme(&mut self, window: &AppWindow, index: i32) -> Republish {
+        self.config.settings.theme = match index {
+            1 => AppTheme::Light,
+            2 => AppTheme::Dark,
+            _ => AppTheme::System,
+        };
+        self.save_and_apply(window);
+        Republish::Art
+    }
+
+    /// The accent choice: purple, sage, rose.
+    pub(super) fn set_palette(&mut self, window: &AppWindow, index: i32) -> Republish {
+        self.config.settings.accent = match index {
+            1 => Accent::Sage,
+            2 => Accent::Rose,
+            _ => Accent::Purple,
+        };
+        self.save_and_apply(window);
+        Republish::Nothing
+    }
+
+    /// The content scale choice: 100, 110 or 125 percent.
+    pub(super) fn set_content_scale(&mut self, window: &AppWindow, index: i32) -> Republish {
+        self.config.settings.content_scale = ContentScale::from_index(index);
+        self.save_and_apply(window);
+        Republish::Nothing
+    }
+
+    /// The device colour in pictures: as the theme, silver or black.
+    pub(super) fn set_device_color(&mut self, window: &AppWindow, index: i32) -> Republish {
+        self.config.settings.earbuds_color = match index {
+            1 => Some(EarbudsColor::Silver),
+            2 => Some(EarbudsColor::Black),
+            _ => None,
+        };
+        self.save_and_apply(window);
+        Republish::Art
+    }
+
+    /// Whether the one-earbud badge is shown.
+    pub(super) fn set_badge(&mut self, window: &AppWindow, on: bool) {
+        self.config.settings.one_earbud_badge = on;
+        self.save_and_apply(window);
+    }
+
+    /// The app's language: the first choice is the system's. Saved now, applied on the next start.
+    pub(super) fn set_language(&mut self, window: &AppWindow, index: i32) {
+        self.config.settings.language = usize::try_from(index - 1)
+            .ok()
+            .and_then(|index| LANGUAGES.get(index))
+            .map(|language| language.code.to_string());
+        self.save_and_apply(window);
+    }
+
+    /// Shows or takes away the notification-area icon.
+    pub(super) fn set_tray(&mut self, window: &AppWindow, on: bool) {
+        if self.config.settings.tray == on {
+            return;
+        }
+        self.config.settings.tray = on;
+        self.config.save();
+        self.rebuild_tray();
+        self.publish_tray(&window.global::<AppState>());
+    }
+
+    /// What the notification area's menu shows, one of its four sections.
+    ///
+    /// The choice is kept with the other saved settings, like the release window keeps it, even though this window's
+    /// menu sections are still `#268`'s deferred work.
+    pub(super) fn set_tray_item(&mut self, window: &AppWindow, index: i32, on: bool) {
+        match index {
+            0 => self.config.settings.tray_items.battery = on,
+            1 => self.config.settings.tray_items.modes = on,
+            2 => self.config.settings.tray_items.presets = on,
+            3 => self.config.settings.tray_items.ldac = on,
+            _ => return,
+        }
+        self.config.save();
+        self.publish(window);
+    }
+
+    /// Whether closing the window leaves the app in the notification area.
+    pub(super) fn set_close_to_tray(&mut self, window: &AppWindow, on: bool) {
+        if self.config.settings.close_to_tray == on {
+            return;
+        }
+        self.config.settings.close_to_tray = on;
+        self.config.save();
+        self.rebuild_tray();
+        self.publish_tray(&window.global::<AppState>());
+    }
+
+    /// Opens the layout editor of the home screen.
+    pub(super) fn edit_layout(&self, window: &AppWindow) {
+        window.global::<AppState>().set_editing_layout(true);
+    }
+
+    /// Shows or hides one block of the home screen, saving the order.
+    pub(super) fn layout_visible(&mut self, index: i32, visible: bool) -> bool {
+        let Some(block) = self.layout_block(index) else {
+            return false;
+        };
+        self.layout = self.layout.with_visibility(block, visible);
+        self.save_layout();
+        true
+    }
+
+    /// Moves one block of the home screen, saving the order.
+    pub(super) fn layout_move(&mut self, index: i32, delta: i32) -> bool {
+        let (Ok(index), Ok(target)) = (usize::try_from(index), usize::try_from(index + delta))
+        else {
+            return false;
+        };
+        if target >= self.layout.blocks.len() {
+            return false;
+        }
+        self.layout = self.layout.moved(index, target);
+        self.save_layout();
+        true
+    }
+
+    /// Replaces the home screen with a ready-made set, saving it.
+    pub(super) fn layout_use(&mut self, preset: i32) -> bool {
+        let Some(preset) = usize::try_from(preset)
+            .ok()
+            .and_then(|index| OverviewPreset::ALL.get(index))
+        else {
+            return false;
+        };
+        self.layout = OverviewLayout::of(*preset);
+        self.save_layout();
+        true
+    }
+
+    /// Copies the recent log entries to the clipboard, as the release window's Diagnostics panel does.
+    pub(super) fn copy_logs(&self, window: &AppWindow) {
+        match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(logs::recent()))
+        {
+            Ok(()) => toast(window, ToastKind::Copied),
+            Err(error) => tracing::warn!("could not copy the logs: {error}"),
+        }
+    }
+
+    /// Opens a link in the system's browser, as the release window's About panel does.
+    pub(super) fn open_uri(uri: &str) {
+        if let Err(error) = open::that_detached(uri) {
+            tracing::warn!("could not open {uri}: {error}");
+        }
+    }
+
+    fn layout_block(&self, index: i32) -> Option<crate::model::overview::OverviewBlock> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| self.layout.blocks.get(index))
+            .map(|(block, _)| *block)
+    }
+
+    fn save_layout(&mut self) {
+        self.config.settings.overview_layout = Some(self.layout.serialize());
+        self.config.save();
+    }
+
+    /// Rebuilds the notification area from the saved settings.
+    fn rebuild_tray(&mut self) {
+        self.tray = (self.make_tray)(&self.config.settings);
+    }
+
+    /// Publishes the values the notification area's settings decide, without rebuilding the page's rows.
+    fn publish_tray(&self, state: &AppState<'_>) {
+        state.set_app_tray(self.config.settings.tray);
+        state.set_app_tray_available(self.tray.hosted());
+        state.set_app_close_to_tray(self.config.settings.close_to_tray);
+    }
+}
+
+/// The window's short confirmation of a copied message, as the release window shows it for a few seconds.
+fn toast(window: &AppWindow, kind: ToastKind) {
+    let state = window.global::<AppState>();
+    state.set_toast(kind);
+    let weak = window.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_secs(3), move || {
+        if let Some(window) = weak.upgrade()
+            && window.global::<AppState>().get_toast() == kind
+        {
+            window.global::<AppState>().set_toast(ToastKind::None);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page's indices are the saved values, as the release page publishes them, so the same configuration
+    /// chooses the same rows in both windows.
+    #[test]
+    fn the_page_indices_are_the_saved_values() {
+        for scale in [
+            ContentScale::Percent100,
+            ContentScale::Percent110,
+            ContentScale::Percent125,
+        ] {
+            assert_eq!(scale, ContentScale::from_index(scale.index()));
+        }
+        assert_eq!(0, ContentScale::Percent100.index());
+        assert_eq!(2, ContentScale::Percent125.index());
+        assert_eq!(AppTheme::System, AppTheme::default());
+        assert_eq!(Accent::Purple, Accent::default());
+        assert_eq!(SoundModeView::Scale, SoundModeView::default());
+        assert_eq!(
+            Settings::default().tray_items,
+            crate::config::TrayItems {
+                battery: true,
+                modes: true,
+                presets: true,
+                ldac: true,
+            }
+        );
+    }
+
+    /// The home-screen editor saves the layout in the stored form `OverviewLayout::parse` reads back.
+    #[test]
+    fn the_saved_layout_reads_back() {
+        use crate::model::overview::{OverviewBlock, OverviewPreset};
+
+        let layout = OverviewLayout::of(OverviewPreset::Full).moved(0, 7);
+        let stored = layout.serialize();
+        assert_eq!(layout, OverviewLayout::parse(Some(&stored)));
+
+        let saved = OverviewLayout::parse(Some("equalizer,soundMode,!quickPresets"));
+        assert_eq!(
+            Some(false),
+            saved
+                .blocks
+                .iter()
+                .find(|(block, _)| *block == OverviewBlock::QuickPresets)
+                .map(|(_, visible)| *visible),
+            "a stored !id keeps its card listed and hidden"
+        );
+        assert_eq!(
+            vec![OverviewBlock::Equalizer, OverviewBlock::SoundMode],
+            saved
+                .visible_blocks()
+                .into_iter()
+                .take(2)
+                .collect::<Vec<_>>(),
+            "the saved order puts the equalizer before the sound mode"
+        );
+    }
+}

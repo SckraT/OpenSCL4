@@ -206,6 +206,23 @@ export component Toggle inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: checked;
     accessible-action-default => { if enabled { toggled(!checked); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.border-radius + 3px;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
     Rectangle {
         width: 13px;
         height: 13px;
@@ -408,6 +425,22 @@ export component CheckRow inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: checked;
     accessible-action-default => { toggled(!checked); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { toggled(!checked); return accept; }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: 9px;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
     HorizontalLayout {
         spacing: 10px;
         Rectangle {

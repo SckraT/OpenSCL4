@@ -455,7 +455,7 @@ export component OverviewPage inherits VerticalLayout {
     PageHeading {
         page: Page.overview;
         padding-bottom: 4px;
-        if !AppState.pilot-limited: Button {
+        Button {
             text: @tr("Edit device screen");
             has-icon: true;
             icon: Icons.edit;
