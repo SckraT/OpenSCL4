@@ -43,7 +43,9 @@ param(
 #      keyboard navigates the existing window; the same window and process stay throughout;
 #  10a. open the wired Settings page from the sidebar with the keyboard and drive it: Tab reaches the Theme options,
 #      Space saves the choice to openscl4-config.toml, the content scale and accent are saved the same way, the
-#      notification area icon is turned on and off, and the home-screen editor moves a card; the session log shows
+#      notification area icon is turned on and off, and the home-screen editor moves a card and changes rows 4-6
+#      (Sound and effects, Connections and Case) - the rows whose filtered position differs from the saved order's,
+#      because that order also carries the Comfort and Power cards this device has none of; the session log shows
 #      no second session opened by any of those changes, and the tray-menu choices and the tiles/scale view are not
 #      offered while #268 owns those menu sections;
 #  10b. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
@@ -257,6 +259,35 @@ function Find-Pattern-Element([string]$namePattern, $patternType) {
         if ($element.TryGetCurrentPattern($patternType, [ref]$pattern)) { return $element }
     }
     return $null
+}
+# Every matching element in the window's automation tree order, so a check can name a repeated control by its row.
+function Find-Pattern-Elements([string]$namePattern, $patternType) {
+    $found = New-Object System.Collections.Generic.List[object]
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.Name -notmatch $namePattern) { continue }
+        $pattern = $null
+        if ($element.TryGetCurrentPattern($patternType, [ref]$pattern)) { $found.Add($element) }
+    }
+    return $found
+}
+# Invokes the element at a zero-based position among the matches, as the layout editor's per-row buttons repeat.
+function Invoke-Named-At([string]$namePattern, [int]$position) {
+    $elements = @(Find-Pattern-Elements $namePattern ([System.Windows.Automation.InvokePattern]::Pattern))
+    if ($elements.Count -le $position) { return $false }
+    $pattern = $null
+    if ($elements[$position].TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke(); Start-Sleep -Milliseconds 500; return $true
+    }
+    return $false
+}
+# The home-screen order saved in openscl4-config.toml: block ids in order, hidden ones prefixed with "!". A start
+# that saved no edit has no entry, so the caller sees an empty list rather than a stale default.
+function Saved-Layout([string]$Path) {
+    $text = Get-Content -LiteralPath $Path -Raw
+    $match = [regex]::Match($text, 'overviewLayout = "([^"]*)"')
+    if (-not $match.Success) { return @() }
+    return @($match.Groups[1].Value.Split(','))
 }
 function Toggle-Named([string]$namePattern) {
     $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.TogglePattern]::Pattern)
@@ -647,6 +678,10 @@ try {
     $doneName = if ($Language -eq 'ru') { 'Готово' } else { 'Done' }
     $moveDownName = if ($Language -eq 'ru') { 'Переместить ниже' } else { 'Move down' }
     $readySets = if ($Language -eq 'ru') { 'Готовые наборы' } else { 'Ready-made sets' }
+    # The layout editor's row names, the card titles: the same words the sidebar's device entries use.
+    $layoutEffects = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+    $layoutConnections = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
+    $layoutCase = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
     $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
     $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
     $quickPresetItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
@@ -714,6 +749,47 @@ try {
     Start-Sleep -Seconds 1
     $layoutAfter = Get-Content -LiteralPath $settingsConfig -Raw
     Check 'moving a card saves the new order' ($moved -and ($layoutAfter -ne $layoutBefore) -and ($layoutAfter -match 'overviewLayout = "equalizer'))
+    # The editor lists only the cards the device has. After the move its rows are the equalizer, the sound mode, the
+    # quick presets, the controls, Sound and effects (4), Connections (5) and Case (6); the saved order also carries
+    # Comfort and Power, which this backend does not fill, so from row 4 on a row index is not a saved position.
+    $null = Dump-Tree 'Home-screen editor'
+    Check 'the editor lists Sound and effects, Connections and Case' (
+        ($layoutTree -match [regex]::Escape("name='$layoutEffects'")) -and
+        ($layoutTree -match [regex]::Escape("name='$layoutConnections'")) -and
+        ($layoutTree -match [regex]::Escape("name='$layoutCase'")))
+    $connectionsToggled = Toggle-Named "^$layoutConnections$"
+    Start-Sleep -Seconds 1
+    $connectionsTree = Dump-Tree 'Home-screen editor after hiding Connections'
+    $layoutTokens = @(Saved-Layout $settingsConfig)
+    Check 'the Connections row hides Connections, not Sound and effects' (
+        $connectionsToggled -and ($layoutTokens -contains '!connections') -and
+        ($layoutTokens -contains 'spatial') -and ($layoutTokens -notcontains '!spatial'))
+    Check 'the editor shows the Connections card hidden and Sound and effects visible' (
+        ($connectionsTree -match [regex]::Escape("name='$layoutConnections' toggle=Off")) -and
+        ($connectionsTree -match [regex]::Escape("name='$layoutEffects' toggle=On")))
+    $caseToggled = Toggle-Named "^$layoutCase$"
+    Start-Sleep -Seconds 1
+    $layoutTokens = @(Saved-Layout $settingsConfig)
+    Check 'the Case row hides Case, not the Power card the saved order keeps hidden' (
+        $caseToggled -and ($layoutTokens -contains '!case') -and ($layoutTokens -contains '!power') -and
+        ($layoutTokens -contains '!connections'))
+    # Row 4 moves Sound and effects past the next listed card, Connections, and the blocks the device does not have
+    # keep their saved places: Comfort and the hidden Power card stay before both.
+    $layoutBeforeMove = @(Saved-Layout $settingsConfig)
+    $effectsBefore = [array]::IndexOf($layoutBeforeMove, 'spatial')
+    $movedEffects = Invoke-Named-At "^$moveDownName$" 4
+    Start-Sleep -Seconds 1
+    $layoutAfterMove = @(Saved-Layout $settingsConfig)
+    $effectsAfter = [array]::IndexOf($layoutAfterMove, 'spatial')
+    $movedTree = Dump-Tree 'Home-screen editor after moving Sound and effects'
+    $dialogTree = $movedTree.Substring($movedTree.IndexOf($layoutTitle))
+    Check 'moving row 4 moves the Sound and effects card in the saved full order' (
+        $movedEffects -and ($effectsBefore -eq 5) -and ($effectsAfter -eq 7))
+    Check 'the Sound and effects card moves past the next listed card, Connections' (
+        ($layoutAfterMove[6] -eq '!connections') -and ($layoutAfterMove[7] -eq 'spatial') -and
+        ($dialogTree.IndexOf("name='$layoutConnections'") -lt $dialogTree.IndexOf("name='$layoutEffects'")))
+    Check 'the moved card keeps the cards the device does not have where the saved order put them' (
+        ($layoutAfterMove -join ',') -eq 'equalizer,soundMode,!quickPresets,controls,comfort,!power,!connections,spatial,!case')
     Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
