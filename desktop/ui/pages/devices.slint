@@ -93,7 +93,9 @@ component DeviceCardView inherits Rectangle {
             icon: Icons.chevron;
             clicked => { Actions.navigate(Page.overview); }
         }
-        if ConnectionActions.offers-connect(root.live) && root.card.unavailable == DeviceUnavailable.none: Button {
+        // A profile-mismatch record keeps Connect: the next attempt for the same record can confirm it again. A
+        // record the core has no driver for offers no action at all.
+        if ConnectionActions.offers-connect(root.live, root.card.unavailable): Button {
             text: root.connecting ? @tr("Connecting…") : @tr("Connect");
             enabled: !root.connecting;
             has-icon: true;

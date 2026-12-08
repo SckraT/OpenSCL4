@@ -22,14 +22,18 @@ export enum Page {
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
 
+// Why a saved-device card cannot be opened. The reason is shown in the card's status instead of a Connect action.
+export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
+
 // Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
 // the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
 // pilot starts its own session but can open another catalog entry, so Connect is a real action there; Cancel stays
 // pilot-only-hidden because the pilot has no cancellation the window could ask for.
 export global ConnectionActions {
-    // Whether a device card offers Connect. A live card opens the device page instead.
-    public pure function offers-connect(live: bool) -> bool {
-        return !live;
+    // Whether a device card offers Connect. A live card opens the device page instead; a saved record the modular
+    // core cannot open at all offers no action, while a record blocked by a profile mismatch can be retried.
+    public pure function offers-connect(live: bool, unavailable: DeviceUnavailable) -> bool {
+        return !live && unavailable != DeviceUnavailable.unsupported-model;
     }
     // Whether the connection screen offers Cancel. A pilot session has no cancellation the window could ask for.
     public pure function offers-cancel(connection: Connection, pilot-limited: bool) -> bool {
@@ -94,9 +98,6 @@ export enum SystemPage { bluetooth, sound }
 
 // what the import and export panel last did
 export enum TransferNote { none, file-saved, file-save-failed, not-profiles, clipboard-empty, too-large, read-failed, imported }
-
-// Why a saved-device card cannot be opened. The reason is shown in the card's status instead of a Connect action.
-export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
 
 export struct DeviceCard {
     mac: string,

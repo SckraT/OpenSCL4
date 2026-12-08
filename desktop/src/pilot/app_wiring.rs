@@ -524,9 +524,9 @@ impl AppDevices {
                 let block = self.blocked(entry.id);
                 DeviceCard {
                     mac: entry.id.to_string().into(),
-                    name: storage
-                        .map_or_else(|| entry.label.clone(), crate::view::model_name)
-                        .into(),
+                    // The catalog's label carries the model name and, for duplicate records, the ordinal that keeps
+                    // two saved records of one model apart. It is never an identifier.
+                    name: entry.label.clone().into(),
                     code: storage
                         .map_or_else(|| entry.model.code().to_string(), crate::view::model_code)
                         .into(),
@@ -2186,12 +2186,15 @@ mod tests {
             assert_eq!(0, app.get_eq_bands().row_count());
         }
 
-        // The window offers Connect on a card it can open; a live card offers Open instead. Cancel is a pilot-only
-        // hidden action because the pilot has no cancellation the window could ask for.
+        // The window offers Connect on a card it can open; a live card offers Open instead, a blocked
+        // profile-mismatch record offers the retry of its own card, and a model the core cannot open offers nothing.
+        // Cancel is a pilot-only hidden action because the pilot has no cancellation the window could ask for.
         {
             let gates = window.global::<ConnectionActions>();
-            assert!(gates.invoke_offers_connect(false));
-            assert!(!gates.invoke_offers_connect(true));
+            assert!(gates.invoke_offers_connect(false, DeviceUnavailable::None));
+            assert!(!gates.invoke_offers_connect(true, DeviceUnavailable::None));
+            assert!(gates.invoke_offers_connect(false, DeviceUnavailable::ProfileMismatch));
+            assert!(!gates.invoke_offers_connect(false, DeviceUnavailable::UnsupportedModel));
             for connection in [
                 ConnectionView::Connecting,
                 ConnectionView::Recovering,
@@ -3507,10 +3510,90 @@ mod tests {
                 "an unavailable card is not a selectable position"
             );
         }
+        assert!(
+            !window
+                .global::<ConnectionActions>()
+                .invoke_offers_connect(false, card(&window, 4).unavailable),
+            "a model without a driver offers no Connect action"
+        );
         // The card's Connect resolves no catalog entry, so it opens nothing.
         let mac = card(&window, 4).mac;
         window.global::<Actions>().invoke_connect(mac);
         assert_eq!(1, opener.opens(), "the unsupported record opens nothing");
+        super::stop();
+    }
+
+    #[test]
+    fn duplicate_saved_records_are_distinguishable_cards_without_identifiers() {
+        use macaddr::MacAddr6;
+        use openscq30_lib::storage::{OpenSCQ30Database, PairedDevice};
+
+        use crate::pilot::migration::DATABASE_FILE;
+
+        // Two saved records of one model: the catalog labels them with an ordinal, the cards keep it, and the opaque
+        // position still hides every address.
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join(DATABASE_FILE);
+        let runtime = build_runtime().expect("the test runtime starts");
+        runtime.block_on(async {
+            let database = OpenSCQ30Database::new_file(path)
+                .await
+                .expect("open the saved device database");
+            for octet in [1u8, 2] {
+                database
+                    .upsert_paired_device(PairedDevice {
+                        mac_address: MacAddr6::from([2, 17, 34, 51, 68, octet]),
+                        model: openscq30_lib::DeviceModel::SoundcoreA3954,
+                        is_demo: false,
+                    })
+                    .await
+                    .expect("save a Liberty 4 Pro record");
+            }
+        });
+        let catalog = runtime.block_on(devices::load(directory.path()));
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_catalog_with(&window, catalog, opener, test_setup());
+        wait_for_connected(&window, &events);
+
+        let cards = window.global::<AppState>().get_devices();
+        assert_eq!(
+            3,
+            cards.row_count(),
+            "the virtual entry and both saved records"
+        );
+        let mut saved: Vec<String> = (1..cards.row_count())
+            .map(|index| {
+                cards
+                    .row_data(index)
+                    .expect("the card exists")
+                    .name
+                    .to_string()
+            })
+            .collect();
+        saved.sort();
+        assert_eq!(
+            vec![
+                "Liberty 4 Pro · 1".to_string(),
+                "Liberty 4 Pro · 2".to_string()
+            ],
+            saved,
+            "two records of one model are distinguishable cards"
+        );
+        for index in 0..cards.row_count() {
+            let card = cards.row_data(index).expect("the card exists");
+            assert_eq!(
+                index.to_string(),
+                card.mac.to_string(),
+                "a card carries its catalog position, not an address"
+            );
+            for text in [card.name.to_string(), card.code.to_string()] {
+                assert!(
+                    !text.contains("02:11:22:33:44:01") && !text.contains("02:11:22:33:44:02"),
+                    "no saved address reaches the card: {text}"
+                );
+            }
+        }
         super::stop();
     }
 
@@ -3581,11 +3664,19 @@ mod tests {
                 && card(window, 3).current
                 && card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
         });
-        // Retrying the record with its own confirmed model clears the block.
+        // The blocked card keeps a Connect action: its next attempt is the way out of the block, as the card's own
+        // action (not another record's) is used here.
+        let blocked_card = card(&window, 2);
+        assert!(
+            window
+                .global::<ConnectionActions>()
+                .invoke_offers_connect(false, blocked_card.unavailable),
+            "a profile-mismatch record offers the retry of its own card"
+        );
         opener.answer_as_saved(2);
         window
             .global::<Actions>()
-            .invoke_connect("2".to_string().into());
+            .invoke_connect(blocked_card.mac.clone());
         wait(&window, &events, "the retried saved record", |window| {
             let app = window.global::<AppState>();
             card(window, 2).current
