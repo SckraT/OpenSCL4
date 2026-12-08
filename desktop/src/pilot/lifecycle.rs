@@ -3,8 +3,9 @@
 //! One background worker owns the open session. Every request goes through it: opening a device (including a
 //! device switch and a repeated connect) first closes the previous session and waits until its transport has
 //! been released, and only then starts the next one. Leaving the pilot closes the session the same way and
-//! waits for the worker to confirm it. No two opens overlap and no socket, receiver subscription or session
-//! task outlives the session it belongs to.
+//! waits for the worker to confirm it. A session the window abandons (the record answered as another model) is
+//! closed by the same worker: the window queues the close and never closes a session it only observes. No two
+//! opens overlap and no socket, receiver subscription or session task outlives the session it belongs to.
 //!
 //! The platform transport resolves the saved device before the session exists, so that wait is bounded by
 //! [`OPEN_ATTEMPT_TIMEOUT`] and stays cancellable: a newer open replaces a hung discovery and the final close
@@ -19,11 +20,14 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
+use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
 use openscl4_session::{
-    ModelDriver, ReconnectPolicy, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
+    ReconnectPolicy, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
-use openscl4_transport_mock::VirtualSoundcoreDevice;
+use openscl4_transport_mock::{
+    VirtualA3062, VirtualA3949, VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice,
+};
 use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
@@ -65,6 +69,8 @@ pub(super) enum OpenError {
     },
     /// The session could not confirm a usable state for the selected profile.
     ProfileUnconfirmed(UnidentifiedReason),
+    /// This debug-only seam has no virtual responder for the selected entry's model.
+    NoVirtualResponder(ModelDriver),
     /// The transport discovery or the session start exceeded [`OPEN_ATTEMPT_TIMEOUT`].
     Timeout,
 }
@@ -90,16 +96,19 @@ impl SessionOpener for PlatformOpener {
     }
 }
 
-/// The debug-only test opener: every entry, virtual or saved, answers as the virtual Liberty 4 Pro.
+/// The debug-only test opener: every entry answers as the virtual responder of its own model.
 ///
 /// The UI Automation scenario selects a saved record through the window's existing catalog and must open it without
-/// Bluetooth; this opener is that substitution. A release build never selects it, so a real saved record still goes
-/// through the platform transport.
+/// Bluetooth; this opener is that substitution. Only the models the pilot's tests replay have a virtual responder, and
+/// a saved record of any other model is refused with [`OpenError::NoVirtualResponder`] instead of being answered as a
+/// different device, so the saved-record path cannot claim a confirmation the record's model did not get. A release
+/// build never selects this opener, so a real saved record still goes through the platform transport.
 pub(super) struct VirtualOpener;
 
 impl SessionOpener for VirtualOpener {
-    fn open(&self, _entry: &DeviceEntry) -> OpenFuture {
-        Box::pin(async { Ok(start_virtual()) })
+    fn open(&self, entry: &DeviceEntry) -> OpenFuture {
+        let result = start_virtual_session(entry.model);
+        Box::pin(async move { result })
     }
 }
 
@@ -112,26 +121,55 @@ impl<T: SessionOpener + ?Sized> SessionOpener for std::sync::Arc<T> {
 
 async fn open_platform(entry: &DeviceEntry) -> Result<SessionHandle, OpenError> {
     match entry.source {
-        DeviceSource::Virtual => Ok(start_virtual()),
+        DeviceSource::Virtual => start_virtual_session(entry.model),
         DeviceSource::Saved(mac) => open_saved(mac).await,
     }
 }
 
-/// The virtual Liberty 4 Pro: no transport and no Bluetooth. The session reads its identity from the state
-/// response, so the target carries only the placeholder address.
-pub(super) fn start_virtual() -> SessionHandle {
-    SessionRunner::start_with_policy(
-        VirtualSoundcoreDevice,
-        virtual_target(),
-        ReconnectPolicy::Internal,
-    )
+/// Starts the virtual responder that answers as `model`, or the typed refusal when this seam has none.
+///
+/// The responder set is the one the pilot's own tests replay: the Liberty 4 Pro, the Space One Pro, the
+/// P20i/P25i/R50i, and the P31i/R60i family codes whose public code comes from the discovered service. A registered
+/// model without a responder is a real saved device only; the seam refuses it instead of answering as another model.
+pub(super) fn start_virtual_session(model: ModelDriver) -> Result<SessionHandle, OpenError> {
+    let target = virtual_target(virtual_service(model));
+    let handle = match model {
+        ModelDriver::A3954 => SessionRunner::start_with_policy(
+            VirtualSoundcoreDevice,
+            target,
+            ReconnectPolicy::Internal,
+        ),
+        ModelDriver::A3062 => {
+            SessionRunner::start_with_policy(VirtualA3062, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::A3949 => {
+            SessionRunner::start_with_policy(VirtualA3949, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::D1202 => {
+            SessionRunner::start_with_policy(VirtualD1202, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::D1202C => {
+            SessionRunner::start_with_policy(VirtualD1202C, target, ReconnectPolicy::Internal)
+        }
+        other => return Err(OpenError::NoVirtualResponder(other)),
+    };
+    Ok(handle)
 }
 
 /// The virtual target. Its identity comes from the state response; the session publishes no device id.
-fn virtual_target() -> ConnectTarget {
+fn virtual_target(service: Option<[u8; 16]>) -> ConnectTarget {
     ConnectTarget {
         mac: RedactedMac::from_octets([0; 6]),
-        service: None,
+        service,
+    }
+}
+
+/// The recorded connection metadata a virtual responder needs to select the P31i/R60i public code.
+fn virtual_service(model: ModelDriver) -> Option<[u8; 16]> {
+    match model {
+        ModelDriver::D1202 => Some(D1202_SERVICE_ID),
+        ModelDriver::D1202C => Some(D1202C_SERVICE_ID),
+        _ => None,
     }
 }
 
@@ -181,6 +219,12 @@ async fn open_saved(_mac: RedactedMac) -> Result<SessionHandle, OpenError> {
 enum Request {
     /// Close the open session, then open the selected entry.
     Open { epoch: u64, entry: DeviceEntry },
+    /// Close the open session and wait until its transport is released.
+    ///
+    /// The window sends this when the attempt it shows must be abandoned (the session answered as another model).
+    /// Closing stays with the worker that opened the session, so the window never closes a session it only
+    /// observes, and any transport the session holds is released before the worker handles the next request.
+    Close,
     /// Close the open session and confirm when the transport is released.
     Shutdown(oneshot::Sender<()>),
 }
@@ -208,6 +252,14 @@ impl Lifecycle {
     /// waits for everything before it.
     pub(super) fn open(&self, epoch: u64, entry: DeviceEntry) {
         if self.requests.send(Request::Open { epoch, entry }).is_err() {
+            tracing::debug!("the pilot session worker is gone");
+        }
+    }
+
+    /// Queues the close of the open session. The worker handles it in order, closes the session and waits for its
+    /// transport release; the window only observes the session, so it never closes the worker's handle itself.
+    pub(super) fn close(&self) {
+        if self.requests.send(Request::Close).is_err() {
             tracing::debug!("the pilot session worker is gone");
         }
     }
@@ -303,6 +355,10 @@ async fn run(
                 let _ = done.send(());
                 return;
             }
+            // The window abandoned the attempt it shows (a session that answered as another model). The worker
+            // closes the session it opened and waits for its transport release, exactly as it does for a switch
+            // or the final shutdown; nothing else closes a session the worker owns.
+            Request::Close => close_session(&mut active).await,
         }
     }
     close_session(&mut active).await;
@@ -333,18 +389,26 @@ async fn open_attempt(
     entry: &DeviceEntry,
     open_timeout: Duration,
 ) -> OpenAttempt {
-    let mut opening = opener.open(entry);
+    let opening = opener.open(entry);
     let deadline = tokio::time::sleep(open_timeout);
+    tokio::pin!(opening);
     tokio::pin!(deadline);
-    tokio::select! {
-        biased;
-        result = &mut opening => OpenAttempt::Finished(result),
-        () = &mut deadline => OpenAttempt::Finished(Err(OpenError::Timeout)),
-        request = requests.recv() => match request {
-            Some(request @ Request::Open { .. }) => OpenAttempt::Superseded(request),
-            Some(Request::Shutdown(done)) => OpenAttempt::Shutdown(done),
-            None => OpenAttempt::Abandoned,
-        },
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut opening => return OpenAttempt::Finished(result),
+            () = &mut deadline => return OpenAttempt::Finished(Err(OpenError::Timeout)),
+            request = requests.recv() => match request {
+                Some(request @ Request::Open { .. }) => return OpenAttempt::Superseded(request),
+                // A close cannot belong to the attempt that is still opening (the worker released every earlier
+                // session before this attempt started), so it has nothing to close and the open continues.
+                Some(Request::Close) => {
+                    tracing::debug!("a close request found no open session to release");
+                }
+                Some(Request::Shutdown(done)) => return OpenAttempt::Shutdown(done),
+                None => return OpenAttempt::Abandoned,
+            },
+        }
     }
 }
 
@@ -390,4 +454,122 @@ fn subscribe(handle: &SessionHandle, epoch: u64, dispatch: &Dispatch) -> JoinHan
             });
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::Instant;
+
+    use openscl4_session::ConnectionState;
+
+    use super::*;
+
+    /// One saved entry of a model the virtual seam answers for.
+    fn saved_entry(model: ModelDriver) -> DeviceEntry {
+        DeviceEntry::saved(
+            model,
+            model.code().to_owned(),
+            RedactedMac::from_octets([0; 6]),
+        )
+    }
+
+    /// The next `Opened` event of `epoch`, as the worker dispatched it.
+    fn wait_for_opened(events: &Receiver<Event>, epoch: u64) -> SessionHandle {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .expect("the worker reports the open");
+            if let Event::Opened {
+                epoch: opened,
+                handle,
+                ..
+            } = event
+                && opened == epoch
+            {
+                return handle;
+            }
+        }
+    }
+
+    fn wait_until(description: &str, ready: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !ready() {
+            assert!(Instant::now() < deadline, "waiting for {description}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A worker with the debug seam's virtual opener, reporting every event into a channel.
+    fn worker(runtime: &tokio::runtime::Runtime) -> (Lifecycle, Receiver<Event>) {
+        let (dispatch, events) = channel();
+        let lifecycle = Lifecycle::spawn(
+            runtime.handle(),
+            VirtualOpener,
+            Arc::new(move |event| {
+                let _ = dispatch.send(event);
+            }),
+            OPEN_ATTEMPT_TIMEOUT,
+        );
+        (lifecycle, events)
+    }
+
+    #[test]
+    fn a_close_request_releases_the_workers_session_before_another_open() {
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let (lifecycle, events) = worker(&runtime);
+
+        lifecycle.open(1, saved_entry(ModelDriver::A3062));
+        let rejected = wait_for_opened(&events, 1);
+        wait_until("the first session to confirm", || {
+            matches!(
+                rejected.subscribe().borrow().connection,
+                ConnectionState::Ready(_)
+            )
+        });
+
+        // The window abandons the attempt it shows (the session answered as another model). Only the worker may
+        // close the session it opened: the window queues the close and the worker releases the transport.
+        lifecycle.close();
+        wait_until("the abandoned session to be released", || {
+            rejected.subscribe().borrow().connection.is_terminal()
+        });
+
+        // The worker stays usable and opens the next attempt only after that release.
+        lifecycle.open(2, saved_entry(ModelDriver::A3949));
+        let next = wait_for_opened(&events, 2);
+        assert!(
+            rejected.subscribe().borrow().connection.is_terminal(),
+            "the released transport stays closed when the next attempt opens"
+        );
+
+        lifecycle.shutdown(&runtime);
+        assert!(
+            next.subscribe().borrow().connection.is_terminal(),
+            "leaving the pilot releases the session the worker opened"
+        );
+    }
+
+    #[test]
+    fn a_close_request_without_an_open_session_does_not_stop_the_worker() {
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let (lifecycle, events) = worker(&runtime);
+
+        // A close that raced a failed open has nothing to release; the worker keeps serving its queue.
+        lifecycle.close();
+        lifecycle.open(1, saved_entry(ModelDriver::A3954));
+        let opened = wait_for_opened(&events, 1);
+        assert!(
+            !opened.subscribe().borrow().connection.is_terminal(),
+            "the open after the empty close starts a live session"
+        );
+
+        lifecycle.shutdown(&runtime);
+        assert!(
+            opened.subscribe().borrow().connection.is_terminal(),
+            "leaving the pilot releases the session the worker opened"
+        );
+    }
 }

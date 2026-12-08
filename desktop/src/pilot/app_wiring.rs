@@ -14,9 +14,9 @@
 //! The session, not the saved record, confirms the model: the snapshot of an attempt belongs to the record only when
 //! the session identified that record's public code. A session that answers as another model is not the saved
 //! device, so the record stays blocked (its card says which models did not match), none of that session's state is
-//! published under the record, and its transport is released. Only a later attempt for the same record can clear the
-//! block. A snapshot of an attempt the window already replaced belongs to its own epoch and is ignored, so a late
-//! result of a previous selection never changes the shown record's state.
+//! published under the record, and the worker closes the session and waits for its transport release. Only a later
+//! attempt for the same record can clear the block. A snapshot of an attempt the window already replaced belongs to
+//! its own epoch and is ignored, so a late result of a previous selection never changes the shown record's state.
 //!
 //! Only confirmed session snapshots reach `AppState`: a requested sound-mode scale position is submitted as a typed
 //! `SessionCommand`, and the scale, the mode text, the batteries, the firmware and the device card change when a fresh
@@ -43,8 +43,10 @@
 //!   only a window the user closed into the tray. The same rule is the closed pilot window's (#268).
 //!
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
-//! answers every entry with the virtual Liberty 4 Pro and the catalog gains one saved record, so the UI Automation
-//! scenario can select the saved card and connect it without hardware. A release build ignores the variable.
+//! answers every entry with the virtual responder of the entry's own model (the Liberty 4 Pro, the Space One Pro, the
+//! P20i/P25i/R50i and the two P31i/R60i family codes), and the catalog gains one saved record, so the UI Automation
+//! scenario can select the saved card and connect it without hardware. A model without a virtual responder is a typed
+//! refusal, never another model answering for it. A release build ignores the variable.
 //!
 //! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
@@ -172,8 +174,9 @@ pub(super) fn run() -> anyhow::Result<()> {
     };
     let mut catalog = runtime.block_on(devices::load(&config_dir));
     let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
-        // Debug-only UI Automation seam: a saved record opens through the virtual responder, so the saved-record
-        // scenario needs no Bluetooth. The synthetic record makes that path reachable in a fresh config directory.
+        // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
+        // saved-record scenario needs no Bluetooth. The synthetic record makes that path reachable in a fresh config
+        // directory.
         catalog = catalog.with_saved(DeviceEntry::saved_a3954(
             "Liberty 4 Pro · test".to_owned(),
             RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
@@ -821,12 +824,10 @@ impl Backend {
             );
             self.devices.block(id, expected, actual);
         }
-        // Release the transport of the session that is not the selected record instead of keeping it open.
-        if let Some(handle) = self.session.handle() {
-            self.runtime.spawn(async move {
-                let _ = handle.close().await;
-            });
-        }
+        // Release the transport of the session that is not the selected record. The worker that opened the session
+        // is its only closer: it closes the session and waits until its transport is released, so the window never
+        // closes a session it only observes and the next attempt cannot start behind a live transport.
+        self.lifecycle.close();
         self.session.clear();
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
@@ -1832,20 +1833,12 @@ mod tests {
         crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
     }
 
-    /// How the test opener answers one entry: the virtual responder it starts for that catalog position.
-    #[derive(Clone, Copy)]
-    struct Answer {
-        model: ModelDriver,
-        /// The connection-metadata hint a virtual session needs for the D1202 family's public code.
-        service: Option<[u8; 16]>,
-    }
-
     /// An opener that answers every entry with the virtual responder for the entry's model, records what it opened
     /// and lets a test make one entry answer as another model (a mismatch the window must block).
     struct VirtualTestOpener {
         opens: AtomicUsize,
         handles: Mutex<Vec<SessionHandle>>,
-        answers: Mutex<std::collections::HashMap<usize, Answer>>,
+        answers: Mutex<std::collections::HashMap<usize, ModelDriver>>,
     }
 
     impl VirtualTestOpener {
@@ -1870,15 +1863,10 @@ mod tests {
 
         /// Makes the entry at `id` answer as `model` instead of its saved model.
         fn answer_as(&self, id: usize, model: ModelDriver) {
-            self.answer_with(id, model, None);
-        }
-
-        /// Makes the entry at `id` answer as `model`, with an optional connection-metadata hint.
-        fn answer_with(&self, id: usize, model: ModelDriver, service: Option<[u8; 16]>) {
             self.answers
                 .lock()
                 .expect("the answers are not poisoned")
-                .insert(id, Answer { model, service });
+                .insert(id, model);
         }
 
         /// Restores the entry's own model as its answer.
@@ -1889,67 +1877,29 @@ mod tests {
                 .remove(&id);
         }
 
-        fn answer(&self, entry: &DeviceEntry) -> Answer {
+        fn answer(&self, entry: &DeviceEntry) -> ModelDriver {
             self.answers
                 .lock()
                 .expect("the answers are not poisoned")
                 .get(&entry.id)
                 .copied()
-                .unwrap_or(Answer {
-                    model: entry.model,
-                    service: None,
-                })
+                .unwrap_or(entry.model)
         }
     }
 
     impl SessionOpener for VirtualTestOpener {
         fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
             self.opens.fetch_add(1, SeqCst);
-            let answer = self.answer(entry);
-            let handle = virtual_session(answer);
-            self.handles
-                .lock()
-                .expect("the handles are not poisoned")
-                .push(handle.clone());
-            Box::pin(async move { Ok(handle) })
-        }
-    }
-
-    /// The virtual session of one answer: the responder confirms its own model, as a real device identifies itself
-    /// instead of trusting the saved record.
-    fn virtual_session(answer: Answer) -> SessionHandle {
-        use openscl4_session::{ReconnectPolicy, SessionRunner};
-        use openscl4_transport::ConnectTarget;
-        use openscl4_transport_mock::{
-            VirtualA3062, VirtualA3949, VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice,
-        };
-
-        let target = ConnectTarget {
-            mac: RedactedMac::from_octets([0; 6]),
-            service: answer.service,
-        };
-        match answer.model {
-            ModelDriver::A3954 => SessionRunner::start_with_policy(
-                VirtualSoundcoreDevice,
-                target,
-                ReconnectPolicy::Internal,
-            ),
-            ModelDriver::A3062 => {
-                SessionRunner::start_with_policy(VirtualA3062, target, ReconnectPolicy::Internal)
+            // The same responder set the debug-only seam uses, so the test window and the UI Automation scenario
+            // open a record's model through one mapping.
+            let result = lifecycle::start_virtual_session(self.answer(entry));
+            if let Ok(handle) = &result {
+                self.handles
+                    .lock()
+                    .expect("the handles are not poisoned")
+                    .push(handle.clone());
             }
-            ModelDriver::A3949 => {
-                SessionRunner::start_with_policy(VirtualA3949, target, ReconnectPolicy::Internal)
-            }
-            ModelDriver::D1202 => {
-                SessionRunner::start_with_policy(VirtualD1202, target, ReconnectPolicy::Internal)
-            }
-            ModelDriver::D1202C => {
-                SessionRunner::start_with_policy(VirtualD1202C, target, ReconnectPolicy::Internal)
-            }
-            other => panic!(
-                "the test opener has no virtual responder for {}",
-                other.code()
-            ),
+            Box::pin(async move { result })
         }
     }
 
@@ -2094,17 +2044,19 @@ mod tests {
     /// wiring.
     fn start_for_test_with(
         window: &AppWindow,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
         start_for_test_catalog_with(window, test_catalog(), opener, setup)
     }
 
-    /// Starts the backend on an explicit catalog, for a test of the unavailable or blocked cards.
+    /// Starts the backend on an explicit catalog, for a test of the unavailable or blocked cards. `opener` is the
+    /// seam under test: the recording [`VirtualTestOpener`], or the debug-only [`lifecycle::VirtualOpener`] the UI
+    /// Automation scenario selects.
     fn start_for_test_catalog_with(
         window: &AppWindow,
         catalog: Catalog,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
         let runtime = build_runtime().expect("the pilot runtime starts");
@@ -3464,6 +3416,28 @@ mod tests {
         }
     }
 
+    /// Dispatches queued events until the opener reports its typed failure, and returns that error.
+    ///
+    /// The window shows an open failure as a `Failed` connection, so the typed cause the seam produced is only
+    /// observable here, in the event the worker dispatched.
+    fn wait_for_open_failure(events: &std::sync::mpsc::Receiver<Event>) -> OpenError {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("waiting for the typed open failure: {error}"));
+            let failure = match &event {
+                Event::OpenFailed { error, .. } => Some(*error),
+                _ => None,
+            };
+            dispatch(event);
+            if let Some(error) = failure {
+                return error;
+            }
+        }
+    }
+
     #[test]
     fn every_registered_driver_has_a_storage_model() {
         use openscl4_models::registry;
@@ -3624,7 +3598,9 @@ mod tests {
             assert!(!blocked.current);
             assert!(blocked.firmware.is_empty());
         }
-        // The session that answered as another model is closed instead of holding the transport.
+        // The session that answered as another model is closed instead of holding the transport. The worker that
+        // opened it is its only closer: the release happens without a newer open request, and the session ends
+        // through a clean close instead of a failure.
         wait_until("the mismatched session to be released", || {
             opener.handles()[1]
                 .subscribe()
@@ -3632,6 +3608,19 @@ mod tests {
                 .connection
                 .is_terminal()
         });
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the window released the rejected session through the worker, not by opening another entry"
+        );
+        assert!(
+            matches!(
+                opener.handles()[1].subscribe().borrow().connection,
+                ConnectionState::Closed | ConnectionState::PoweredOff
+            ),
+            "the rejected session closed cleanly: {:?}",
+            opener.handles()[1].subscribe().borrow().connection
+        );
         // A late snapshot of the rejected attempt cannot clear the block or publish the other device's state.
         let late = a3954_state();
         let rejected_epoch = current_epoch();
@@ -3664,6 +3653,16 @@ mod tests {
                 && card(window, 3).current
                 && card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
         });
+        // The next attempt of a different record opened only after the rejected transport was released.
+        assert!(
+            opener.handles()[1]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal(),
+            "the previous transport stays released when the next record opens"
+        );
+        assert_eq!(3, opener.opens(), "one attempt per selection");
         // The blocked card keeps a Connect action: its next attempt is the way out of the block, as the card's own
         // action (not another record's) is used here.
         let blocked_card = card(&window, 2);
@@ -3689,9 +3688,75 @@ mod tests {
     }
 
     #[test]
-    fn a_d1202_record_answered_as_its_family_alias_stays_blocked() {
-        use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID};
+    fn the_debug_seam_answers_a_saved_record_with_its_own_model_and_refuses_a_model_without_a_responder()
+     {
+        // The seam the UI Automation scenario runs (`OPENSCL4_PILOT_TEST_OPENER=virtual`): an entry opens the
+        // virtual responder of its own model instead of one fixed device, so a saved record can be confirmed as the
+        // record it is. A registered model without a virtual responder is a typed refusal, never another model
+        // answering for it.
+        let window = headless_window();
+        let catalog = Catalog::new(
+            vec![
+                saved_entry(ModelDriver::A3062, "Space One Pro · saved", 2),
+                saved_entry(ModelDriver::A3116, "Motion+ · saved", 7),
+            ],
+            None,
+        );
+        let events = start_for_test_catalog_with(
+            &window,
+            catalog,
+            Arc::new(lifecycle::VirtualOpener),
+            test_setup(),
+        );
+        wait_for_connected(&window, &events);
 
+        // The saved A3062 record is confirmed as A3062, not blocked as the virtual Liberty 4 Pro.
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(
+            &window,
+            &events,
+            "the saved A3062 through the seam",
+            |window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+                    && card(window, 1).current
+                    && card(window, 1).unavailable == DeviceUnavailable::None
+                    && window.global::<AppState>().get_device_code().as_str() == "A3062"
+            },
+        );
+        assert!(
+            !card(&window, 1).firmware.is_empty(),
+            "the seam's A3062 session confirms its firmware"
+        );
+
+        // A model the seam has no virtual responder for is refused with its typed cause; no other model's state
+        // is published under the record.
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        let error = wait_for_open_failure(&events);
+        assert_eq!(
+            OpenError::NoVirtualResponder(ModelDriver::A3116),
+            error,
+            "a model without a virtual responder is a typed refusal"
+        );
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Failed, app.get_connection());
+            assert_eq!("", app.get_device_code().as_str());
+        }
+        assert_eq!(
+            DeviceUnavailable::None,
+            card(&window, 2).unavailable,
+            "a refusal is not a profile mismatch of another model"
+        );
+        assert!(card(&window, 2).firmware.is_empty());
+        super::stop();
+    }
+
+    #[test]
+    fn a_d1202_record_answered_as_its_family_alias_stays_blocked() {
         // The core identifies the D1202 and D1202C as public codes selected by the discovered service UUID; it
         // exposes no family-equivalence rule that would let a D1202C answer confirm a D1202 record. Following the
         // ticket's strict rule, a differing public code blocks the record. The check below names that decision.
@@ -3707,7 +3772,7 @@ mod tests {
             None,
         );
         let opener = Arc::new(VirtualTestOpener::new());
-        opener.answer_with(1, ModelDriver::D1202C, Some(D1202C_SERVICE_ID));
+        opener.answer_as(1, ModelDriver::D1202C);
         let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
         wait_for_connected(&window, &events);
         window
@@ -3722,7 +3787,7 @@ mod tests {
             assert_eq!("D1202C", blocked.unavailable_detected.as_str());
         }
         // The same public code as the record confirms it and clears the block.
-        opener.answer_with(1, ModelDriver::D1202, Some(D1202_SERVICE_ID));
+        opener.answer_as(1, ModelDriver::D1202);
         window
             .global::<Actions>()
             .invoke_connect("1".to_string().into());
