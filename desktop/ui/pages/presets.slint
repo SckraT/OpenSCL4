@@ -219,6 +219,9 @@ export component PresetsPage inherits VerticalLayout {
             text: @tr("The preset was not applied in full: the device did not confirm every setting.");
             warm: true;
         }
+        if AppState.preset-partial && AppState.preset-confirmed != "": Note {
+            text: @tr("The device confirmed these settings before the application stopped: {}.", AppState.preset-confirmed);
+        }
         if AppState.preset-cards.length == 0: EmptyPresets { }
         // set widths: the cards wrap, and need to know their width to know their height
         if AppState.preset-cards.length > 0: cards := FlexboxLayout {

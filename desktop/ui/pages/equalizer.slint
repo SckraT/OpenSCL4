@@ -18,10 +18,12 @@ export global EqText {
         if note == TransferNote.file-saved { return @tr("Saved to the file"); }
         if note == TransferNote.file-save-failed { return @tr("Could not save the file"); }
         if note == TransferNote.not-profiles { return @tr("This is not an equalizer profiles file"); }
+        if note == TransferNote.incompatible-profiles { return @tr("This file contains profiles this device cannot use"); }
         if note == TransferNote.clipboard-empty { return @tr("The clipboard is empty"); }
         if note == TransferNote.too-large { return @tr("The file is too large"); }
         if note == TransferNote.read-failed { return @tr("Could not read the file"); }
         if note == TransferNote.imported { return @tr("Imported {n} profile" | "Imported {n} profiles" % count); }
+        if note == TransferNote.store-failed { return @tr("The profile library could not be updated. The saved entries are unchanged."); }
         return "";
     }
 

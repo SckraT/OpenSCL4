@@ -1225,3 +1225,12 @@ msgstr "Pengaturan yang tidak diterapkan: {}."
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
 msgstr "Preset tidak diterapkan sepenuhnya: perangkat tidak mengonfirmasi semua pengaturan."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "File ini berisi profil yang tidak dapat digunakan oleh perangkat ini"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Pustaka profil tidak dapat diperbarui. Entri yang tersimpan tidak berubah."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "Perangkat mengonfirmasi pengaturan ini sebelum penerapan berhenti: {}."

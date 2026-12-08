@@ -23,7 +23,9 @@ use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
     ModelDriver,
 };
-use openscl4_session::{CommandError, PresetFieldMismatch, SessionCommand, SessionView};
+use openscl4_session::{
+    CommandError, PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionView,
+};
 use openscq30_i18n::Translate;
 use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -88,8 +90,11 @@ pub(super) struct LibraryBinding {
     skipped: i32,
     /// The last preset application stopped before confirming every field.
     partial: bool,
-    /// The enabled fields of the preset being applied that the model cannot write.
-    pending_skipped: u32,
+    /// The fields of the stopped application that the confirmed device state carries, as localized names.
+    preset_confirmed: Vec<String>,
+    /// The enabled fields of the preset being applied, so a partial stop can name the fields the confirmed
+    /// snapshot carries instead of re-reading the saved preset.
+    pending_values: Option<QuickPresetValues>,
     busy: bool,
     pending: Option<CommandToken>,
     waiting: Option<tokio::task::JoinHandle<()>>,
@@ -129,7 +134,8 @@ impl LibraryBinding {
             editing: None,
             skipped: 0,
             partial: false,
-            pending_skipped: 0,
+            preset_confirmed: Vec::new(),
+            pending_values: None,
             busy: false,
             pending: None,
             waiting: None,
@@ -167,7 +173,8 @@ impl LibraryBinding {
         self.editing = None;
         self.skipped = 0;
         self.partial = false;
-        self.pending_skipped = 0;
+        self.preset_confirmed.clear();
+        self.pending_values = None;
         self.busy = false;
         self.pending = None;
         if let Some(waiting) = self.waiting.take() {
@@ -198,6 +205,7 @@ impl LibraryBinding {
         state.set_preset_groups(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(0);
         state.set_preset_partial(false);
+        state.set_preset_confirmed("".into());
     }
 
     /// Applies one session snapshot and republishes the saved entries with their marks.
@@ -256,6 +264,7 @@ impl LibraryBinding {
         state.set_eq_legacy(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(self.skipped);
         state.set_preset_partial(self.partial);
+        state.set_preset_confirmed(self.preset_confirmed.join(", ").into());
         self.publish_transfer(window);
         let Some(model) = model else {
             state.set_eq_profiles(ModelRc::new(VecModel::default()));
@@ -514,6 +523,10 @@ impl LibraryBinding {
         // The page names the fields this application leaves out while the session confirms the rest.
         self.skipped = i32::try_from(skipped).unwrap_or(i32::MAX);
         self.partial = false;
+        self.preset_confirmed.clear();
+        // A partial stop names the applied fields from this request against the confirmed snapshot the stop
+        // carries; nothing is re-read from the store.
+        self.pending_values = (area == Area::Presets).then_some(values);
         self.publish(window);
     }
 
@@ -522,6 +535,7 @@ impl LibraryBinding {
         let Some(token) = self.pending.take() else {
             return;
         };
+        let requested = self.pending_values.take();
         self.busy = false;
         self.waiting = None;
         if report.generation != self.generation {
@@ -529,8 +543,10 @@ impl LibraryBinding {
         }
         if report.area == Area::Presets {
             // A preset that stopped at a field still carries the fields it confirmed before it; the page says the
-            // application was partial instead of claiming it was not applied at all.
+            // application was partial instead of claiming it was not applied at all, and names the fields the
+            // stop's own confirmed snapshot reports.
             self.partial = partial_application(&report.end);
+            self.preset_confirmed = confirmed_preset_fields(&report.end, requested);
         }
         let tone = tone_of_end(&report.end);
         match tone {
@@ -586,7 +602,7 @@ impl LibraryBinding {
                 state.set_preset_create_problem(0);
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(&state, &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -602,7 +618,7 @@ impl LibraryBinding {
                 }
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -634,7 +650,7 @@ impl LibraryBinding {
                 state.set_eq_save_problem(0);
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(&state, &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -645,7 +661,7 @@ impl LibraryBinding {
         };
         match self.library.delete_profile(model, name) {
             Ok(_) => self.publish(window),
-            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -781,7 +797,7 @@ impl LibraryBinding {
             .set_preset_field_enabled(model, name, setting_id, enabled)
         {
             Ok(()) => self.publish(window),
-            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -795,7 +811,7 @@ impl LibraryBinding {
                 toast(window, ToastKind::PresetLoaded);
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -875,7 +891,9 @@ impl LibraryBinding {
         };
         window.global::<AppState>().set_importing(false);
         if preview.blocked {
-            self.set_note(window, TransferNote::NotProfiles, 0);
+            // The file was parsed as profiles but carries a profile the confirmed model cannot take. That is a
+            // different cause from "not a profiles file", so it gets its own typed note; nothing is written.
+            self.set_note(window, TransferNote::IncompatibleProfiles, 0);
             return;
         }
         let Some(model) = self.model else {
@@ -888,7 +906,7 @@ impl LibraryBinding {
                 toast(window, ToastKind::Imported);
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+            Err(error) => self.show_store_error(window, &error),
         }
     }
 
@@ -909,12 +927,14 @@ impl LibraryBinding {
         )
     }
 
-    /// Shows a store failure with its stable code, so a save that could not be committed is not silent.
-    fn show_store_error(&self, state: &AppState<'_>, error: &profiles::LibraryError) {
-        let code = error.code();
-        tracing::warn!("the profile library could not be written: {code}");
-        state.set_error_label(code.into());
-        state.set_error_unconfirmed(false);
+    /// Shows a store failure as a localized transfer note.
+    ///
+    /// A store refusal is not a device write: the error banner's wording ("the device kept its previous value")
+    /// would be false here, and the store's stable code is diagnostics, not user-facing text. The code stays in the
+    /// log; the page's transfer note carries the localized message and the store is left as it was.
+    fn show_store_error(&mut self, window: &AppWindow, error: &profiles::LibraryError) {
+        tracing::warn!("the profile library could not be written: {}", error.code());
+        self.set_note(window, TransferNote::StoreFailed, 0);
     }
 }
 
@@ -940,6 +960,59 @@ fn partial_application(end: &End) -> bool {
         end,
         End::Command(CommandError::PresetMismatch { .. } | CommandError::PresetInterrupted { .. })
     )
+}
+
+/// The preset fields the confirmed snapshot of a stopped application carries, as localized setting names.
+///
+/// A partial stop returns the snapshot it confirmed before the field that failed; a field is named here only when
+/// that device state reports the requested value. The saved preset is not re-read, so the names describe what the
+/// device confirmed, not what the library happens to hold now. An empty list means the stop happened at the first
+/// field and nothing was confirmed.
+fn confirmed_preset_fields(end: &End, requested: Option<QuickPresetValues>) -> Vec<String> {
+    let Some(requested) = requested else {
+        return Vec::new();
+    };
+    let confirmed = match end {
+        End::Command(CommandError::PresetMismatch { field, confirmed }) => {
+            // A preset applies its mode fields before its curve: a stop at the mode has no confirmed predecessor.
+            if matches!(
+                field,
+                PresetFieldMismatch::SoundMode { .. } | PresetFieldMismatch::AmbientMode { .. }
+            ) {
+                return Vec::new();
+            }
+            confirmed
+        }
+        End::Command(CommandError::PresetInterrupted { confirmed, .. }) => confirmed,
+        _ => return Vec::new(),
+    };
+    let mut fields = Vec::new();
+    let mode_confirmed = requested.sound_mode.map_or_else(
+        || {
+            requested
+                .ambient_sound_mode
+                .is_some_and(|mode| confirmed.sound_mode == Some(mode))
+        },
+        |setting| confirmed.sound_mode_setting() == Some(setting),
+    );
+    if mode_confirmed {
+        fields.push(SettingId::AmbientSoundMode.translate());
+    }
+    if let Some(curve) = requested.equalizer
+        && curve_confirmed(curve, confirmed)
+    {
+        fields.push(SettingId::VolumeAdjustments.translate());
+    }
+    fields
+}
+
+/// Whether the confirmed snapshot reports the requested curve, in every channel the model confirms.
+fn curve_confirmed(curve: EqualizerSetting, confirmed: &DeviceState) -> bool {
+    if confirmed.model.equalizer_is_stereo() {
+        confirmed.equalizer_left == Some(curve) && confirmed.equalizer_right == Some(curve)
+    } else {
+        confirmed.equalizer.or(confirmed.equalizer_left) == Some(curve)
+    }
 }
 
 /// The field a partial preset application stopped at, named as the banner names a setting.

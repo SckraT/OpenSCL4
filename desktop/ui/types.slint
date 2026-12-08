@@ -97,7 +97,7 @@ export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved
 export enum SystemPage { bluetooth, sound }
 
 // what the import and export panel last did
-export enum TransferNote { none, file-saved, file-save-failed, not-profiles, clipboard-empty, too-large, read-failed, imported }
+export enum TransferNote { none, file-saved, file-save-failed, not-profiles, incompatible-profiles, clipboard-empty, too-large, read-failed, imported, store-failed }
 
 export struct DeviceCard {
     mac: string,
@@ -389,6 +389,8 @@ export global AppState {
     in property <int> preset-skipped;
     // the last preset application stopped before the device confirmed every setting
     in property <bool> preset-partial;
+    // the fields the confirmed device state carries after such a stop, so the page can name what did apply
+    in property <string> preset-confirmed;
     in-out property <bool> loading-preset;
     in-out property <string> deleting-preset;
 

@@ -7,9 +7,14 @@
 //! conversion back into a session write lives here instead of being reimplemented by each client. The
 //! platform clients still own where the persisted data comes from and how they project the rest.
 
-use openscl4_models::{EQUALIZER_BANDS, EqualizerSetting, SoundMode};
+use openscl4_models::{
+    EQUALIZER_BANDS, EqualizerSetting, ModelDriver, SoundMode, SoundModeSetting,
+};
+use openscl4_profiles::{PresetValue, QuickPresetField};
+use openscl4_session::QuickPresetValues;
 
 use super::sound_mode::{ambient_mode, scale_position};
+use crate::settings::SettingId;
 
 /// The 1.x marker for a user-defined equalizer curve.
 ///
@@ -81,12 +86,107 @@ pub fn stored_position(mode: SoundMode, strength: Option<i32>) -> Option<u8> {
     u8::try_from(position).ok()
 }
 
+/// The session request of one stored quick preset, and how many enabled fields stay in the store.
+///
+/// Both clients apply a saved 1.x preset through the same session command, so the projection from the stored
+/// field spelling into [`QuickPresetValues`] is one shared rule. A disabled field is the user's choice and is
+/// neither applied nor counted; an enabled field the model cannot write stays in the profile store and is
+/// counted in `omitted`, so a window can name the settings a preset leaves out instead of silently narrowing it.
+///
+/// Only what the model's measured writes can express enters the request. A model with the positioned sound-mode
+/// write applies the stored mode at its clamped scale position and uses only the strength of that mode; a model
+/// with the mode-only write applies the mode and reports every stored strength as omitted, because it cannot
+/// confirm a level. A stored curve is applied by every model except the Motion+ ([`ModelDriver::A3116`]), whose
+/// preset gain is the legacy whole-decibel curve rather than the measured one. Unknown setting ids and values of
+/// the wrong kind are counted as omitted rather than turned into a device write.
+pub fn quick_preset_values(
+    fields: &[QuickPresetField],
+    model: ModelDriver,
+) -> (QuickPresetValues, u32) {
+    let capabilities = model.capabilities();
+    let mut values = QuickPresetValues::default();
+    let mut omitted = 0_u32;
+    let mut mode = None;
+    let mut noise_canceling = None;
+    let mut transparency = None;
+    let mut strength_fields = 0_u32;
+    for field in fields.iter().filter(|field| field.is_enabled) {
+        match field.setting_id.parse::<SettingId>() {
+            Ok(SettingId::AmbientSoundMode) => {
+                let name = match &field.value {
+                    PresetValue::String(name) => Some(name.as_str()),
+                    PresetValue::OptionalString(Some(name)) => Some(name.as_str()),
+                    _ => None,
+                };
+                mode = name.and_then(stored_mode);
+                if mode.is_none() {
+                    omitted += 1;
+                }
+            }
+            Ok(SettingId::ManualNoiseCanceling) => {
+                if let PresetValue::I32(value) = field.value {
+                    noise_canceling = Some(value);
+                    strength_fields += 1;
+                } else {
+                    omitted += 1;
+                }
+            }
+            Ok(SettingId::ManualTransparency) => {
+                if let PresetValue::I32(value) = field.value {
+                    transparency = Some(value);
+                    strength_fields += 1;
+                } else {
+                    omitted += 1;
+                }
+            }
+            Ok(SettingId::VolumeAdjustments) => match &field.value {
+                // The A3116 writes its own whole-decibel legacy curve; the stored preset keeps the measured
+                // curve, so it is not part of the measured write.
+                PresetValue::I16Vec(gains)
+                    if model != ModelDriver::A3116 && capabilities.equalizer_write =>
+                {
+                    values.equalizer = Some(saved_curve(gains));
+                }
+                _ => omitted += 1,
+            },
+            _ => omitted += 1,
+        }
+    }
+    if let Some(mode) = mode {
+        let strength = match mode {
+            SoundMode::NoiseCanceling => noise_canceling,
+            SoundMode::Transparency => transparency,
+            SoundMode::Normal | SoundMode::AirplaneMode => None,
+        };
+        if capabilities.positioned_sound_mode_write
+            && let Some(position) = stored_position(mode, strength)
+        {
+            values.sound_mode = Some(SoundModeSetting { mode, position });
+            // The strength of the other stored mode (or of a mode that has none) is not part of the write.
+            omitted += strength_fields - u32::from(strength.is_some());
+        } else if capabilities.ambient_sound_mode_write {
+            values.ambient_sound_mode = Some(mode);
+            // The mode-only write cannot confirm a level, so every stored strength stays outside it.
+            omitted += strength_fields;
+        } else {
+            omitted += 1 + strength_fields;
+        }
+    } else if strength_fields > 0 {
+        // A strength without its mode cannot be expressed as a measured write.
+        omitted += strength_fields;
+    }
+    (values, omitted)
+}
+
 #[cfg(test)]
 mod tests {
-    use openscl4_models::EQUALIZER_BANDS;
+    use openscl4_models::{EQUALIZER_BANDS, ModelDriver, SoundMode, SoundModeSetting};
+    use openscl4_profiles::{PresetValue, QuickPresetField};
+    use openscl4_session::QuickPresetValues;
 
     use super::*;
     use crate::client::sound_mode::scale_mode;
+    use crate::settings::SettingId;
 
     #[test]
     fn a_saved_curve_is_padded_or_cut_to_the_shared_bands() {
@@ -154,5 +254,110 @@ mod tests {
         assert_eq!(stored_position(SoundMode::Transparency, Some(0)), Some(5));
         assert_eq!(stored_position(SoundMode::Normal, Some(3)), Some(6));
         assert_eq!(stored_position(SoundMode::AirplaneMode, None), None);
+    }
+
+    /// A stored field with the 1.x spelling of a setting id, enabled unless a test disables it.
+    fn stored_field(
+        setting_id: SettingId,
+        value: PresetValue,
+        is_enabled: bool,
+    ) -> QuickPresetField {
+        let setting_id: &'static str = setting_id.into();
+        QuickPresetField {
+            setting_id: setting_id.to_owned(),
+            value,
+            is_enabled,
+        }
+    }
+
+    /// The preset fields of a migrated 1.x preset that carries both client conversions.
+    fn migrated_fields() -> Vec<QuickPresetField> {
+        vec![
+            stored_field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::NOISE_CANCELING.to_owned()),
+                true,
+            ),
+            stored_field(SettingId::ManualNoiseCanceling, PresetValue::I32(3), true),
+            stored_field(
+                SettingId::VolumeAdjustments,
+                PresetValue::I16Vec(vec![60, 0, -30, 15, 0, 45, -60, 30, 0, -15]),
+                true,
+            ),
+        ]
+    }
+
+    /// The shared projection keeps the exact values the Desktop pilot's former `preset_plan` produced for the
+    /// models that reach it, including how many enabled fields stay in the store.
+    #[test]
+    fn the_shared_projection_keeps_the_former_preset_plan_values() {
+        let fields = migrated_fields();
+        let gains = [60_i16, 0, -30, 15, 0, 45, -60, 30, 0, -15];
+        let curve = saved_curve(&gains);
+
+        let (values, omitted) = quick_preset_values(&fields, ModelDriver::A3954);
+        assert_eq!(
+            values,
+            QuickPresetValues {
+                sound_mode: Some(SoundModeSetting {
+                    mode: SoundMode::NoiseCanceling,
+                    position: 9,
+                }),
+                ambient_sound_mode: None,
+                equalizer: Some(curve),
+            },
+            "the positioned model applies the mode at its measured scale position and its curve"
+        );
+        assert_eq!(
+            omitted, 0,
+            "the Liberty 4 Pro expresses every projected field"
+        );
+
+        let (values, omitted) = quick_preset_values(&fields, ModelDriver::A3909);
+        assert_eq!(
+            values,
+            QuickPresetValues {
+                equalizer: Some(curve),
+                ..QuickPresetValues::default()
+            },
+            "the acknowledgement-only model keeps only the curve"
+        );
+        assert_eq!(
+            omitted, 2,
+            "the mode and its strength stay in the store for the A3909"
+        );
+
+        let (values, omitted) = quick_preset_values(&fields, ModelDriver::A3116);
+        assert_eq!(
+            values,
+            QuickPresetValues::default(),
+            "the Motion+ keeps its own legacy curve out of the measured write"
+        );
+        assert_eq!(
+            omitted, 3,
+            "the mode, its strength and the curve stay in the store for the A3116"
+        );
+    }
+
+    /// A disabled field is neither projected nor counted: the user's choice of fields is what gets reported.
+    #[test]
+    fn a_disabled_stored_field_is_not_projected_or_counted() {
+        let fields = vec![
+            stored_field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::NOISE_CANCELING.to_owned()),
+                false,
+            ),
+            stored_field(
+                SettingId::VolumeAdjustments,
+                PresetValue::I16Vec(vec![60]),
+                false,
+            ),
+        ];
+
+        let (values, omitted) = quick_preset_values(&fields, ModelDriver::A3909);
+
+        assert_eq!(values, QuickPresetValues::default());
+        assert_eq!(omitted, 0, "a disabled field is not a skipped write");
     }
 }
