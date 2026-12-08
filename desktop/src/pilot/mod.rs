@@ -155,9 +155,9 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 
 /// Opens the closed pilot window and runs it until it is closed.
 ///
-/// The selector always offers the virtual Liberty 4 Pro, which needs no Bluetooth, and every saved Liberty 4
-/// Pro the release client knows about. The pilot starts on the virtual device so the contract scenario is
-/// reproducible without hardware.
+/// The selector always offers the virtual Liberty 4 Pro, which needs no Bluetooth, and every saved record of the
+/// release client whose model the modular core implements; a record without a driver is listed with its reason. The
+/// pilot starts on the virtual device so the contract scenario is reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
     // The default `--desktop-pilot` start opens the existing release window through the modular session. The
     // previous pilot window is reachable only through the explicit developer opt-in while it is being retired, so a

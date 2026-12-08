@@ -95,6 +95,9 @@ export enum SystemPage { bluetooth, sound }
 // what the import and export panel last did
 export enum TransferNote { none, file-saved, file-save-failed, not-profiles, clipboard-empty, too-large, read-failed, imported }
 
+// Why a saved-device card cannot be opened. The reason is shown in the card's status instead of a Connect action.
+export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
+
 export struct DeviceCard {
     mac: string,
     name: string,
@@ -104,6 +107,11 @@ export struct DeviceCard {
     art: image,
     current: bool,
     demo: bool,
+    // why the card cannot be opened, empty while it can; the codes below name the saved model and, for a profile
+    // mismatch, the model the session confirmed. Public codes only, never an address or serial number.
+    unavailable: DeviceUnavailable,
+    unavailable-saved: string,
+    unavailable-detected: string,
 }
 
 // 1 earbuds, 2 over-ear headphones, 3 open earbuds, 4 speakers

@@ -1216,3 +1216,9 @@ msgstr "Chinês"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "Não foi possível identificar este dispositivo. Ele pode não ser compatível com esta versão."
+
+msgid "This saved model is not supported by this release."
+msgstr "Esta versão não oferece suporte a este modelo salvo."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "O dispositivo conectado é {}, não o {} salvo."
