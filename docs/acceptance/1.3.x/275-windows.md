@@ -50,8 +50,10 @@ SHA-256 скачанных portable и setup совпадают с `build-window
 - Проверяемые артефакты — из run `47933147472`; UIA-прогон — debug-бинарём из этой же ревизии
   (`cargo build --locked --bin openscl4`), потому что debug-only seam `OPENSCL4_PILOT_TEST_OPENER=virtual`
   недоступен в release-сборке.
-- Все прогоны — с изолированным `OPENSCL4_CONFIG_DIR`; каталог владельца `%APPDATA%\openscl4` не изменялся
-  (проверено снимком файлов до/после).
+- Все прогоны — с изолированным `OPENSCL4_CONFIG_DIR`. Каталог владельца `%APPDATA%\openscl4` не изменялся:
+  список файлов и SHA-256 манифеста (имена, размеры, mtime, содержимое) до и после изолированного запуска
+  совпадают — транскрипт в [275-owner-config-unchanged.txt](../../evidence/1.3.x/275-owner-config-unchanged.txt)
+  (2/2 PASS в [275-owner-config-unchanged-checks.txt](../../evidence/1.3.x/275-owner-config-unchanged-checks.txt)).
 
 ## Portable-сборка
 
@@ -101,10 +103,12 @@ CI Windows job выполняет silent install setup-EXE (`/VERYSILENT /SUPPRE
 ### Обновление с 1.x (fixture-based, **не** реальный upgrade)
 
 Подготовлены 1.x данные в изолированном каталоге: `database.sqlite` создан **реальным клиентом v1.0.2**
-(изолированный запуск, схема 1.x, `user_version=1`), затем в него через общий слой хранения проекта добавлены
-записи fixture #273: сохранённый Liberty 4 Pro, профиль эквалайзера «В дороге» для A3954 и A3062, быстрый
-пресет «Работа» для A3954. `openscl4-config.toml` содержит сохранённое представление 1.x: тёмная тема, rose
-accent, content scale 125 %, пользовательский порядок карточек `quickPresets,equalizer,soundMode`.
+(изолированный запуск, схема 1.x, `user_version=1`, таблицы пусты — транскрипт в
+[275-update-1x-source.txt](../../evidence/1.3.x/275-update-1x-source.txt)), затем в него через общий слой
+хранения проекта добавлены записи fixture #273: сохранённый Liberty 4 Pro, профиль эквалайзера «В дороге» для
+A3954 и A3062, быстрый пресет «Работа» для A3954. `openscl4-config.toml` содержит сохранённое представление 1.x:
+тёмная тема, rose accent, content scale 125 %, пользовательский порядок карточек
+`quickPresets,equalizer,soundMode`.
 
 Запуск portable 2.14.0 (`--desktop-pilot`) на этих данных:
 
@@ -253,11 +257,16 @@ CI pull request проверяется отдельно.
 - [275-system.txt](../../evidence/1.3.x/275-system.txt) — среда, DPI/масштаб, хеши артефактов и v1.0.2.
 - [275-portable-checks.txt](../../evidence/1.3.x/275-portable-checks.txt),
   [275-portable-uia.txt](../../evidence/1.3.x/275-portable-uia.txt) — portable, 31/31.
+- [275-owner-config-unchanged.txt](../../evidence/1.3.x/275-owner-config-unchanged.txt),
+  [275-owner-config-unchanged-checks.txt](../../evidence/1.3.x/275-owner-config-unchanged-checks.txt) — снимок
+  каталога владельца до/после изолированного запуска (манифест SHA-256 совпадает), 2/2.
 - [275-portable-tray.txt](../../evidence/1.3.x/275-portable-tray.txt),
   [275-portable-tray-checks.txt](../../evidence/1.3.x/275-portable-tray-checks.txt) — трей упакованного portable, 7/7.
 - [275-update-checks.txt](../../evidence/1.3.x/275-update-checks.txt),
   [275-update-uia.txt](../../evidence/1.3.x/275-update-uia.txt),
-  [275-update-details.txt](../../evidence/1.3.x/275-update-details.txt) — обновление с fixture 1.x, 39/39.
+  [275-update-details.txt](../../evidence/1.3.x/275-update-details.txt),
+  [275-update-1x-source.txt](../../evidence/1.3.x/275-update-1x-source.txt) — обновление с fixture 1.x, 39/39,
+  и происхождение 1.x базы (создана клиентом v1.0.2).
 - [275-uia-en-checks.txt](../../evidence/1.3.x/275-uia-en-checks.txt),
   [275-uia-en-uia.txt](../../evidence/1.3.x/275-uia-en-uia.txt),
   [275-uia-en-checks-repeat.txt](../../evidence/1.3.x/275-uia-en-checks-repeat.txt) — UIA en, 95/95, два прогона.

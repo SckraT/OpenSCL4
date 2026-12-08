@@ -47,3 +47,15 @@ Separate observation (not a second session, not reproduced in the clean runs):
 
 No product code is changed by this branch; the temporary diagnostic instrumentation described above was
 reverted before the evidence commit.
+
+Diagnostic excerpt (temporary instrumentation, reverted before the evidence commit; one running process):
+    logs::init                     1 call
+    app_wiring::run                1 call
+    start() / Backend::begin       1 call each
+    Lifecycle::spawn / worker      1 call
+    Request::Open                  1 request
+    subscriber MakeWriter          2 calls for one tracing::info! event
+    EventWriter::drop              2 calls for that event, same thread, different formatted timestamps
+Packaged release artifact excerpt (see 275-portable-tray.txt): opened=2, distinctOpened=1, both lines
+carry the same timestamp, one process and one app log header per process - a duplicated write of one
+event, not a second session.
