@@ -83,6 +83,23 @@ export component Segmented inherits Rectangle {
             accessible-label: option;
             accessible-checked: i == root.index;
             accessible-action-default => { root.chosen(i); }
+            forward-focus: option-focus;
+            option-focus := FocusScope {
+                enabled: root.enabled;
+                key-pressed(event) => {
+                    if event.text == " " || event.text == "\n" { root.chosen(i); return accept; }
+                    reject
+                }
+            }
+            if option-focus.has-focus: Rectangle {
+                x: -2px;
+                y: -2px;
+                width: root.width + 4px;
+                height: root.height + 4px;
+                border-radius: root.border-radius + 2px;
+                border-width: 2px;
+                border-color: Theme.primary;
+            }
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;

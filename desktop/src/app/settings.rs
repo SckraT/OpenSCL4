@@ -157,6 +157,8 @@ impl App {
         state.set_show_one_earbud_badge(settings.one_earbud_badge);
         state.set_app_tray(settings.tray);
         state.set_app_tray_available(self.tray.is_some() && self.tray_registered);
+        // The release window's tray menu has the battery, mode, preset and LDAC sections these choices drive.
+        state.set_app_tray_items_available(true);
         state.set_app_close_to_tray(settings.close_to_tray);
         state.set_tray_battery(settings.tray_items.battery);
         state.set_tray_modes(settings.tray_items.modes);

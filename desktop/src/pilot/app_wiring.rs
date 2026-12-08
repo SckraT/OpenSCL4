@@ -71,6 +71,7 @@ use super::{
     app_diagnostics::{self, DiagnosticsBinding},
     app_eq::EqBinding,
     app_library::LibraryBinding,
+    app_preferences::{Preferences, Republish, TrayFactory},
     app_session::SessionRef,
     app_settings::{CaseFeature, SettingsBinding},
     banner::{self, BannerBinding, CommandToken, RetryAction, tone_of_outcome},
@@ -86,10 +87,10 @@ use crate::{
     config::Config,
     equalizer::Numbers,
     model::{
-        device_art::{EarbudsColor, art_color},
-        overview::{OverviewBlock, OverviewLayout, OverviewPreset},
+        device_art::EarbudsColor,
+        overview::{OverviewBlock, OverviewPreset},
     },
-    presentation::Presentation,
+    window_chrome::TitleBar,
 };
 
 /// Which interface `--desktop-pilot` opens.
@@ -144,7 +145,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     // Same startup order as the release window in `lib.rs::run`: window chrome and Linux scale before the window.
     #[cfg(target_os = "linux")]
     crate::linux_scale::init();
-    crate::window_chrome::init(crate::app::keep_title_bar)?;
+    crate::window_chrome::init(keep_title_bar)?;
     let window = AppWindow::new()?;
     // The bundled translation can only be selected once the first Slint component exists.
     let language = crate::model::languages::apply(config.settings.language.as_deref());
@@ -152,12 +153,6 @@ pub(super) fn run() -> anyhow::Result<()> {
         comma: crate::model::languages::find(language)
             .is_some_and(|language| language.decimal_comma),
     };
-    let presentation =
-        Presentation::resolve(&config.settings, crate::window_chrome::system_prefers_dark);
-    presentation.apply(&window);
-    let mut title_bar = crate::window_chrome::TitleBar::default();
-    presentation.apply_title_bar(&window, &mut title_bar);
-    let color = art_color(presentation.dark(), config.settings.earbuds_color);
 
     // One app for one config folder, and only that app writes the first-start import: a later start asks the running
     // window to show and ends before it opens the store or the migration marker, so the single writer rule of #268
@@ -183,21 +178,24 @@ pub(super) fn run() -> anyhow::Result<()> {
         Arc::new(PlatformOpener)
     };
     // The notification area for the saved settings. Whether a host shows the icon is asked before the window may
-    // hide; the platform's answer stays in the tray binding.
-    let tray = TrayBinding::platform(
-        &config.settings,
-        TrayHandlers {
-            open: Box::new(show_from_elsewhere),
-            quit: Box::new(quit_from_tray),
-            connect: Some(Box::new(reconnect_from_tray)),
-        },
-    );
-    let mut watching = None;
-    if config.settings.tray {
-        watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
-            dispatch_to_ui(Event::TrayStatus(status));
-        });
-    }
+    // hide; the platform's answer stays in the tray binding. The Settings page can turn the icon on or take it away
+    // while the window runs, so the factory rebuilds the same binding from the new settings.
+    let make_tray: TrayFactory = Box::new(|settings| {
+        TrayBinding::platform(
+            settings,
+            TrayHandlers {
+                open: Box::new(show_from_elsewhere),
+                quit: Box::new(quit_from_tray),
+                connect: Some(Box::new(reconnect_from_tray)),
+            },
+        )
+    });
+    let tray = make_tray(&config.settings);
+    // The host's reports are always watched: the icon can be turned on in the Settings page at any time, and the
+    // binding needs the platform's answer then to decide what closing the window means.
+    let watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
+        dispatch_to_ui(Event::TrayStatus(status));
+    });
 
     start(
         &window,
@@ -207,10 +205,11 @@ pub(super) fn run() -> anyhow::Result<()> {
         Arc::new(dispatch_to_ui),
         Setup {
             numbers,
-            color,
             open_timeout: OPEN_ATTEMPT_TIMEOUT,
-            presentation: presentation.clone(),
+            config,
+            title_bar: TitleBar::default(),
             tray,
+            make_tray,
             library,
             diagnostics: app_diagnostics::Setup {
                 chooser: Arc::new(app_diagnostics::choose_path),
@@ -233,8 +232,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         Ok(())
     })();
     stop();
-    drop(watching.take());
-    let _ = title_bar;
+    drop(watching);
     result
 }
 
@@ -262,13 +260,16 @@ fn test_opener_enabled() -> bool {
 /// The values the window backend needs that do not come from the catalog or the session.
 struct Setup {
     numbers: Numbers,
-    color: EarbudsColor,
     /// The bound on each transport-open attempt, so a hung discovery cannot block the worker's queue.
     open_timeout: Duration,
-    /// The saved window presentation: theme, accent, content scale and overview card order.
-    presentation: Presentation,
+    /// The app's own saved settings, which the window's Settings page shows, changes and saves.
+    config: Config,
+    /// The system title bar's theme, kept while the window runs.
+    title_bar: TitleBar,
     /// The notification area, with its menu wired to this module's handlers.
     tray: TrayBinding,
+    /// Builds the notification area again from the settings when the page changes the icon or `closeToTray`.
+    make_tray: TrayFactory,
     /// The profile and preset library the first-start import wrote.
     library: super::profiles::Store,
     /// The local diagnostics panel's save-dialog seam.
@@ -292,16 +293,21 @@ fn start(
 ) -> anyhow::Result<()> {
     let Setup {
         numbers,
-        color,
         open_timeout,
-        presentation,
+        config,
+        title_bar,
         tray,
+        make_tray,
         library,
         diagnostics: diagnostics_setup,
         end_event_loop,
         present,
     } = setup;
-    seed_state(window, color);
+    let mut preferences = Preferences::new(config, title_bar, tray, make_tray);
+    seed_state(window, preferences.color());
+    // The saved appearance reaches the window before its first snapshot, so an update from OpenSCL4 1.x opens the
+    // window the user saved rather than the defaults of a fresh one (#139, #273).
+    preferences.start(window);
     let session = SessionRef::new();
     let banner = BannerBinding::new();
     let eq = EqBinding::new(
@@ -340,10 +346,9 @@ fn start(
         settings,
         library,
         diagnostics,
-        layout: presentation.layout().clone(),
+        preferences,
         overview_fingerprint: String::new(),
         panels_fingerprint: String::new(),
-        tray,
         end_event_loop,
         present,
         exiting: false,
@@ -353,7 +358,6 @@ fn start(
         attempt_rejected: false,
         runtime,
         lifecycle,
-        color,
     };
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
     install_actions(window);
@@ -588,15 +592,14 @@ struct Backend {
     settings: SettingsBinding,
     library: LibraryBinding,
     diagnostics: DiagnosticsBinding,
-    /// The saved overview card order and visibility.
-    layout: OverviewLayout,
+    /// The app's own settings page: the saved appearance, card order, language and notification area, and the
+    /// handlers its choices call.
+    preferences: Preferences,
     /// The shape of the overview models last published, so a confirmed snapshot that changes nothing visible does
     /// not rebuild them: rebuilding takes the keyboard focus out of the scale's slider on every confirmation.
     overview_fingerprint: String,
     /// The shape of the panels last published, for the same reason: a row keeps its focus while a write confirms.
     panels_fingerprint: String,
-    /// The notification area: whether closing the window may leave the app there, and what its menu asks for.
-    tray: TrayBinding,
     /// Ends the Slint event loop. The production one calls `slint::quit_event_loop`; the tests record the request.
     end_event_loop: Box<dyn Fn()>,
     /// Shows and raises the window once the app restores it from the notification area.
@@ -614,7 +617,6 @@ struct Backend {
     attempt_rejected: bool,
     runtime: tokio::runtime::Runtime,
     lifecycle: Lifecycle,
-    color: EarbudsColor,
 }
 
 impl Backend {
@@ -630,7 +632,7 @@ impl Backend {
         window
             .global::<AppState>()
             .set_connection(ConnectionView::Connecting);
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         if let Some(entry) = self.devices.first() {
             self.open(entry);
         }
@@ -656,7 +658,7 @@ impl Backend {
         window
             .global::<AppState>()
             .set_connection(ConnectionView::Connecting);
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         self.publish_overview();
         self.publish_panels();
         self.render_tray();
@@ -670,7 +672,7 @@ impl Backend {
                     && let Some(window) = self.window()
                 {
                     self.devices.opening(entry.id);
-                    self.devices.publish(&window, self.color);
+                    self.devices.publish(&window, self.preferences.color());
                     self.publish_overview();
                 }
             }
@@ -700,7 +702,7 @@ impl Backend {
                     return;
                 };
                 self.devices.opening(entry.id);
-                self.devices.publish(&window, self.color);
+                self.devices.publish(&window, self.preferences.color());
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
                 state.set_failure_kind(failure_kind_for_open(error));
@@ -740,9 +742,13 @@ impl Backend {
             // to come back from, so only that window is shown again. A visible, background or hand-minimized window
             // keeps its state and focus. The session is not touched, so the restore never opens a second connection.
             Event::TrayStatus(status) => {
-                let lost = self.tray.apply(status);
+                let lost = self.preferences.apply_tray_status(status);
                 if lost && self.hidden_to_tray && !self.exiting {
                     self.show_window();
+                }
+                // The page says whether the icon is hosted, which decides what closing the window means.
+                if let Some(window) = self.window() {
+                    self.preferences.publish(&window);
                 }
             }
         }
@@ -790,10 +796,10 @@ impl Backend {
             if let Some(confirmed) = view.last_confirmed.as_ref()
                 && Some(confirmed.model) == expected
             {
-                publish_confirmed(&state, confirmed, self.color);
+                publish_confirmed(&state, confirmed, self.preferences.color());
             }
         }
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         self.eq.publish(&window, view);
         self.settings.apply_view(&window, view, profile_ready);
         self.library.apply_view(&window, view, profile_ready);
@@ -880,17 +886,16 @@ impl Backend {
         };
         let state = window.global::<AppState>();
         let confirmed = self.devices.confirmed;
+        let layout = self.preferences.layout().clone();
         let supported =
             |block: OverviewBlock| block_supported(block, confirmed.as_ref(), self.library_ready());
-        let blocks: Vec<OverviewBlock> = self
-            .layout
+        let blocks: Vec<OverviewBlock> = layout
             .visible_blocks()
             .into_iter()
             .filter(|block| supported(*block))
             .collect();
         let rows = overview_rows(&blocks, confirmed.as_ref());
-        let layout: Vec<LayoutBlock> = self
-            .layout
+        let blocks: Vec<LayoutBlock> = layout
             .blocks
             .iter()
             .filter(|(block, _)| supported(*block))
@@ -899,8 +904,7 @@ impl Backend {
                 visible: *visible,
             })
             .collect();
-        let preset = self
-            .layout
+        let preset = layout
             .preset()
             .and_then(|preset| {
                 OverviewPreset::ALL
@@ -908,13 +912,13 @@ impl Backend {
                     .position(|known| *known == preset)
             })
             .map_or(-1, |index| index as i32);
-        let fingerprint = overview_fingerprint(&rows, &layout, preset, &state);
+        let fingerprint = overview_fingerprint(&rows, &blocks, preset, &state);
         if fingerprint == self.overview_fingerprint {
             return;
         }
         self.overview_fingerprint = fingerprint;
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
-        state.set_layout_blocks(ModelRc::new(VecModel::from(layout)));
+        state.set_layout_blocks(ModelRc::new(VecModel::from(blocks)));
         state.set_layout_preset(preset);
     }
 
@@ -930,6 +934,149 @@ impl Backend {
             return;
         };
         self.submit_mode(setting, None);
+    }
+
+    /// The Settings page's theme choice: saved, applied to the window and the system title bar, and the device art
+    /// is filled again in the colour the theme draws. The open session is not touched.
+    fn set_app_theme(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.preferences.set_theme(&window, index) == Republish::Art {
+            self.republish_art();
+        }
+    }
+
+    /// The Settings page's accent choice: saved and applied to the window's palette. The session is not touched.
+    fn set_app_palette(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let _ = self.preferences.set_palette(&window, index);
+    }
+
+    /// The Settings page's content scale: saved and applied to the window. The session is not touched.
+    fn set_app_content_scale(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let _ = self.preferences.set_content_scale(&window, index);
+    }
+
+    /// The Settings page's device colour: saved, and the art is filled again in it. The session is not touched.
+    fn set_app_device_color(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.preferences.set_device_color(&window, index) == Republish::Art {
+            self.republish_art();
+        }
+    }
+
+    /// The Settings page's one-earbud badge choice: saved and shown at once. The session is not touched.
+    fn set_app_badge(&mut self, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_badge(&window, on);
+    }
+
+    /// The Settings page's language choice: saved now and applied on the next start, because the strings the window
+    /// already holds were worded with the language it started in. The session is not touched.
+    fn set_app_language(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_language(&window, index);
+    }
+
+    /// The Settings page's notification-area icon: shown or taken away at once, without touching the session.
+    fn set_app_tray(&mut self, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_tray(&window, on);
+        self.render_tray();
+    }
+
+    /// One section of the notification area's menu: kept with the other saved settings.
+    fn set_app_tray_item(&mut self, index: i32, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_tray_item(&window, index, on);
+    }
+
+    /// Whether closing the window keeps the app in the notification area: saved and used by the close rule at once.
+    fn set_app_close_to_tray(&mut self, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_close_to_tray(&window, on);
+        self.render_tray();
+    }
+
+    /// Opens the home-screen layout editor; the saved order it changes is published by the layout actions.
+    fn edit_layout(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.edit_layout(&window);
+    }
+
+    /// Shows or hides one home-screen block and saves the order.
+    fn layout_visible(&mut self, index: i32, visible: bool) {
+        if self.preferences.layout_visible(index, visible) {
+            self.publish_overview();
+        }
+    }
+
+    /// Moves one home-screen block and saves the order.
+    fn layout_move(&mut self, index: i32, delta: i32) {
+        if self.preferences.layout_move(index, delta) {
+            self.publish_overview();
+        }
+    }
+
+    /// Replaces the home screen with a ready-made set and saves it.
+    fn layout_use(&mut self, preset: i32) {
+        if self.preferences.layout_use(preset) {
+            self.publish_overview();
+        }
+    }
+
+    /// Copies the recent log entries, as the release window's Diagnostics panel does.
+    fn copy_logs(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.copy_logs(&window);
+    }
+
+    /// Opens a link in the system's browser, as the release window's About panel does.
+    fn open_uri(&mut self, uri: &str) {
+        Preferences::open_uri(uri);
+    }
+
+    /// Keeps the system title bar on the saved theme, for the platform that calls this after each round of events.
+    fn keep_title_bar(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.keep_title_bar(&window);
+    }
+
+    /// Fills the device cards, the device hero and the overview again after the saved appearance changed the art.
+    fn republish_art(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let color = self.preferences.color();
+        self.devices.publish(&window, color);
+        if let Some(confirmed) = self.devices.confirmed {
+            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+        }
+        self.publish_overview();
     }
 
     /// Dismisses the shown banner; the request it belonged to is abandoned.
@@ -1124,7 +1271,7 @@ impl Backend {
     /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
     /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
     fn close_requested(&mut self) {
-        if self.tray.can_hide() {
+        if self.preferences.tray().can_hide() {
             // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
             // screen, and a tray report has nothing to restore.
             if self.hide_window() {
@@ -1174,7 +1321,7 @@ impl Backend {
             state.get_connection() == ConnectionView::Connected,
             connecting,
         );
-        self.tray.show_session(session);
+        self.preferences.tray_mut().show_session(session);
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
@@ -1186,7 +1333,7 @@ impl Backend {
         }
         self.exiting = true;
         self.hidden_to_tray = false;
-        self.tray.remove();
+        self.preferences.tray_mut().remove();
         self.hide_window();
         (self.end_event_loop)();
     }
@@ -1202,7 +1349,7 @@ impl Backend {
                 .global::<AppState>()
                 .set_connection(ConnectionView::Off);
         }
-        self.tray.remove();
+        self.preferences.tray_mut().remove();
         self.session.clear();
         // The lifecycle worker closes the session and waits for its transport release; the window's runtime stops
         // after it, so no session task outlives the process's window.
@@ -1281,6 +1428,41 @@ fn install_actions(window: &AppWindow) {
             }
         });
     });
+
+    // The app's own Settings page: its choices are saved with the release client's own configuration and applied
+    // without touching the one open session (`app_preferences`).
+    actions.on_set_app_theme(|index| with_backend(|backend| backend.set_app_theme(index)));
+    actions.on_set_palette(|index| with_backend(|backend| backend.set_app_palette(index)));
+    actions.on_set_content_scale(|index| {
+        with_backend(|backend| backend.set_app_content_scale(index));
+    });
+    actions.on_set_device_color(|index| {
+        with_backend(|backend| backend.set_app_device_color(index));
+    });
+    actions.on_set_badge(|on| with_backend(|backend| backend.set_app_badge(on)));
+    actions.on_set_language(|index| with_backend(|backend| backend.set_app_language(index)));
+    actions.on_set_tray(|on| with_backend(|backend| backend.set_app_tray(on)));
+    actions.on_set_tray_item(|index, on| {
+        with_backend(|backend| backend.set_app_tray_item(index, on));
+    });
+    actions.on_set_close_to_tray(|on| with_backend(|backend| backend.set_app_close_to_tray(on)));
+    actions.on_edit_layout(|| with_backend(Backend::edit_layout));
+    actions.on_layout_visible(|index, visible| {
+        with_backend(|backend| backend.layout_visible(index, visible));
+    });
+    actions.on_layout_move(|index, delta| {
+        with_backend(|backend| backend.layout_move(index, delta));
+    });
+    actions.on_layout_use(|preset| with_backend(|backend| backend.layout_use(preset)));
+    actions.on_copy_logs(|| with_backend(Backend::copy_logs));
+    actions.on_open_uri(|uri| with_backend(|backend| backend.open_uri(uri.as_str())));
+    actions.on_quit_app(|| with_backend(Backend::quit));
+}
+
+/// Keeps the closed pilot window's system title bar on the saved theme; `window_chrome` calls this after each round
+/// of events on the platform that lets Slint set the desktop's own.
+fn keep_title_bar() {
+    with_backend(Backend::keep_title_bar);
 }
 
 /// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
@@ -1326,8 +1508,9 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_connection_reason("".into());
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
-    // The release app's Settings page (appearance, language, tray, logs) is not this backend's surface: it stays
-    // hidden rather than presenting controls the pilot does not answer.
+    // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
+    // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
+    // home-screen editor and that page's controls are not gated by it.
     state.set_pilot_limited(true);
 }
 
@@ -1340,6 +1523,7 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_batteries(ModelRc::new(VecModel::default()));
     state.set_scale_position(-1);
     state.set_one_earbud(false);
+    state.set_one_earbud_badge_applies(false);
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
 }
@@ -1511,6 +1695,8 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
     publish_mode_labels(state);
     state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
+    // Only a pair of earbuds can be down to one of them, so the badge choice is offered for those alone.
+    state.set_one_earbud_badge_applies(confirmed.tws_connected.is_some());
 }
 
 /// The window's block kind of a saved overview block.
@@ -1798,7 +1984,7 @@ mod tests {
             opener.clone(),
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 library,
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
@@ -2021,6 +2207,33 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(path))
     }
+
+    /// A path for one test's `openscl4-config.toml`, so a settings write never touches the user's own file.
+    fn test_config_path() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        std::env::temp_dir().join(format!(
+            "openscl4-app-wiring-config-{}-{}.toml",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ))
+    }
+
+    /// The settings a fresh app starts with, in the window's own language so the words a test reads are stable.
+    fn test_config() -> Config {
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        Config::load(path)
+    }
+
+    /// A configuration a saved file gives, as an update from OpenSCL4 1.x leaves it.
+    fn saved_config(text: &str) -> Config {
+        let path = test_config_path();
+        std::fs::write(&path, text).expect("the saved settings are writable");
+        Config::load(path)
+    }
+
     /// The test seams of a backend started without a display: the event-loop end and the window presentation are
     /// recorded instead of reaching a platform window manager, so the tray lifecycle is observable headlessly.
     #[derive(Default)]
@@ -2041,16 +2254,21 @@ mod tests {
         fn setup(
             &self,
             tray: TrayBinding,
-            presentation: Presentation,
+            config: Config,
             library: super::super::profiles::Store,
             diagnostics: app_diagnostics::Setup,
         ) -> Setup {
             Setup {
                 numbers: Numbers::default(),
-                color: EarbudsColor::Silver,
                 open_timeout: OPEN_ATTEMPT_TIMEOUT,
-                presentation,
+                config,
+                title_bar: TitleBar::default(),
                 tray,
+                // A settings test that turns the notification area on or off sees a binding of its own, which
+                // carries the saved `closeToTray` the close rule reads.
+                make_tray: Box::new(|settings| {
+                    TrayBinding::presence(false, false, settings.close_to_tray)
+                }),
                 library,
                 diagnostics,
                 end_event_loop: {
@@ -2069,12 +2287,12 @@ mod tests {
         }
     }
 
-    /// The setup every test starts with: no notification-area host, the default presentation, an empty library and
-    /// a diagnostics save dialog that writes nowhere.
+    /// The setup every test starts with: no notification-area host, the default settings, an empty library and a
+    /// diagnostics save dialog that writes nowhere.
     fn test_setup() -> Setup {
         TestSeams::default().setup(
             TrayBinding::presence(false, false, true),
-            Presentation::resolve(&crate::config::Settings::default(), || false),
+            test_config(),
             test_library(),
             app_diagnostics::Setup {
                 chooser: Arc::new(|| None),
@@ -2534,36 +2752,32 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_saved_presentation_reaches_the_appwindow_and_its_overview_order() {
-        let window = headless_window();
-        let settings = crate::config::Settings {
-            theme: crate::config::AppTheme::Dark,
-            accent: crate::config::Accent::Rose,
-            content_scale: crate::config::ContentScale::Percent125,
-            overview_layout: Some("equalizer,soundMode,!quickPresets".to_owned()),
-            ..crate::config::Settings::default()
-        };
-        let presentation = Presentation::resolve(&settings, || false);
-        presentation.apply(&window);
-        {
-            let theme = window.global::<crate::Theme>();
-            assert!(theme.get_dark(), "the saved dark theme reaches the window");
-            assert_eq!(
-                1.25,
-                theme.get_content_scale(),
-                "the saved content scale reaches the window"
-            );
-            assert_eq!(crate::PaletteChoice::Rose, theme.get_palette());
-        }
+    /// The configuration an update from OpenSCL4 1.x leaves in `openscl4-config.toml`: a dark, larger and
+    /// accent-coloured window, a moved and hidden card, the app language, and a notification area the user turned
+    /// off. The release window resolves the same file through `crate::presentation`, so both entries show it.
+    const SAVED_1X_SETTINGS: &str = "theme = \"dark\"\n\
+         accent = \"rose\"\n\
+         contentScale = \"125\"\n\
+         overviewLayout = \"equalizer,soundMode,!quickPresets\"\n\
+         language = \"ru\"\n\
+         tray = false\n\
+         closeToTray = false\n\
+         [trayItems]\n\
+         battery = false\n\
+         modes = true\n\
+         presets = false\n\
+         ldac = true\n";
 
+    #[test]
+    fn a_saved_1x_configuration_reaches_the_window_and_its_settings_page() {
+        let window = headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
-            opener,
+            opener.clone(),
             TestSeams::default().setup(
-                TrayBinding::presence(false, false, true),
-                presentation,
+                TrayBinding::presence(false, false, false),
+                saved_config(SAVED_1X_SETTINGS),
                 test_library(),
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
@@ -2571,7 +2785,67 @@ mod tests {
             ),
         );
         wait_for_connected(&window, &events);
+
+        // The saved appearance reaches the window itself: an update from 1.x opens the window the user saved.
+        {
+            let theme = window.global::<crate::Theme>();
+            assert!(theme.get_dark(), "theme = \"dark\" reaches the window");
+            assert_eq!(
+                1.25,
+                theme.get_content_scale(),
+                "contentScale = \"125\" reaches the window"
+            );
+            assert_eq!(
+                crate::PaletteChoice::Rose,
+                theme.get_palette(),
+                "accent = \"rose\" reaches the window"
+            );
+        }
+
         let state = window.global::<AppState>();
+        // every choice the Settings page shows is the saved one
+        assert_eq!(2, state.get_app_theme(), "the page shows the dark theme");
+        assert_eq!(2, state.get_app_palette(), "the page shows the rose accent");
+        assert_eq!(2, state.get_app_content_scale(), "the page shows 125%");
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        assert_eq!(ru, state.get_app_language(), "the page shows Russian");
+        assert_eq!(
+            crate::model::languages::LANGUAGES.len() + 1,
+            state.get_language_names().row_count(),
+            "the system's language and every bundled one are offered by their own names"
+        );
+        assert_ne!(
+            "Follow system",
+            state
+                .get_language_names()
+                .row_data(0)
+                .expect("the system's language")
+                .as_str(),
+            "the first choice is worded in the language the saved settings selected"
+        );
+        assert!(!state.get_app_tray(), "tray = false reaches the page");
+        assert!(
+            !state.get_app_tray_available(),
+            "no hosted icon, so the close-to-tray choice is off"
+        );
+        assert!(!state.get_app_close_to_tray());
+        assert!(!state.get_tray_battery());
+        assert!(state.get_tray_modes());
+        assert!(!state.get_tray_presets());
+        assert!(state.get_tray_ldac());
+        // The pilot has no tray-menu sections and no tiles/scale view: it does not offer choices it does not answer.
+        assert!(!state.get_app_tray_items_available());
+        assert!(!state.get_app_mode_view_applies());
+        assert!(
+            state.get_one_earbud_badge_applies(),
+            "the confirmed A3954 is a pair of earbuds, so the badge choice applies"
+        );
+
+        // The saved card order and visibility follow the same file.
         let rows = state.get_overview_rows();
         let first: Vec<BlockKind> = rows
             .row_data(0)
@@ -2586,13 +2860,13 @@ mod tests {
             "the saved card order puts the equalizer before the sound mode"
         );
         let layout = state.get_layout_blocks();
-        let hidden: Vec<(BlockKind, bool)> = layout
+        let blocks: Vec<(BlockKind, bool)> = layout
             .iter()
             .map(|block| (block.kind, block.visible))
             .collect();
         assert!(
-            hidden.contains(&(BlockKind::QuickPresets, false)),
-            "the saved layout hides the quick-preset card: {hidden:?}"
+            blocks.contains(&(BlockKind::QuickPresets, false)),
+            "the saved layout hides the quick-preset card: {blocks:?}"
         );
         assert_eq!(
             Some(0),
@@ -2601,6 +2875,391 @@ mod tests {
                 .position(|block| block.kind == BlockKind::Equalizer),
             "the equalizer is the first saved block"
         );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the saved settings opened the one session"
+        );
+        super::stop();
+    }
+
+    /// A second window on the same headless platform, as the next start opens one after the previous one left.
+    fn reopened_window() -> AppWindow {
+        let window = AppWindow::new().expect("the release window opens again");
+        seed_state(&window, EarbudsColor::Silver);
+        window
+    }
+
+    /// Dispatches one key press, as a user's keyboard gives it to the window.
+    fn press_key(window: &AppWindow, text: &str) {
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.into() });
+    }
+
+    #[test]
+    fn the_settings_changes_apply_at_once_and_keep_the_one_session() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let mut setup = TestSeams::default().setup(
+            TrayBinding::presence(false, false, true),
+            Config::load(path.clone()),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        // What the page asks the notification area for, so a changed icon or close rule is observable headlessly.
+        let made: Arc<std::sync::Mutex<Vec<(bool, bool)>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let made_by_factory = Arc::clone(&made);
+        setup.make_tray = Box::new(move |settings: &crate::config::Settings| {
+            made_by_factory
+                .lock()
+                .expect("the factory's list")
+                .push((settings.tray, settings.close_to_tray));
+            TrayBinding::presence(false, false, settings.close_to_tray)
+        });
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        assert_eq!(1, opener.opens());
+
+        // The theme: chosen in the window, dark on the window at once and saved with the release client's file.
+        actions.invoke_set_app_theme(2);
+        assert!(window.global::<crate::Theme>().get_dark());
+        assert_eq!(2, state.get_app_theme());
+        // The accent.
+        actions.invoke_set_palette(2);
+        assert_eq!(
+            crate::PaletteChoice::Rose,
+            window.global::<crate::Theme>().get_palette()
+        );
+        assert_eq!(2, state.get_app_palette());
+        // The content scale.
+        actions.invoke_set_content_scale(2);
+        assert_eq!(1.25, window.global::<crate::Theme>().get_content_scale());
+        assert_eq!(2, state.get_app_content_scale());
+        // The device colour in pictures.
+        actions.invoke_set_device_color(2);
+        assert_eq!(2, state.get_app_device_color());
+        // The one-earbud badge.
+        actions.invoke_set_badge(false);
+        assert!(!state.get_show_one_earbud_badge());
+        {
+            let saved = Config::load(path.clone()).settings;
+            assert_eq!(crate::config::AppTheme::Dark, saved.theme);
+            assert_eq!(crate::config::Accent::Rose, saved.accent);
+            assert_eq!(crate::config::ContentScale::Percent125, saved.content_scale);
+            assert_eq!(Some(EarbudsColor::Black), saved.earbuds_color);
+            assert!(!saved.one_earbud_badge);
+        }
+
+        // The notification area's icon and close rule are rebuilt from the settings at once.
+        actions.invoke_set_tray(false);
+        assert!(!state.get_app_tray());
+        actions.invoke_set_close_to_tray(false);
+        assert!(!state.get_app_close_to_tray());
+        assert_eq!(
+            2,
+            made.lock().expect("the factory's list").len(),
+            "the icon and the close rule rebuilt the notification area"
+        );
+        assert_eq!(
+            Some((false, false)),
+            made.lock().expect("the factory's list").last().copied()
+        );
+        {
+            let saved = Config::load(path.clone()).settings;
+            assert!(!saved.tray);
+            assert!(!saved.close_to_tray);
+        }
+
+        // The language is saved now and applied on the next start; the running window keeps its words.
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        actions.invoke_set_language(ru);
+        assert_eq!(ru, state.get_app_language());
+        assert_eq!(
+            Some("ru".to_owned()),
+            Config::load(path.clone()).settings.language
+        );
+        assert_eq!(
+            "Liberty 4 Pro",
+            state.get_device_name().as_str(),
+            "the running window keeps the language it started in"
+        );
+
+        // The home screen's order: the editor opens, a block moves and a hidden one is shown, and both are saved.
+        actions.invoke_edit_layout();
+        assert!(state.get_editing_layout(), "the layout editor opens");
+        let before: Vec<BlockKind> = state
+            .get_layout_blocks()
+            .iter()
+            .map(|block| block.kind)
+            .collect();
+        actions.invoke_layout_move(0, 1);
+        let moved: Vec<BlockKind> = state
+            .get_layout_blocks()
+            .iter()
+            .map(|block| block.kind)
+            .collect();
+        assert_ne!(before, moved, "the moved block is published again");
+        let hidden = state
+            .get_layout_blocks()
+            .iter()
+            .position(|block| !block.visible);
+        if let Some(index) = hidden {
+            actions.invoke_layout_visible(index as i32, true);
+            let shown = state
+                .get_layout_blocks()
+                .row_data(index)
+                .expect("the block stays listed");
+            assert!(shown.visible, "a hidden block can be shown again");
+        }
+        {
+            let saved = Config::load(path.clone())
+                .settings
+                .overview_layout
+                .expect("the edited order is saved");
+            assert!(
+                saved.contains("soundMode") && saved.contains("equalizer"),
+                "the saved order carries the edited blocks: {saved}"
+            );
+        }
+
+        // Throughout, the window kept the one session it opened.
+        assert_eq!(
+            1,
+            opener.opens(),
+            "no settings change opened a second session"
+        );
+        assert_eq!(
+            1,
+            opener.handles().len(),
+            "one SessionHandle owned the changes"
+        );
+        assert_eq!(ConnectionView::Connected, state.get_connection());
+        super::stop();
+    }
+
+    #[test]
+    fn the_settings_saved_in_the_window_are_applied_after_a_restart() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        {
+            let actions = window.global::<Actions>();
+            actions.invoke_set_app_theme(2);
+            actions.invoke_set_palette(1);
+            actions.invoke_set_content_scale(1);
+            actions.invoke_set_badge(false);
+        }
+        super::stop();
+
+        // The next start reads the same file, as `run()` does before the window opens.
+        let window = reopened_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+        assert!(
+            window.global::<crate::Theme>().get_dark(),
+            "the theme saved by the previous window reaches the next one"
+        );
+        assert_eq!(
+            crate::PaletteChoice::Sage,
+            window.global::<crate::Theme>().get_palette(),
+            "the saved accent reaches the next window"
+        );
+        assert_eq!(
+            1.1,
+            window.global::<crate::Theme>().get_content_scale(),
+            "the saved content scale reaches the next window"
+        );
+        assert_eq!(2, state.get_app_theme());
+        assert_eq!(1, state.get_app_palette());
+        assert_eq!(1, state.get_app_content_scale());
+        assert!(
+            !state.get_show_one_earbud_badge(),
+            "the saved badge choice reaches the next window"
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn closing_the_window_follows_the_close_to_tray_choice_saved_in_the_settings_page() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let mut setup = seams.setup(
+            TrayBinding::presence(true, true, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        // The icon stays hosted while the page changes only whether closing keeps the app there.
+        setup.make_tray =
+            Box::new(|settings| TrayBinding::presence(true, true, settings.close_to_tray));
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+
+        // A hosted icon with closeToTray on hides the window instead of ending the app.
+        with_backend(Backend::close_requested);
+        assert_eq!(0, seams.end_requests(), "a hosted tray keeps the app");
+        // The settings page turns closeToTray off: the close rule uses it at once, so the next close ends the app.
+        window.global::<Actions>().invoke_set_close_to_tray(false);
+        assert!(!window.global::<AppState>().get_app_close_to_tray());
+        with_backend(Backend::close_requested);
+        assert_eq!(
+            1,
+            seams.end_requests(),
+            "without closeToTray closing asks the event loop to end"
+        );
+        assert_eq!(1, opener.opens(), "the close rule never opened a session");
+        super::stop();
+    }
+
+    #[test]
+    fn the_settings_page_and_its_choices_are_reachable_with_the_keyboard() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        // A software window needs its size before its layout makes the page's controls focusable, as a shown window
+        // has one.
+        window.show().expect("the headless window shows");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, 820.0));
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+
+        // The sidebar's Settings entry is a keyboard destination: Tab reaches it and Space opens it. The page is not
+        // hidden behind the pilot limit any more.
+        actions.invoke_navigate(Page::Devices);
+        let mut opened = false;
+        for _ in 0..64 {
+            if state.get_page() != Page::Devices {
+                actions.invoke_navigate(Page::Devices);
+            }
+            press_key(&window, "\t");
+            press_key(&window, " ");
+            if state.get_page() == Page::Settings {
+                opened = true;
+                break;
+            }
+        }
+        assert!(
+            opened,
+            "Tab reaches the sidebar's Settings entry and Space opens the page"
+        );
+
+        // The page's controls are keyboard destinations too: Tab reaches the Theme choice and Space picks another
+        // option, exactly what the Segmented control's focus scope handles.
+        let mut changed = false;
+        for _ in 0..32 {
+            if state.get_page() != Page::Settings {
+                actions.invoke_navigate(Page::Settings);
+            }
+            press_key(&window, "\t");
+            let before = state.get_app_theme();
+            press_key(&window, " ");
+            if state.get_page() == Page::Settings && state.get_app_theme() != before {
+                changed = true;
+                break;
+            }
+        }
+        assert!(
+            changed,
+            "Tab reaches the Theme choice and Space picks another option"
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the keyboard changes used the one session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_offers_only_the_settings_actions_it_answers() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+
+        // The actions the pilot does not install stay hidden behind the pilot limit, which still covers the device
+        // pages' Add/Forget/Cancel.
+        assert!(state.get_pilot_limited());
+        let gates = window.global::<ConnectionActions>();
+        assert!(
+            !gates.invoke_offers_cancel(ConnectionView::Connecting, state.get_pilot_limited()),
+            "the pilot offers no Cancel action"
+        );
+        // The Settings page's own values are published even with the limit on, so its visibility no longer depends on
+        // it: the page is part of this backend's surface.
+        assert!(!state.get_app_version().is_empty());
+        assert_eq!(
+            crate::model::languages::LANGUAGES.len() + 1,
+            state.get_language_names().row_count()
+        );
+        assert!(
+            !state.get_app_tray_items_available(),
+            "the pilot has no tray menu sections, so it offers no choice checkboxes for them"
+        );
+        assert!(
+            !state.get_app_mode_view_applies(),
+            "the pilot shows only the 1-11 scale, so it offers no tiles/scale choice"
+        );
+
+        // The hidden device actions have no handler: invoking them from a stale tree changes nothing.
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        assert!(!state.get_adding(), "the pilot has no Add device flow");
+        actions.invoke_forget("0".into());
+        assert!(
+            state.get_confirm_forget_mac().is_empty(),
+            "the pilot has no Forget flow"
+        );
+        assert_eq!(1, opener.opens());
         super::stop();
     }
 
@@ -2765,7 +3424,7 @@ mod tests {
             opener,
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 test_library(),
                 app_diagnostics::Setup {
                     chooser: Arc::new(move || Some(chosen.clone())),
@@ -2838,7 +3497,7 @@ mod tests {
             opener.clone(),
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 library,
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
@@ -3159,7 +3818,7 @@ mod tests {
             opener.clone(),
             seams.setup(
                 TrayBinding::presence(true, true, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 test_library(),
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
