@@ -153,6 +153,7 @@ mod tests {
                 Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
             }
         }
+        crate::test_window::hold_window();
         slint::platform::set_platform(Box::new(Headless))
             .expect("this test thread's Slint context is free");
         let window = AppWindow::new().expect("the release window opens in tests");

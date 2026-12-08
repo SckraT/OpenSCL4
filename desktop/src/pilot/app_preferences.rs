@@ -26,7 +26,7 @@ use crate::{
     model::{
         device_art::{EarbudsColor, art_color},
         languages::LANGUAGES,
-        overview::{OverviewLayout, OverviewPreset},
+        overview::{OverviewBlock, OverviewLayout, OverviewPreset},
     },
     presentation::Presentation,
     window_chrome::TitleBar,
@@ -307,25 +307,28 @@ impl Preferences {
     }
 
     /// Shows or hides one block of the home screen, saving the order.
-    pub(super) fn layout_visible(&mut self, index: i32, visible: bool) -> bool {
-        let Some(block) = self.layout_block(index) else {
-            return false;
-        };
+    ///
+    /// `block` is a card the layout editor lists, not a position in the full saved order: the editor leaves out the
+    /// blocks this backend does not fill, so its row numbers are not the saved order's positions.
+    pub(super) fn layout_visible(&mut self, block: OverviewBlock, visible: bool) {
         self.layout = self.layout.with_visibility(block, visible);
         self.save_layout();
-        true
     }
 
-    /// Moves one block of the home screen, saving the order.
-    pub(super) fn layout_move(&mut self, index: i32, delta: i32) -> bool {
-        let (Ok(index), Ok(target)) = (usize::try_from(index), usize::try_from(index + delta))
+    /// Moves one listed block of the home screen to another listed block's place, saving the order.
+    ///
+    /// Both blocks are cards the layout editor lists, as [`Preferences::layout_visible`] takes them: the move happens
+    /// between their positions in the full saved order, past the blocks the editor does not list, and those blocks
+    /// keep their places.
+    pub(super) fn layout_move(&mut self, from: OverviewBlock, to: OverviewBlock) -> bool {
+        let position = |layout: &OverviewLayout, block: OverviewBlock| {
+            layout.blocks.iter().position(|(known, _)| *known == block)
+        };
+        let (Some(from), Some(to)) = (position(&self.layout, from), position(&self.layout, to))
         else {
             return false;
         };
-        if target >= self.layout.blocks.len() {
-            return false;
-        }
-        self.layout = self.layout.moved(index, target);
+        self.layout = self.layout.moved(from, to);
         self.save_layout();
         true
     }
@@ -357,13 +360,6 @@ impl Preferences {
         if let Err(error) = open::that_detached(uri) {
             tracing::warn!("could not open {uri}: {error}");
         }
-    }
-
-    fn layout_block(&self, index: i32) -> Option<crate::model::overview::OverviewBlock> {
-        usize::try_from(index)
-            .ok()
-            .and_then(|index| self.layout.blocks.get(index))
-            .map(|(block, _)| *block)
     }
 
     fn save_layout(&mut self) {

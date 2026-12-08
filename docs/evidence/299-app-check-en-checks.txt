@@ -101,6 +101,13 @@ PASS the home-screen editor can be focused with the keyboard
 PASS the home-screen editor opens from the Settings page
 PASS the editor offers the ready-made sets
 PASS moving a card saves the new order
+PASS the editor lists Sound and effects, Connections and Case
+PASS the Connections row hides Connections, not Sound and effects
+PASS the editor shows the Connections card hidden and Sound and effects visible
+PASS the Case row hides Case, not the Power card the saved order keeps hidden
+PASS moving row 4 moves the Sound and effects card in the saved full order
+PASS the Sound and effects card moves past the next listed card, Connections
+PASS the moved card keeps the cards the device does not have where the saved order put them
 PASS the editor closes with Done
 PASS no settings change opened a second session
 PASS the window stayed open through the scenario

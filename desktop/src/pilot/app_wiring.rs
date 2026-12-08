@@ -945,6 +945,23 @@ impl Backend {
             .is_some_and(|window| window.global::<AppState>().get_has_saved_profiles())
     }
 
+    /// The blocks the layout editor lists, in the saved order: the cards this backend fills, as
+    /// [`Backend::publish_overview`] filters them for the dialog.
+    ///
+    /// The dialog's row numbers are positions in this list, while a card's saved position is its index in the full
+    /// [`OverviewLayout`](crate::model::overview::OverviewLayout); the two differ by the blocks this backend leaves
+    /// out (Comfort and Power), so a row must be mapped to its block before the saved order is changed.
+    fn listed_layout_blocks(&self) -> Vec<OverviewBlock> {
+        let confirmed = self.devices.confirmed;
+        self.preferences
+            .layout()
+            .blocks
+            .iter()
+            .map(|(block, _)| *block)
+            .filter(|block| block_supported(*block, confirmed.as_ref(), self.library_ready()))
+            .collect()
+    }
+
     /// Submits one scale position as a typed sound-mode command and shows its typed result in the existing banner.
     fn set_scale(&mut self, position: i32) {
         let Some(setting) = scale_setting(position) else {
@@ -1065,15 +1082,33 @@ impl Backend {
     }
 
     /// Shows or hides one home-screen block and saves the order.
+    ///
+    /// `index` is the row the layout editor lists; the block it names is changed at its position in the full saved
+    /// order, past the blocks the device does not have.
     fn layout_visible(&mut self, index: i32, visible: bool) {
-        if self.preferences.layout_visible(index, visible) {
-            self.publish_overview();
-        }
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let Some(block) = self.listed_layout_blocks().get(index).copied() else {
+            return;
+        };
+        self.preferences.layout_visible(block, visible);
+        self.publish_overview();
     }
 
     /// Moves one home-screen block and saves the order.
+    ///
+    /// The two rows are mapped to the blocks they list, and the move happens between those blocks' positions in the
+    /// full saved order.
     fn layout_move(&mut self, index: i32, delta: i32) {
-        if self.preferences.layout_move(index, delta) {
+        let (Ok(from), Ok(to)) = (usize::try_from(index), usize::try_from(index + delta)) else {
+            return;
+        };
+        let listed = self.listed_layout_blocks();
+        let (Some(from), Some(to)) = (listed.get(from).copied(), listed.get(to).copied()) else {
+            return;
+        };
+        if self.preferences.layout_move(from, to) {
             self.publish_overview();
         }
     }
@@ -2043,7 +2078,9 @@ mod tests {
     use super::*;
     use crate::ConnectionActions;
     use crate::TransferNote;
+    use crate::model::overview::OverviewLayout;
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
+    use crate::test_window::hold_window;
 
     /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
     fn a3954_state() -> DeviceState {
@@ -2492,6 +2529,7 @@ mod tests {
             eprintln!("skipping the window test: no display");
             return;
         }
+        hold_window();
         let window = AppWindow::new().expect("the release window opens in tests");
         seed_state(&window, EarbudsColor::Silver);
         let state = a3954_state();
@@ -2826,8 +2864,10 @@ mod tests {
             tone_of_outcome(&Err(CommandError::QueueTimeout))
         );
     }
+
     /// A window on the software platform, so the backend tests need no display and no window manager.
     fn headless_window() -> AppWindow {
+        hold_window();
         use slint::platform::{
             Platform, PlatformError, WindowAdapter,
             software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -2994,6 +3034,7 @@ mod tests {
 
     /// A second window on the same headless platform, as the next start opens one after the previous one left.
     fn reopened_window() -> AppWindow {
+        hold_window();
         let window = AppWindow::new().expect("the release window opens again");
         seed_state(&window, EarbudsColor::Silver);
         window
@@ -3107,6 +3148,7 @@ mod tests {
         );
 
         // The home screen's order: the editor opens, a block moves and a hidden one is shown, and both are saved.
+        // A row names the card it lists, so the first move swaps the first two listed cards.
         actions.invoke_edit_layout();
         assert!(state.get_editing_layout(), "the layout editor opens");
         let before: Vec<BlockKind> = state
@@ -3114,6 +3156,11 @@ mod tests {
             .iter()
             .map(|block| block.kind)
             .collect();
+        assert_eq!(
+            [BlockKind::SoundMode, BlockKind::Equalizer],
+            [before[0], before[1]],
+            "the dialog lists the sound mode before the equalizer"
+        );
         actions.invoke_layout_move(0, 1);
         let moved: Vec<BlockKind> = state
             .get_layout_blocks()
@@ -3121,16 +3168,27 @@ mod tests {
             .map(|block| block.kind)
             .collect();
         assert_ne!(before, moved, "the moved block is published again");
+        assert_eq!(
+            [BlockKind::Equalizer, BlockKind::SoundMode],
+            [moved[0], moved[1]],
+            "the row moved its own card"
+        );
         let hidden = state
             .get_layout_blocks()
             .iter()
             .position(|block| !block.visible);
         if let Some(index) = hidden {
+            let kind = state
+                .get_layout_blocks()
+                .row_data(index)
+                .expect("the block stays listed")
+                .kind;
             actions.invoke_layout_visible(index as i32, true);
             let shown = state
                 .get_layout_blocks()
                 .row_data(index)
                 .expect("the block stays listed");
+            assert_eq!(kind, shown.kind, "the row kept its card");
             assert!(shown.visible, "a hidden block can be shown again");
         }
         {
@@ -3156,6 +3214,151 @@ mod tests {
             "one SessionHandle owned the changes"
         );
         assert_eq!(ConnectionView::Connected, state.get_connection());
+        super::stop();
+    }
+
+    /// The home-screen editor lists only the cards this device has, while the saved order also carries the blocks it
+    /// does not (Comfort and Power). A row therefore acts on the block it lists, not on the full order's position with
+    /// the same index: the dialog's rows 4-6 are the test device's Sound and effects, Connections and Case, and their
+    /// saved positions are 5, 7 and 8.
+    #[test]
+    fn the_layout_editor_changes_the_card_it_lists() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_edit_layout();
+
+        let listed = || -> Vec<BlockKind> {
+            state
+                .get_layout_blocks()
+                .iter()
+                .map(|block| block.kind)
+                .collect()
+        };
+        // The dialog's own cards: "Sound mode", "Equalizer", "Quick presets", "Controls", "Sound and effects",
+        // "Connections" and "Case". Comfort and Power are not listed because this backend does not fill them.
+        assert_eq!(
+            vec![
+                BlockKind::SoundMode,
+                BlockKind::Equalizer,
+                BlockKind::QuickPresets,
+                BlockKind::Controls,
+                BlockKind::Spatial,
+                BlockKind::Connections,
+                BlockKind::Case,
+            ],
+            listed(),
+            "the dialog lists only the cards the device has"
+        );
+        let row = |kind: BlockKind| {
+            listed()
+                .iter()
+                .position(|listed| *listed == kind)
+                .expect("the card is listed")
+        };
+        let spatial = row(BlockKind::Spatial);
+        let connections = row(BlockKind::Connections);
+        assert_eq!(
+            (4, 5, 6),
+            (spatial, connections, row(BlockKind::Case)),
+            "rows 4-6 are the Sound and effects, Connections and Case cards"
+        );
+
+        // The Connections row lies at the full order's position 5 ("Sound and effects") and the Case row at 6
+        // (Power): each row must change its own card.
+        actions.invoke_layout_visible(connections as i32, false);
+        let published = |kind: BlockKind| {
+            state
+                .get_layout_blocks()
+                .iter()
+                .find(|block| block.kind == kind)
+                .map(|block| block.visible)
+        };
+        assert_eq!(
+            Some(false),
+            published(BlockKind::Connections),
+            "the Connections row hides Connections"
+        );
+        assert_eq!(
+            Some(true),
+            published(BlockKind::Spatial),
+            "the Connections row leaves Sound and effects visible"
+        );
+        let saved = Config::load(path.clone())
+            .settings
+            .overview_layout
+            .expect("the edited visibility is saved");
+        let tokens: Vec<&str> = saved.split(',').collect();
+        assert!(
+            tokens.contains(&"!connections"),
+            "the saved order hides Connections: {saved}"
+        );
+        assert!(
+            tokens.contains(&"spatial") && !tokens.contains(&"!spatial"),
+            "the saved order keeps Sound and effects visible: {saved}"
+        );
+
+        // Sound and effects moves past the next listed card, Connections, and the blocks the device does not have
+        // keep their saved places.
+        actions.invoke_layout_move(spatial as i32, 1);
+        let saved = Config::load(path.clone())
+            .settings
+            .overview_layout
+            .expect("the edited order is saved");
+        let layout = OverviewLayout::parse(Some(&saved));
+        let position = |block: OverviewBlock| {
+            layout
+                .blocks
+                .iter()
+                .position(|(known, _)| *known == block)
+                .expect("a full order lists every block")
+        };
+        assert_eq!(
+            7,
+            position(OverviewBlock::Spatial),
+            "Sound and effects moved to the position of the next listed card: {saved}"
+        );
+        assert_eq!(
+            6,
+            position(OverviewBlock::Connections),
+            "Connections took the position Sound and effects left: {saved}"
+        );
+        assert_eq!(
+            (4, 5),
+            (
+                position(OverviewBlock::Comfort),
+                position(OverviewBlock::Power)
+            ),
+            "the blocks the device does not have keep their saved places: {saved}"
+        );
+        let listed = listed();
+        assert_eq!(
+            (
+                listed
+                    .iter()
+                    .position(|kind| *kind == BlockKind::Connections),
+                listed.iter().position(|kind| *kind == BlockKind::Spatial),
+            ),
+            (Some(4), Some(5)),
+            "the dialog lists Connections before Sound and effects: {listed:?}"
+        );
         super::stop();
     }
 
