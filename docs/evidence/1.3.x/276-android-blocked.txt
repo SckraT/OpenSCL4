@@ -24,12 +24,12 @@ close criterion 2.
 
 What criterion 2 actually needs
   1. An implementation of the real Android transport in the modular bridge:
-     a separate change/ticket (not part of this acceptance revision).
-  2. Integration after that transport exists; #278 ("Включить модульное ядро
-     по умолчанию в закрытой сборке 1.3.x") is the integration stage, not the
-     transport implementation.
-  3. A controlled run on the owner's A3954 with the physical headphones for the
-     four physical scenarios above.
+     #297 ("Android: реальный RFCOMM-транспорт для модульного моста"), a
+     separate change not part of this acceptance revision.
+  2. After it, #278 ("Включить модульное ядро по умолчанию в закрытой сборке
+     1.3.x") is the integration stage, not the transport implementation.
+  3. Then a controlled run in #276 on the owner's A3954 with the physical
+     headphones for the four physical scenarios above.
 
 What was done instead in this acceptance (no substitution claimed)
   - The signed 2.14.0 build on the virtual A3954: Compose pilot over the UniFFI
@@ -42,5 +42,6 @@ What was done instead in this acceptance (no substitution claimed)
     logic (see 276-android-jvm.txt, 276-android-parity.txt).
   None of these is physical Bluetooth behaviour.
 
-The phone part of #276 stays open until the real transport exists and the owner
-runs it; this report does not claim that a phone run of cab31d94 would close it.
+The phone part of #276 stays open until #297 implements the real transport, #278
+integrates it and the owner runs it in #276; this report does not claim that a
+phone run of cab31d94 would close it.
