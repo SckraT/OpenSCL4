@@ -127,6 +127,18 @@ export global PilotText {
             if option == "10s" { return @tr("10 seconds"); }
             if option == "15s" { return @tr("15 seconds"); }
         }
+        // auto power off's durations: each model table's legacy codes, including the A3116's old spellings
+        if option == "5m" { return @tr("5 minutes"); }
+        if option == "FiveMinutes" { return @tr("5 minutes"); }
+        if option == "10m" { return @tr("10 minutes"); }
+        if option == "TenMinutes" { return @tr("10 minutes"); }
+        if option == "20m" { return @tr("20 minutes"); }
+        if option == "30m" { return @tr("30 minutes"); }
+        if option == "ThirtyMintes" { return @tr("30 minutes"); }
+        if option == "60m" { return @tr("60 minutes"); }
+        if option == "SixtyMinutes" { return @tr("60 minutes"); }
+        if option == "90m" { return @tr("90 minutes"); }
+        if option == "120m" { return @tr("120 minutes"); }
         // the D1301 alarm's repeat days and wake-up tunes
         if option == "Sunday" { return @tr("Sunday"); }
         if option == "Monday" { return @tr("Monday"); }

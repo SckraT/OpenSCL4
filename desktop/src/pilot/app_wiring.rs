@@ -1933,8 +1933,9 @@ fn block_supported(
             capabilities.case_features_write && confirmed.case_features.is_some()
         }
         OverviewBlock::Spatial => capabilities.ldac_write && confirmed.ldac_enabled().is_some(),
-        // The comfort and power pages are not this backend's surface; their blocks stay out of the saved order
-        // instead of opening a page with nothing on it.
+        // The Comfort and Power pages are filled from the shared catalog, but their overview cards are not
+        // materialized by this backend; the saved order keeps the cards out instead of presenting a summary with
+        // nothing behind it. The pages themselves open from the sidebar.
         OverviewBlock::Comfort | OverviewBlock::Power => false,
     }
 }
@@ -3292,7 +3293,8 @@ mod tests {
                 .collect()
         };
         // The dialog's own cards: "Sound mode", "Equalizer", "Quick presets", "Controls", "Sound and effects",
-        // "Connections" and "Case". Comfort and Power are not listed because this backend does not fill them.
+        // "Connections" and "Case". The Comfort and Power pages are filled from the shared catalog, but their
+        // overview cards are not materialized here, so the layout editor does not list them.
         assert_eq!(
             vec![
                 BlockKind::SoundMode,
@@ -3982,6 +3984,22 @@ mod tests {
             auto_power_off.index >= 0,
             "the confirmed choice is selected"
         );
+        let labels: Vec<String> = auto_power_off
+            .options
+            .iter()
+            .map(|label| label.to_string())
+            .collect();
+        assert_eq!(
+            vec![
+                "Disabled".to_string(),
+                "10 minutes".to_string(),
+                "20 minutes".to_string(),
+                "30 minutes".to_string(),
+                "60 minutes".to_string()
+            ],
+            labels,
+            "the auto power off durations are words, not the stable 10m/20m/30m/60m codes"
+        );
 
         // The Sound and effects page adds the confirmed spatial-audio controls next to LDAC.
         let effects = page_row_ids(&window, Page::Effects);
@@ -4062,6 +4080,34 @@ mod tests {
         assert!(
             !pages.contains(&Page::Comfort),
             "the A3949 reports no comfort settings, so it gets no page: {pages:?}"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_catalog_pages_carry_no_state_gated_setting_besides_ldac() {
+        // #303's pages are filled from the shared catalog. The only setting those pages show that a temporary device
+        // state can restrict is LDAC: its row uses the shared `ldac_availability` rule and keeps its confirmed value
+        // with the shared read-only reason. The both-earbuds-gated settings (the equalizer curve and the saved preset
+        // ids) belong to the Equalizer page's own binding, so no catalog page may carry them.
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+
+        let mut rows = Vec::new();
+        for page in window.global::<AppState>().get_device_pages().iter() {
+            rows.extend(page_row_ids(&window, page));
+        }
+        for id in openscq30_lib::client::battery::BOTH_EARBUDS_SETTING_IDS {
+            assert!(
+                !rows.iter().any(|row| row == id),
+                "{id} belongs to the Equalizer page, not a catalog page: {rows:?}"
+            );
+        }
+        assert!(
+            rows.iter().any(|row| row == "ldac"),
+            "the temporary-limitation row the pages do show is LDAC: {rows:?}"
         );
         super::stop();
     }
@@ -4400,6 +4446,23 @@ mod tests {
             crate::RowKind::Action,
             power_off.kind,
             "an acknowledgement-only action is a button, not a value"
+        );
+        let auto_power_off =
+            setting_row(&window, Page::Power, "autoPowerOff").expect("the Motion+ power off row");
+        let labels: Vec<String> = auto_power_off
+            .options
+            .iter()
+            .map(|label| label.to_string())
+            .collect();
+        assert_eq!(
+            vec![
+                "5 minutes".to_string(),
+                "10 minutes".to_string(),
+                "30 minutes".to_string(),
+                "60 minutes".to_string()
+            ],
+            labels,
+            "the A3116's own duration table is named in words, not its legacy FiveMinutes codes"
         );
 
         // The acknowledged action reaches the session and resolves its banner without claiming a value. It runs
