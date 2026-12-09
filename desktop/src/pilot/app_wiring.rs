@@ -659,22 +659,18 @@ impl AppDevices {
 
     /// The model name, with an ordinal when the catalog already shows a record of that name.
     fn unique_label(&self, base: &str) -> String {
-        let same = |label: &str| {
-            label == base
-                || label
-                    .strip_prefix(base)
-                    .is_some_and(|rest| rest.starts_with(" · "))
-        };
-        let count = self
-            .entries
-            .iter()
-            .filter(|entry| same(&entry.label))
-            .count();
-        if count == 0 {
-            base.to_owned()
-        } else {
-            format!("{base} · {}", count + 1)
+        // The first free ordinal, so a label a removed record left behind is reused instead of colliding with the
+        // record that still carries it.
+        for ordinal in 1usize.. {
+            let candidate = match ordinal {
+                1 => base.to_owned(),
+                ordinal => format!("{base} · {ordinal}"),
+            };
+            if !self.entries.iter().any(|entry| entry.label == candidate) {
+                return candidate;
+            }
         }
+        unreachable!("the catalog cannot hold every ordinal")
     }
 
     /// Removes the saved record `mac` names and returns the card it was, if the catalog held it.
@@ -6738,6 +6734,38 @@ mod tests {
                 .active
                 == id
         })
+    }
+
+    #[test]
+    fn an_added_record_reuses_a_label_a_removed_record_left_free() {
+        // A catalog that only kept the second of two "Space One Pro" records: the base name is free again, so the
+        // next added record takes it instead of colliding with "Space One Pro · 2".
+        let catalog = Catalog::new(
+            vec![saved_entry(ModelDriver::A3062, "Space One Pro · 2", 1)],
+            None,
+        );
+        let mut devices = AppDevices::new(catalog);
+        let added = devices
+            .add_record(&openscq30_lib::storage::PairedDevice {
+                mac_address: macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 9]),
+                model: openscq30_lib::DeviceModel::SoundcoreA3062,
+                is_demo: false,
+            })
+            .expect("an implemented model is a selectable entry");
+        let labels: Vec<&str> = devices
+            .entries
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(
+            Some(added),
+            devices.entries.iter().position(|entry| entry.id == added)
+        );
+        assert_eq!(
+            vec!["Liberty 4 Pro", "Space One Pro · 2", "Space One Pro"],
+            labels,
+            "the added record takes the free base label instead of a duplicate ordinal"
+        );
     }
 
     #[test]

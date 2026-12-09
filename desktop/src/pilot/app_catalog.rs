@@ -98,8 +98,9 @@ pub(super) trait CatalogPath: Send + Sync + 'static {
 
 /// The release client's catalog path: the same `OpenSCQ30Session` operations `desktop/src/controller.rs` runs.
 ///
-/// A session is opened per operation, so the pilot never holds the release database open while it is not in use,
-/// and a missing catalog file is only created by the operation that writes it.
+/// A session is opened per operation, so the pilot never holds the release database open while it is not in use;
+/// the startup catalog load stays read-only, and a missing database file is created only by the first operation
+/// that opens a session for the Add dialog (discovery, write or removal).
 pub(super) struct ReleaseCatalog {
     database: PathBuf,
 }
@@ -288,6 +289,9 @@ impl AddFlow {
 
     /// Runs discovery again for the chosen model; returns the request token, if there is a model to list.
     fn refresh(&mut self) -> Option<u64> {
+        if !self.adding || self.pairing {
+            return None;
+        }
         let _ = self.model?;
         self.failure = None;
         self.bluetooth_off = false;
