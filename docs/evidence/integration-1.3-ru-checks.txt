@@ -20,7 +20,7 @@ PASS the connected device page offers no Connect action
 PASS the connected device page offers no Connect again action
 PASS the connected device page offers no Cancel action
 PASS the wired Edit device screen action is offered
-PASS the unwired Customize link is hidden
+PASS the wired Customize shortcuts are offered
 PASS the wired Settings page is offered in the sidebar
 PASS the scale slider can be focused with the keyboard
 PASS the confirmed snapshot reports the Normal position after the keyboard change
