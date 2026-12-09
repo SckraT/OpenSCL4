@@ -45,6 +45,8 @@ pub(super) enum Area {
     CaseLanguage,
     Connections,
     Sources,
+    /// A row the shared catalog translated into its typed command.
+    Catalog,
 }
 
 /// One finished action, as the window needs it.

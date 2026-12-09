@@ -1237,3 +1237,110 @@ msgstr "Profil kitaplığı güncellenemedi. Kayıtlı girişler değişmedi."
 
 msgid "The device confirmed these settings before the application stopped: {}."
 msgstr "Uygulama durmadan önce cihaz bu ayarları onayladı: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+

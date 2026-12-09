@@ -346,6 +346,9 @@ const EQUALIZER_IMPORT_EXPORT_SETTINGS: &[SettingId] = &[
     SettingId::ExportCustomEqualizerProfilesOutput,
 ];
 const BUTTON_SETTINGS: &[SettingId] = &[
+    // The D1301/A3876 `disable all buttons` operation: the legacy registration exposes it as the inverted
+    // `buttonsEnabled` flag of the button category, and the matrix lists it as a confirmed read-back.
+    SettingId::ButtonsEnabled,
     SettingId::LeftSinglePress,
     SettingId::RightSinglePress,
     SettingId::LeftDoublePress,

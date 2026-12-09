@@ -1506,6 +1506,55 @@ mod tests {
         );
     }
 
+    /// The disable-all-buttons operation is the inverted `buttonsEnabled` flag of the button category. The catalog
+    /// lists it only when the model reports the flag, and a write is confirmed by the fresh state read.
+    #[test]
+    fn the_disable_all_buttons_flag_is_listed_and_written() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3330);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(
+            settings["buttonsEnabled"]["type"], "toggle",
+            "the inverted enabled flag is a toggle, like every other flag of the category"
+        );
+        let before = get_setting_json(dir.path(), &mac, "buttonsEnabled");
+        assert_eq!(before["type"], "bool");
+        let before_value = before["value"].as_bool().expect("the flag is a boolean");
+        let requested = if before_value {
+            "buttonsEnabled=false"
+        } else {
+            "buttonsEnabled=true"
+        };
+        // One invocation writes and reads: every invocation opens a fresh virtual connection, so a second invocation
+        // would read the reference state again instead of the confirmed write of this one.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                requested,
+                "--get",
+                "buttonsEnabled",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "the disable-all-buttons write failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let values: Value = serde_json::from_slice(&output.stdout).expect("the get result is JSON");
+        assert_eq!(
+            values[0]["value"]["value"].as_bool(),
+            Some(!before_value),
+            "the fresh read-back reports the written flag: {values}"
+        );
+    }
+
     #[test]
     fn a3876_colorful_lights_are_confirmed_by_read_back() {
         let dir = tempdir().expect("temporary directory");

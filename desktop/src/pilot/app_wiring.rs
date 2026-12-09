@@ -38,10 +38,12 @@
 //!   factory presets: the A3949's 22 presets and the Motion+'s six are chips, the confirmed preset id selects one, a
 //!   chip sends the typed `ApplyQuickPreset` preset command, and a model without a custom preset (the A3949) shows
 //!   its curve read-only instead of an editor that could not reach the device.
-//! - [`app_settings`] fills the existing Controls, Connections, Case and Sound and effects pages from the confirmed
-//!   state and its capabilities (gestures and the button reset, LDAC with the shared read-only reason, the charging
-//!   case's features and prompt language, multipoint and the remembered sources, the About page's firmware), and
-//!   [`app_diagnostics`] adds the local diagnostics panel with its opt-in capture and sanitized ZIP export.
+//! - [`app_settings`] fills the existing device pages from the confirmed state and its capabilities (gestures and
+//!   the button reset, LDAC with the shared read-only reason, the charging case's features, prompt language and
+//!   status, multipoint and the remembered sources, the About page's firmware), and from the shared settings
+//!   catalog where the pages carry settings beyond those handlers: Comfort, Power, Sleep, Lights, Alarms and Other,
+//!   including the D1301 alarm list and auto-stop timer read through their own reports. [`app_diagnostics`] adds
+//!   the local diagnostics panel with its opt-in capture and sanitized ZIP export.
 //! - [`app_library`] fills the existing Equalizer page's saved profiles and the Quick presets page and overview block
 //!   from the versioned `ProfileStore` the first-start 1.x import wrote, applying an entry through the same
 //!   `ApplyQuickPreset` command as the rest of the window.
@@ -54,10 +56,11 @@
 //!
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
 //! answers every entry with the virtual responder of the entry's own model (the Liberty 4 Pro, the Space One Pro, the
-//! P20i/P25i/R50i and the two P31i/R60i family codes), and the catalog gains one saved record per model the UI
-//! Automation scenario drives (the Liberty 4 Pro, the Space One Pro and the P20i/P25i/R50i), so the scenario can select
-//! each saved card and connect it without hardware. A model without a virtual responder is a typed refusal, never
-//! another model answering for it. A release build ignores the variable.
+//! P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116 families the settings
+//! pages cover), and the catalog gains one saved record per model the UI Automation scenario drives (the Liberty 4
+//! Pro, the Space One Pro, the P20i/P25i/R50i and the settings families), so the scenario can select each saved card
+//! and connect it without hardware. A model without a virtual responder is a typed refusal, never another model
+//! answering for it. A release build ignores the variable.
 //!
 //! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
@@ -88,7 +91,7 @@ use super::{
     app_modes::{self, ModesBinding},
     app_preferences::{Preferences, Republish, TrayFactory},
     app_session::SessionRef,
-    app_settings::{CaseFeature, SettingsBinding},
+    app_settings::{CaseFeature, RowEdit, SettingsBinding},
     app_transfer,
     banner::{self, BannerBinding, CommandToken, RetryAction, tone_of_outcome},
     build_runtime,
@@ -917,6 +920,16 @@ impl Backend {
                     self.publish_panels();
                 }
             }
+            Event::ReadoutFinished { epoch, report } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    self.settings.apply_readout(report);
+                    // The new reports can add a page: the Alarms page exists only once its list is readable.
+                    self.settings.publish(&window);
+                    self.publish_panels();
+                }
+            }
             Event::DiagnosticsFinished { report } => {
                 self.diagnostics.apply_report(report);
                 self.publish_panels();
@@ -1596,6 +1609,9 @@ impl Backend {
     }
 
     /// A device page's toggle: the local capture flag or a typed device setting.
+    ///
+    /// The settings this binding builds itself keep their own handlers; every other row id is a shared-catalog
+    /// setting, and the catalog entry that published the row translates the toggle into its typed command.
     fn set_toggle(&mut self, id: &str, on: bool) {
         let Some(window) = self.window() else {
             return;
@@ -1620,7 +1636,7 @@ impl Backend {
                     .set_case_feature(&window, CaseFeature::CaseSpatialAudio, on);
             }
             "dualConnections" => self.settings.set_dual_connections(&window, on),
-            _ => return,
+            _ => self.settings.set_value(&window, id, RowEdit::Toggle(on)),
         }
         self.publish_panels();
     }
@@ -1634,14 +1650,23 @@ impl Backend {
         if self.modes.set_option(&window, id, index) {
             return;
         }
-        let Ok(index) = usize::try_from(index) else {
+        let Ok(selected) = usize::try_from(index) else {
             return;
         };
         if id == "caseLanguage" {
-            self.settings.set_case_language(&window, index);
-        } else {
-            self.settings.set_button(&window, id, index);
+            self.settings.set_case_language(&window, selected);
+        } else if !self.settings.set_button(&window, id, selected) {
+            self.settings.set_value(&window, id, RowEdit::Option(index));
         }
+        self.publish_panels();
+    }
+
+    /// A device page's range, hue or time row.
+    fn set_number(&mut self, id: &str, value: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.settings.set_value(&window, id, RowEdit::Number(value));
         self.publish_panels();
     }
 
@@ -1653,7 +1678,7 @@ impl Backend {
         match id {
             "pilotExportDiagnostics" => self.diagnostics.export(),
             "resetButtonsToDefault" => self.settings.reset_buttons(&window),
-            _ => return,
+            _ => self.settings.set_value(&window, id, RowEdit::Press),
         }
         self.publish_panels();
     }
@@ -1850,6 +1875,9 @@ fn install_actions(window: &AppWindow) {
     actions.on_set_toggle(|id, on| with_backend(|backend| backend.set_toggle(id.as_str(), on)));
     actions.on_set_option(|id, index| {
         with_backend(|backend| backend.set_option(id.as_str(), index));
+    });
+    actions.on_set_number(|id, value| {
+        with_backend(|backend| backend.set_number(id.as_str(), value));
     });
     actions.on_press(|id| with_backend(|backend| backend.press(id.as_str())));
     actions.on_remove_item(|id, index| {
@@ -4539,7 +4567,12 @@ mod tests {
         let panel = panels.row_data(0).expect("the case panel");
         assert_eq!(crate::PanelKind::CaseScreen, panel.kind);
         let ids: Vec<String> = panel.rows.iter().map(|row| row.id.to_string()).collect();
-        for id in ["atmospheric", "remoteCamera", "findDevice", "spatialAudio"] {
+        for id in [
+            "atmospheric",
+            "remoteCamera",
+            "findDevice",
+            "caseSpatialAudio",
+        ] {
             assert!(
                 ids.iter().any(|known| known == id),
                 "{id} is listed: {ids:?}"
@@ -4590,6 +4623,595 @@ mod tests {
                 "pilotDiagnosticsResult".to_string()
             ],
             ids
+        );
+        super::stop();
+    }
+
+    /// The ids of the settings rows a device page publishes, after navigating there.
+    fn page_row_ids(window: &AppWindow, page: Page) -> Vec<String> {
+        page_rows(window, page)
+            .iter()
+            .map(|row| row.id.to_string())
+            .collect()
+    }
+
+    /// A catalog with the given saved records next to the virtual Liberty 4 Pro, for the family scenarios.
+    fn catalog_with(records: Vec<DeviceEntry>) -> Catalog {
+        Catalog::new(records, None)
+    }
+
+    #[test]
+    fn the_remaining_device_settings_pages_show_the_confirmed_rows() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+
+        let pages: Vec<Page> = window
+            .global::<AppState>()
+            .get_device_pages()
+            .iter()
+            .collect();
+        for page in [Page::Comfort, Page::Power] {
+            assert!(pages.contains(&page), "{page:?} is offered: {pages:?}");
+        }
+
+        // The A3954 reports the comfort settings the session can confirm: the high-volume limiter, wearing
+        // detection, sound leak compensation and Easy Chat with its wait time.
+        let comfort = page_row_ids(&window, Page::Comfort);
+        for id in [
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "wearingDetection",
+            "easyChat",
+            "easyChatWaitTime",
+            "soundLeakCompensation",
+        ] {
+            assert!(
+                comfort.iter().any(|known| known == id),
+                "{id} is listed: {comfort:?}"
+            );
+        }
+        let wearing =
+            setting_row(&window, Page::Comfort, "wearingDetection").expect("the wearing row");
+        assert_eq!(
+            a3954_state().wearing_detection,
+            Some(wearing.checked),
+            "the row shows the confirmed value"
+        );
+        let limiter =
+            setting_row(&window, Page::Comfort, "limitHighVolumeDbLimit").expect("the limiter row");
+        assert_eq!(crate::RowKind::Range, limiter.kind);
+        assert_eq!(75, limiter.minimum);
+        assert_eq!(100, limiter.maximum);
+
+        // The power page names the confirmed auto power off choice and the low battery prompt.
+        let power = page_row_ids(&window, Page::Power);
+        for id in ["autoPowerOff", "lowBatteryPrompt"] {
+            assert!(
+                power.iter().any(|known| known == id),
+                "{id} is listed: {power:?}"
+            );
+        }
+        let auto_power_off =
+            setting_row(&window, Page::Power, "autoPowerOff").expect("the auto power off row");
+        assert_eq!(crate::RowKind::Select, auto_power_off.kind);
+        assert!(
+            auto_power_off.options.row_count() > 1,
+            "the model's durations are listed"
+        );
+        assert!(
+            auto_power_off.index >= 0,
+            "the confirmed choice is selected"
+        );
+
+        // The Sound and effects page adds the confirmed spatial-audio controls next to LDAC.
+        let effects = page_row_ids(&window, Page::Effects);
+        for id in [
+            "ldac",
+            "spatialAudio",
+            "spatialAudioMode",
+            "spatialAudioMusicMode",
+        ] {
+            assert!(
+                effects.iter().any(|known| known == id),
+                "{id} is listed: {effects:?}"
+            );
+        }
+        let mode =
+            setting_row(&window, Page::Effects, "spatialAudioMode").expect("the profile row");
+        let labels: Vec<String> = mode.options.iter().map(|label| label.to_string()).collect();
+        assert_eq!(
+            vec![
+                "Music".to_string(),
+                "Podcast".to_string(),
+                "Movie".to_string(),
+                "Gaming".to_string()
+            ],
+            labels,
+            "the option words are the window's, not the stable codes"
+        );
+
+        // The Controls page shows the ambient-mode cycle of the confirmed model.
+        let controls = page_row_ids(&window, Page::Controls);
+        for id in [
+            "normalModeInCycle",
+            "transparencyModeInCycle",
+            "noiseCancelingModeInCycle",
+        ] {
+            assert!(
+                controls.iter().any(|known| known == id),
+                "{id} is listed: {controls:?}"
+            );
+        }
+
+        // The Case page adds the case's confirmed status as information rows.
+        let case = page_row_ids(&window, Page::Case);
+        for id in ["caseBatteryLevel", "caseFirmwareVersion", "airPressure"] {
+            assert!(
+                case.iter().any(|known| known == id),
+                "{id} is listed: {case:?}"
+            );
+        }
+        let battery =
+            setting_row(&window, Page::Case, "caseBatteryLevel").expect("the case battery");
+        assert_eq!(crate::RowKind::Info, battery.kind);
+        assert!(!battery.text.is_empty(), "the battery is named");
+
+        // The saved P20i/P25i/R50i record is the third reference model: its gaming mode and touch tone are its own
+        // rows, and a model without comfort settings gets no empty comfort page.
+        window
+            .global::<Actions>()
+            .invoke_connect("3".to_string().into());
+        wait(&window, &events, "the saved P20i record", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3949"
+        });
+        let effects = page_row_ids(&window, Page::Effects);
+        assert!(
+            effects.iter().any(|id| id == "gamingMode"),
+            "the A3949 gaming mode is on the effects page: {effects:?}"
+        );
+        let controls = page_row_ids(&window, Page::Controls);
+        assert!(
+            controls.iter().any(|id| id == "touchTone"),
+            "the A3949 touch tone is a control: {controls:?}"
+        );
+        let pages: Vec<Page> = window
+            .global::<AppState>()
+            .get_device_pages()
+            .iter()
+            .collect();
+        assert!(
+            !pages.contains(&Page::Comfort),
+            "the A3949 reports no comfort settings, so it gets no page: {pages:?}"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_comfort_toggle_and_a_power_select_are_confirmed_through_the_one_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+
+        let wearing =
+            setting_row(&window, Page::Comfort, "wearingDetection").expect("the wearing row");
+        let target = !wearing.checked;
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("wearingDetection".into(), target);
+        wait(
+            &window,
+            &events,
+            "the confirmed wearing detection",
+            |window| {
+                setting_row(window, Page::Comfort, "wearingDetection")
+                    .is_some_and(|row| row.checked == target && row.enabled)
+            },
+        );
+
+        let auto_power_off =
+            setting_row(&window, Page::Power, "autoPowerOff").expect("the auto power off row");
+        let count = auto_power_off.options.row_count();
+        let target = (auto_power_off.index + 1).rem_euclid(count as i32);
+        window
+            .global::<Actions>()
+            .invoke_set_option("autoPowerOff".into(), target);
+        wait(&window, &events, "the confirmed auto power off", |window| {
+            setting_row(window, Page::Power, "autoPowerOff")
+                .is_some_and(|row| row.index == target && row.enabled)
+        });
+
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the settings writes use the one session already open"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_sleep_earbuds_read_and_write_their_alarms_and_sleep_settings() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let catalog = catalog_with(vec![saved_entry(
+            ModelDriver::D1301,
+            "Sleep earbuds · saved",
+            5,
+        )]);
+        let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the sleep earbuds", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "D1301"
+        });
+        // The alarm list and the auto-stop timer are targeted reports: the paged rows appear with them.
+        wait(&window, &events, "the alarm list", |window| {
+            page_row_ids(window, Page::Alarms)
+                .iter()
+                .any(|id| id == "alarm1Enabled")
+        });
+
+        let pages: Vec<Page> = window
+            .global::<AppState>()
+            .get_device_pages()
+            .iter()
+            .collect();
+        for page in [Page::Sleep, Page::Alarms, Page::Power, Page::Controls] {
+            assert!(pages.contains(&page), "{page:?} is offered: {pages:?}");
+        }
+
+        let sleep = page_row_ids(&window, Page::Sleep);
+        for id in [
+            "listeningMode",
+            "defaultListeningMode",
+            "incomingCallsDuringBluetoothMode",
+            "autoSwitchOnceAsleep",
+            "autoStopTimer",
+            "autoStopTimerDuration",
+        ] {
+            assert!(
+                sleep.iter().any(|known| known == id),
+                "{id} is listed: {sleep:?}"
+            );
+        }
+        let power = page_row_ids(&window, Page::Power);
+        for id in [
+            "lowBatteryPrompt",
+            "autoPowerOffPrompt",
+            "listeningModePrompt",
+            "noiseCancelingPrompt",
+        ] {
+            assert!(
+                power.iter().any(|known| known == id),
+                "{id} is listed: {power:?}"
+            );
+        }
+        let alarms = page_row_ids(&window, Page::Alarms);
+        for id in [
+            "createAlarm",
+            "deleteAlarm1",
+            "alarm1Enabled",
+            "alarm1Time",
+            "alarm1Repeat",
+            "alarm1WakeUpTune",
+            "alarm1Volume",
+            "alarm1SnoozeDuration",
+        ] {
+            assert!(
+                alarms.iter().any(|known| known == id),
+                "{id} is listed: {alarms:?}"
+            );
+        }
+
+        // The option words are the window's own: the stable code never reaches the page.
+        let listening =
+            setting_row(&window, Page::Sleep, "listeningMode").expect("the listening mode row");
+        let labels: Vec<String> = listening
+            .options
+            .iter()
+            .map(|label| label.to_string())
+            .collect();
+        assert_eq!(
+            vec!["Bluetooth".to_string(), "Stored on the earbuds".to_string()],
+            labels
+        );
+        let tune = setting_row(&window, Page::Alarms, "alarm1WakeUpTune").expect("the tune row");
+        assert_eq!(
+            vec![
+                "Nature".to_string(),
+                "Glow".to_string(),
+                "Rhythm".to_string(),
+                "Bloom".to_string()
+            ],
+            tune.options
+                .iter()
+                .map(|label| label.to_string())
+                .collect::<Vec<_>>()
+        );
+
+        // The auto-switch-once-asleep choice is two confirmed writes: the enable flag, then the action.
+        let choice = setting_row(&window, Page::Sleep, "autoSwitchOnceAsleep")
+            .expect("the sleep audio choice");
+        assert_eq!(3, choice.options.row_count());
+        let target = if choice.index == 2 { 1 } else { 2 };
+        window
+            .global::<Actions>()
+            .invoke_set_option("autoSwitchOnceAsleep".into(), target);
+        wait(
+            &window,
+            &events,
+            "the confirmed sleep audio choice",
+            |window| {
+                setting_row(window, Page::Sleep, "autoSwitchOnceAsleep")
+                    .is_some_and(|row| row.index == target && row.enabled)
+            },
+        );
+
+        // The alarm rows are targeted reports: a toggle and a time are confirmed by a fresh list.
+        wait(
+            &window,
+            &events,
+            "the alarm rows after the write",
+            |window| {
+                page_row_ids(window, Page::Alarms)
+                    .iter()
+                    .any(|id| id == "alarm1Enabled")
+            },
+        );
+        let enabled =
+            setting_row(&window, Page::Alarms, "alarm1Enabled").expect("the alarm toggle");
+        let target = !enabled.checked;
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("alarm1Enabled".into(), target);
+        wait(&window, &events, "the confirmed alarm", |window| {
+            setting_row(window, Page::Alarms, "alarm1Enabled")
+                .is_some_and(|row| row.checked == target)
+        });
+        let time = setting_row(&window, Page::Alarms, "alarm1Time").expect("the alarm time");
+        let target = (time.value + 60).rem_euclid(24 * 60);
+        window
+            .global::<Actions>()
+            .invoke_set_number("alarm1Time".into(), target);
+        wait(&window, &events, "the confirmed alarm time", |window| {
+            setting_row(window, Page::Alarms, "alarm1Time").is_some_and(|row| row.value == target)
+        });
+
+        // No device identifier reaches a page: the record's address is not part of any row.
+        for page in pages {
+            window.global::<Actions>().invoke_navigate(page);
+            for panel in window.global::<AppState>().get_panels().iter() {
+                for row in panel.rows.iter() {
+                    for text in std::iter::once(row.label.to_string())
+                        .chain(std::iter::once(row.text.to_string()))
+                        .chain(row.options.iter().map(|option| option.to_string()))
+                    {
+                        assert!(
+                            !text.contains("00:00:00:00:00"),
+                            "the address reaches {page:?}: {text}"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the start and the switch to the saved sleep earbuds"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_light_and_prompt_families_show_their_own_settings() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let catalog = catalog_with(vec![
+            saved_entry(ModelDriver::A3876, "Glow speaker · saved", 6),
+            saved_entry(ModelDriver::A3953, "Liberty 4 · saved", 7),
+            saved_entry(ModelDriver::A3116, "Motion+ · saved", 8),
+            saved_entry(ModelDriver::A3330, "Life Q30 · saved", 9),
+        ]);
+        let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
+        wait_for_connected(&window, &events);
+
+        // The colorful-light speaker: the lights page and the comfort and effects flags it reports.
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the colorful-light speaker", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3876"
+        });
+        let lights = page_row_ids(&window, Page::Lights);
+        for id in [
+            "lightsEnabled",
+            "lightsBrightness",
+            "autoLightsOffMinutes",
+            "lightsColor",
+            "lightsMode",
+        ] {
+            assert!(
+                lights.iter().any(|known| known == id),
+                "{id} is listed: {lights:?}"
+            );
+        }
+        let hue = setting_row(&window, Page::Lights, "lightsColor").expect("the hue row");
+        assert_eq!(crate::RowKind::Hue, hue.kind);
+        let mode = setting_row(&window, Page::Lights, "lightsMode").expect("the lights mode row");
+        assert_eq!(
+            vec![
+                "Steady light".to_string(),
+                "Breathing".to_string(),
+                "Flash".to_string(),
+                "Follows the music".to_string()
+            ],
+            mode.options
+                .iter()
+                .map(|label| label.to_string())
+                .collect::<Vec<_>>()
+        );
+        let comfort = page_row_ids(&window, Page::Comfort);
+        assert!(
+            comfort.iter().any(|id| id == "volumeBalance"),
+            "the volume balance is a comfort setting: {comfort:?}"
+        );
+        let effects = page_row_ids(&window, Page::Effects);
+        assert!(
+            effects.iter().any(|id| id == "gamingMode"),
+            "the gaming mode is on the effects page: {effects:?}"
+        );
+
+        // The Liberty 4 reports the press sensitivity and the prompt flags the Other page shows.
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the Liberty 4", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3953"
+        });
+        let pages: Vec<Page> = window
+            .global::<AppState>()
+            .get_device_pages()
+            .iter()
+            .collect();
+        assert!(
+            pages.contains(&Page::Other),
+            "the Other page is offered: {pages:?}"
+        );
+        let other = page_row_ids(&window, Page::Other);
+        for id in ["ambientSoundPrompt", "pressSensitivity"] {
+            assert!(
+                other.iter().any(|known| known == id),
+                "{id} is listed: {other:?}"
+            );
+        }
+        let comfort = page_row_ids(&window, Page::Comfort);
+        assert!(
+            comfort.iter().any(|id| id == "wearingTone"),
+            "the wearing tone is a comfort setting: {comfort:?}"
+        );
+        let case = page_row_ids(&window, Page::Case);
+        assert!(
+            case.iter().any(|id| id == "caseBatteryLevel"),
+            "the case status names the battery: {case:?}"
+        );
+
+        // The Motion+ reports the volume and the acknowledged power-off action.
+        window
+            .global::<Actions>()
+            .invoke_connect("3".to_string().into());
+        wait(&window, &events, "the Motion+", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3116"
+        });
+        let volume = setting_row(&window, Page::Comfort, "volume").expect("the volume row");
+        assert_eq!(crate::RowKind::Range, volume.kind);
+        assert_eq!(0, volume.minimum);
+        assert_eq!(16, volume.maximum);
+        let power = page_row_ids(&window, Page::Power);
+        for id in ["powerOff", "autoPowerOff", "voicePrompt"] {
+            assert!(
+                power.iter().any(|known| known == id),
+                "{id} is listed: {power:?}"
+            );
+        }
+        let power_off = setting_row(&window, Page::Power, "powerOff").expect("the power off row");
+        assert_eq!(
+            crate::RowKind::Action,
+            power_off.kind,
+            "an acknowledgement-only action is a button, not a value"
+        );
+
+        // The acknowledged action reaches the session and resolves its banner without claiming a value. It runs
+        // before the next switch because it powers the virtual speaker off.
+        window.global::<Actions>().invoke_press("powerOff".into());
+        wait(&window, &events, "the acknowledged power off", |window| {
+            let state = window.global::<AppState>();
+            state.get_error_label().is_empty()
+                && state.get_connection() != ConnectionView::Connected
+        });
+
+        // The call-button family: the disable-all-buttons flag and the second legacy action table are its own
+        // controls.
+        window
+            .global::<Actions>()
+            .invoke_connect("4".to_string().into());
+        wait(&window, &events, "the call-button family", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3330"
+        });
+        let controls = page_row_ids(&window, Page::Controls);
+        for id in ["buttonsEnabled", "leftDoublePressDuringCall"] {
+            assert!(
+                controls.iter().any(|known| known == id),
+                "{id} is listed: {controls:?}"
+            );
+        }
+        let call = setting_row(&window, Page::Controls, "leftDoublePressDuringCall")
+            .expect("the call gesture row");
+        assert!(
+            call.options
+                .iter()
+                .any(|label| label == "Decline call" || label == "Answer call"),
+            "the call actions are named in the window's words"
+        );
+        let enabled = setting_row(&window, Page::Controls, "buttonsEnabled")
+            .expect("the disable-all-buttons row");
+        let target = !enabled.checked;
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("buttonsEnabled".into(), target);
+        wait(
+            &window,
+            &events,
+            "the confirmed disable-all-buttons flag",
+            |window| {
+                setting_row(window, Page::Controls, "buttonsEnabled")
+                    .is_some_and(|row| row.checked == target && row.enabled)
+            },
+        );
+
+        assert_eq!(
+            5,
+            opener.opens(),
+            "the start and the four switches each opened one session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_settings_result_of_the_previous_device_is_not_shown_under_the_new_one() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+
+        // A write of the Liberty 4 is in flight when the window switches to the saved Space One Pro record.
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("wearingDetection".into(), true);
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the saved Space One Pro", |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3062"
+        });
+        // The previous device's row cannot appear under the new one, and its result leaves no banner.
+        let comfort = page_row_ids(&window, Page::Comfort);
+        assert!(
+            !comfort.iter().any(|id| id == "wearingDetection"),
+            "the Space One Pro reports no wearing detection: {comfort:?}"
+        );
+        assert!(
+            comfort.iter().any(|id| id == "limitHighVolume"),
+            "the new device's own rows are published: {comfort:?}"
+        );
+        assert_eq!(
+            "",
+            window.global::<AppState>().get_error_label().as_str(),
+            "a result of the replaced device is ignored"
         );
         super::stop();
     }
@@ -5637,7 +6259,7 @@ mod tests {
         let catalog = Catalog::new(
             vec![
                 saved_entry(ModelDriver::A3062, "Space One Pro · saved", 2),
-                saved_entry(ModelDriver::A3116, "Motion+ · saved", 7),
+                saved_entry(ModelDriver::A3947, "Liberty 4 NC · saved", 7),
             ],
             None,
         );
@@ -5676,7 +6298,7 @@ mod tests {
             .invoke_connect("2".to_string().into());
         let error = wait_for_open_failure(&events);
         assert_eq!(
-            OpenError::NoVirtualResponder(ModelDriver::A3116),
+            OpenError::NoVirtualResponder(ModelDriver::A3947),
             error,
             "a model without a virtual responder is a typed refusal"
         );

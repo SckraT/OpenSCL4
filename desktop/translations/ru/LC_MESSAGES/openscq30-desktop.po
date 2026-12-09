@@ -1240,3 +1240,110 @@ msgstr "Не удалось обновить библиотеку профиле
 
 msgid "The device confirmed these settings before the application stopped: {}."
 msgstr "Устройство подтвердило эти настройки до остановки применения: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Сменить режим"
+
+msgid "Decline call"
+msgstr "Отклонить вызов"
+
+msgid "Answer call"
+msgstr "Ответить на вызов"
+
+msgid "Music"
+msgstr "Музыка"
+
+msgid "Podcast"
+msgstr "Подкаст"
+
+msgid "Movie"
+msgstr "Кино"
+
+msgid "Gaming"
+msgstr "Игры"
+
+msgid "Fixed"
+msgstr "Фиксированная сцена"
+
+msgid "Head tracking"
+msgstr "Отслеживание головы"
+
+msgid "Keep playing"
+msgstr "Продолжать воспроизведение"
+
+msgid "Pause the audio"
+msgstr "Приостанавливать звук"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Воспроизводить звук, сохранённый в наушниках"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Сохранено в наушниках"
+
+msgid "Steady light"
+msgstr "Постоянный свет"
+
+msgid "Breathing"
+msgstr "Дыхание"
+
+msgid "Flash"
+msgstr "Вспышки"
+
+msgid "Follows the music"
+msgstr "В такт музыке"
+
+msgid "Every reading"
+msgstr "При каждом измерении"
+
+msgid "Every 10 seconds"
+msgstr "Каждые 10 секунд"
+
+msgid "Every minute"
+msgstr "Каждую минуту"
+
+msgid "5 seconds"
+msgstr "5 секунд"
+
+msgid "10 seconds"
+msgstr "10 секунд"
+
+msgid "15 seconds"
+msgstr "15 секунд"
+
+msgid "Sunday"
+msgstr "Воскресенье"
+
+msgid "Monday"
+msgstr "Понедельник"
+
+msgid "Tuesday"
+msgstr "Вторник"
+
+msgid "Wednesday"
+msgstr "Среда"
+
+msgid "Thursday"
+msgstr "Четверг"
+
+msgid "Friday"
+msgstr "Пятница"
+
+msgid "Saturday"
+msgstr "Суббота"
+
+msgid "Nature"
+msgstr "Природа"
+
+msgid "Glow"
+msgstr "Сияние"
+
+msgid "Rhythm"
+msgstr "Ритм"
+
+msgid "Bloom"
+msgstr "Цветение"
+
