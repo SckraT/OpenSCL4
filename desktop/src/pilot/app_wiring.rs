@@ -6995,6 +6995,63 @@ mod tests {
     }
 
     #[test]
+    fn an_open_that_finished_after_its_cancel_cannot_connect_the_window() {
+        // The other race of the same rule: the open attempt is not held, so the worker may already have the session
+        // when the window cancels and has not applied any of its events yet. Cancel moves the epoch on before those
+        // events are applied, so the queued Opened/ViewChanged of the cancelled attempt are stale.
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+
+        actions.invoke_connect("2".to_string().into());
+        actions.invoke_cancel_connect();
+        assert_eq!(
+            ConnectionView::Off,
+            window.global::<AppState>().get_connection(),
+            "Cancel stops showing the attempt before any of its events were applied"
+        );
+        // Apply everything the worker sent for the attempt: a late Opened/ViewChanged must not reach the connected
+        // stage, and the worker closes the session it already had.
+        wait_event(&events, "the cancelled attempt", |event| {
+            matches!(event, Event::Cancelled)
+        });
+        settle(&events);
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(
+                ConnectionView::Off,
+                state.get_connection(),
+                "the late result of a cancelled opening does not connect the window"
+            );
+            assert_eq!("", state.get_device_code().as_str());
+            assert_eq!("", state.get_device_name().as_str());
+            assert_eq!(0, state.get_batteries().row_count());
+        }
+        // The attempt the worker started is released; the worker stays usable for the next Connect.
+        assert_eq!(2, opener.opens(), "one attempt per Connect");
+        wait_until("the cancelled session to be released", || {
+            opener
+                .handles()
+                .iter()
+                .all(|handle| handle.subscribe().borrow().connection.is_terminal())
+        });
+        actions.invoke_connect("2".to_string().into());
+        wait(
+            &window,
+            &events,
+            "the reconnect after the cancel",
+            |window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+                    && window.global::<AppState>().get_device_code().as_str() == "A3062"
+            },
+        );
+        assert_eq!(3, opener.opens());
+        super::stop();
+    }
+
+    #[test]
     fn forgetting_the_active_record_releases_its_session_before_the_catalog_write() {
         // Criterion 1: the active record's session and transport are released first, then the record leaves the
         // app's catalog; the other saved records and their saved data stay.
