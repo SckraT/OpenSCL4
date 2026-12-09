@@ -12,7 +12,7 @@ use crate::devices::soundcore::common::packet::{self, inbound::TryToPacket, outb
 use crate::devices::soundcore::common::structures::FirmwareVersion;
 use crate::devices::soundcore::common::{macros::soundcore_device, packet::outbound::RequestState};
 
-mod modules;
+pub mod modules;
 mod packets;
 mod state;
 mod structures;
