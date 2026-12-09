@@ -567,7 +567,9 @@ fn not_applied(outcomes: Vec<SettingWriteOutcome>) -> Vec<SettingWriteOutcome> {
         .collect()
 }
 
-fn failure(err: &device::Error) -> Failure {
+/// The typed failure of a library operation, shared with the Add device dialog's catalog path, so both paths tell
+/// the window the same causes for the same library errors.
+pub fn failure(err: &device::Error) -> Failure {
     use connection::Error as Connection;
     match err {
         device::Error::ConnectionError {

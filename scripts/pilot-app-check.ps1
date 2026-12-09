@@ -6,18 +6,21 @@ param(
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
 # session with one owner: the saved-record catalog (the virtual Liberty 4 Pro and, through the debug-only test opener,
-# a saved Liberty 4 Pro record), the device cards and their Connect action, the overview, the sound-mode scale and the
-# equalizer changed by keyboard - all in the existing window, and the process exits with its session released.
+# a saved Liberty 4 Pro record), the device cards and their Connect action, the Add/Forget actions of the app's
+# catalog, the overview, the sound-mode scale and the equalizer changed by keyboard - all in the existing window, and
+# the process exits with its session released.
 #
 # The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
 # record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
-# Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it.
+# Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
+# is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
+# so the existing dialog writes a real record through the release client's catalog path without Bluetooth.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
 #   2. check the My devices page: the live virtual Liberty 4 Pro card (Open, confirmed firmware), the saved record
-#      card that offers Connect, and the actions this milestone does not support (no Add device/Forget device while
-#      pilot-limited, no Cancel the pilot does not install);
+#      card that offers Connect, the Add device actions, the Forget action of the saved card (the virtual demo entry
+#      is not a saved record and offers none), and no Cancel while nothing is being opened;
 #   3. focus the saved card's Connect with UI Automation and press Enter: the saved record opens through the test
 #      opener in the same window and one process, its card becomes the live one with the confirmed firmware, and the
 #      virtual card offers Connect again; take the screenshot;
@@ -49,13 +52,20 @@ param(
 #      because that order also carries the Comfort and Power cards this device has none of; the session log shows
 #      no second session opened by any of those changes, and the tray-menu choices and the tiles/scale view are not
 #      offered while #268 owns those menu sections;
-#  10b. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
+#  10b. the catalog actions (#301): open the existing Add device dialog, choose the exact model, check the dialog
+#      does not offer the demo mode this catalog has no transport for, invoke the discovered paired device and check
+#      the record is written to the isolated database, its card appears and connects through the test opener; open
+#      the dialog again, choose another model and close it without adding (the cancelled discovery writes nothing);
+#      then Forget the added record through its card's confirmation dialog - Cancel keeps it, confirming releases
+#      the session and removes the card while the other saved record stays - and take the dialog/forgotten
+#      screenshots;
+#  10c. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
 #      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
 #      file;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
-#      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time (open, close, open, close) and the
-#      last session closed before the process left. The UIA tree alone cannot show session ownership, so that part
-#      of the evidence is the log file, not a screenshot;
+#      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
+#      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
+#      file, not a screenshot;
 #  12. restart with the notification area on: WM_CLOSE hides the window and keeps the process, a second start of the
 #      same app restores it, and the session log still shows one open and no second session. The tray Quit item is
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
@@ -85,6 +95,8 @@ public class PilotApp {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr window, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rectangle);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
@@ -150,6 +162,7 @@ function Describe($element) {
     $line
 }
 function Dump-Tree([string]$title) {
+    Ensure-Window
     $log.Add("=== $title ===")
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($element in $all) { $log.Add('  ' + (Describe $element)) }
@@ -158,6 +171,7 @@ function Dump-Tree([string]$title) {
 # Waits until the window's automation tree contains the pattern; the polls are not logged, the caller records the
 # tree its checks read. A fixed sleep is not enough on a loaded machine: the page is ready when its controls appear.
 function Read-Tree {
+    Ensure-Window
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     return ($all | ForEach-Object { Describe $_ }) -join "`n"
 }
@@ -184,6 +198,7 @@ function Wait-Tree-Condition([scriptblock]$condition, [int]$timeoutSeconds = 20)
 }
 function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) {
     if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
+    Ensure-Window
     $rectangle = New-Object PilotApp+Rect
     [PilotApp]::GetWindowRect($windowHandle, [ref]$rectangle) | Out-Null
     $width = $rectangle.Right - $rectangle.Left
@@ -209,11 +224,50 @@ function Find-Element([string]$namePattern) {
     return $null
 }
 function Focus-Named([string]$namePattern) {
-    $element = Find-Element $namePattern
-    if ($null -eq $element) { return $false }
-    try { $element.SetFocus() } catch { return $false }
-    Start-Sleep -Milliseconds 500
-    return $true
+    Ensure-Foreground
+    # A focus request can race the page's layout swap: retry until the element really holds the focus, so the key
+    # the caller sends next reaches it instead of the control the page just left.
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        $element = Find-Element $namePattern
+        if ($null -eq $element) { Start-Sleep -Milliseconds 300; continue }
+        try { $element.SetFocus() } catch { Start-Sleep -Milliseconds 300; continue }
+        Start-Sleep -Milliseconds 300
+        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if ($null -ne $focused -and $focused.Current.Name -match $namePattern) { return $true }
+    }
+    return $false
+}
+# Brings the window back on screen if a desktop action minimized or hid it, so the scenario asserts the app's own
+# state instead of failing on a lost window. SHOW_RESTORE = 9, SHOW = 5.
+function Ensure-Window {
+    if ($null -eq $window) { return }
+    $target = [IntPtr]::Zero
+    try { $target = [IntPtr]$window.Current.NativeWindowHandle } catch { return }
+    if ($target -eq [IntPtr]::Zero) { return }
+    if ([PilotApp]::IsIconic($target)) {
+        [PilotApp]::ShowWindow($target, 9) | Out-Null
+        Start-Sleep -Milliseconds 400
+    } elseif (-not [PilotApp]::IsWindowVisible($target)) {
+        [PilotApp]::ShowWindow($target, 5) | Out-Null
+        Start-Sleep -Milliseconds 400
+    }
+}
+# Sends one keyboard event to the app: re-asserts the window's foreground right before the key, so a background
+# editor, the console or another window that took the foreground cannot swallow a navigation or a slider arrow.
+function Ensure-Foreground {
+    Ensure-Window
+    if ($null -eq $window) { return }
+    $target = [IntPtr]::Zero
+    try { $target = [IntPtr]$window.Current.NativeWindowHandle } catch { return }
+    if ($target -eq [IntPtr]::Zero -or -not [PilotApp]::IsWindowVisible($target)) { return }
+    if ([PilotApp]::GetForegroundWindow() -eq $target) { return }
+    $currentThread = [PilotApp]::GetCurrentThreadId()
+    $windowThread = 0
+    [PilotApp]::GetWindowThreadProcessId($target, [ref]$windowThread) | Out-Null
+    [PilotApp]::AttachThreadInput($currentThread, $windowThread, $true) | Out-Null
+    [PilotApp]::SetForegroundWindow($target) | Out-Null
+    [PilotApp]::AttachThreadInput($currentThread, $windowThread, $false) | Out-Null
+    Start-Sleep -Milliseconds 150
 }
 function Press-Key([int]$key, [int]$times = 1) {
     for ($index = 0; $index -lt $times; $index++) {
@@ -239,6 +293,7 @@ function Slider-Value([string]$namePattern) {
     return $null
 }
 function Focus-Slider([string]$namePattern) {
+    Ensure-Foreground
     $element = Find-Slider $namePattern
     if ($null -eq $element) { return $false }
     try { $element.SetFocus() } catch { return $false }
@@ -275,6 +330,7 @@ function Find-Pattern-Elements([string]$namePattern, $patternType) {
 }
 # Invokes the element at a zero-based position among the matches, as the layout editor's per-row buttons repeat.
 function Invoke-Named-At([string]$namePattern, [int]$position) {
+    Ensure-Foreground
     $elements = @(Find-Pattern-Elements $namePattern ([System.Windows.Automation.InvokePattern]::Pattern))
     if ($elements.Count -le $position) { return $false }
     $pattern = $null
@@ -292,6 +348,7 @@ function Saved-Layout([string]$Path) {
     return @($match.Groups[1].Value.Split(','))
 }
 function Toggle-Named([string]$namePattern) {
+    Ensure-Foreground
     $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.TogglePattern]::Pattern)
     if ($null -eq $element) { return $false }
     $pattern = $null
@@ -301,6 +358,7 @@ function Toggle-Named([string]$namePattern) {
     return $false
 }
 function Invoke-Named([string]$namePattern) {
+    Ensure-Foreground
     $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.InvokePattern]::Pattern)
     if ($null -eq $element) { return $false }
     $pattern = $null
@@ -310,6 +368,7 @@ function Invoke-Named([string]$namePattern) {
     return $false
 }
 function Open-Named([string]$namePattern) {
+    Ensure-Foreground
     $element = Find-Element $namePattern
     if ($null -eq $element) { return $false }
     $pattern = $null
@@ -362,6 +421,7 @@ function Focused-Slider([string]$namePattern) {
     return $null
 }
 function Tab-Until-Slider([string]$namePattern, [int]$times = 40) {
+    Ensure-Foreground
     for ($index = 0; $index -lt $times; $index++) {
         [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 70
@@ -388,6 +448,9 @@ try {
     # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
     # the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
     $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+    # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
+    # writes a real record through the release client's catalog path without Bluetooth.
+    $env:OPENSCL4_PILOT_TEST_DISCOVERY = '1'
     # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
     # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
@@ -433,8 +496,6 @@ try {
     Start-Sleep -Milliseconds 500
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 
-    $devices = Dump-Tree 'My devices page'
-    Save-Screenshot 'devices'
     $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
     $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
     $forgetName = if ($Language -eq 'ru') { 'Забыть устройство' } else { 'Forget device' }
@@ -442,17 +503,36 @@ try {
     $connectAgainName = if ($Language -eq 'ru') { 'Подключить снова' } else { 'Connect again' }
     $cancelName = if ($Language -eq 'ru') { 'Отменить' } else { 'Cancel' }
     $connectedLabel = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
+    $disconnectedLabel = if ($Language -eq 'ru') { 'Отключено' } else { 'Disconnected' }
     $savedNotConnected = if ($Language -eq 'ru') { 'Сохранённое устройство · Не подключено' } else { 'Saved device · Not connected' }
     $demoNotConnected = if ($Language -eq 'ru') { 'Демоустройство · Не подключено' } else { 'Demo device · Not connected' }
+    $addTitle = if ($Language -eq 'ru') { 'Найдём вашу модель.' } else { 'Find your model.' }
+    $addReady = if ($Language -eq 'ru') { 'Подключим наушники?' } else { 'Ready to connect your headphones?' }
+    $pairedTitle = if ($Language -eq 'ru') { 'Сопряжённые устройства' } else { 'Paired devices' }
+    $demoModeName = if ($Language -eq 'ru') { 'Деморежим' } else { 'Demo mode' }
+    $closeName = if ($Language -eq 'ru') { 'Закрыть' } else { 'Close' }
+    $forgetTitle = if ($Language -eq 'ru') { 'Забыть ' } else { 'Forget ' }
+    $forgetDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка' } else { 'The device leaves this list' }
+    $forgetConfirmName = if ($Language -eq 'ru') { 'Забыть' } else { 'Forget' }
+    $spaceOnePro = 'Space One Pro'
     $firmware = '04\.29 / 04\.29 / 01\.58'
+    # The page is ready when its confirmed connection appears, not after a fixed sleep.
+    $null = Wait-Tree-Condition {
+        param($tree)
+        $tree -match [regex]::Escape("Text name='$connectedLabel'")
+    } 25
+    $devices = Dump-Tree 'My devices page'
+    Save-Screenshot 'devices'
     Check 'the connected Liberty 4 Pro card offers Open' (($devices -match "Button name='$openName'") -and ($devices -match 'Liberty 4 Pro'))
     Check 'the card shows the confirmed firmware' ($devices -match $firmware)
     Check 'the saved record from the existing catalog is offered next to the virtual device' ($devices -match [regex]::Escape($savedNotConnected))
     Check 'the saved record offers the Connect action the pilot installs' ($devices -match [regex]::Escape("Button name='$connectName'"))
-    Check 'the unwired Add device action is hidden' (-not ($devices -match "Button name='$addName'"))
-    Check 'the unwired Forget action is hidden' (-not ($devices -match "Button name='$forgetName'"))
-    Check 'the pilot offers no Cancel action it does not install' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
-
+    # #301: the device page's Add and Forget actions are installed. Only a saved record is in the app's catalog, so
+    # the virtual demo entry's card offers no Forget; the saved record's card does.
+    $forgetButtons = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
+    Check 'the Add device action is offered on My devices' (($devices -match "Button name='$addName'") -and ($devices -match [regex]::Escape($addName)))
+    Check 'only the saved record offers the Forget action, not the virtual demo entry' ($forgetButtons.Count -eq 1)
+    Check 'the pilot offers no Cancel action while nothing is being opened' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
     # The saved record opens through the existing card and the test opener: the same window shows the saved card as
     # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
     Check 'Connect can be focused with the keyboard' (Focus-Named "^$connectName$")
@@ -560,7 +640,7 @@ try {
         # The value right after the keys is only the pending request. The restore is checked after the same settle
         # window as the change, so only a value the device confirmed can pass.
         $restoredEcho = Wait-Field-Value $bandLabel $initial 12
-        Start-Sleep -Seconds 6
+        Start-Sleep -Seconds 8
         $restored = Parse-Value (Field-Text $bandLabel)
         Check 'the restored band value is confirmed again' ($restoredEcho -and $null -ne $restored -and [math]::Abs($restored - $initial) -lt 0.01)
         Save-Screenshot 'equalizer-restored'
@@ -695,6 +775,9 @@ try {
     Check 'the Settings entry can be focused with the keyboard' (Focus-Named "^$settingsName$")
     Press-Key 0x20
     $settingsTree = Wait-Tree ([regex]::Escape($appearance))
+    # The page keeps the sidebar's focus while its layout is built: let the focus chain settle before the keyboard
+    # assertions, or the first Tab can land on the control the navigation just left.
+    Start-Sleep -Seconds 1
     $null = Dump-Tree 'Settings page'
     Save-Screenshot 'settings'
     Check 'the Settings page shows the wired appearance panel' (($settingsTree -match [regex]::Escape($appearance)) -and ($settingsTree -match [regex]::Escape($themeTitle)) -and ($settingsTree -match [regex]::Escape($scaleTitle)) -and ($settingsTree -match [regex]::Escape($paletteTitle)))
@@ -796,6 +879,82 @@ try {
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
 
+    # --- the app's catalog (#301): the existing Add dialog writes through the release client's path; Forget
+    # releases the record's session and transport before the record leaves the catalog ---
+    Check 'the sidebar My devices entry can be focused for the catalog phase' (Focus-Named "^$myDevices$")
+    Press-Key 0x20
+    $null = Wait-Tree "Button name='$addName'"
+    $catalogDevices = Dump-Tree 'My devices page before adding a device'
+    Check 'the device page offers the wired Add device action' ($catalogDevices -match [regex]::Escape($addName))
+    $forgetButtonsBefore = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
+    Check 'only saved records offer Forget before adding' ($forgetButtonsBefore.Count -eq 1)
+
+    # The existing dialog: the exact model, then the platform's paired device the debug discovery seam answers with.
+    Check 'the Add device action can be invoked' (Invoke-Named "^$addName$")
+    $addDialog = Wait-Tree ([regex]::Escape($addTitle))
+    Save-Screenshot 'add-device'
+    Check 'the existing Add dialog opens over the same window' ($addDialog -match [regex]::Escape($addTitle))
+    Check 'the Add dialog lists the exact models' ($null -ne (Find-Element "^$spaceOnePro$"))
+    Check 'the catalog has no demo mode it could not open' (-not ($addDialog -match [regex]::Escape($demoModeName)))
+    Check 'the model card can be chosen' (Invoke-Named "^$spaceOnePro$")
+    $addStep = Wait-Tree ([regex]::Escape($addReady))
+    Check 'the dialog asks for the platform paired device' ($addStep -match [regex]::Escape($addReady))
+    Check 'the dialog lists the discovered paired device' ($addStep -match [regex]::Escape($pairedTitle))
+    Check 'the discovered device row can be invoked' (Invoke-Named "^$spaceOnePro$")
+    $addCondition = {
+        param($tree)
+        ($tree -match [regex]::Escape("Text name='$connectedLabel'")) -and
+        ($tree -match 'A3062') -and
+        ($tree -notmatch [regex]::Escape($savedNotConnected))
+    }.GetNewClosure()
+    $null = Wait-Tree-Condition $addCondition 25
+    $addedDevices = Dump-Tree 'My devices page after adding the Space One Pro'
+    Save-Screenshot 'add-device-connected'
+    Check 'adding through the existing dialog writes the record and connects it from the window' ($addedDevices -match 'A3062')
+    Check 'the added record is a live card with the confirmed state' ($addedDevices -match [regex]::Escape("Text name='$connectedLabel'"))
+    $forgetButtonsAdded = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
+    Check 'the added saved record offers Forget next to the earlier record' ($forgetButtonsAdded.Count -eq 2)
+
+    # Closing the Add dialog abandons the chosen discovery: no record is written for it.
+    $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$addName'") } 10
+    Check 'the Add device action opens the dialog again' (Invoke-Named "^$addName$")
+    $null = Wait-Tree ([regex]::Escape($addTitle))
+    Check 'another model can be chosen' (Invoke-Named '^Q11i$')
+    $secondStep = Wait-Tree ([regex]::Escape($addReady))
+    Check 'the second dialog reaches its paired-device step' ($secondStep -match [regex]::Escape($addReady))
+    Check 'closing the dialog cancels the chosen discovery' (Invoke-Named "^$closeName$")
+    $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($addTitle) } 10
+    Start-Sleep -Seconds 2
+    $afterCancel = Dump-Tree 'My devices page after cancelling the Add dialog'
+    Check 'a cancelled discovery adds no card' ($afterCancel -match 'A3062')
+    Check 'the cancelled Add dialog left the one session connected' ($afterCancel -match [regex]::Escape("Text name='$connectedLabel'"))
+
+    # The existing Forget confirmation: Cancel keeps the record, confirming releases its session and removes it.
+    Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 1)
+    $forgetDialog = Wait-Tree ([regex]::Escape($forgetDescription))
+    Save-Screenshot 'forget-confirm'
+    Check 'the existing Forget confirmation names the record and keeps its data note' (($forgetDialog -match [regex]::Escape($forgetTitle)) -and ($forgetDialog -match [regex]::Escape($forgetDescription)))
+    Check 'Cancel keeps the record' (Invoke-Named "^$cancelName$")
+    $keptDevices = Wait-Tree-Condition {
+        param($tree)
+        ($tree -match 'A3062') -and ($tree -match [regex]::Escape("Text name='$connectedLabel'"))
+    } 10
+    $null = Dump-Tree 'My devices page after cancelling Forget'
+    Check 'the cancelled Forget keeps the connected record' ($keptDevices -match 'A3062')
+    Check 'the record can be forgotten again' (Invoke-Named-At "^$forgetName$" 1)
+    $null = Wait-Tree ([regex]::Escape($forgetDescription))
+    Check 'the Forget confirmation can be confirmed' (Invoke-Named "^$forgetConfirmName$")
+    $forgotten = Wait-Tree-Condition {
+        param($tree)
+        ($tree -notmatch 'A3062') -and ($tree -match [regex]::Escape("Text name='$disconnectedLabel'"))
+    } 25
+    $forgottenDevices = Dump-Tree 'My devices page after forgetting the active record'
+    Save-Screenshot 'devices-forgotten'
+    Check 'forgetting the active record releases its session and removes its card' ($forgottenDevices -notmatch 'A3062')
+    Check 'the window shows the connection off after the active record was forgotten' ($forgotten -match [regex]::Escape("Text name='$disconnectedLabel'"))
+    $forgetButtonsAfter = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
+    Check 'the saved record that was not forgotten stays in the catalog' ($forgetButtonsAfter.Count -eq 1)
+
     Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
 
@@ -816,11 +975,12 @@ try {
             elseif ($_ -match 'the pilot session closed') { 'closed' }
         })
     }
-    # The scenario opens the virtual device, switches to the saved record (the previous session closes first) and
-    # leaves: opened, closed, opened, closed. Any overlap or a missing close would change this sequence.
+    # The scenario opens the virtual device, switches to the saved record (the previous session closes first), adds
+    # and connects the Space One Pro (the saved session closes first), and forgets it (its session closes before the
+    # record leaves): opened,closed,opened,closed,opened,closed. Any overlap or a missing close would change it.
     $log.Add('=== session ownership from logs/openscl4.log ===')
     $log.Add('session events: ' + ($sessionEvents -join ','))
-    Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed')
+    Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed,opened,closed')
     Check 'the session log shows the last session closed before the process exited' ($closed -and $sessionEvents.Count -ge 2 -and $sessionEvents[-1] -eq 'closed')
 
     # --- a start on a saved 1.x configuration: the window opens in it and the start does not rewrite the file ---

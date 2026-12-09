@@ -22,6 +22,7 @@
 //! the tray; a window that is visible, in the background or minimized by hand was never hidden by the app and keeps
 //! its state and focus. The platform's answer about the icon stays in the tray binding.
 
+mod app_catalog;
 mod app_diagnostics;
 mod app_eq;
 mod app_library;
@@ -112,6 +113,32 @@ enum Event {
         epoch: u64,
         generation: u64,
         setting: openscl4_session::EqualizerSetting,
+    },
+    /// The Add device dialog's discovery listed the platform's paired devices of the chosen model. A result of a
+    /// request the dialog abandoned (closed, another model, a refresh) changes nothing.
+    DiscoveryFinished {
+        token: u64,
+        result: Result<
+            Vec<openscq30_lib::connection::ConnectionDescriptor>,
+            app_catalog::CatalogFailure,
+        >,
+    },
+    /// The Add device dialog's catalog write finished: the selected record is saved, or the typed cause is shown.
+    Paired {
+        token: u64,
+        result: Result<openscq30_lib::storage::PairedDevice, app_catalog::CatalogFailure>,
+    },
+    /// The session worker abandoned the attempt the window cancelled: a running discovery was dropped and an open
+    /// session (if any) was closed and released. The window has stopped showing the attempt, so this only makes the
+    /// release observable.
+    Cancelled,
+    /// The session worker closed and released the session of a record the user is forgetting; the record may be
+    /// removed from the catalog now that nothing holds its device any more.
+    ForgottenForCatalog,
+    /// The catalog path removed (or failed to remove) one saved record. A failure leaves its card in place.
+    RecordRemoved {
+        mac: openscl4_transport::RedactedMac,
+        error: Option<app_catalog::CatalogFailure>,
     },
     /// The platform reports whether a notification-area host shows the app's icon, so a hidden window is not left
     /// unreachable. Windows has no host to ask and reports nothing.
@@ -715,6 +742,13 @@ impl Pilot {
             // to come back from, so only that window is shown again. A window that is visible, in the background or
             // minimized by hand keeps its state and focus. The session is not touched, so the restore never opens a
             // second connection.
+            // The pilot's catalog events belong to the combined AppWindow backend (`app_wiring`); the comparison
+            // stand keeps its own device binding and never opens the Add dialog.
+            Event::DiscoveryFinished { .. }
+            | Event::Paired { .. }
+            | Event::Cancelled
+            | Event::ForgottenForCatalog
+            | Event::RecordRemoved { .. } => {}
             Event::TrayStatus(status) => {
                 let lost = self.tray.apply(status);
                 if lost && self.hidden_to_tray && !self.exiting {

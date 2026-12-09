@@ -241,7 +241,9 @@ export component AddDeviceDialog inherits DialogFrame {
                 }
             }
         }
-        HorizontalLayout {
+        // The closed pilot's catalog has no transport for a saved demonstration record, so it does not offer the
+        // release client's demo mode: writing one would be a record the window could never open (#301).
+        if !AppState.add-demo-unavailable: HorizontalLayout {
             spacing: 12px;
             VerticalLayout {
                 horizontal-stretch: 1;

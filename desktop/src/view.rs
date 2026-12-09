@@ -58,6 +58,8 @@ pub fn device_cards(
             art: art_image(device.model, color),
             current: Some(device.mac_address) == current,
             demo: device.is_demo,
+            // every release-window card is a saved record of the app's catalog
+            forgettable: true,
             // the release controller offers every saved model it can open; the card has no blocked reason
             unavailable: DeviceUnavailable::None,
             unavailable_saved: "".into(),
