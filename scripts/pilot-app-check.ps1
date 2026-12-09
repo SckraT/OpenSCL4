@@ -625,7 +625,7 @@ try {
     # the virtual demo entry's card offers no Forget; the saved record's card does.
     $forgetButtons = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
     Check 'the Add device action is offered on My devices' (($devices -match "Button name='$addName'") -and ($devices -match [regex]::Escape($addName)))
-    Check 'only the saved record offers the Forget action, not the virtual demo entry' ($forgetButtons.Count -eq 1)
+    Check 'only saved records offer the Forget action, not the virtual demo entry' ($forgetButtons.Count -eq 3)
     Check 'the pilot offers no Cancel action while nothing is being opened' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
     # The saved record opens through the existing card and the test opener: the same window shows the saved card as
     # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
@@ -1009,7 +1009,7 @@ try {
     $catalogDevices = Dump-Tree 'My devices page before adding a device'
     Check 'the device page offers the wired Add device action' ($catalogDevices -match [regex]::Escape($addName))
     $forgetButtonsBefore = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
-    Check 'only saved records offer Forget before adding' ($forgetButtonsBefore.Count -eq 1)
+    Check 'only saved records offer Forget before adding' ($forgetButtonsBefore.Count -eq 3)
 
     # The existing dialog: the exact model, then the platform's paired device the debug discovery seam answers with.
     Check 'the Add device action can be invoked' (Invoke-Named "^$addName$")
@@ -1035,7 +1035,7 @@ try {
     Check 'adding through the existing dialog writes the record and connects it from the window' ($addedDevices -match 'A3062')
     Check 'the added record is a live card with the confirmed state' ($addedDevices -match [regex]::Escape("Text name='$connectedLabel'"))
     $forgetButtonsAdded = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
-    Check 'the added saved record offers Forget next to the earlier record' ($forgetButtonsAdded.Count -eq 2)
+    Check 'the added saved record offers Forget next to the earlier records' ($forgetButtonsAdded.Count -eq 4)
 
     # Closing the Add dialog abandons the chosen discovery: no record is written for it.
     $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$addName'") } 10
@@ -1055,7 +1055,7 @@ try {
     Check 'the cancelled Add dialog left the one session connected' ($afterCancel -match [regex]::Escape("Text name='$connectedLabel'"))
 
     # The existing Forget confirmation: Cancel keeps the record, confirming releases its session and removes it.
-    Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 1)
+    Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 3)
     $forgetDialog = Wait-Tree ([regex]::Escape($forgetDescription))
     Save-Screenshot 'forget-confirm'
     Check 'the existing Forget confirmation names the record and keeps its data note' (($forgetDialog -match [regex]::Escape($forgetTitle)) -and ($forgetDialog -match [regex]::Escape($forgetDescription)))
@@ -1066,19 +1066,19 @@ try {
     } 10
     $null = Dump-Tree 'My devices page after cancelling Forget'
     Check 'the cancelled Forget keeps the connected record' ($keptDevices -match 'A3062')
-    Check 'the record can be forgotten again' (Invoke-Named-At "^$forgetName$" 1)
+    Check 'the record can be forgotten again' (Invoke-Named-At "^$forgetName$" 3)
     $null = Wait-Tree ([regex]::Escape($forgetDescription))
     Check 'the Forget confirmation can be confirmed' (Invoke-Named "^$forgetConfirmName$")
     $forgotten = Wait-Tree-Condition {
         param($tree)
-        ($tree -notmatch 'A3062') -and ($tree -match [regex]::Escape("Text name='$disconnectedLabel'"))
+        ($tree -notmatch [regex]::Escape("Text name='$spaceOnePro'")) -and ($tree -match [regex]::Escape("Text name='$disconnectedLabel'"))
     } 25
     $forgottenDevices = Dump-Tree 'My devices page after forgetting the active record'
     Save-Screenshot 'devices-forgotten'
-    Check 'forgetting the active record releases its session and removes its card' ($forgottenDevices -notmatch 'A3062')
+    Check 'forgetting the active record releases its session and removes its card' (($forgottenDevices -notmatch [regex]::Escape("Text name='$spaceOnePro'")) -and ($forgottenDevices -match 'Space One Pro · test'))
     Check 'the window shows the connection off after the active record was forgotten' ($forgotten -match [regex]::Escape("Text name='$disconnectedLabel'"))
     $forgetButtonsAfter = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
-    Check 'the saved record that was not forgotten stays in the catalog' ($forgetButtonsAfter.Count -eq 1)
+    Check 'the saved records that were not forgotten stay in the catalog' ($forgetButtonsAfter.Count -eq 3)
 
     Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
