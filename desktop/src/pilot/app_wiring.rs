@@ -3102,13 +3102,36 @@ mod tests {
     /// The overview's shortcut follows the page this backend actually fills: the device pages published from the
     /// catalog, the Equalizer page of the audio binding and the Presets page of the library binding carry their
     /// "Customize"/"All presets" link in the pilot, while the sound-mode block's page, which this backend does not
-    /// fill, keeps its shortcut hidden instead of opening an empty page.
+    /// fill, keeps its shortcut hidden instead of opening an empty page. The migrated 1.x library supplies the saved
+    /// profiles the quick-presets block needs; a fresh empty library has no such block, so the UIA scenario's
+    /// temporary configuration checks the Customize links only. The saved layout shows the quick-presets block here,
+    /// because the default layout hides it.
     #[test]
     fn the_overview_shortcuts_follow_the_pages_the_pilot_fills() {
+        use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let library = crate::pilot::open_library(directory.path());
         let window = headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
-        let events = start_for_test(&window, opener);
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                saved_config("language = \"en\"\noverviewLayout = \"quickPresets\"\n"),
+                library,
+                silent_transfer(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
         wait_for_connected(&window, &events);
+        wait(&window, &events, "the migrated profile library", |window| {
+            window.global::<AppState>().get_has_saved_profiles()
+        });
 
         let state = window.global::<AppState>();
         let device_pages: Vec<Page> = state.get_device_pages().iter().collect();
@@ -3131,6 +3154,15 @@ mod tests {
                 block.kind, block.page
             );
         }
+        let presets = blocks
+            .iter()
+            .find(|block| block.kind == BlockKind::QuickPresets)
+            .expect("the saved layout and the migrated library show the quick-presets block");
+        assert!(
+            presets.wired,
+            "the Presets page of the library binding is a wired shortcut: {:?}",
+            presets.page
+        );
         assert!(
             blocks.iter().any(|block| block.wired),
             "the overview blocks include destinations this backend fills: {blocks:?}"
