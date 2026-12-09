@@ -59,9 +59,21 @@ PASS the Case page shows the Atmospheric toggle
 PASS the Case page shows the Remote Camera toggle
 PASS the Case page shows the Find Device toggle
 PASS the Case page names the current prompt language
+PASS the Case page shows the case status read back from the device
 PASS the sidebar offers the wired effects page
 PASS the effects page entry can be focused with the keyboard
 PASS the effects page shows its confirmed rows
+PASS the Sound and effects page shows the confirmed spatial-audio controls
+PASS the sidebar offers the wired comfort page
+PASS the comfort page entry can be focused with the keyboard
+PASS the comfort page shows its confirmed rows
+PASS the Comfort page shows the Wearing Detection row
+PASS the Comfort page shows the Easy Chat row
+PASS the Comfort page shows the Sound Leak Compensation row
+PASS the sidebar offers the wired power page
+PASS the power page entry can be focused with the keyboard
+PASS the power page shows its confirmed rows
+PASS the Power page shows the low battery prompt row
 PASS the sidebar offers the wired about page
 PASS the about page entry can be focused with the keyboard
 PASS the about page shows its confirmed rows
