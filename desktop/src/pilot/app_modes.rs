@@ -26,11 +26,19 @@
 //!   their own typed commands, but this binding does not offer those rows in this milestone: their per-model ordered
 //!   migration is covered by the core session tests, and a page control for them needs a per-model confirmed value
 //!   this binding does not publish yet. They are named here instead of hidden behind a control that would not reach
-//!   the device.
+//!   the device;
+//! - the D1301 (Sleep A30) reports a boolean noise-canceling flag, and the core writes it with
+//!   `SessionCommand::SetNoiseCanceling`, but the model confirms no sound mode. The page's shapes are the release
+//!   1-11 scale, ambient tiles and the current mode's sub-mode rows; a boolean flag fits none of them, so wiring it
+//!   would add a new row shape to the release page and a Sound modes page for a model the release window never
+//!   lists. The flag is a named limit ([`NOISE_CANCELING_WITHOUT_SOUND_MODE`]) instead of a silently missing
+//!   control; the core command and the state field stay covered by the core session tests.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use openscl4_models::{AmbientNoiseCancelingMode, DeviceState, SoundMode, TransparencyMode};
+use openscl4_models::{
+    AmbientNoiseCancelingMode, DeviceState, ModelDriver, SoundMode, TransparencyMode,
+};
 use openscl4_session::{SessionCommand, SessionView};
 use openscq30_i18n::Translate;
 use openscq30_lib::{
@@ -197,9 +205,29 @@ fn select_row(setting: SettingId, options: Vec<slint::SharedString>, index: i32)
     }
 }
 
+/// Models whose confirmed state reports the boolean noise-canceling flag but no sound mode, so this page cannot draw
+/// its control.
+///
+/// The D1301 is the only one: its state carries `noise_canceling` and the session writes it with
+/// [`SessionCommand::SetNoiseCanceling`], but the page draws a sound mode (the release 1-11 scale, ambient tiles, the
+/// current mode's sub-mode rows) and a boolean flag fits none of those shapes. A control would need a new boolean row
+/// form on the release page and a Sound modes page for a model the release window never lists, i.e. a new page shape
+/// that needs its own evidence; this milestone names the limit instead of drawing a control the page cannot confirm.
+/// The test below keeps the constant from going stale and proves the page publishes no fictitious control for these
+/// models.
+const NOISE_CANCELING_WITHOUT_SOUND_MODE: &[ModelDriver] = &[ModelDriver::D1301];
+
 /// Whether the confirmed state offers the Sound modes page: a reported mode plus the typed command that changes it.
+///
+/// The D1301's boolean noise-canceling flag alone is not a page: it is the named limit
+/// [`NOISE_CANCELING_WITHOUT_SOUND_MODE`].
 pub(super) fn page_supported(confirmed: Option<&DeviceState>) -> bool {
     confirmed.is_some_and(|state| {
+        // The named limit is applied here, not only documented: a model whose only sound control is the boolean
+        // noise-canceling flag gets no page that would have to invent a row shape for it.
+        if NOISE_CANCELING_WITHOUT_SOUND_MODE.contains(&state.model) {
+            return false;
+        }
         state.sound_mode.is_some()
             && (state.sound_mode_setting().is_some()
                 || state.model.capabilities().ambient_sound_mode_write)
@@ -449,6 +477,16 @@ mod tests {
         )
     }
 
+    fn d1301_state() -> DeviceState {
+        state_from_fixture(
+            ModelDriver::D1301,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/d1301-post-sleep-pause.bin"
+            )),
+        )
+    }
+
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {
             revision: 1,
@@ -537,6 +575,70 @@ mod tests {
         let (tiles, index) = modes.tiles();
         assert!(tiles.is_empty());
         assert_eq!(-1, index);
+        assert!(
+            modes.rows().is_empty(),
+            "the A3949 has no confirmed mode, so no sub-mode row is invented for it"
+        );
+    }
+
+    /// The D1301's boolean noise-canceling flag is a named limit, not a silently missing control: the core writes it,
+    /// but the model confirms no sound mode, so the page draws nothing for it instead of a fictitious row.
+    #[test]
+    fn the_sleep_buds_noise_canceling_flag_is_a_named_limit_not_a_page_control() {
+        let state = d1301_state();
+        assert_eq!(None, state.sound_mode, "the D1301 confirms no sound mode");
+        assert!(
+            state.noise_canceling.is_some(),
+            "the measured sleep state reports the flag"
+        );
+        assert!(
+            state.model.capabilities().noise_canceling_write,
+            "the core writes the flag"
+        );
+        assert!(
+            NOISE_CANCELING_WITHOUT_SOUND_MODE.contains(&state.model),
+            "the model is named in the limit"
+        );
+        assert!(
+            !page_supported(Some(&state)),
+            "no page without a sound mode to draw"
+        );
+        assert_eq!(vec![crate::Page::Equalizer], sound_pages(Some(&state)));
+        let mut modes = ModesState::default();
+        modes.apply_view(&ready(state));
+        assert!(
+            modes.rows().is_empty(),
+            "the page must not show a fictitious noise-canceling control"
+        );
+        let (tiles, index) = modes.tiles();
+        assert!(tiles.is_empty());
+        assert_eq!(-1, index);
+    }
+
+    /// The limit names every model the core gives the noise-canceling write without a sound-mode page shape; a new
+    /// capability fails this test instead of silently getting no control on the page.
+    #[test]
+    fn every_model_with_the_flag_and_no_sound_mode_is_named_in_the_limit() {
+        for model in openscl4_models::registry::DRIVERS {
+            if !model.capabilities().noise_canceling_write {
+                continue;
+            }
+            let capabilities = model.capabilities();
+            assert!(
+                NOISE_CANCELING_WITHOUT_SOUND_MODE.contains(&model)
+                    || capabilities.positioned_sound_mode_write
+                    || capabilities.ambient_sound_mode_write,
+                "{model:?} writes the noise-canceling flag but has no Sound modes page shape"
+            );
+        }
+        for model in NOISE_CANCELING_WITHOUT_SOUND_MODE {
+            let capabilities = model.capabilities();
+            assert!(capabilities.noise_canceling_write, "{model:?}");
+            assert!(
+                !capabilities.positioned_sound_mode_write && !capabilities.ambient_sound_mode_write,
+                "{model:?} has a sound-mode page shape"
+            );
+        }
     }
 
     #[test]
@@ -827,8 +929,12 @@ mod tests {
         handle.close().await.expect("close the virtual link");
     }
 
-    /// Every model of the shared four-byte family has the same page contract; the pairs differ only in their
-    /// registration order (`lib/src/client/sound_mode.rs` keeps the order shared, the models keep the options).
+    /// The shared four-byte family's page contract, exercised on the virtual responders that confirm both sub-mode
+    /// writes: the A3931/A3933/A3935/A3939 models. The A3027/A3030 and A3028/A3029/A3031 families publish the same rows
+    /// from the same confirmed-state rule (`ModesState::rows`), but their virtual responders only reproduce the
+    /// legacy ordered workaround, so their write confirmation stays with the core session replays
+    /// (`a3027_family_replay`) instead of this page test. The pairs differ only in their registration order
+    /// (`lib/src/client/sound_mode.rs` keeps the order shared, the models keep the options).
     #[tokio::test(start_paused = true)]
     async fn the_shared_ambient_models_offer_and_confirm_both_sub_modes() {
         the_shared_ambient_model_writes_both_sub_modes(VirtualA3931).await;
@@ -892,16 +998,20 @@ mod tests {
         the_dual_family_model_writes_its_ambient_mode(VirtualA3968).await;
     }
 
-    /// One fixture per remaining ANC contract: the extended A3947/A3955 blocks, the single-command A3959 fields, the
-    /// private seven-byte D1202 block, the separate-identity A3951 and the packed A3035/A3040 and A3062 layouts.
+    /// One fixture per ambient contract that has tiles only: the extended A3947/A3955 blocks, the single-command A3959
+    /// fields, the private seven-byte D1202 block, the separate-identity A3930/A3951, the packed A3035/A3040 and A3062
+    /// layouts, the measured A3004 and the A3953/A3957 captures.
     ///
     /// Every one of them shows the same tiles and no sub-mode row: their sub-modes are written by their own typed
     /// commands (the core session tests cover them), but the confirmed state publishes no value this page could show,
     /// so the page draws no control that would not reach the device. These are the documented core limits, kept as a
-    /// fixture test instead of a comment only.
+    /// fixture test instead of a comment only. The families whose confirmed state does publish a sub-mode row
+    /// (A3027/A3030, A3028/A3029, A3031 and A3931/A3933/A3935/A3939) are not here: the A3027/A3030, A3028/A3029 and
+    /// A3031 writes are covered by the core session replays, and the virtual A3931 family round-trip is
+    /// [`the_shared_ambient_models_offer_and_confirm_both_sub_modes`].
     #[test]
     fn every_remaining_ambient_contract_has_one_fixture_on_the_page() {
-        let fixtures: [(ModelDriver, &[u8]); 9] = [
+        let fixtures: [(ModelDriver, &[u8]); 13] = [
             (
                 ModelDriver::A3947,
                 include_bytes!(concat!(
@@ -963,6 +1073,34 @@ mod tests {
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3062-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3004,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3004-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3930,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3930-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3953,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3953-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3957,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3957-pilot-state.bin"
                 )),
             ),
         ];

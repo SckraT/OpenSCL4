@@ -55,9 +55,10 @@ param(
 #  10c. start once more on a fresh configuration for the model-sized pages: connect the saved Space One Pro record and
 #      check its Sound mode page draws the ambient modes as tiles and that choosing one is confirmed by the session
 #      (the tile's checked state moves, no error banner appears); then connect the saved P20i/P25i/R50i record and
-#      check its Equalizer page lists the 22 factory presets, names the confirmed one, shows the curve read-only with
-#      the page's own words and no band sliders, applies the Piano preset chip and names it as the confirmed profile
-#      on the Overview; the phase closes the window and the process exits with success;
+#      check its Equalizer page shows the first factory preset chips with the "All profiles (22)" link, names the
+#      confirmed one, shows the curve read-only with the page's own words and no band sliders, expands the whole
+#      table, applies the Piano preset chip and names it as the confirmed profile on the Overview; the phase closes
+#      the window and the process exits with success;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time (open, close, open, close) and the
 #      last session closed before the process left. The UIA tree alone cannot show session ownership, so that part
