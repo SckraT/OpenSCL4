@@ -1028,16 +1028,17 @@ closeToTray = true
 
     # The run's own verdict, with the keyboard-focus failures separated from everything the app can control. A clean
     # master binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose
-    # only failures are those checks is a blocked environment, not a passing build: it still exits 1 and the line is
-    # a BLOCKED note in the checks file, never a PASS.
+    # only failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks
+    # file lists only checks, so the environment verdict goes to stderr and to its own `$Language-blocker.txt`; it is
+    # never a PASS and never adds a line to the checks.
     $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
     $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
     $passed = $checks.Count - $failures.Count
     Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
     if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
         $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
-        $checks.Add($blocker)
-        Write-Output $blocker
+        [Console]::Error.WriteLine($blocker)
+        Set-Content -Path (Join-Path $OutDir "$Language-blocker.txt") -Value (Scrub $blocker) -Encoding utf8
     }
 }
 finally {
