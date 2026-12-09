@@ -1198,7 +1198,6 @@ saved 304-settings-dark-en.png
   Text name='Notification area icon'
   Button name='Notification area icon' toggle=Off
   Text name='Close to notification area'
-  Text name='Keep running when the window is closed'
   Button name='Close to notification area' disabled toggle=Off
   Text name='Your color.
 Your mood.'
@@ -1215,9 +1214,7 @@ Your mood.'
   Button name='More'
   Image name=''
   Text name='More'
-  Image name=''
   Text name='Diagnostics'
-  Text name='Copy the latest log entries to find the cause of a problem.'
   Text name='Connected to Liberty 4 Pro'
 saved 304-settings-layout-en.png
 === Home-screen editor ===
@@ -1310,7 +1307,6 @@ saved 304-settings-layout-en.png
   Text name='Notification area icon'
   Button name='Notification area icon' toggle=Off
   Text name='Close to notification area'
-  Text name='Keep running when the window is closed'
   Button name='Close to notification area' disabled toggle=Off
   Text name='Your color.
 Your mood.'
@@ -1327,9 +1323,7 @@ Your mood.'
   Button name='More'
   Image name=''
   Text name='More'
-  Image name=''
   Text name='Diagnostics'
-  Text name='Copy the latest log entries to find the cause of a problem.'
   Text name='Connected to Liberty 4 Pro'
   Text name='Your device screen.'
   Button name='Close'
@@ -1483,7 +1477,6 @@ Your mood.'
   Text name='Notification area icon'
   Button name='Notification area icon' toggle=Off
   Text name='Close to notification area'
-  Text name='Keep running when the window is closed'
   Button name='Close to notification area' disabled toggle=Off
   Text name='Your color.
 Your mood.'
@@ -1500,9 +1493,7 @@ Your mood.'
   Button name='More'
   Image name=''
   Text name='More'
-  Image name=''
   Text name='Diagnostics'
-  Text name='Copy the latest log entries to find the cause of a problem.'
   Text name='Connected to Liberty 4 Pro'
   Text name='Your device screen.'
   Button name='Close'
@@ -1656,7 +1647,6 @@ Your mood.'
   Text name='Notification area icon'
   Button name='Notification area icon' toggle=Off
   Text name='Close to notification area'
-  Text name='Keep running when the window is closed'
   Button name='Close to notification area' disabled toggle=Off
   Text name='Your color.
 Your mood.'
@@ -1673,9 +1663,7 @@ Your mood.'
   Button name='More'
   Image name=''
   Text name='More'
-  Image name=''
   Text name='Diagnostics'
-  Text name='Copy the latest log entries to find the cause of a problem.'
   Text name='Connected to Liberty 4 Pro'
   Text name='Your device screen.'
   Button name='Close'

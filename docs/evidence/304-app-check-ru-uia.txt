@@ -1198,7 +1198,6 @@ saved 304-settings-dark-ru.png
   Text name='Значок в области уведомлений'
   Button name='Значок в области уведомлений' toggle=Off
   Text name='Закрывать в область уведомлений'
-  Text name='Продолжать работу после закрытия окна'
   Button name='Закрывать в область уведомлений' disabled toggle=Off
   Text name='Ваш цвет.
 Ваше настроение.'
@@ -1215,9 +1214,7 @@ saved 304-settings-dark-ru.png
   Button name='Подробнее'
   Image name=''
   Text name='Подробнее'
-  Image name=''
   Text name='Диагностика'
-  Text name='Скопировать последние записи для поиска причины неполадок.'
   Text name='Подключено к Liberty 4 Pro'
 saved 304-settings-layout-ru.png
 === Home-screen editor ===
@@ -1310,7 +1307,6 @@ saved 304-settings-layout-ru.png
   Text name='Значок в области уведомлений'
   Button name='Значок в области уведомлений' toggle=Off
   Text name='Закрывать в область уведомлений'
-  Text name='Продолжать работу после закрытия окна'
   Button name='Закрывать в область уведомлений' disabled toggle=Off
   Text name='Ваш цвет.
 Ваше настроение.'
@@ -1327,9 +1323,7 @@ saved 304-settings-layout-ru.png
   Button name='Подробнее'
   Image name=''
   Text name='Подробнее'
-  Image name=''
   Text name='Диагностика'
-  Text name='Скопировать последние записи для поиска причины неполадок.'
   Text name='Подключено к Liberty 4 Pro'
   Text name='Ваш главный экран.'
   Button name='Закрыть'
@@ -1483,7 +1477,6 @@ saved 304-settings-layout-ru.png
   Text name='Значок в области уведомлений'
   Button name='Значок в области уведомлений' toggle=Off
   Text name='Закрывать в область уведомлений'
-  Text name='Продолжать работу после закрытия окна'
   Button name='Закрывать в область уведомлений' disabled toggle=Off
   Text name='Ваш цвет.
 Ваше настроение.'
@@ -1500,9 +1493,7 @@ saved 304-settings-layout-ru.png
   Button name='Подробнее'
   Image name=''
   Text name='Подробнее'
-  Image name=''
   Text name='Диагностика'
-  Text name='Скопировать последние записи для поиска причины неполадок.'
   Text name='Подключено к Liberty 4 Pro'
   Text name='Ваш главный экран.'
   Button name='Закрыть'
@@ -1656,7 +1647,6 @@ saved 304-settings-layout-ru.png
   Text name='Значок в области уведомлений'
   Button name='Значок в области уведомлений' toggle=Off
   Text name='Закрывать в область уведомлений'
-  Text name='Продолжать работу после закрытия окна'
   Button name='Закрывать в область уведомлений' disabled toggle=Off
   Text name='Ваш цвет.
 Ваше настроение.'
@@ -1673,9 +1663,7 @@ saved 304-settings-layout-ru.png
   Button name='Подробнее'
   Image name=''
   Text name='Подробнее'
-  Image name=''
   Text name='Диагностика'
-  Text name='Скопировать последние записи для поиска причины неполадок.'
   Text name='Подключено к Liberty 4 Pro'
   Text name='Ваш главный экран.'
   Button name='Закрыть'

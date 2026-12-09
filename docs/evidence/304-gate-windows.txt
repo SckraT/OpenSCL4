@@ -1,19 +1,23 @@
 #304 Windows gate evidence
 
-Revision: `a89dc52aaa1b5ed010956c547afc2e9dfd3b32b0` (ветка `codex/304-desktop-integration-check`, коммит с
-evidence рядом со скриптом/UIA-ревизией `bd3b930b9bbab83aaa56ba1bfffd3a4d32717207`; продуктовое дерево
-и тесты там те же — evidence-коммит добавляет только docs/evidence и docs/images).
+Revision: `c703973511bacac12e36614eb17dcec4562543f8` — the integration merge of `#313`
+(`0435c5b57dc3efd418a57ca59fefb64dcab39f7f`) and `#304`
+(`1585439506102339c4998d62736ef9efcd279e28`), built in a separate worktree. The `#313` code
+(global UI defaults, size tokens and the reworked Overview) is unchanged. The gate and the UIA run
+below used one build, so this evidence describes the common tree, not only the `#304` branch. The
+`#304` branch stays docs/evidence-only: the commits that follow this run add only
+`docs/evidence`, `docs/images` and report text, so the product tree of the final `#313` → `#304`
+merge equals the verified tree.
+
 Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (HKCU `AppliedDPI` = 120).
 Build environment: `CARGO_TARGET_DIR=<build>`, `CARGO_PROFILE_DEV_DEBUG=0`, pinned toolchain from
-`rust-toolchain.toml` (rustc 1.99.1), Python 3.11.15.
-Binary: `<build>/debug/openscl4.exe`, 103,183,360 bytes, SHA-256
-`240691A773015CAEEAC24E1AC24852CC45F8E40FD154B389689282CBEDE64486` (the hash the gate recorded right after
-its build step; the same gate's `cargo test` rebuilds that bin target without a source change, so a later
-hash of the same path belongs to another debug build of the same sources — the UIA runs before the gate used
-their own build of the same revision, SHA-256
-`0095621EB1B9A408878CC8F45466F75F6F87905865439482E4FE271090D572D9`).
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15.
+Binary: `<build>/debug/openscl4.exe`, 103,243,264 bytes, SHA-256
+`D6789213AC45BDE58A0F940E1C3867F071850DD796BA5831FC6465F86F2F4B55` (one build for the gate and
+the UIA runs; the gate built it before the runs).
 
-Run on 2026-12-10, 01:47-01:53 MSK, from the worktree (clean; `git status --short` printed nothing).
+The gate ran on 2026-12-10, 02:32-02:44 MSK and the UIA runs 02:44-02:54 MSK, from the worktree
+(clean at the start of the run; `git status --short` printed nothing).
 
 ## Project gate
 
@@ -22,33 +26,36 @@ $ cargo fmt --all -- --check
 exit 0
 
 $ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
-    Finished `dev` profile [unoptimized] target(s) in 1.04s
+    Finished `dev` profile [unoptimized] target(s) in 1m 33s
 exit 0
 
 $ cargo test --locked -p openscq30-lib -p openscq30-desktop
-test result: ok. 341 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 65.34s
+test result: ok. 343 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 66.15s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.76s
-test result: ok. 392 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.81s
+test result: ok. 392 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.02s
-(remaining integration/doctest binaries: 0 failed)
 exit 0
 
 $ python -m unittest discover -s scripts/tests -v
-Ran 64 tests in 1.652s
+Ran 64 tests in 2.501s
 OK
 exit 0
 
 $ cargo build --locked -p openscq30-desktop --bin openscl4
-    Finished `dev` profile [unoptimized] target(s) in 5.28s
+    Finished `dev` profile [unoptimized] target(s) in 2m 07s
 exit 0
 ```
+
+The 343 desktop unit tests are the previous 341 plus the two tests `#313` adds (the shared progress
+bar's announced 0..1 range and the size-token content-scale test). All test binaries passed; the
+only skipped tests are the two ignored lib doctests recorded above.
 
 ## Targeted evidence at the same revision and binary
 
@@ -57,22 +64,22 @@ $ cargo test --locked -p openscq30-desktop --test translations
 test result: ok. 2 passed; 0 failed
 
 $ cargo test --locked -p openscq30-desktop --lib pilot::devices::tests::every_registered_code_maps_through_the_core_registry
-test result: ok. 1 passed; 0 failed (340 filtered out)
+test result: ok. 1 passed; 0 failed (342 filtered out)
 
 $ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::every_registered_driver_has_a_storage_model
-test result: ok. 1 passed; 0 failed (340 filtered out)
+test result: ok. 1 passed; 0 failed (342 filtered out)
 
 $ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset
-test result: ok. 1 passed; 0 failed (340 filtered out)
+test result: ok. 1 passed; 0 failed (342 filtered out)
 
 $ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow
-test result: ok. 1 passed; 0 failed (340 filtered out)
+test result: ok. 1 passed; 0 failed (342 filtered out)
 
 $ cargo test --locked -p openscq30-desktop --lib pilot::app_modes::tests::every_remaining_ambient_contract_has_one_fixture_on_the_page
-test result: ok. 1 passed; 0 failed (340 filtered out)
+test result: ok. 1 passed; 0 failed (342 filtered out)
 
 $ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow
-test result: ok. 1 passed; 0 failed (340 filtered out)
+test result: ok. 1 passed; 0 failed (342 filtered out)
 ```
 
 The 15 PO catalogs are checked by `cargo test --locked -p openscq30-desktop --test translations`
@@ -80,13 +87,14 @@ inside the same command (two tests: one drives every `@tr` string through all la
 `desktop/translations/`, one checks the Russian catalogue directly). The catalogue directories are
 `arz, bn, de, es, fr, he, id, it, ja, ko, pl, pt-BR, ru, tr, uk` (15).
 
-## UIA evidence at the script revision
+## UIA evidence at the same revision and binary
 
-The UIA scenario ran on the same sources at revision
-`bd3b930b9bbab83aaa56ba1bfffd3a4d32717207` (the script commit; the gate's evidence commit adds docs
-only): EN and RU **259/259 PASS, exit 0**, no keyboard-focus failures, 38 screenshots per language.
-The checks, their attempts and the screenshot/log names are `docs/evidence/304-app-check-*` and
-`docs/images/304-*.png`; the attempts table is in `docs/evidence/304-appwindow-coverage.md`.
+The UIA scenario ran on the binary above, from this tree, with `-EvidenceSet 304`, at 125%: EN and
+RU **259/259 PASS, exit 0**, no keyboard-focus failures, 38 screenshots per language, both on the
+first attempt. This is the merged window: `#313`'s size tokens and the reworked Overview are what
+the accessibility trees and the screenshots show. The checks, their attempts and the screenshot/log
+names are `docs/evidence/304-app-check-*` and `docs/images/304-*.png`; the attempts table is in
+`docs/evidence/304-appwindow-coverage.md`.
 
 ## Not run locally
 
