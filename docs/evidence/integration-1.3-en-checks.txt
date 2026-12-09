@@ -119,8 +119,37 @@ PASS the session log shows the last session closed before the process exited
 PASS a start on a saved 1.x configuration opens its window
 PASS the saved language reaches the window at start
 PASS the saved configuration opens the Overview entry
+PASS the saved Overview carries the equalizer and sound mode blocks
 PASS the saved card order puts the equalizer before the sound mode
 PASS the start on a saved configuration does not rewrite the file
+PASS the model pages phase opened its window
+PASS the catalog offers the saved Space One Pro record
+PASS the catalog offers the saved P20i record
+PASS the saved Space One Pro record connects through its own model
+PASS the saved Space One Pro record is the confirmed open card
+PASS the sidebar offers the Sound mode page for the confirmed ambient model
+PASS the Sound mode entry opens from the sidebar
+PASS the Sound mode page draws the ambient modes as tiles
+PASS the confirmed Normal mode is the checked tile
+PASS the confirmed ambient mode selects its tile
+PASS the confirmed mode change needed no error banner
+PASS the sidebar My devices entry opens for the next model record
+PASS the saved P20i record connects through its own model
+PASS the saved P20i record is the confirmed open card
+PASS the P20i equalizer entry opens from the sidebar
+PASS the P20i equalizer page lists the whole factory preset table
+PASS the confirmed factory preset is the selected chip
+PASS the P20i page shows the user curve is unavailable with the page's own words
+PASS the P20i page offers no editable band sliders
+PASS the factory preset table can be expanded from the page
+PASS the expanded page lists a preset below the collapsed cut
+PASS a factory preset chip can be invoked
+PASS the confirmed factory preset selects its chip after the apply
+PASS the applied factory preset needed no error banner
+PASS the sidebar Overview entry opens after the preset applies
+PASS the confirmed factory preset is named on the overview after the chip applies
+PASS the model pages phase kept the one window and process
+PASS the model pages phase closes the pilot with success
 PASS the tray phase opened its window
 PASS closing with a hosted tray keeps the app running
 PASS closing with a hosted tray hides the window
