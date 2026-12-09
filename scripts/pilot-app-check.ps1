@@ -1,24 +1,25 @@
 param(
     [string]$ExePath = '',
     [ValidateSet('en', 'ru')][string]$Language = 'en',
-    [string]$OutDir = ''
+    [string]$OutDir = '',
+    # Names the committed evidence set: the screenshots become <EvidenceSet>-<name>-<language>.png and the logs
+    # <EvidenceSet>-app-check-<language>-{checks,uia}.txt, so a committed set's file names match the names its own log
+    # lines report. Omitted, the files keep the language-first names the integration-1.3, #272 and #299 sets committed.
+    [string]$EvidenceSet = ''
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
 # session with one owner: the saved-record catalog (the virtual Liberty 4 Pro and, through the debug-only test opener,
-# a saved Liberty 4 Pro record), the device cards and their Connect action, the Add/Forget actions of the app's
-# catalog, the overview, the sound-mode scale and the equalizer changed by keyboard - all in the existing window, and
-# the process exits with its session released.
-# a saved record of each model the scenario opens), the device cards and their Connect action, the overview, the
-# sound-mode controls and the equalizer - all in the existing window, and the process exits with its session released.
+# a saved record of each model the scenario opens), the device cards and their Connect action, the Add/Forget actions
+# of the app's catalog, the overview, the sound-mode scale and equalizer, the saved equalizer profiles with their
+# import and export panels, and a quick preset created and applied on the existing Quick presets page - all in the
+# existing window, and the process exits with its session released.
 #
 # The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
 # record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
 # Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
 # is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
 # so the existing dialog writes a real record through the release client's catalog path without Bluetooth.
-# record per model the scenario drives (the Liberty 4 Pro, the Space One Pro and the P20i/P25i/R50i) to the existing
-# catalog and answer every entry with the virtual responder of the entry's own model. A release build ignores it.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
@@ -37,7 +38,7 @@ param(
 #      times: the scale returns to 11 and names the noise-canceling strength;
 #   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
 #   8. check the page shows the confirmed eight-band curve, the range and the wired saved-profile panel with the
-#      Save profile action, while the unwired import/export panels stay hidden; take the page and band screenshots;
+#      Save profile action; take the page and band screenshots;
 #   8a. open each wired device page in the same window and check its rows: Controls (gestures, earbud side, Reset),
 #      Connections (multipoint, remembered sources), Case (four features, prompt language, the
 #      read-back status), Sound and effects (LDAC, spatial audio), Comfort (the high-volume limiter, wearing
@@ -75,6 +76,16 @@ param(
 #      confirmed one, shows the curve read-only with the page's own words and no band sliders, expands the whole
 #      table, applies the Piano preset chip and names it as the confirmed profile on the Overview; the phase closes
 #      the window and the process exits with success;
+#  10e. start once more on a fresh configuration that shows the Quick presets block (the Full home-screen layout) and
+#      connect the saved Liberty 4 Pro record: on the Equalizer page import two equalizer profiles through the
+#      debug-only `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` seam (the page's transfer panel sits below the window
+#      viewport, so the scenario scrolls it into the accessibility tree first), confirm the import preview and its
+#      typed note, apply one profile and read the confirmed curve from the band fields after the settle window, apply
+#      the second one the same way, and export the library through `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH`; open the
+#      existing Quick presets page through the Overview's own "All presets" shortcut, create a preset from the
+#      confirmed settings, change the sound mode by keyboard and the curve by applying the second profile, then apply
+#      the preset from its card and check the confirmed mode, the confirmed curve and the applied marks; the phase
+#      closes the window and the process exits with success;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -84,15 +95,20 @@ param(
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
 #      session release are covered headlessly by the Rust tests.
 #
-# Evidence is written to -OutDir. The committed copy for the integration branch is
-# docs/evidence/integration-1.3-<language>-*.txt with the docs/images/integration-1.3-*.png screenshots; #272 owns its
-# own appwindow-* evidence on its branch, and #299 owns docs/evidence/299-app-check-<language>-*.txt with the
-# docs/images/app-settings-*.png screenshots on its own. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop binary and
-# the Windows UI Automation assemblies are required. The debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the
-# diagnostics archive instead of opening the platform save dialog.
+# Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
+# already carry it: the screenshots become 304-<name>-<language>.png and the logs
+# 304-app-check-<language>-{checks,uia}.txt, so every "saved ..." line in the log names a committed file. Without
+# -EvidenceSet the files keep the language-first names the other branches committed: the integration-1.3 evidence
+# (`integration-1.3-<language>-*.txt` with `docs/images/integration-1.3-*.png`, #272), #299's app settings evidence
+# (`299-app-check-<language>-*.txt` with `docs/images/app-settings-*.png`) and #304's own set. Exits 1 on a failed
+# check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
+# debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
+# dialog, and `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` name the Equalizer
+# page's profiles file instead of the platform open/save dialogs.
 #
 # Example:
 #   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 304 -ExePath D:\OpenSCL4-target\304\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -120,8 +136,18 @@ public class PilotApp {
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
 '@
+# The wheel helper below turns window-relative points into screen coordinates, so the process must be DPI aware
+# before it reads any window rectangle: at 125% an unaware process reports the rectangle 1.25 times too small and the
+# wheel would land beside the page. -4 is PER_MONITOR_AWARE_V2; the older call covers Windows before 10 1703.
+if (-not [PilotApp]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+    [PilotApp]::SetProcessDPIAware() | Out-Null
+}
 
 # The scenario drives the app through the system's keyboard input, so the pilot window has to be the foreground
 # window. Another OpenSCL4 pilot or another run of this harness on the same machine takes the foreground during the
@@ -158,10 +184,30 @@ language = "$Language"
 tray = false
 closeToTray = false
 "@ -Encoding utf8
+# The library phase's Equalizer-page files. The seam is given a file name, not an absolute path: the window never
+# shows the path (only the typed notes), and both files sit in the process's working directory, the repository.
+$profileImportName = "profiles-$Language-import.json"
+$profileExportName = "profiles-$Language-export.json"
+$profileName = '304 road'
+$altProfileName = '304 alt'
+$presetName = '304'
+$profileGains = @(1.6, -2.4, 3.0, 0.0, -1.5, 2.2, -3.8, 4.1)
+$altProfileGains = @(-3.0, 1.0, 2.0, 4.0, -1.0, 0.5, -2.5, 3.5)
 
 $checks = New-Object System.Collections.Generic.List[string]
 $failures = New-Object System.Collections.Generic.List[string]
 $log = New-Object System.Collections.Generic.List[string]
+# The committed evidence names: a set written with -EvidenceSet is named exactly as the branch commits it, so the
+# "saved ..." lines inside the UIA log and the files beside it agree. Without -EvidenceSet the language-first names
+# the other branches committed stay unchanged.
+function Evidence-Name([string]$kind) {
+    if ($EvidenceSet) { return "$EvidenceSet-app-check-$Language-$kind.txt" }
+    return "$Language-$kind.txt"
+}
+function Screenshot-Name([string]$name) {
+    if ($EvidenceSet) { return "$EvidenceSet-$name-$Language.png" }
+    return "$Language-$name.png"
+}
 # The Tab/theme/content-scale/tray checks drive the window's keyboard focus chain. On a machine whose keyboard
 # focus delivery is broken (a clean master binary fails them identically) they are an environment blocker, not a
 # product failure: the check result still says FAIL and is never counted as a pass, but it is labelled so the run's
@@ -262,11 +308,11 @@ function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) 
     [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) | Out-Null
     $graphics.ReleaseHdc($deviceContext)
     $graphics.Dispose()
-    $path = Join-Path $OutDir "$Language-$name.png"
+    $path = Join-Path $OutDir (Screenshot-Name $name)
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
     # The log must be reproducible on another machine, so it names the file, not this machine's absolute path.
-    $log.Add("saved $Language-$name.png")
+    $log.Add("saved " + (Screenshot-Name $name))
 }
 function Find-Element([string]$namePattern) {
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -535,6 +581,170 @@ function Wait-Element-Value($element, [double]$expected, [int]$timeoutSeconds = 
     }
     return $false
 }
+# Scrolls the page under the pointer. It is the only way to reach a control below the viewport: the accessibility
+# tree of a clipped page excludes the subtrees outside it, so a control the scenario means to use has to be scrolled
+# into view before it can be read or invoked. Positive notches travel down the page, negative ones up.
+function Scroll-Window([int]$notches) {
+    if ($notches -eq 0 -or $null -eq $handle -or $handle -eq [IntPtr]::Zero) { return }
+    Ensure-Foreground
+    $rectangle = New-Object PilotApp+Rect
+    [PilotApp]::GetWindowRect($handle, [ref]$rectangle) | Out-Null
+    $width = $rectangle.Right - $rectangle.Left
+    $height = $rectangle.Bottom - $rectangle.Top
+    if ($width -le 0 -or $height -le 0) { return }
+    # The pointer goes into the page column: away from the sidebar and from the scroll bar's gutter.
+    [PilotApp]::SetCursorPos($rectangle.Left + [int]($width * 0.55), $rectangle.Top + [int]($height * 0.6)) | Out-Null
+    Start-Sleep -Milliseconds 200
+    $steps = [Math]::Abs($notches)
+    $delta = if ($notches -gt 0) { -120 } else { 120 }
+    # The data field is unsigned; one notch is 120, and a negative delta travels as its two's complement.
+    $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]$delta), 0)
+    for ($index = 0; $index -lt $steps; $index++) {
+        [PilotApp]::mouse_event(0x0800, 0, 0, $data, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 120
+    }
+    Start-Sleep -Milliseconds 500
+}
+function Scroll-Top {
+    Scroll-Window -16
+}
+# Returns the tree once the pattern is in it, walking the page from the top one notch at a time. The caller gets the
+# tree its checks read, so a control below the viewport is never asserted from a stale page.
+function Scroll-Tree([string]$namePattern, [int]$maxNotches = 16) {
+    if ($null -eq $handle -or $handle -eq [IntPtr]::Zero) { return (Read-Tree) }
+    Scroll-Top
+    $tree = ''
+    for ($index = 0; $index -le $maxNotches; $index++) {
+        $tree = Read-Tree
+        if ($tree -match $namePattern) { return $tree }
+        Scroll-Window 1
+    }
+    return (Read-Tree)
+}
+# Scrolls and re-reads until the pattern is in the tree: a page that republishes its panels resets the scroll
+# position, so a scrolled control can be out of the tree for a moment after the state behind it changed.
+function Scroll-Until-Tree([string]$namePattern, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $tree = ''
+    while ((Get-Date) -lt $deadline) {
+        $tree = Scroll-Tree $namePattern 6
+        if ($tree -match $namePattern) { return $tree }
+    }
+    return (Read-Tree)
+}
+# The only text control the preset dialog has: the page below it has no edit fields, so the first Edit is its name.
+function Find-Edit {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { return $element }
+    }
+    return $null
+}
+# Writes a value into the dialog's name field through UI Automation's value pattern. The scenario must not depend on
+# the machine's keyboard layout or on its focus chain, so the text is a stored value the same way a slider's is. When
+# the provider does not expose the value pattern, the dialog's own focus and a digits-only fallback are used.
+function Set-Edit-Text([string]$value) {
+    Ensure-Foreground
+    $element = Find-Edit
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        for ($attempt = 0; $attempt -lt 4; $attempt++) {
+            try {
+                $pattern.SetValue($value)
+                Start-Sleep -Milliseconds 300
+                if ($pattern.Current.Value -eq $value) { return $true }
+            } catch { }
+        }
+    }
+    try {
+        $element.SetFocus()
+        Start-Sleep -Milliseconds 300
+    } catch { return $false }
+    foreach ($character in $value.ToCharArray()) {
+        $key = [int]$character
+        if ($key -lt 0x30 -or $key -gt 0x39) { return $false }
+        [PilotApp]::keybd_event([byte]$key, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 70
+        [PilotApp]::keybd_event([byte]$key, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+    }
+    return $true
+}
+# A band field's text, matched by the frequency the page shows under the chart (the slider's accessible name is the
+# same frequency, and the field's name starts with it).
+function Band-Field-Text([string]$frequency) {
+    return (Field-Text $frequency)
+}
+function Wait-Band-Values([string[]]$frequencies, [double[]]$expected, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $matched = $true
+        for ($index = 0; $index -lt $frequencies.Count; $index++) {
+            $value = Parse-Value (Band-Field-Text $frequencies[$index])
+            if ($null -eq $value -or [math]::Abs($value - $expected[$index]) -ge 0.01) { $matched = $false; break }
+        }
+        if ($matched) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+# The band fields after the pending-settle window. A value shown right after the request may still be the pending
+# position; only a value the device confirmed is allowed to pass the check that calls this.
+function Band-Values-After-Settle([string[]]$frequencies, [double[]]$expected) {
+    Start-Sleep -Seconds 6
+    $matched = $true
+    for ($index = 0; $index -lt $frequencies.Count; $index++) {
+        $value = Parse-Value (Band-Field-Text $frequencies[$index])
+        if ($null -eq $value -or [math]::Abs($value - $expected[$index]) -ge 0.01) { $matched = $false }
+    }
+    return $matched
+}
+# Whether the saved-profile row with this name shows the applied mark: the row is an accessible button, so the mark
+# is one of the row's own descendants. This does not depend on the order the store lists the rows in.
+function Row-Shows-Mark([string]$rowNamePattern, [string]$mark) {
+    $row = Find-Pattern-Element $rowNamePattern ([System.Windows.Automation.InvokePattern]::Pattern)
+    if ($null -eq $row) { return $false }
+    $all = $row.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.Name -eq $mark) { return $true }
+    }
+    return $false
+}
+# The language's words for the parts of the library this phase drives.
+function New-Library-Words {
+    $decimal = if ($Language -eq 'ru') { ',' } else { '.' }
+    $hz = {
+        param([string]$frequency, [bool]$kilo)
+        if ($kilo) { if ($Language -eq 'ru') { "$frequency кГц" } else { "$frequency kHz" } }
+        else { if ($Language -eq 'ru') { "$frequency Гц" } else { "$frequency Hz" } }
+    }
+    return @{
+        importExport = if ($Language -eq 'ru') { 'Импорт и экспорт' } else { 'Import and export' }
+        openFile = if ($Language -eq 'ru') { 'Открыть файл' } else { 'Open file' }
+        paste = if ($Language -eq 'ru') { 'Вставить' } else { 'Paste' }
+        saveToFile = if ($Language -eq 'ru') { 'Сохранить в файл' } else { 'Save to file' }
+        importTitle = if ($Language -eq 'ru') { 'Импорт профилей' } else { 'Import profiles' }
+        importNote = if ($Language -eq 'ru') { 'Импортировано 2 профиля' } else { 'Imported 2 profiles' }
+        importButton = if ($Language -eq 'ru') { 'Импортировать 2 профиля' } else { 'Import 2 profiles' }
+        importedLabel = if ($Language -eq 'ru') { 'Новый' } else { 'New' }
+        savedNote = if ($Language -eq 'ru') { 'Сохранено в файл' } else { 'Saved to the file' }
+        quickPresets = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+        allPresets = if ($Language -eq 'ru') { 'Все пресеты' } else { 'All presets' }
+        createPreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+        create = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
+        createDescription = if ($Language -eq 'ru') { 'Сохраним текущие настройки. Затем отметьте, какие из них применять.' } else { "We'll save the current settings. Then choose which of them to apply." }
+        apply = if ($Language -eq 'ru') { 'Применить' } else { 'Apply' }
+        applied = if ($Language -eq 'ru') { 'Применено' } else { 'Applied' }
+        matches = if ($Language -eq 'ru') { 'Совпадает с текущими настройками' } else { 'Matches current settings' }
+        bands = @(
+            (& $hz '100' $false), (& $hz '200' $false), (& $hz '400' $false), (& $hz '800' $false),
+            (& $hz ("1${decimal}6") $true), (& $hz ("3${decimal}2") $true),
+            (& $hz ("6${decimal}4") $true), (& $hz ("12${decimal}8") $true))
+        bandValues = @(1.6, -2.4, 3.0, 0.0, -1.5, 2.2, -3.8, 4.1)
+        altBandValues = @(-3.0, 1.0, 2.0, 4.0, -1.0, 0.5, -2.5, 3.5)
+    }
+}
 
 try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
@@ -549,6 +759,10 @@ try {
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
     # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
     $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+    # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
+    # cannot drive; the library phase writes the import file before it starts its own process.
+    $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
+    $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
     $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     function Find-Window {
         $script:foundWindow = [IntPtr]::Zero
@@ -669,9 +883,9 @@ try {
     Check 'the wired Edit device screen action is offered' ($overview -match [regex]::Escape($editName))
     # The shortcut follows the page the backend fills: the device pages published from the catalog and the Equalizer
     # page keep their link, while the sound-mode block's unfilled page keeps it hidden. The per-block wiring is
-    # asserted by the Rust tests; this run shows the wired paths exist in the window. The temporary configuration has
-    # an empty profile library, so its quick-presets block (and its "All presets" link) is absent here; the
-    # migrated-library test asserts that shortcut instead.
+    # asserted by the Rust tests; this run shows the wired paths exist in the window. This configuration keeps the
+    # default (Standard) home-screen layout, which hides the quick-presets block; the library phase below starts on
+    # the Full layout and drives that block's own "All presets" shortcut.
     Check 'the wired Customize shortcuts are offered' ($overview -match [regex]::Escape("name='$customizeName'"))
     Check 'the wired Settings page is offered in the sidebar' ($overview -match [regex]::Escape("TabItem name='$settingsName'"))
 
@@ -1349,6 +1563,250 @@ closeToTray = false
     Remove-Item -Recurse -Force $modelsConfig -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
+    # --- the saved equalizer profiles and a quick preset on the same AppWindow route ---
+    # The ticket's virtual scenario needs a saved profile and a quick preset driven through the ordinary window, not
+    # only headlessly. The Equalizer page's import and export panels take their file paths from the debug-only #300
+    # seams (`OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH`/`..._EXPORT_PATH`); the Quick presets page is reached through
+    # the Overview's own "All presets" shortcut, which the default (Standard) home-screen layout hides, so this phase
+    # starts on the Full layout. Every mark it reads is derived from a confirmed snapshot: a profile row is in effect
+    # only when the fresh curve matches it, and a preset card is applied only when the session confirmed its mode and
+    # curve.
+    $libraryConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-library-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $libraryConfig | Out-Null
+    Set-Content -Path (Join-Path $libraryConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,power,connections,case"
+"@ -Encoding utf8
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $importJson = '[' +
+        '{"name": "' + $profileName + '", "volumeAdjustments": [' + (($profileGains | ForEach-Object { $_.ToString($invariant) }) -join ', ') + ']}, ' +
+        '{"name": "' + $altProfileName + '", "volumeAdjustments": [' + (($altProfileGains | ForEach-Object { $_.ToString($invariant) }) -join ', ') + ']}]'
+    Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $importJson -Encoding utf8
+    $exportPath = Join-Path (Get-Location) $profileExportName
+    if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
+    $env:OPENSCL4_CONFIG_DIR = $libraryConfig
+    $libraryProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $libraryHandle = [IntPtr]::Zero
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
+        Start-Sleep -Milliseconds 250
+        if ($libraryProcess.HasExited) { throw 'the library pilot exited before its window opened' }
+        $script:foundWindow = [IntPtr]::Zero
+        $libraryTarget = $libraryProcess.Id
+        $libraryCallback = [PilotApp+EnumWindowsProc]{
+            param($window, $parameter)
+            $windowProcessId = 0
+            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+            if ($windowProcessId -eq $libraryTarget -and [PilotApp]::IsWindowVisible($window)) {
+                $title = New-Object System.Text.StringBuilder 256
+                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+            }
+            return $true
+        }
+        [PilotApp]::EnumWindows($libraryCallback, [IntPtr]::Zero) | Out-Null
+        if ($script:foundWindow -ne [IntPtr]::Zero) { $libraryHandle = $script:foundWindow; break }
+    }
+    Check 'the library phase opened its window' ($libraryHandle -ne [IntPtr]::Zero)
+    Start-Sleep -Seconds 8
+    if ($libraryHandle -ne [IntPtr]::Zero) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($libraryHandle)
+        $handle = $libraryHandle
+        # The library page is taller than the main scenario's window: a taller window leaves most of the profile and
+        # preset panel on screen, and the page is still scrolled for the part that stays below the viewport.
+        $libraryScale = [PilotApp]::GetDpiForWindow($libraryHandle) / 96.0
+        [PilotApp]::SetWindowPos($libraryHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $libraryScale) + 16, [int][Math]::Round(1040 * $libraryScale) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 1000
+        $words = New-Library-Words
+        $libraryRetry = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
+        $libraryNormal = if ($Language -eq 'ru') { 'Обычный' } else { 'Normal' }
+        # The saved Liberty 4 Pro record opens through the test opener, exactly like the main scenario's switch.
+        Check 'the library phase starts from the saved Liberty 4 Pro catalog' (Wait-Card-Action 'A3954' $connectName)
+        Check 'the library phase connects the saved Liberty 4 Pro record' (Invoke-Card-Action 'A3954' $connectName)
+        $libraryConnected = Wait-Tree-Condition {
+            param($tree)
+            ($tree -match [regex]::Escape("Liberty 4 Pro · test")) -and
+            ($tree -match [regex]::Escape("Text name='$connectedLabel'")) -and
+            ($tree -notmatch [regex]::Escape($savedNotConnected)) -and
+            ($tree -match [regex]::Escape($demoNotConnected))
+        } 25
+        Check 'the library phase shows the saved record as the connected card' (($libraryConnected -match [regex]::Escape("Liberty 4 Pro · test")) -and ($libraryConnected -match [regex]::Escape("Text name='$connectedLabel'")))
+        Check 'the library phase opens the saved record' (Invoke-Card-Action 'A3954' $openName)
+        $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
+        Check 'the library phase shows the confirmed sound-mode scale' ($null -ne (Find-Slider 'Sound mode|Режим звука'))
+
+        # The Equalizer page's transfer panel sits below the window viewport, so the scenario scrolls it into the
+        # accessibility tree before using it. A control outside the viewport is not in the tree at all.
+        Check 'the library phase opens the Equalizer page' (Invoke-Named "^$eqName$")
+        $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
+        $transferTree = Scroll-Tree ([regex]::Escape($words.importExport))
+        Save-Screenshot 'equalizer-transfer'
+        Check 'the Equalizer page offers the wired import and export panels' (
+            ($transferTree -match [regex]::Escape($words.importExport)) -and
+            ($transferTree -match [regex]::Escape("Button name='$($words.openFile)'")) -and
+            ($transferTree -match [regex]::Escape("Button name='$($words.paste)'")))
+        Check 'the import file action can be invoked from the Equalizer page' (Invoke-Named "^$([regex]::Escape($words.openFile))$")
+        $importTree = Wait-Tree ([regex]::Escape($words.importTitle)) 20
+        Save-Screenshot 'equalizer-import'
+        Check 'the import preview opens on the chosen profiles file' ($importTree -match [regex]::Escape($words.importTitle))
+        Check 'the import preview lists both profiles' (($importTree -match [regex]::Escape($profileName)) -and ($importTree -match [regex]::Escape($altProfileName)))
+        Check 'the import preview names the new profiles' ($importTree -match [regex]::Escape($words.importedLabel))
+        Check 'the import preview can be confirmed' (Invoke-Named "^$([regex]::Escape($words.importButton))$")
+        $importedTree = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape($words.importNote)
+        } 20
+        Check 'the import is confirmed with its own note' ($importedTree -match [regex]::Escape($words.importNote))
+        # The export block fills from the same confirmed state one publication later than the note, and that
+        # publication rebuilds the page under the scroll position: scroll the action into view again.
+        $exportReady = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.saveToFile)'")) 20
+        Check 'the Equalizer page offers the wired export action after the import' ($exportReady -match [regex]::Escape("Button name='$($words.saveToFile)'"))
+
+        # The saved rows live in the page's top aside column, so the scenario returns to the top before using them.
+        Scroll-Top
+        $profilesTree = Read-Tree
+        Check 'the imported profiles are listed in the saved-profile panel' (($profilesTree -match [regex]::Escape($profileName)) -and ($profilesTree -match [regex]::Escape($altProfileName)))
+        Check 'the import needed no error banner' ($profilesTree -notmatch [regex]::Escape("Button name='$libraryRetry'"))
+
+        # Applying the profile sends its curve through the session; the row's applied mark and the band fields come
+        # from the confirmed snapshot, so the check passes only after a fresh read-back reports the imported gains.
+        Check 'the saved profile can be applied from its row' (Invoke-Named "^$([regex]::Escape($profileName))$")
+        $roadConfirmed = Wait-Band-Values $words.bands $profileGains 25
+        $roadTree = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$($words.applied)'")
+        } 20
+        Save-Screenshot 'equalizer-profile-applied'
+        Check 'the confirmed curve matches the applied profile after the settle window' ($roadConfirmed -and (Band-Values-After-Settle $words.bands $profileGains))
+        Check 'the applied profile is marked in the confirmed snapshot' (Row-Shows-Mark ("^" + [regex]::Escape($profileName) + "$") $words.applied)
+        Check 'the profile application needed no error banner' ($roadTree -notmatch [regex]::Escape("Button name='$libraryRetry'"))
+
+        # The Quick presets page: the Overview's quick-presets block names its "All presets" shortcut, which opens the
+        # existing page. The preset captures the confirmed mode and the imported profile's curve; both change before
+        # the card is applied, so the confirmed restore is measurable.
+        Check 'the sidebar Overview entry opens the sound page' (Invoke-Named "^$overviewName$")
+        $overviewTree = Scroll-Tree ([regex]::Escape($words.allPresets))
+        Check 'the Overview offers the quick-presets block from the saved library' ($overviewTree -match [regex]::Escape($words.allPresets))
+        Check 'the All presets shortcut opens the Quick presets page' (Invoke-Named "^$([regex]::Escape($words.allPresets))$")
+        $presetsTree = Wait-Tree ([regex]::Escape($words.createPreset)) 20
+        Check 'the Quick presets page opens from the Overview shortcut' ($presetsTree -match [regex]::Escape($words.createPreset))
+        Check 'the Quick presets page offers the create action' (Invoke-Named "^$([regex]::Escape($words.createPreset))$")
+        $createTree = Wait-Tree ([regex]::Escape($words.createDescription)) 20
+        Check 'the create-preset dialog opens with its own words' ($createTree -match [regex]::Escape($words.createDescription))
+        Check 'the preset name can be written into the dialog' (Set-Edit-Text $presetName)
+        Check 'the create-preset dialog can be confirmed' (Invoke-Named "^$([regex]::Escape($words.create))$")
+        $createdTree = Wait-Tree "Button name='$($words.apply)'" 20
+        Save-Screenshot 'preset-created'
+        Check 'the created preset is listed on the Quick presets page' ($createdTree -match [regex]::Escape($presetName))
+        Check 'the created preset names the Apply action' ($createdTree -match [regex]::Escape("Button name='$($words.apply)'"))
+        Check 'the created preset matches the confirmed settings' ($createdTree -match [regex]::Escape($words.matches))
+
+        # A second imported profile changes the confirmed curve, so the later preset application restores the curve
+        # the preset captured instead of confirming the one already shown.
+        Check 'the sidebar Equalizer entry returns for the second profile' (Invoke-Named "^$eqName$")
+        $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
+        Scroll-Top
+        Check 'the second saved profile can be applied from its row' (Invoke-Named "^$([regex]::Escape($altProfileName))$")
+        $altConfirmed = Wait-Band-Values $words.bands $altProfileGains 25
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$($words.applied)'")
+        } 20
+        Check 'the confirmed curve follows the second applied profile' ($altConfirmed -and (Band-Values-After-Settle $words.bands $altProfileGains))
+        Check 'the second applied profile is the marked one' (Row-Shows-Mark ("^" + [regex]::Escape($altProfileName) + "$") $words.applied)
+
+        # Change the confirmed sound mode by keyboard: the preset stores the mode it was created with, so its
+        # application has a measurable effect instead of a trivially matching mode.
+        Check 'the sidebar Overview entry returns for the preset phase' (Invoke-Named "^$overviewName$")
+        $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
+        Check 'the sound-mode scale can be focused for the preset change' (Focus-Slider 'Sound mode|Режим звука')
+        Press-Key 0x25 5
+        $modeChanged = Wait-Slider 'Sound mode|Режим звука' 6
+        $modeChangedTree = Dump-Tree 'after changing the sound mode for the preset phase'
+        Check 'the confirmed sound mode moves before the preset is applied' ($modeChanged -and ($modeChangedTree -match [regex]::Escape("Text name='$libraryNormal'")))
+
+        # Apply the saved preset from its own card. The applied mark is the session's confirmed end: the card is
+        # marked only after the fresh snapshot reports the preset's mode and curve.
+        Check 'the sidebar Overview entry opens the preset page again' (Invoke-Named "^$overviewName$")
+        $null = Scroll-Tree ([regex]::Escape($words.allPresets))
+        Check 'the All presets shortcut opens the preset card again' (Invoke-Named "^$([regex]::Escape($words.allPresets))$")
+        $null = Wait-Tree "Button name='$($words.apply)'"
+        Check 'the saved preset can be applied from its card' (Invoke-Named "^$([regex]::Escape($words.apply))$")
+        $presetApplied = Wait-Tree-Condition {
+            param($tree)
+            ($tree -match [regex]::Escape("Button name='$($words.applied)'")) -and
+            ($tree -match [regex]::Escape($words.matches))
+        } 25
+        $appliedTree = Dump-Tree 'Quick presets page after applying the saved preset'
+        Save-Screenshot 'preset-applied'
+        Check 'the applied preset is marked in the confirmed snapshot' ($presetApplied -match [regex]::Escape("Button name='$($words.applied)'"))
+        Check 'the applied preset matches the confirmed settings' ($presetApplied -match [regex]::Escape($words.matches))
+        Check 'the preset application needed no error banner' ($appliedTree -notmatch [regex]::Escape("Button name='$libraryRetry'"))
+
+        # The session confirmed the preset's fields: the mode and the curve are read back from fresh snapshots.
+        Check 'the sidebar Overview entry opens after the preset applies' (Invoke-Named "^$overviewName$")
+        $restoredMode = Wait-Slider 'Sound mode|Режим звука' 11
+        $restoredModeTree = Dump-Tree 'Overview after the preset applies'
+        Save-Screenshot 'overview-preset-applied'
+        Check 'the confirmed sound mode is restored by the applied preset' $restoredMode
+        Check 'the sidebar Equalizer entry opens after the preset applies' (Invoke-Named "^$eqName$")
+        $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
+        $restoredCurve = Wait-Band-Values $words.bands $profileGains 25
+        $restoredCurveTree = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$($words.applied)'")
+        } 20
+        Save-Screenshot 'equalizer-preset-restored'
+        Check 'the confirmed curve is restored by the applied preset' ($restoredCurve -and (Band-Values-After-Settle $words.bands $profileGains))
+        Check 'the applied preset keeps the saved profile in effect' (Row-Shows-Mark ("^" + [regex]::Escape($profileName) + "$") $words.applied)
+
+        # Export the whole saved library through the Equalizer page's own "Save to file" action, and read the written
+        # release-format file back: the profiles and their gains must be the ones the import stored.
+        $transferTree = Scroll-Tree ([regex]::Escape($words.saveToFile))
+        Check 'the saved profiles can be exported from the Equalizer page' (Invoke-Named "^$([regex]::Escape($words.saveToFile))$")
+        $exportedTree = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape($words.savedNote)
+        } 20
+        Save-Screenshot 'equalizer-exported'
+        Check 'the export is confirmed with its own note' ($exportedTree -match [regex]::Escape($words.savedNote))
+        Check 'the export wrote the chosen profiles file' (Test-Path $exportPath)
+        if (Test-Path $exportPath) {
+            $exportedProfiles = @(Get-Content -LiteralPath $exportPath -Raw | ConvertFrom-Json)
+            Check 'the exported file carries both saved profiles' (($exportedProfiles.Count -eq 2) -and ($exportedProfiles.name -contains $profileName) -and ($exportedProfiles.name -contains $altProfileName))
+            $roadExport = $exportedProfiles | Where-Object { $_.name -eq $profileName } | Select-Object -First 1
+            $exportedGains = if ($null -ne $roadExport) { @($roadExport.volumeAdjustments) } else { @() }
+            $gainsMatch = ($exportedGains.Count -eq $profileGains.Count)
+            if ($gainsMatch) {
+                for ($index = 0; $index -lt $profileGains.Count; $index++) {
+                    if ($null -eq $exportedGains[$index] -or [math]::Abs([double]$exportedGains[$index] - $profileGains[$index]) -ge 0.01) { $gainsMatch = $false }
+                }
+            }
+            Check 'the exported file carries the imported gains' $gainsMatch
+        }
+
+        Check 'the library phase kept the one window and process' ([PilotApp]::IsWindowVisible($libraryHandle) -and (-not $libraryProcess.HasExited))
+        [PilotApp]::PostMessage($libraryHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        $libraryClosed = $libraryProcess.WaitForExit(20000)
+        Check 'the library phase closes the pilot with success' ($libraryClosed -and $libraryProcess.ExitCode -eq 0)
+        $libraryLog = Join-Path $libraryConfig 'logs/openscl4.log'
+        $libraryEvents = @()
+        if (Test-Path $libraryLog) {
+            $libraryEvents = @(Get-Content -LiteralPath $libraryLog | ForEach-Object {
+                if ($_ -match 'the pilot session opened') { 'opened' }
+                elseif ($_ -match 'the pilot session closed') { 'closed' }
+            })
+        }
+        $log.Add('=== library phase session events from logs/openscl4.log ===')
+        $log.Add('session events: ' + ($libraryEvents -join ','))
+        Check 'the library phase opened one session at a time' (($libraryEvents -join ',') -eq 'opened,closed,opened,closed')
+        Check 'the library phase released its session before the process exited' ($libraryClosed -and $libraryEvents.Count -ge 2 -and $libraryEvents[-1] -eq 'closed')
+    }
+    if (-not $libraryProcess.HasExited) { $libraryProcess.Kill(); $libraryProcess.WaitForExit(5000) | Out-Null }
+    Remove-Item -Recurse -Force $libraryConfig -ErrorAction SilentlyContinue
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+
     # --- the notification area: closing hides, the second start restores, no second session appears ---
     $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Force $trayConfig | Out-Null
@@ -1417,8 +1875,8 @@ closeToTray = true
     # The run's own verdict, with the keyboard-focus failures separated from everything the app can control. A clean
     # master binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose
     # only failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks
-    # file lists only checks, so the environment verdict goes to stderr and to its own `$Language-blocker.txt`; it is
-    # never a PASS and never adds a line to the checks.
+    # file lists only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a
+    # PASS and never adds a line to the checks.
     $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
     $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
     $passed = $checks.Count - $failures.Count
@@ -1426,14 +1884,14 @@ closeToTray = true
     if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
         $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
         [Console]::Error.WriteLine($blocker)
-        Set-Content -Path (Join-Path $OutDir "$Language-blocker.txt") -Value (Scrub $blocker) -Encoding utf8
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'blocker')) -Value (Scrub $blocker) -Encoding utf8
     }
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'trayProcess', 'second')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
@@ -1441,10 +1899,16 @@ finally {
         }
     }
     Remove-Item -Recurse -Force $configDirectory -ErrorAction SilentlyContinue
-    Set-Content -Path (Join-Path $OutDir "$Language-uia.txt") -Value (Scrub ($log -join "`r`n")) -Encoding utf8
-    Set-Content -Path (Join-Path $OutDir "$Language-checks.txt") -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
+    Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
+    Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
     $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
     if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
+    # The Equalizer page's seam files are named without a machine path, the same way as the diagnostics archive.
+    foreach ($relative in @($profileImportName, $profileExportName)) {
+        $path = Join-Path (Get-Location) $relative
+        if (Test-Path $path) { Remove-Item -Force $path -ErrorAction SilentlyContinue }
+    }
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
 Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+
