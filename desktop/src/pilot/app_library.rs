@@ -943,6 +943,7 @@ fn tone_of_end(end: &End) -> Option<super::banner::FailureTone> {
     match end {
         End::Outcome(outcome) => super::banner::tone_of_outcome(&Ok(outcome.as_ref().clone())),
         End::Command(error) => super::banner::tone_of_outcome(&Err(error.clone())),
+        End::Dispatch(error) => Some(super::banner::tone_of_dispatch_error(error)),
     }
 }
 

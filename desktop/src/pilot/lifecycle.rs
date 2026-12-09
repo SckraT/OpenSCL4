@@ -26,7 +26,8 @@ use openscl4_session::{
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::{
-    VirtualA3062, VirtualA3949, VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice,
+    VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876, VirtualA3949, VirtualA3953,
+    VirtualA3955, VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -99,10 +100,11 @@ impl SessionOpener for PlatformOpener {
 /// The debug-only test opener: every entry answers as the virtual responder of its own model.
 ///
 /// The UI Automation scenario selects a saved record through the window's existing catalog and must open it without
-/// Bluetooth; this opener is that substitution. Only the models the pilot's tests replay have a virtual responder, and
-/// a saved record of any other model is refused with [`OpenError::NoVirtualResponder`] instead of being answered as a
-/// different device, so the saved-record path cannot claim a confirmation the record's model did not get. A release
-/// build never selects this opener, so a real saved record still goes through the platform transport.
+/// Bluetooth; this opener is that substitution. Only the models the pilot's tests replay have a virtual responder (the
+/// device-settings pages cover the D1301, A3876, A3953, A3955 and A3116 families too), and a saved record of any other
+/// model is refused with [`OpenError::NoVirtualResponder`] instead of being answered as a different device, so the
+/// saved-record path cannot claim a confirmation the record's model did not get. A release build never selects this
+/// opener, so a real saved record still goes through the platform transport.
 pub(super) struct VirtualOpener;
 
 impl SessionOpener for VirtualOpener {
@@ -129,8 +131,10 @@ async fn open_platform(entry: &DeviceEntry) -> Result<SessionHandle, OpenError> 
 /// Starts the virtual responder that answers as `model`, or the typed refusal when this seam has none.
 ///
 /// The responder set is the one the pilot's own tests replay: the Liberty 4 Pro, the Space One Pro, the
-/// P20i/P25i/R50i, and the P31i/R60i family codes whose public code comes from the discovered service. A registered
-/// model without a responder is a real saved device only; the seam refuses it instead of answering as another model.
+/// P20i/P25i/R50i, the P31i/R60i family codes whose public code comes from the discovered service, and the model
+/// families the device-settings pages cover (the D1301 sleep earbuds, the A3876 lights, the A3953 and A3955 Liberty
+/// 4 generations and the A3116 speaker). A registered model without a responder is a real saved device only; the
+/// seam refuses it instead of answering as another model.
 pub(super) fn start_virtual_session(model: ModelDriver) -> Result<SessionHandle, OpenError> {
     let target = virtual_target(virtual_service(model));
     let handle = match model {
@@ -150,6 +154,29 @@ pub(super) fn start_virtual_session(model: ModelDriver) -> Result<SessionHandle,
         }
         ModelDriver::D1202C => {
             SessionRunner::start_with_policy(VirtualD1202C, target, ReconnectPolicy::Internal)
+        }
+        // The device-settings pages cover these families too: the sleep earbuds (alarms, timer and prompts), the
+        // colorful-light speaker, the Liberty 4 with its press sensitivity and prompt flags, the Space One Pro's
+        // acknowledgement-only experience choice and the Motion+ volume and power-off action.
+        ModelDriver::D1301 => {
+            SessionRunner::start_with_policy(VirtualD1301, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::A3876 => {
+            SessionRunner::start_with_policy(VirtualA3876, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::A3953 => {
+            SessionRunner::start_with_policy(VirtualA3953, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::A3955 => {
+            SessionRunner::start_with_policy(VirtualA3955, target, ReconnectPolicy::Internal)
+        }
+        ModelDriver::A3116 => {
+            SessionRunner::start_with_policy(VirtualA3116, target, ReconnectPolicy::Internal)
+        }
+        // The disable-all-buttons family of the button page: the acknowledged call-button table and the inverted
+        // enabled flag the matrix lists for it.
+        ModelDriver::A3330 => {
+            SessionRunner::start_with_policy(VirtualA3330, target, ReconnectPolicy::Internal)
         }
         other => return Err(OpenError::NoVirtualResponder(other)),
     };

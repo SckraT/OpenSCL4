@@ -1,11 +1,18 @@
 //! The AppWindow backend's device-settings pages: button gestures, LDAC, the charging case's features and prompt
-//! language, multipoint and the remembered sources, and the About page's confirmed identity.
+//! language, multipoint and the remembered sources, and the About page's confirmed identity, plus the pages the
+//! shared settings catalog fills (Comfort, Power, Sleep, Lights, Alarms and Other) and the catalog's rows on the
+//! pages above.
 //!
 //! The pages are the release window's own section pages, drawn from its existing `SettingsPanel`/`SettingRow` model,
 //! so the pilot presents these settings in the existing interface instead of a second one. Row ids are the shared
 //! setting ids the release window already translates, which is what gives a row its localized name and description;
 //! the values, availability and typed results come from the core's `ModelDriver::capabilities()` and the confirmed
-//! [`DeviceState`], never from a pilot-local table.
+//! [`DeviceState`], never from a pilot-local table. The settings outside this binding's own four handlers are read
+//! and written through the command line's shared catalog, which lists a setting only while the confirmed state
+//! reports it and the session exposes its command, and which translates a row's edit back into the same typed
+//! command. Two D1301 pages need targeted reports instead of the bulk state: the alarm list (`ReadAlarms`) and the
+//! auto-stop timer (`ReadAutoStopTimer`) are read once per connection and their writes are confirmed by a fresh
+//! report, so those rows appear only while that report is readable.
 //!
 //! A setting the state reports but cannot confirm as a write stays visible with its confirmed value and the shared
 //! read-only reason (LDAC with one earbud). A lost or recovering link keeps the last confirmed rows on screen and only
@@ -17,14 +24,21 @@
 //! bound to the generation of the snapshot on screen, so a value chosen on a connection the window no longer shows is
 //! refused before a frame.
 
-use openscl4_models::{CaseFeatures, CaseLanguage, DISABLED_ACTION, FamilyButton};
-use openscl4_session::{
-    A3954_BUTTONS, ConnectionState, DeviceState, DoublePressConfiguration, PeerId, SessionCommand,
-    SessionView,
+use std::sync::Arc;
+
+use openscl4_models::{
+    Alarm, AutoStopTimer, CaseFeatures, CaseLanguage, DISABLED_ACTION, FamilyButton, PostSleepAudio,
 };
+use openscl4_session::{
+    A3954_BUTTONS, CommandOutcome, ConnectionState, DeviceState, DispatchError,
+    DoublePressConfiguration, PeerId, SessionCommand, SessionView,
+};
+use openscq30_cli::session::catalog::{self, Command as CatalogCommand, Readout};
 use openscq30_i18n::Translate;
-use openscq30_lib::settings::SettingId;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use openscq30_lib::client::availability::{self, SettingAvailability};
+use openscq30_lib::client::groups::{SettingGroup, setting_group};
+use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as SettingValue};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
     AppState, AppWindow, ControlSide, Page, PanelKind, PilotText, RowKind, SettingRow,
@@ -63,6 +77,21 @@ pub(super) enum SettingRequest {
     DualConnections(bool),
     /// Forget the remembered source the window shows under this session-local ordinal.
     ForgetSource(i32),
+    /// Another device setting the shared catalog exposes, as the row kind's edit.
+    Catalog { setting: SettingId, edit: RowEdit },
+}
+
+/// One row edit in the terms the shared catalog understands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowEdit {
+    /// A toggle row's new value.
+    Toggle(bool),
+    /// A select row's chosen option index; `0` is the disabled choice of an optional select.
+    Option(i32),
+    /// A range, hue or time row's new value.
+    Number(i32),
+    /// An action row was pressed.
+    Press,
 }
 
 impl SettingRequest {
@@ -80,6 +109,7 @@ impl SettingRequest {
             Self::ResetButtons => SettingId::ResetButtonsToDefault,
             Self::DualConnections(_) => SettingId::DualConnections,
             Self::ForgetSource(_) => SettingId::DualConnectionsDevices,
+            Self::Catalog { setting, .. } => setting,
         };
         setting.translate()
     }
@@ -95,37 +125,112 @@ impl SettingRequest {
             }
             Self::DualConnections(_) => settings::Area::Connections,
             Self::ForgetSource(_) => settings::Area::Sources,
+            Self::Catalog { .. } => settings::Area::Catalog,
         }
     }
 
     /// The command this request sends, or `None` when the confirmed state cannot express it any more.
-    fn command(self, confirmed: &DeviceState) -> Option<SessionCommand> {
+    ///
+    /// The device-settings rows beyond the four settings this binding writes itself are resolved through the shared
+    /// catalog: the same entry that produced the row translates the row's edit into its typed command, so the two
+    /// clients cannot disagree about an option code, a range or the command a choice sends.
+    fn command(self, confirmed: &DeviceState, readout: &Readout) -> Option<SettingCommand> {
         Some(match self {
-            Self::Ldac(enabled) => SessionCommand::SetLdac(enabled),
+            Self::Ldac(enabled) => SettingCommand::Session(SessionCommand::SetLdac(enabled)),
             Self::CaseFeature(feature, enabled) => {
                 let mut features = confirmed.case_features?;
                 feature.apply(&mut features, enabled);
-                SessionCommand::SetCaseFeatures(features)
+                SettingCommand::Session(SessionCommand::SetCaseFeatures(features))
             }
-            Self::CaseLanguage(language) => SessionCommand::SetCaseLanguage(language),
+            Self::CaseLanguage(language) => {
+                SettingCommand::Session(SessionCommand::SetCaseLanguage(language))
+            }
             Self::Button {
                 button,
                 action,
                 tws_connected,
-            } => SessionCommand::SetFamilyButtonActionForTws {
+            } => SettingCommand::Session(SessionCommand::SetFamilyButtonActionForTws {
                 button,
                 action,
                 tws_connected,
-            },
-            Self::DoublePress(action) => SessionCommand::SetButtonDoublePress(
-                action.and_then(openscl4_models::ButtonAction::decode),
-            ),
-            Self::ResetButtons => SessionCommand::ResetButtons,
-            Self::DualConnections(enabled) => SessionCommand::SetDualConnections(enabled),
+            }),
+            Self::DoublePress(action) => {
+                SettingCommand::Session(SessionCommand::SetButtonDoublePress(
+                    action.and_then(openscl4_models::ButtonAction::decode),
+                ))
+            }
+            Self::ResetButtons => SettingCommand::Session(SessionCommand::ResetButtons),
+            Self::DualConnections(enabled) => {
+                SettingCommand::Session(SessionCommand::SetDualConnections(enabled))
+            }
             // The remembered source is addressed by the binding's own ordinal table, so the command is built in
             // `submit` where that table is available.
             Self::ForgetSource(_) => return None,
+            Self::Catalog { setting, edit } => {
+                return catalog_command(confirmed, readout, setting, edit);
+            }
         })
+    }
+}
+
+/// The typed command of one request this binding submits.
+enum SettingCommand {
+    /// One session command.
+    Session(SessionCommand),
+    /// The two-step D1301 auto-switch-once-asleep choice: the enable flag, then the action when it differs.
+    SleepAudio(Option<PostSleepAudio>),
+}
+
+/// Resolves a catalog row's edit into the shared catalog's typed command.
+///
+/// The value is built from the confirmed [`LibrarySetting`] the catalog reports, so an option index is resolved to
+/// the option code the device accepts and a hue or a time reaches the command in the unit it expects. An edit the
+/// confirmed setting no longer matches (for example a select's options changed between the snapshot and the click) is
+/// refused before any frame instead of sending a value the device would reject.
+fn catalog_command(
+    confirmed: &DeviceState,
+    readout: &Readout,
+    setting: SettingId,
+    edit: RowEdit,
+) -> Option<SettingCommand> {
+    let reported = catalog::setting(confirmed, readout, setting)?;
+    let value = edit_value(edit, &reported)?;
+    let strengths = catalog::RememberedStrengths::default();
+    match catalog::command(confirmed, readout, setting, &value, &strengths) {
+        Ok(CatalogCommand::Session(command)) => Some(SettingCommand::Session(command)),
+        Ok(CatalogCommand::SleepAudio(action)) => Some(SettingCommand::SleepAudio(action)),
+        // The saved-profile operations belong to the library binding, not a device page row.
+        Ok(CatalogCommand::Local(_)) | Err(_) => None,
+    }
+}
+
+/// The catalog value of one row edit, in the terms the reported setting's kind uses.
+fn edit_value(edit: RowEdit, setting: &LibrarySetting) -> Option<SettingValue> {
+    match (edit, setting) {
+        (RowEdit::Toggle(on), LibrarySetting::Toggle { .. }) => Some(SettingValue::Bool(on)),
+        (RowEdit::Option(index), LibrarySetting::Select { setting, .. }) => {
+            let index = usize::try_from(index).ok()?;
+            Some(SettingValue::String(setting.options.get(index)?.clone()))
+        }
+        (RowEdit::Option(index), LibrarySetting::OptionalSelect { setting, .. }) => {
+            if index == 0 {
+                Some(SettingValue::OptionalString(None))
+            } else {
+                let index = usize::try_from(index.checked_sub(1)?).ok()?;
+                Some(SettingValue::OptionalString(Some(
+                    setting.options.get(index)?.clone(),
+                )))
+            }
+        }
+        (RowEdit::Number(value), LibrarySetting::I32Range { .. }) => Some(SettingValue::I32(value)),
+        (RowEdit::Number(value), LibrarySetting::HueColorPicker { .. }) => {
+            Some(SettingValue::F32(value as f32))
+        }
+        (RowEdit::Number(value), LibrarySetting::TimeOfDay { .. }) => {
+            Some(SettingValue::I32(value))
+        }
+        (RowEdit::Press, LibrarySetting::Action) => Some(SettingValue::Bool(true)),
+        _ => None,
     }
 }
 
@@ -185,6 +290,15 @@ pub(super) struct SettingsBinding {
     blocked: Option<Blocked>,
     /// The last confirmed state, kept through a lost link.
     confirmed: Option<DeviceState>,
+    /// The targeted D1301 reports the Sleep and Alarms pages need next to the confirmed state.
+    readout: Readout,
+    /// The connection generation the readout belongs to, so a report of another connection is dropped.
+    readout_generation: u64,
+    /// Whether the read of the shown connection's targeted reports has started; a view before the connection
+    /// confirms its state must not consume the generation, because a new session starts its generations again.
+    readout_started: bool,
+    /// The read of the current connection's targeted reports, so a new connection can replace it.
+    readout_waiting: Option<tokio::task::JoinHandle<()>>,
     /// The remembered sources with their session-local ordinals.
     sources: Vec<PeerSlot>,
     /// Whether the current view publishes a confirmed source list.
@@ -215,6 +329,10 @@ impl SettingsBinding {
             connection_ready: false,
             blocked: Some(Blocked::NoSession),
             confirmed: None,
+            readout: Readout::default(),
+            readout_generation: 0,
+            readout_started: false,
+            readout_waiting: None,
             sources: Vec::new(),
             peers_published: false,
             next_source: 0,
@@ -247,6 +365,12 @@ impl SettingsBinding {
         self.connection_ready = false;
         self.blocked = Some(Blocked::NoSession);
         self.confirmed = None;
+        self.readout = Readout::default();
+        self.readout_generation = 0;
+        self.readout_started = false;
+        if let Some(waiting) = self.readout_waiting.take() {
+            waiting.abort();
+        }
         self.sources.clear();
         self.peers_published = false;
         self.next_source = 0;
@@ -270,6 +394,14 @@ impl SettingsBinding {
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.blocked = self.blocked_reason(view);
         self.confirmed = view.last_confirmed;
+        if !self.readout_started || self.readout_generation != view.generation {
+            // The targeted reports belong to one connection: a new generation starts them again instead of
+            // publishing the previous link's alarm list or timer. A view that arrives before the connection
+            // confirms its state leaves the start for the ready view.
+            self.readout = Readout::default();
+            self.readout_generation = view.generation;
+            self.read_targeted_reports();
+        }
         if self.multipoint_confirmed_off(view) {
             self.sources.clear();
             self.peers_published = false;
@@ -288,29 +420,83 @@ impl SettingsBinding {
         state.set_has_sides(self.has_sides());
         state.set_case_battery(self.case_battery().into());
         state.set_has_ldac(self.ldac_available());
+        state.set_has_spatial(self.has_spatial());
     }
 
-    /// The device pages this backend fills, from the confirmed capabilities, in the sidebar's order.
+    /// Whether the confirmed state carries the spatial-audio controls, so the page's note explains their contract.
+    fn has_spatial(&self) -> bool {
+        self.confirmed
+            .is_some_and(|state| state.spatial_audio.is_some())
+    }
+
+    /// The device pages this backend fills, from the confirmed state and the shared catalog, in the sidebar's
+    /// order.
+    ///
+    /// A page is offered while the confirmed state reports at least one setting of its group, so a model without
+    /// the setting gets no empty page and a model whose state gains it gets the page. The sound-mode and equalizer
+    /// pages belong to other bindings; the sound-and-effects page stays in this window's device list as before.
     fn device_pages(&self) -> Vec<Page> {
-        let Some(state) = self.confirmed else {
+        if self.confirmed.is_none() {
             return Vec::new();
-        };
-        let capabilities = state.model.capabilities();
+        }
+        let groups: Vec<SettingGroup> = self
+            .catalog_groups()
+            .into_iter()
+            .map(|(group, _)| group)
+            .collect();
         let mut pages = Vec::new();
-        if capabilities.button_configuration_write || capabilities.button_double_press_write {
-            pages.push(Page::Controls);
-        }
-        if capabilities.dual_connections_write && state.dual_connections_enabled().is_some() {
-            pages.push(Page::Connections);
-        }
-        if capabilities.case_features_write && state.case_features.is_some() {
-            pages.push(Page::Case);
-        }
-        if capabilities.ldac_write && state.ldac_enabled().is_some() {
-            pages.push(Page::Effects);
+        for group in [
+            SettingGroup::Controls,
+            SettingGroup::Comfort,
+            SettingGroup::Power,
+            SettingGroup::Connections,
+            SettingGroup::Case,
+            SettingGroup::SoundEffects,
+            SettingGroup::Sleep,
+            SettingGroup::Lights,
+            SettingGroup::Alarms,
+        ] {
+            if groups.contains(&group) {
+                pages.push(crate::view::page_of(group));
+            }
         }
         pages.push(Page::About);
+        if groups.contains(&SettingGroup::Other) {
+            pages.push(Page::Other);
+        }
         pages
+    }
+
+    /// The confirmed settings the shared catalog exposes, grouped by the shared page rule.
+    ///
+    /// The catalog lists a setting only while the confirmed state reports it and the session exposes a command for
+    /// it, and it gives the legacy setting id and category. The grouping rule is the one both clients share, so a
+    /// setting lands on the same page here as in the release window.
+    fn catalog_groups(&self) -> Vec<(SettingGroup, Vec<SettingId>)> {
+        let Some(confirmed) = self.confirmed else {
+            return Vec::new();
+        };
+        let mut grouped: Vec<(SettingGroup, Vec<SettingId>)> = Vec::new();
+        for (category, ids) in catalog::categories(&confirmed, &self.readout) {
+            let category = category.to_string();
+            for id in ids {
+                let name: &'static str = id.into();
+                let group = setting_group(name, Some(category.as_str()));
+                match grouped.iter_mut().find(|(known, _)| *known == group) {
+                    Some((_, settings)) => settings.push(id),
+                    None => grouped.push((group, vec![id])),
+                }
+            }
+        }
+        grouped
+    }
+
+    /// The ids of one group the catalog exposes, in the catalog's order.
+    fn catalog_ids(&self, group: SettingGroup) -> Vec<SettingId> {
+        self.catalog_groups()
+            .into_iter()
+            .find(|(known, _)| *known == group)
+            .map_or_else(Vec::new, |(_, ids)| ids)
     }
 
     /// Whether the model reports both earbud sides, so the Controls page offers the side choice.
@@ -326,9 +512,15 @@ impl SettingsBinding {
     pub(super) fn panels(&self, window: &AppWindow, page: Page) -> Vec<SettingsPanel> {
         match page {
             Page::Controls => self.control_panels(window),
+            Page::Comfort
+            | Page::Power
+            | Page::Sleep
+            | Page::Lights
+            | Page::Alarms
+            | Page::Other => self.catalog_page_panels(window, page, &[]),
             Page::Connections => self.connection_panels(window),
             Page::Case => self.case_panels(window),
-            Page::Effects => self.effect_panels(),
+            Page::Effects => self.effect_panels(window),
             Page::About => self.about_panels(),
             _ => Vec::new(),
         }
@@ -341,11 +533,26 @@ impl SettingsBinding {
             .map_or_else(String::new, |percent| format!("{percent}%"))
     }
 
+    /// The shared client's availability of the LDAC flag, from the confirmed facts.
+    ///
+    /// The modular core reports the same measured facts as the legacy setting map, so the read-only reason and its
+    /// wording come from the shared client rule instead of a window-local copy.
+    fn ldac_availability(&self) -> SettingAvailability {
+        let (reports_value, write_available) = self.confirmed.map_or((false, false), |state| {
+            (
+                state.model.capabilities().ldac_write && state.ldac_enabled().is_some(),
+                state.ldac_write_available(),
+            )
+        });
+        availability::ldac_availability(reports_value, write_available)
+    }
+
     /// Whether the confirmed state reports the LDAC value.
     fn ldac_available(&self) -> bool {
-        self.confirmed.is_some_and(|state| {
-            state.model.capabilities().ldac_write && state.ldac_enabled().is_some()
-        })
+        matches!(
+            self.ldac_availability(),
+            SettingAvailability::Available | SettingAvailability::ReadOnly { .. }
+        )
     }
 
     /// The buttons and gestures of the Controls page, for the side the page shows.
@@ -411,23 +618,28 @@ impl SettingsBinding {
                 self.blocked_text(),
             ));
         }
-        if rows.is_empty() {
-            return Vec::new();
-        }
-        let mut panels = vec![SettingsPanel {
-            kind: PanelKind::Presses,
-            rows: ModelRc::new(VecModel::from(rows)),
-        }];
-        if confirmed.model.capabilities().button_reset {
+        let mut panels = Vec::new();
+        if !rows.is_empty() {
             panels.push(SettingsPanel {
-                kind: PanelKind::Plain,
-                rows: ModelRc::new(VecModel::from(vec![action_row(
-                    SettingId::ResetButtonsToDefault,
-                    writable,
-                    self.blocked_text(),
-                )])),
+                kind: PanelKind::Presses,
+                rows: ModelRc::new(VecModel::from(rows)),
             });
+            if confirmed.model.capabilities().button_reset {
+                panels.push(SettingsPanel {
+                    kind: PanelKind::Plain,
+                    rows: ModelRc::new(VecModel::from(vec![action_row(
+                        SettingId::ResetButtonsToDefault,
+                        writable,
+                        self.blocked_text(),
+                    )])),
+                });
+            }
         }
+        // The shared catalog adds the controls this binding does not build itself: the ambient-mode cycle, touch
+        // tones and locks, the press sensitivity, the disable-all-buttons flag and the button layouts of the
+        // families whose gestures the catalog translates. The rows already built above keep their ids excluded.
+        let built = panel_row_ids(&panels);
+        panels.extend(self.catalog_page_panels(window, Page::Controls, &built));
         panels
     }
 
@@ -473,43 +685,210 @@ impl SettingsBinding {
         self.blocked_text()
     }
 
+    /// The panels of one page filled from the shared catalog, except the ids `excluded` rows already show.
+    ///
+    /// The catalog is the one mapping the command line and this window share: it lists a setting only while the
+    /// confirmed state reports it and the session exposes the command that writes it, and its per-setting entry
+    /// gives the row's value, options and range. The same entry translates an edited row back into the typed
+    /// command, so a row and its write cannot disagree. A page's bespoke rows (the earbud gesture table, the
+    /// multipoint flag and peer list) keep their own binding, and their ids are excluded here.
+    fn catalog_page_panels(
+        &self,
+        window: &AppWindow,
+        page: Page,
+        excluded: &[String],
+    ) -> Vec<SettingsPanel> {
+        let Some(confirmed) = self.confirmed else {
+            return Vec::new();
+        };
+        let Some(group) = setting_group_of(page) else {
+            return Vec::new();
+        };
+        let side = window.global::<AppState>().get_controls_side();
+        let mut rows = Vec::new();
+        for id in self.catalog_ids(group) {
+            let name: &'static str = id.into();
+            if excluded.iter().any(|known| known == name) {
+                continue;
+            }
+            // The Controls page shows one earbud side at a time, like the release window.
+            if page == Page::Controls && !side_matches(name, side) {
+                continue;
+            }
+            let Some(reported) = catalog::setting(&confirmed, &self.readout, id) else {
+                continue;
+            };
+            if let Some(row) = self.catalog_setting_row(window, id, &reported) {
+                rows.push(row);
+            }
+        }
+        split_catalog_panels(page, rows)
+    }
+
+    /// One row of the shared catalog's setting, in the control its kind needs.
+    ///
+    /// Option labels are the window's own words: the catalog reports the stable codes the command line prints, and
+    /// the window's catalog translates them, so the page has no second translation source. An acknowledgement-only
+    /// action is an action row and an unreadable value is an information row, so the page never shows a value the
+    /// device did not report. LDAC keeps the shared read-only rule and its wording.
+    fn catalog_setting_row(
+        &self,
+        window: &AppWindow,
+        setting: SettingId,
+        reported: &LibrarySetting,
+    ) -> Option<SettingRow> {
+        let texts = window.global::<PilotText>();
+        let id: &'static str = setting.into();
+        let writable = self.write_ready();
+        let mut row = SettingRow {
+            id: id.into(),
+            kind: RowKind::Toggle,
+            label: setting.translate().into(),
+            enabled: writable,
+            reason: "".into(),
+            checked: false,
+            options: ModelRc::new(VecModel::default()),
+            index: 0,
+            minimum: 0,
+            maximum: 0,
+            step: 0,
+            value: 0,
+            text: slint::SharedString::default(),
+        };
+        match reported {
+            LibrarySetting::Toggle { value } => row.checked = *value,
+            LibrarySetting::I32Range {
+                setting: range,
+                value,
+            } => {
+                row.kind = RowKind::Range;
+                row.minimum = *range.range.start();
+                row.maximum = *range.range.end();
+                row.step = range.step.max(1);
+                row.value = *value;
+            }
+            LibrarySetting::Select {
+                setting: select,
+                value,
+            } => {
+                row.kind = RowKind::Select;
+                row.options = ModelRc::new(VecModel::from(
+                    select
+                        .options
+                        .iter()
+                        .map(|code| texts.invoke_setting_option(id.into(), code.as_ref().into()))
+                        .collect::<Vec<_>>(),
+                ));
+                row.index = select
+                    .options
+                    .iter()
+                    .position(|code| code == value)
+                    .map_or(-1, |index| index as i32);
+            }
+            LibrarySetting::OptionalSelect {
+                setting: select,
+                value,
+            } => {
+                // The first choice is the disabled one, as the release window's optional selects show it.
+                row.kind = RowKind::Select;
+                let mut options = Vec::with_capacity(select.options.len() + 1);
+                options.push(texts.invoke_setting_option(id.into(), "".into()));
+                options.extend(
+                    select
+                        .options
+                        .iter()
+                        .map(|code| texts.invoke_setting_option(id.into(), code.as_ref().into())),
+                );
+                row.options = ModelRc::new(VecModel::from(options));
+                row.index = match value {
+                    None => 0,
+                    Some(value) => select
+                        .options
+                        .iter()
+                        .position(|code| code == value)
+                        .map_or(-1, |index| index as i32 + 1),
+                };
+            }
+            LibrarySetting::MultiSelect {
+                setting: select,
+                values,
+            } => {
+                row.kind = RowKind::Info;
+                row.text = select
+                    .options
+                    .iter()
+                    .filter(|option| values.iter().any(|value| value == *option))
+                    .map(|code| texts.invoke_setting_option(id.into(), code.as_ref().into()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into();
+            }
+            LibrarySetting::Information {
+                translated_value, ..
+            } => {
+                row.kind = RowKind::Info;
+                row.text = translated_value.clone().into();
+            }
+            LibrarySetting::Action => row.kind = RowKind::Action,
+            LibrarySetting::HueColorPicker { hue } => {
+                row.kind = RowKind::Hue;
+                row.maximum = 360;
+                row.step = 1;
+                row.value = hue.round() as i32;
+            }
+            LibrarySetting::TimeOfDay {
+                minutes_after_midnight,
+            } => {
+                row.kind = RowKind::Time;
+                row.value = *minutes_after_midnight;
+            }
+            // The equalizer and profile operations have their own pages; no device page row carries them.
+            _ => return None,
+        }
+        if setting == SettingId::Ldac
+            && let SettingAvailability::ReadOnly { reason } = self.ldac_availability()
+        {
+            row.enabled = false;
+            row.reason = reason.translate().into();
+        }
+        Some(row)
+    }
+
     /// The charging-case features and the prompt language of the Case page.
     fn case_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
         let Some(confirmed) = self.confirmed else {
             return Vec::new();
         };
-        let Some(features) = confirmed.case_features else {
-            return Vec::new();
-        };
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
         let texts = window.global::<PilotText>();
-        let mut rows = vec![
-            toggle_row(
+        let mut rows = Vec::new();
+        if let Some(features) = confirmed.case_features {
+            rows.push(toggle_row(
                 SettingId::Atmospheric,
                 features.atmospheric,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
-            ),
-            toggle_row(
+            ));
+            rows.push(toggle_row(
                 SettingId::RemoteCamera,
                 features.remote_camera,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
-            ),
-            toggle_row(
+            ));
+            rows.push(toggle_row(
                 SettingId::FindDevice,
                 features.find_device,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
-            ),
-            toggle_row(
-                SettingId::SpatialAudio,
+            ));
+            rows.push(toggle_row(
+                SettingId::CaseSpatialAudio,
                 features.case_spatial_audio,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
-            ),
-        ];
+            ));
+        }
         if let Some(language) = confirmed.case_language {
             let options: Vec<slint::SharedString> = (0..3)
                 .map(|index| texts.invoke_case_language_name(index))
@@ -522,33 +901,47 @@ impl SettingsBinding {
                 self.blocked_text(),
             ));
         }
-        vec![SettingsPanel {
-            kind: PanelKind::CaseScreen,
-            rows: ModelRc::new(VecModel::from(rows)),
-        }]
+        let mut panels = Vec::new();
+        if !rows.is_empty() {
+            panels.push(SettingsPanel {
+                kind: PanelKind::CaseScreen,
+                rows: ModelRc::new(VecModel::from(rows)),
+            });
+        }
+        // The case's own confirmed status (battery, pressure and case firmware) is reported as information, not as
+        // a control: the shared catalog gives those rows their translated value, and the page says they are read
+        // back from the device.
+        let built = panel_row_ids(&panels);
+        panels.extend(self.catalog_page_panels(window, Page::Case, &built));
+        panels
+    }
+
+    /// The Sound and effects page: LDAC and the spatial-audio, gaming-mode and prompt flags the catalog exposes.
+    fn effect_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
+        let mut panels = Vec::new();
+        if let Some(panel) = self.ldac_panel() {
+            panels.push(panel);
+        }
+        panels.extend(self.catalog_page_panels(window, Page::Effects, &["ldac".to_string()]));
+        panels
     }
 
     /// LDAC on the Sound and effects page, with the shared availability reason and its wording when the confirmed
     /// state reports the flag but cannot change it (one earbud connected).
-    fn effect_panels(&self) -> Vec<SettingsPanel> {
-        let Some(confirmed) = self.confirmed else {
-            return Vec::new();
-        };
+    fn ldac_panel(&self) -> Option<SettingsPanel> {
+        let confirmed = self.confirmed?;
         let capabilities = confirmed.model.capabilities();
         let reports_value = capabilities.ldac_write && confirmed.ldac_enabled().is_some();
-        let availability = openscq30_lib::client::availability::ldac_availability(
-            reports_value,
-            confirmed.ldac_write_available(),
-        );
+        let availability =
+            availability::ldac_availability(reports_value, confirmed.ldac_write_available());
         let writable = self.write_ready();
         let (value, enabled, reason) = match availability {
-            openscq30_lib::client::availability::SettingAvailability::Available => {
-                let Some(ldac) = confirmed.ldac_enabled() else {
-                    return Vec::new();
-                };
-                (ldac, writable, self.blocked_text().to_string())
-            }
-            openscq30_lib::client::availability::SettingAvailability::ReadOnly { reason } => (
+            SettingAvailability::Available => (
+                confirmed.ldac_enabled()?,
+                writable,
+                self.blocked_text().to_string(),
+            ),
+            SettingAvailability::ReadOnly { reason } => (
                 confirmed.ldac_enabled().unwrap_or(false),
                 false,
                 if writable {
@@ -557,11 +950,9 @@ impl SettingsBinding {
                     self.blocked_text().to_string()
                 },
             ),
-            openscq30_lib::client::availability::SettingAvailability::Unavailable { .. } => {
-                return Vec::new();
-            }
+            SettingAvailability::Unavailable { .. } => return None,
         };
-        vec![SettingsPanel {
+        Some(SettingsPanel {
             kind: PanelKind::Plain,
             rows: ModelRc::new(VecModel::from(vec![toggle_row(
                 SettingId::Ldac,
@@ -569,7 +960,7 @@ impl SettingsBinding {
                 enabled,
                 &reason,
             )])),
-        }]
+        })
     }
 
     /// The confirmed firmware of the About page, as an information row.
@@ -676,7 +1067,102 @@ impl SettingsBinding {
             .map(|slot| slot.id)
     }
 
+    /// Starts the targeted reads the confirmed model's protocol needs next to the bulk state.
+    ///
+    /// The D1301 reports its alarm list and auto-stop timer through separate requests instead of its state
+    /// response, so the two pages that show them are filled from the same typed commands the command line uses.
+    /// A read is started once per connection generation; its result arrives as an event of this attempt, so a
+    /// report of a replaced connection is dropped instead of being shown under the new one.
+    fn read_targeted_reports(&mut self) {
+        if let Some(waiting) = self.readout_waiting.take() {
+            waiting.abort();
+        }
+        let Some(confirmed) = self.confirmed else {
+            return;
+        };
+        if !self.connection_ready || self.blocked.is_some() {
+            return;
+        }
+        let capabilities = confirmed.model.capabilities();
+        if !capabilities.auto_stop_timer && !capabilities.alarms {
+            return;
+        }
+        let Some(handle) = self.session.handle() else {
+            return;
+        };
+        let generation = self.generation;
+        let epoch = self.epoch;
+        let dispatch = self.dispatch.clone();
+        self.readout_waiting = Some(self.runtime.spawn(async move {
+            let mut reports = Vec::new();
+            if capabilities.auto_stop_timer {
+                let result = match handle
+                    .dispatch_in_generation(SessionCommand::ReadAutoStopTimer, generation)
+                {
+                    Ok(pending) => match pending.wait().await {
+                        Ok(CommandOutcome::AutoStopTimer(timer)) => Ok(timer),
+                        Ok(other) => Err(format!("unexpected auto-stop timer outcome: {other:?}")),
+                        Err(error) => Err(format!("{error:?}")),
+                    },
+                    Err(error) => Err(format!("{error:?}")),
+                };
+                reports.push(TargetedReport::AutoStopTimer(result));
+            }
+            if capabilities.alarms {
+                let result =
+                    match handle.dispatch_in_generation(SessionCommand::ReadAlarms, generation) {
+                        Ok(pending) => match pending.wait().await {
+                            Ok(CommandOutcome::Alarms(alarms)) => Ok(alarms),
+                            Ok(other) => Err(format!("unexpected alarm list outcome: {other:?}")),
+                            Err(error) => Err(format!("{error:?}")),
+                        },
+                        Err(error) => Err(format!("{error:?}")),
+                    };
+                reports.push(TargetedReport::Alarms(result));
+            }
+            dispatch(Event::ReadoutFinished {
+                epoch,
+                report: ReadoutReport {
+                    generation,
+                    reports,
+                },
+            });
+        }));
+    }
+
+    /// Applies the targeted reports of the shown connection to the pages that read them.
+    pub(super) fn apply_readout(&mut self, report: ReadoutReport) {
+        if report.generation != self.generation {
+            return;
+        }
+        for report in report.reports {
+            match report {
+                TargetedReport::AutoStopTimer(Ok(timer)) => {
+                    self.readout.auto_stop_timer = Some(timer);
+                    self.readout.auto_stop_timer_error = None;
+                }
+                TargetedReport::AutoStopTimer(Err(error)) => {
+                    self.readout.auto_stop_timer = None;
+                    self.readout.auto_stop_timer_error = Some(error);
+                }
+                TargetedReport::Alarms(Ok(alarms)) => {
+                    self.readout.alarms = Some(alarms);
+                    self.readout.alarms_error = None;
+                }
+                TargetedReport::Alarms(Err(error)) => {
+                    self.readout.alarms = None;
+                    self.readout.alarms_error = Some(error);
+                }
+            }
+        }
+    }
+
     /// Publishes the typed end of one settings command.
+    ///
+    /// A fresh read-back (`Applied`/`AlreadyInState`), an acknowledgement of an action or a targeted report is the
+    /// typed end of its own contract: the acknowledgement never becomes a value the page shows, because the
+    /// confirmed snapshot the shell keeps is the only value source. A write the device did not confirm is the
+    /// window's usual failure banner.
     pub(super) fn apply_report(&mut self, window: &AppWindow, report: settings::Report) {
         // A result without a request the window is waiting for belongs to a superseded command; it must not
         // resolve or replace the banner of the command actually shown.
@@ -688,10 +1174,55 @@ impl SettingsBinding {
         if report.generation != self.generation {
             return;
         }
-        match tone_of_end(&report.end) {
-            None => self.banner.succeed(window, token),
-            Some(tone) => self.banner.fail(window, token, tone),
+        match &report.end {
+            End::Outcome(outcome) => match outcome.as_ref() {
+                CommandOutcome::Applied(state) | CommandOutcome::AlreadyInState(state) => {
+                    if report.revision >= self.revision {
+                        self.confirmed = Some(*state);
+                    }
+                    self.banner.succeed(window, token);
+                }
+                CommandOutcome::Accepted(state) => {
+                    // The device acknowledged the action; it reports no value, so the page keeps whatever the
+                    // confirmed state says and never echoes the requested one.
+                    if report.revision >= self.revision {
+                        self.confirmed = Some(*state);
+                    }
+                    self.banner.succeed(window, token);
+                }
+                CommandOutcome::AutoStopTimer(timer) => {
+                    self.readout.auto_stop_timer = Some(*timer);
+                    self.readout.auto_stop_timer_error = None;
+                    self.banner.succeed(window, token);
+                }
+                CommandOutcome::Alarms(alarms) => {
+                    self.readout.alarms = Some(alarms.clone());
+                    self.readout.alarms_error = None;
+                    self.banner.succeed(window, token);
+                }
+            },
+            End::Command(error) => self.banner.fail(
+                window,
+                token,
+                banner::tone_of_outcome(&Err(error.clone())).unwrap_or(FailureTone::Unconfirmed),
+            ),
+            End::Dispatch(error) => {
+                self.banner
+                    .fail(window, token, banner::tone_of_dispatch_error(error));
+            }
         }
+    }
+
+    /// Sets a shared-catalog setting from the edit its row reported.
+    ///
+    /// The row's option index, range value or press is translated by the same catalog entry that published the
+    /// row, so the window sends the device the option code and command the command line would. An id this window
+    /// does not show, or a value the confirmed state cannot express, is refused in `submit` before any frame.
+    pub(super) fn set_value(&mut self, window: &AppWindow, id: &str, edit: RowEdit) {
+        let Ok(setting) = id.parse::<SettingId>() else {
+            return;
+        };
+        self.submit(window, SettingRequest::Catalog { setting, edit }, None);
     }
 
     /// Enables or disables LDAC through the session.
@@ -729,31 +1260,36 @@ impl SettingsBinding {
     }
 
     /// Sets one button gesture from the option index its row shows.
-    pub(super) fn set_button(&mut self, window: &AppWindow, id: &str, index: usize) {
+    ///
+    /// Returns whether this binding owns the row: the earbud gesture table and the single double-press choice do,
+    /// so their rows keep the window's own translation of the action names; every other button layout is a shared
+    /// catalog row.
+    pub(super) fn set_button(&mut self, window: &AppWindow, id: &str, index: usize) -> bool {
         let Some(confirmed) = self.confirmed else {
-            return;
+            return false;
         };
         let setting: &'static str = SettingId::DoublePress.into();
         if id == setting {
             let action = if index == 0 { Some(7) } else { None };
-            return self.submit(window, SettingRequest::DoublePress(action), None);
+            self.submit(window, SettingRequest::DoublePress(action), None);
+            return true;
         }
         let Some(button) = A3954_BUTTONS.into_iter().find(|button| {
             let button: &'static str = family_setting_id(*button).into();
             button == id
         }) else {
-            return;
+            return false;
         };
         let Some(tws_connected) = confirmed.tws_connected else {
-            return;
+            return true;
         };
         let Some(actions) = confirmed.model.family_button_actions(button) else {
-            return;
+            return true;
         };
         let mut options: Vec<u8> = actions.to_vec();
         options.push(DISABLED_ACTION);
         let Some(action) = options.get(index).copied() else {
-            return;
+            return true;
         };
         self.submit(
             window,
@@ -764,6 +1300,7 @@ impl SettingsBinding {
             },
             None,
         );
+        true
     }
 
     /// Resets every button gesture to the device's defaults.
@@ -802,9 +1339,9 @@ impl SettingsBinding {
             let Some(id) = self.source_id(handle) else {
                 return;
             };
-            SessionCommand::ForgetPeer { id }
+            SettingCommand::Session(SessionCommand::ForgetPeer { id })
         } else {
-            let Some(command) = request.command(&confirmed) else {
+            let Some(command) = request.command(&confirmed, &self.readout) else {
                 return;
             };
             command
@@ -818,27 +1355,49 @@ impl SettingsBinding {
             self.banner
                 .submit(generation, RetryAction::Setting(request))
         });
-        let waiting = match commands::submit(
-            &handle,
-            generation,
-            command,
-            &self.runtime,
-            &self.dispatch,
-            move |finished| Event::SettingsFinished {
-                epoch,
-                report: settings::Report {
-                    area: request.area(),
-                    generation: finished.generation,
-                    revision: finished.revision,
-                    end: finished.end,
-                },
+        let finished = move |finished: commands::Finished| Event::SettingsFinished {
+            epoch,
+            report: settings::Report {
+                area: request.area(),
+                generation: finished.generation,
+                revision: finished.revision,
+                end: finished.end,
             },
-        ) {
-            Ok(waiting) => waiting,
-            Err(error) => {
-                self.banner
-                    .fail(window, token, banner::tone_of_dispatch_error(&error));
-                return;
+        };
+        let waiting = match command {
+            SettingCommand::Session(command) => {
+                match commands::submit(
+                    &handle,
+                    generation,
+                    command,
+                    &self.runtime,
+                    &self.dispatch,
+                    finished,
+                ) {
+                    Ok(waiting) => waiting,
+                    Err(error) => {
+                        self.banner
+                            .fail(window, token, banner::tone_of_dispatch_error(&error));
+                        return;
+                    }
+                }
+            }
+            SettingCommand::SleepAudio(action) => {
+                match submit_sleep_audio(
+                    &handle,
+                    generation,
+                    action,
+                    &self.runtime,
+                    &self.dispatch,
+                    finished,
+                ) {
+                    Ok(waiting) => waiting,
+                    Err(error) => {
+                        self.banner
+                            .fail(window, token, banner::tone_of_dispatch_error(&error));
+                        return;
+                    }
+                }
             }
         };
         self.busy = true;
@@ -847,16 +1406,200 @@ impl SettingsBinding {
     }
 }
 
+/// One targeted device report the pages need, with the typed cause when the session could not read it.
+pub(super) enum TargetedReport {
+    /// The D1301 `15 03` auto-stop timer report.
+    AutoStopTimer(Result<AutoStopTimer, String>),
+    /// The D1301 `14 01` alarm list.
+    Alarms(Result<Vec<Alarm>, String>),
+}
+
+/// The targeted reports of one connection, handed to the UI thread as one event.
+pub(super) struct ReadoutReport {
+    /// The connection generation the reads were admitted for.
+    pub(super) generation: u64,
+    pub(super) reports: Vec<TargetedReport>,
+}
+
+/// Submits the D1301 auto-switch-once-asleep choice as one user action and one typed result.
+///
+/// The enable flag is written first and the action is sent only when the confirmed state does not already carry
+/// it, so choosing the reported value still goes through the session's fresh pre-read. The last write's
+/// read-back is the result the page reports: a failed flag leaves the action unsent, and a failed action reports
+/// its own typed cause while the flag is already confirmed.
+fn submit_sleep_audio(
+    handle: &openscl4_session::SessionHandle,
+    generation: u64,
+    action: Option<PostSleepAudio>,
+    runtime: &tokio::runtime::Handle,
+    dispatch: &Dispatch,
+    finished: impl FnOnce(commands::Finished) -> Event + Send + 'static,
+) -> Result<tokio::task::JoinHandle<()>, DispatchError> {
+    let enabled = action.is_some();
+    let first = handle
+        .dispatch_in_generation(SessionCommand::SetAutoSwitchOnceAsleep(enabled), generation)?;
+    let handle = handle.clone();
+    let dispatch = Arc::clone(dispatch);
+    Ok(runtime.spawn(async move {
+        let (result, mut revision) = first.wait_with_revision().await;
+        let end = match result {
+            Err(error) => End::Command(error),
+            Ok(outcome) => {
+                let action_pending = action.filter(|action| {
+                    state_of(&outcome).and_then(|state| state.sleep_audio.map(|audio| audio.action))
+                        != Some(*action)
+                });
+                match action_pending {
+                    None => End::Outcome(Box::new(outcome)),
+                    Some(action) => match handle.dispatch_in_generation(
+                        SessionCommand::SetPostSleepAudio(action),
+                        generation,
+                    ) {
+                        Ok(pending) => {
+                            let (result, action_revision) = pending.wait_with_revision().await;
+                            revision = action_revision;
+                            match result {
+                                Ok(outcome) => End::Outcome(Box::new(outcome)),
+                                Err(error) => End::Command(error),
+                            }
+                        }
+                        Err(error) => End::Dispatch(error),
+                    },
+                }
+            }
+        };
+        dispatch(finished(commands::Finished {
+            generation,
+            revision,
+            end,
+        }));
+    }))
+}
+
+/// The confirmed snapshot a command outcome carries, for the outcomes that carry one.
+fn state_of(outcome: &CommandOutcome) -> Option<&DeviceState> {
+    match outcome {
+        CommandOutcome::Applied(state)
+        | CommandOutcome::AlreadyInState(state)
+        | CommandOutcome::Accepted(state) => Some(state),
+        CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) => None,
+    }
+}
+
+/// The page of a groups-rule group, as the release window maps its section pages.
+fn setting_group_of(page: Page) -> Option<SettingGroup> {
+    match page {
+        Page::Controls => Some(SettingGroup::Controls),
+        Page::Comfort => Some(SettingGroup::Comfort),
+        Page::Power => Some(SettingGroup::Power),
+        Page::Connections => Some(SettingGroup::Connections),
+        Page::Case => Some(SettingGroup::Case),
+        Page::Effects => Some(SettingGroup::SoundEffects),
+        Page::Sleep => Some(SettingGroup::Sleep),
+        Page::Lights => Some(SettingGroup::Lights),
+        Page::Alarms => Some(SettingGroup::Alarms),
+        Page::Other => Some(SettingGroup::Other),
+        _ => None,
+    }
+}
+
+/// Whether a side-specific row belongs to the earbud side the Controls page shows.
+fn side_matches(id: &str, side: crate::ControlSide) -> bool {
+    if id.starts_with("left") {
+        return side != crate::ControlSide::Right;
+    }
+    if id.starts_with("right") {
+        return side != crate::ControlSide::Left;
+    }
+    true
+}
+
+/// The ids of the rows a page already built, so the catalog rows do not show them a second time.
+fn panel_row_ids(panels: &[SettingsPanel]) -> Vec<String> {
+    panels
+        .iter()
+        .flat_map(|panel| {
+            panel
+                .rows
+                .iter()
+                .map(|row| row.id.to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Splits one page's catalog rows into the panels the release window shows them in.
+fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<SettingsPanel> {
+    let panel = |kind, rows: Vec<SettingRow>| {
+        (!rows.is_empty()).then(|| SettingsPanel {
+            kind,
+            rows: ModelRc::new(VecModel::from(rows)),
+        })
+    };
+    match page {
+        Page::Comfort => {
+            let (volume, plain): (Vec<_>, Vec<_>) = rows
+                .into_iter()
+                .partition(|row| LIMIT_HIGH_VOLUME_IDS.contains(&row.id.as_str()));
+            [
+                panel(PanelKind::Plain, plain),
+                panel(PanelKind::Volume, volume),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        }
+        Page::Power => {
+            let (power_off, plain): (Vec<_>, Vec<_>) =
+                rows.into_iter().partition(|row| row.id == "powerOff");
+            [
+                panel(PanelKind::Plain, plain),
+                panel(PanelKind::PowerOff, power_off),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        }
+        Page::Controls => {
+            let (cycle, plain): (Vec<_>, Vec<_>) = rows
+                .into_iter()
+                .partition(|row| MODE_CYCLE_IDS.contains(&row.id.as_str()));
+            [
+                panel(PanelKind::Cycle, cycle),
+                panel(PanelKind::Plain, plain),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        }
+        Page::Case => [panel(PanelKind::CaseStatus, rows)]
+            .into_iter()
+            .flatten()
+            .collect(),
+        _ => [panel(PanelKind::Plain, rows)]
+            .into_iter()
+            .flatten()
+            .collect(),
+    }
+}
+
+/// The high-volume limiter settings the Comfort page shows in its own panel.
+const LIMIT_HIGH_VOLUME_IDS: [&str; 3] = [
+    "limitHighVolume",
+    "limitHighVolumeDbLimit",
+    "limitHighVolumeRefreshRate",
+];
+
+/// The ambient-mode cycle settings the Controls page shows in its own panel.
+const MODE_CYCLE_IDS: [&str; 3] = [
+    "normalModeInCycle",
+    "transparencyModeInCycle",
+    "noiseCancelingModeInCycle",
+];
+
 /// The shared setting id's stable string, which is what a row id and the release window's translation key use.
 fn setting_id_str(setting: SettingId) -> &'static str {
     setting.into()
-}
-/// The banner tone of a settings command's typed end.
-fn tone_of_end(end: &End) -> Option<FailureTone> {
-    match end {
-        End::Outcome(outcome) => banner::tone_of_outcome(&Ok(outcome.as_ref().clone())),
-        End::Command(error) => banner::tone_of_outcome(&Err(error.clone())),
-    }
 }
 
 /// The side of a family button layout.

@@ -32,8 +32,10 @@ param(
 #   8. check the page shows the confirmed eight-band curve, the range and the wired saved-profile panel with the
 #      Save profile action, while the unwired import/export panels stay hidden; take the page and band screenshots;
 #   8a. open each wired device page in the same window and check its rows: Controls (gestures, earbud side, Reset),
-#      Connections (multipoint, remembered sources), Case (four features, prompt language), Sound and effects
-#      (LDAC), About the device (confirmed firmware, the diagnostics panel); take a screenshot of each page;
+#      Connections (multipoint, remembered sources), Case (four features, prompt language, the
+#      read-back status), Sound and effects (LDAC, spatial audio), Comfort (the high-volume limiter, wearing
+#      detection, Easy Chat, sound leak compensation) and Power (auto power off, the low battery prompt), About the
+#      device (confirmed firmware, the diagnostics panel); take a screenshot of each page;
 #   8b. on the About page, enable the opt-in frame capture and export the sanitized ZIP through the debug-only
 #      `OPENSCL4_PILOT_TEST_EXPORT_PATH` seam; check the archive exists, has `manifest.json` and `frames.jsonl` and
 #      carries no control address or serial number;
@@ -46,7 +48,7 @@ param(
 #      Space saves the choice to openscl4-config.toml, the content scale and accent are saved the same way, the
 #      notification area icon is turned on and off, and the home-screen editor moves a card and changes rows 4-6
 #      (Sound and effects, Connections and Case) - the rows whose filtered position differs from the saved order's,
-#      because that order also carries the Comfort and Power cards this device has none of; the session log shows
+#      because that order also carries the Comfort and Power cards this backend does not fill; the session log shows
 #      no second session opened by any of those changes, and the tray-menu choices and the tiles/scale view are not
 #      offered while #268 owns those menu sections;
 #  10b. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
@@ -98,6 +100,27 @@ public class PilotApp {
 }
 '@
 
+# The scenario drives the app through the system's keyboard input, so the pilot window has to be the foreground
+# window. Another OpenSCL4 pilot or another run of this harness on the same machine takes the foreground during the
+# drive and loses exactly the Tab/Space checks, so refuse to start instead of writing evidence that describes the
+# machine's window focus instead of the app. The one owner runs one harness at a time.
+$otherPilots = @(Get-Process -Name 'openscl4' -ErrorAction SilentlyContinue)
+# The shell that started this run names the script in its own command line, so it is not another harness: skip this
+# process and every ancestor that launched it.
+$ownTree = @($PID)
+$walker = $PID
+for ($depth = 0; $depth -lt 16; $depth++) {
+    $parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$walker" -ErrorAction SilentlyContinue).ParentProcessId
+    if (-not $parent -or $ownTree -contains [int]$parent) { break }
+    $ownTree += [int]$parent
+    $walker = [int]$parent
+}
+$otherHarnesses = @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $ownTree -notcontains $_.ProcessId -and $_.CommandLine -match 'pilot-app-check' })
+if ($otherPilots.Count -gt 0 -or $otherHarnesses.Count -gt 0) {
+    $rivals = @($otherPilots | ForEach-Object { "openscl4:$($_.Id)" }) + @($otherHarnesses | ForEach-Object { "harness:$($_.ProcessId)" })
+    throw "another OpenSCL4 pilot or UI Automation run is active ($($rivals -join ', ')); this scenario needs the machine's window focus"
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
@@ -253,6 +276,17 @@ function Wait-Slider([string]$namePattern, [double]$expected, [int]$timeoutSecon
     }
     return $false
 }
+# Polls the saved settings file until it contains the pattern. The page saves the choice at once, so a loaded machine
+# only delays the write; a fixed sleep would turn that delay into a false failure instead of waiting for the save the
+# scenario means to check.
+function Wait-Config([string]$pattern, [int]$timeoutSeconds = 10) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if ((Get-Content -LiteralPath $settingsConfig -Raw) -match $pattern) { return $true }
+        Start-Sleep -Milliseconds 200
+    }
+    return $false
+}
 function Find-Pattern-Element([string]$namePattern, $patternType) {
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($element in $all) {
@@ -361,7 +395,10 @@ function Focused-Slider([string]$namePattern) {
     if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider -and $element.Current.Name -match $namePattern) { return $element }
     return $null
 }
-function Tab-Until-Slider([string]$namePattern, [int]$times = 40) {
+# The bound is generous on purpose: every device page in the sidebar is one more Tab stop before the page content,
+# and a model whose state reports more pages must not run out of the bound before the slider the scenario means to
+# reach. The loop still requires the keyboard focus itself to land on a band slider.
+function Tab-Until-Slider([string]$namePattern, [int]$times = 80) {
     for ($index = 0; $index -lt $times; $index++) {
         [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 70
@@ -500,7 +537,7 @@ try {
     Press-Key 0x25 5
     $normalConfirmed = Wait-Slider 'Sound mode|Режим звука' 6
     $afterDown = Dump-Tree 'after Left five times'
-    Check 'the confirmed snapshot reports the Normal position after the keyboard change' ($normalConfirmed -and ((Slider-Value 'Sound mode|Режим звука') -eq 6))
+    Check 'the confirmed snapshot reports the Normal position after the keyboard change' $normalConfirmed
     Check 'the confirmed Normal mode is named above the scale' ($afterDown -match [regex]::Escape("Text name='$normalLabel'"))
     Check 'the scale keeps its other mode labels after the change' (($afterDown -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($afterDown -match [regex]::Escape("Text name='$noiseLabel'")))
     Save-Screenshot 'mode-changed'
@@ -533,8 +570,15 @@ try {
     Check 'the wired Save profile action is offered' ($equalizer -match [regex]::Escape($saveProfile))
 
     # Tab from the sidebar into the page: the existing BandSlider FocusScope takes focus, arrows write the live value.
+    # The sidebar entry is focused again before the Tab pass so the precondition is the entry, not whatever focus a
+    # page switch may have left behind.
     $bandName = if ($Language -eq 'ru') { 'Гц|кГц' } else { 'Hz|kHz' }
+    $null = Focus-Named "^$eqName$"
     $focusedBand = Tab-Until-Slider $bandName
+    if ($null -eq $focusedBand) {
+        $focused = Focused-Element
+        $log.Add("focused after the Tab pass to a band slider: " + $(if ($null -ne $focused) { $focused.Current.Name } else { '<none>' }))
+    }
     Check 'Tab reaches a band slider from the sidebar' ($null -ne $focusedBand)
     if ($null -ne $focusedBand) {
         $bandLabel = $focusedBand.Current.Name
@@ -572,6 +616,8 @@ try {
         connections = @{ title = 'Подключения|Connections'; marker = 'Двойные подключения|Подключение к двум устройствам|Dual Connections' }
         case = @{ title = 'Кейс|Case'; marker = 'Язык кейса|Case Language' }
         effects = @{ title = 'Звук и эффекты|Sound and effects'; marker = 'LDAC' }
+        comfort = @{ title = 'Комфорт|Comfort'; marker = 'Безопасный уровень громкости|Limit High Volume' }
+        power = @{ title = 'Питание и подсказки|Power and prompts'; marker = 'Автовыключение|Auto Power Off' }
         about = @{ title = 'Об устройстве|About the device'; marker = 'Версия прошивки|Firmware Version' }
     }
     $leftSide = if ($Language -eq 'ru') { 'Левый наушник' } else { 'Left earbud' }
@@ -583,7 +629,13 @@ try {
     $capture = if ($Language -eq 'ru') { 'Запись кадров' } else { 'Capture frames' }
     $exportName = if ($Language -eq 'ru') { 'Экспорт' } else { 'Export' }
     $diagnostics = if ($Language -eq 'ru') { 'Диагностика' } else { 'Diagnostics' }
-    foreach ($name in @('controls', 'connections', 'case', 'effects', 'about')) {
+    $wearing = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing Detection' }
+    $easyChat = if ($Language -eq 'ru') { 'Быстрый разговор' } else { 'Easy Chat' }
+    $leak = if ($Language -eq 'ru') { 'Компенсация утечки звука' } else { 'Sound Leak Compensation' }
+    $lowBattery = if ($Language -eq 'ru') { 'Уведомление о низком заряде' } else { 'Low Battery Prompt' }
+    $caseStatus = if ($Language -eq 'ru') { 'Версия прошивки кейса' } else { 'Case Firmware Version' }
+    $spatial = if ($Language -eq 'ru') { 'Пространственный звук' } else { 'Spatial Audio' }
+    foreach ($name in @('controls', 'connections', 'case', 'effects', 'comfort', 'power', 'about')) {
         $page = $pageText[$name]
         Check "the sidebar offers the wired $name page" ($null -ne (Find-Element "^($($page.title))$"))
         Check "the $name page entry can be focused with the keyboard" (Focus-Named "^($($page.title))$")
@@ -605,6 +657,20 @@ try {
             }
             $languageNames = if ($Language -eq 'ru') { @('Японский', 'Английский', 'Китайский') } else { @('Japanese', 'English', 'Chinese') }
             Check 'the Case page names the current prompt language' (($tree -match [regex]::Escape($languageNames[0])) -or ($tree -match [regex]::Escape($languageNames[1])) -or ($tree -match [regex]::Escape($languageNames[2])))
+        }
+        if ($name -eq 'effects') {
+            Check 'the Sound and effects page shows the confirmed spatial-audio controls' ($tree -match [regex]::Escape($spatial))
+        }
+        if ($name -eq 'case') {
+            Check 'the Case page shows the case status read back from the device' ($tree -match [regex]::Escape($caseStatus))
+        }
+        if ($name -eq 'comfort') {
+            foreach ($comfortRow in @($wearing, $easyChat, $leak)) {
+                Check "the Comfort page shows the $comfortRow row" ($tree -match [regex]::Escape($comfortRow))
+            }
+        }
+        if ($name -eq 'power') {
+            Check 'the Power page shows the low battery prompt row' ($tree -match [regex]::Escape($lowBattery))
         }
         if ($name -eq 'about') {
             Check 'the About page shows the confirmed firmware row' ($tree -match '04\.29 / 04\.29 / 01\.58')
@@ -702,41 +768,40 @@ try {
     Check 'the pilot offers no tray-menu choices it has no menu for' (-not (($settingsTree -match "CheckBox name='$batteryItem'") -or ($settingsTree -match "CheckBox name='$quickPresetItem'")))
     Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
 
-    # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice.
+    # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice. The entry is
+    # focused again after the page opened, so the precondition is the entry and not whatever focus the switch left.
+    $null = Focus-Named "^$settingsName$"
     Press-Key 0x09
     $focusedTheme = Focused-Element
+    if ($null -eq $focusedTheme -or $focusedTheme.Current.Name -ne $followSystem) {
+        $log.Add("focused after Tab from Settings: " + $(if ($null -ne $focusedTheme) { $focusedTheme.Current.Name } else { '<none>' }))
+    }
     Check 'Tab from the sidebar reaches the Theme choice' ($null -ne $focusedTheme -and $focusedTheme.Current.Name -eq $followSystem)
     Press-Key 0x09
     $focusedLight = Focused-Element
     Check 'Tab reaches the next theme option' ($null -ne $focusedLight -and $focusedLight.Current.Name -eq $lightName)
     Press-Key 0x20
-    Start-Sleep -Seconds 1
-    Check 'Space on the Theme choice saves the light theme' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'theme = "light"')
+    Check 'Space on the Theme choice saves the light theme' (Wait-Config 'theme = "light"')
     Press-Key 0x09
     Press-Key 0x20
-    Start-Sleep -Seconds 1
     Save-Screenshot 'settings-dark'
-    Check 'the next Theme option saves the dark theme' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'theme = "dark"')
+    Check 'the next Theme option saves the dark theme' (Wait-Config 'theme = "dark"')
     # the content scale follows the theme options: 100%, 110%, 125%
     Press-Key 0x09 3
     Press-Key 0x20
-    Start-Sleep -Seconds 1
-    Check 'Space on the content scale saves 125%' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'contentScale = "125"')
+    Check 'Space on the content scale saves 125%' (Wait-Config 'contentScale = "125"')
     # the accent swatches follow the content scale: purple, sage, rose
     Press-Key 0x09 3
     Press-Key 0x20
-    Start-Sleep -Seconds 1
-    Check 'Space on an accent swatch saves the accent' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'accent = "rose"')
+    Check 'Space on an accent swatch saves the accent' (Wait-Config 'accent = "rose"')
     # the notification area icon follows the accent and the device colour choices
     Press-Key 0x09 6
     $focusedTray = Focused-Element
     Check 'Tab reaches the notification area choice' ($null -ne $focusedTray -and $focusedTray.Current.Name -eq $trayTitle)
     Press-Key 0x20
-    Start-Sleep -Seconds 2
-    Check 'Space turns the notification area icon on and saves it' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'tray = true')
+    Check 'Space turns the notification area icon on and saves it' (Wait-Config 'tray = true')
     Press-Key 0x20
-    Start-Sleep -Seconds 2
-    Check 'the icon choice is saved off again' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'tray = false')
+    Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
     # the home-screen editor is wired: it is reachable from the page by name and opens its dialog
     Check 'the Settings page offers the wired home-screen editor' ($null -ne (Find-Element "^$editHome$"))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")

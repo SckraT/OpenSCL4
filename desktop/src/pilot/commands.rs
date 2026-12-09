@@ -23,6 +23,9 @@ pub(super) enum End {
     Outcome(Box<CommandOutcome>),
     /// The accepted command could not be confirmed.
     Command(CommandError),
+    /// A later step of a multi-step command was refused before transmission, so its earlier steps stay as the
+    /// device confirmed them.
+    Dispatch(DispatchError),
 }
 
 /// The last result of one card area, as the window shows it.
@@ -143,5 +146,25 @@ pub(super) fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>)
             format!("CommandError::{error:?}"),
             None,
         ),
+        End::Dispatch(error) => (PilotOutcome::Rejected, dispatch_code(*error), None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The second step of a multi-step command can be refused synchronously when the connection generation it was
+    /// admitted for is no longer shown. The window must report a typed rejection, not an unconfirmed write: no
+    /// frame of the refused step was sent, and the first step's confirmed value stays what the state reports.
+    #[test]
+    fn a_later_step_refused_before_transmission_is_a_typed_rejection() {
+        let (kind, code, confirmed) = describe(&End::Dispatch(DispatchError::NotReady));
+        assert_eq!(PilotOutcome::Rejected, kind);
+        assert_eq!("DispatchError::NotReady", code);
+        assert!(
+            confirmed.is_none(),
+            "a refused step confirms no state of its own"
+        );
     }
 }

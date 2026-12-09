@@ -98,6 +98,12 @@ enum Event {
         epoch: u64,
         report: settings::Report,
     },
+    /// The targeted reports the device pages read through their own commands (the D1301 alarm list and auto-stop
+    /// timer) arrived for the shown connection.
+    ReadoutFinished {
+        epoch: u64,
+        report: app_settings::ReadoutReport,
+    },
     /// A submitted local export reached its typed end.
     DiagnosticsFinished { report: diagnostics::Report },
     /// A local profile import or export reached its typed end. The result belongs to the open attempt that
@@ -702,6 +708,9 @@ impl Pilot {
             // The previous pilot window has no local profile store, so only the release-window backend submits
             // profile imports and exports; its own tests drive those through the release-window binding.
             Event::ProfileTransferFinished { .. } => {}
+            // The targeted D1301 reports belong to the release-window binding; the comparison stand publishes
+            // only the settings its own card model shows.
+            Event::ReadoutFinished { .. } => {}
             Event::EqSettled {
                 epoch,
                 generation,
