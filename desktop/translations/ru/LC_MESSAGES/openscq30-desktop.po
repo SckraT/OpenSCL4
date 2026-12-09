@@ -1347,3 +1347,25 @@ msgstr "Ритм"
 msgid "Bloom"
 msgstr "Цветение"
 
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 минут"
+
+msgid "10 minutes"
+msgstr "10 минут"
+
+msgid "20 minutes"
+msgstr "20 минут"
+
+msgid "30 minutes"
+msgstr "30 минут"
+
+msgid "60 minutes"
+msgstr "60 минут"
+
+msgid "90 minutes"
+msgstr "90 минут"
+
+msgid "120 minutes"
+msgstr "120 минут"
+

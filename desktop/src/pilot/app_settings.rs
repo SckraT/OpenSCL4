@@ -8,11 +8,12 @@
 //! setting ids the release window already translates, which is what gives a row its localized name and description;
 //! the values, availability and typed results come from the core's `ModelDriver::capabilities()` and the confirmed
 //! [`DeviceState`], never from a pilot-local table. The settings outside this binding's own four handlers are read
-//! and written through the command line's shared catalog, which lists a setting only while the confirmed state
-//! reports it and the session exposes its command, and which translates a row's edit back into the same typed
-//! command. Two D1301 pages need targeted reports instead of the bulk state: the alarm list (`ReadAlarms`) and the
-//! auto-stop timer (`ReadAutoStopTimer`) are read once per connection and their writes are confirmed by a fresh
-//! report, so those rows appear only while that report is readable.
+//! and written through the shared catalog in `openscq30_lib::client::catalog`, which lists a setting only while the
+//! confirmed state reports it and the session exposes its command, and which translates a row's edit back into the
+//! same typed command the command line sends. Two D1301 pages need targeted reports instead of the bulk state: the
+//! alarm list (`ReadAlarms`) and the auto-stop timer (`ReadAutoStopTimer`) are read once per connection generation
+//! (with one retry after a failed report) and their writes are confirmed by a fresh report, so those rows appear only
+//! while that report is readable.
 //!
 //! A setting the state reports but cannot confirm as a write stays visible with its confirmed value and the shared
 //! read-only reason (LDAC with one earbud). A lost or recovering link keeps the last confirmed rows on screen and only
@@ -33,9 +34,9 @@ use openscl4_session::{
     A3954_BUTTONS, CommandOutcome, ConnectionState, DeviceState, DispatchError,
     DoublePressConfiguration, PeerId, SessionCommand, SessionView,
 };
-use openscq30_cli::session::catalog::{self, Command as CatalogCommand, Readout};
 use openscq30_i18n::Translate;
 use openscq30_lib::client::availability::{self, SettingAvailability};
+use openscq30_lib::client::catalog::{self, Command as CatalogCommand, Readout};
 use openscq30_lib::client::groups::{SettingGroup, setting_group};
 use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as SettingValue};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -272,6 +273,11 @@ struct PeerSlot {
     handle: i32,
 }
 
+/// How many targeted reads one connection generation may start: the first attempt and one retry after a failed
+/// report. A connection whose report fails twice keeps the pages that need it unavailable until the next connection
+/// generation, which starts the reads again from its own confirmed state instead of retrying in a loop.
+const READOUT_ATTEMPTS: u8 = 2;
+
 /// The device-settings pages of the AppWindow backend.
 pub(super) struct SettingsBinding {
     session: SessionRef,
@@ -294,9 +300,13 @@ pub(super) struct SettingsBinding {
     readout: Readout,
     /// The connection generation the readout belongs to, so a report of another connection is dropped.
     readout_generation: u64,
-    /// Whether the read of the shown connection's targeted reports has started; a view before the connection
-    /// confirms its state must not consume the generation, because a new session starts its generations again.
+    /// Whether the targeted reports of the shown connection generation have been started. The ready view of a
+    /// generation starts them once; later views of the same connection keep the report instead of restarting (and
+    /// aborting) the read. A view before the connection confirms its state leaves the start for the ready view.
     readout_started: bool,
+    /// How many targeted reads this generation has started, so a failed report is retried once and a report that
+    /// keeps failing waits for the next connection instead of retrying on every view.
+    readout_attempts: u8,
     /// The read of the current connection's targeted reports, so a new connection can replace it.
     readout_waiting: Option<tokio::task::JoinHandle<()>>,
     /// The remembered sources with their session-local ordinals.
@@ -332,6 +342,7 @@ impl SettingsBinding {
             readout: Readout::default(),
             readout_generation: 0,
             readout_started: false,
+            readout_attempts: 0,
             readout_waiting: None,
             sources: Vec::new(),
             peers_published: false,
@@ -368,6 +379,7 @@ impl SettingsBinding {
         self.readout = Readout::default();
         self.readout_generation = 0;
         self.readout_started = false;
+        self.readout_attempts = 0;
         if let Some(waiting) = self.readout_waiting.take() {
             waiting.abort();
         }
@@ -394,13 +406,19 @@ impl SettingsBinding {
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.blocked = self.blocked_reason(view);
         self.confirmed = view.last_confirmed;
-        if !self.readout_started || self.readout_generation != view.generation {
+        if self.readout_generation != view.generation {
             // The targeted reports belong to one connection: a new generation starts them again instead of
-            // publishing the previous link's alarm list or timer. A view that arrives before the connection
-            // confirms its state leaves the start for the ready view.
+            // publishing the previous link's alarm list or timer.
             self.readout = Readout::default();
             self.readout_generation = view.generation;
-            self.read_targeted_reports();
+            self.readout_started = false;
+            self.readout_attempts = 0;
+        }
+        if !self.readout_started && self.readout_attempts < READOUT_ATTEMPTS {
+            // Start the generation's targeted reads once; a later view of the same connection keeps the report and
+            // must not abort the read already in flight. A failed report restarts them from `apply_readout`, not
+            // from a view, so this condition only admits the first attempt and a retry the failure itself started.
+            self.readout_started = self.read_targeted_reports();
         }
         if self.multipoint_confirmed_off(view) {
             self.sources.clear();
@@ -430,12 +448,12 @@ impl SettingsBinding {
     }
 
     /// The device pages this backend fills, from the confirmed state and the shared catalog, in the sidebar's
-    /// order.
+    /// order. The overview's own shortcut rule reuses it to know which block pages this window really fills.
     ///
     /// A page is offered while the confirmed state reports at least one setting of its group, so a model without
     /// the setting gets no empty page and a model whose state gains it gets the page. The sound-mode and equalizer
     /// pages belong to other bindings; the sound-and-effects page stays in this window's device list as before.
-    fn device_pages(&self) -> Vec<Page> {
+    pub(super) fn device_pages(&self) -> Vec<Page> {
         if self.confirmed.is_none() {
             return Vec::new();
         }
@@ -536,7 +554,10 @@ impl SettingsBinding {
     /// The shared client's availability of the LDAC flag, from the confirmed facts.
     ///
     /// The modular core reports the same measured facts as the legacy setting map, so the read-only reason and its
-    /// wording come from the shared client rule instead of a window-local copy.
+    /// wording come from the shared client rule instead of a window-local copy. LDAC is the only setting these pages
+    /// show that a temporary device state can restrict: the other both-earbuds-gated settings (the equalizer curve and
+    /// the saved preset ids) belong to the Equalizer page's own binding, and the shared catalog omits any setting the
+    /// confirmed state cannot report, so no other row here needs a state-dependent reason.
     fn ldac_availability(&self) -> SettingAvailability {
         let (reports_value, write_available) = self.confirmed.map_or((false, false), |state| {
             (
@@ -728,9 +749,10 @@ impl SettingsBinding {
     /// One row of the shared catalog's setting, in the control its kind needs.
     ///
     /// Option labels are the window's own words: the catalog reports the stable codes the command line prints, and
-    /// the window's catalog translates them, so the page has no second translation source. An acknowledgement-only
-    /// action is an action row and an unreadable value is an information row, so the page never shows a value the
-    /// device did not report. LDAC keeps the shared read-only rule and its wording.
+    /// the window's catalog translates them, so the page has no second translation source. A code without a word of
+    /// its own keeps the catalog's own label when that differs from the code, so a stable identifier never reaches
+    /// the page. An acknowledgement-only action is an action row and an unreadable value is an information row, so
+    /// the page never shows a value the device did not report. LDAC keeps the shared read-only rule and its wording.
     fn catalog_setting_row(
         &self,
         window: &AppWindow,
@@ -776,7 +798,15 @@ impl SettingsBinding {
                     select
                         .options
                         .iter()
-                        .map(|code| texts.invoke_setting_option(id.into(), code.as_ref().into()))
+                        .enumerate()
+                        .map(|(index, code)| {
+                            option_label(
+                                &texts,
+                                id,
+                                code,
+                                select.localized_options.get(index).map(String::as_str),
+                            )
+                        })
                         .collect::<Vec<_>>(),
                 ));
                 row.index = select
@@ -793,12 +823,14 @@ impl SettingsBinding {
                 row.kind = RowKind::Select;
                 let mut options = Vec::with_capacity(select.options.len() + 1);
                 options.push(texts.invoke_setting_option(id.into(), "".into()));
-                options.extend(
-                    select
-                        .options
-                        .iter()
-                        .map(|code| texts.invoke_setting_option(id.into(), code.as_ref().into())),
-                );
+                options.extend(select.options.iter().enumerate().map(|(index, code)| {
+                    option_label(
+                        &texts,
+                        id,
+                        code,
+                        select.localized_options.get(index).map(String::as_str),
+                    )
+                }));
                 row.options = ModelRc::new(VecModel::from(options));
                 row.index = match value {
                     None => 0,
@@ -813,12 +845,28 @@ impl SettingsBinding {
                 setting: select,
                 values,
             } => {
+                // The settings row model has no multi-select control, so the confirmed choice is shown as one
+                // information line instead of an editor. This is a declared limitation, not a dropped setting: the
+                // D1301 alarm repeat days are the only multi-select the catalog exposes today, they stay fully
+                // writable through the shared catalog's `SetAlarm` command, and the catalog module,
+                // `docs/development.md` and the alarm test in `app_wiring` state that boundary. A row that could
+                // accept an edit would need a new `RowKind` and a multi-value edit in `RowEdit`, which no page needs
+                // for this milestone.
                 row.kind = RowKind::Info;
                 row.text = select
                     .options
                     .iter()
-                    .filter(|option| values.iter().any(|value| value == *option))
-                    .map(|code| texts.invoke_setting_option(id.into(), code.as_ref().into()))
+                    .enumerate()
+                    .filter(|(_, option)| values.iter().any(|value| value == *option))
+                    .map(|(index, code)| {
+                        option_label(
+                            &texts,
+                            id,
+                            code,
+                            select.localized_options.get(index).map(String::as_str),
+                        )
+                        .to_string()
+                    })
                     .collect::<Vec<_>>()
                     .join(", ")
                     .into();
@@ -1071,25 +1119,27 @@ impl SettingsBinding {
     ///
     /// The D1301 reports its alarm list and auto-stop timer through separate requests instead of its state
     /// response, so the two pages that show them are filled from the same typed commands the command line uses.
-    /// A read is started once per connection generation; its result arrives as an event of this attempt, so a
-    /// report of a replaced connection is dropped instead of being shown under the new one.
-    fn read_targeted_reports(&mut self) {
+    /// One start per attempt: a view of the same connection keeps the report instead of restarting (and aborting) a
+    /// read already in flight, while [`apply_readout`](Self::apply_readout) starts the one retry of a generation
+    /// whose report failed. A report of a replaced connection is dropped instead of being shown under the new one.
+    fn read_targeted_reports(&mut self) -> bool {
         if let Some(waiting) = self.readout_waiting.take() {
             waiting.abort();
         }
         let Some(confirmed) = self.confirmed else {
-            return;
+            return false;
         };
         if !self.connection_ready || self.blocked.is_some() {
-            return;
+            return false;
         }
         let capabilities = confirmed.model.capabilities();
         if !capabilities.auto_stop_timer && !capabilities.alarms {
-            return;
+            return true;
         }
         let Some(handle) = self.session.handle() else {
-            return;
+            return false;
         };
+        self.readout_attempts = self.readout_attempts.saturating_add(1);
         let generation = self.generation;
         let epoch = self.epoch;
         let dispatch = self.dispatch.clone();
@@ -1128,13 +1178,20 @@ impl SettingsBinding {
                 },
             });
         }));
+        true
     }
 
     /// Applies the targeted reports of the shown connection to the pages that read them.
+    ///
+    /// A report that failed starts the generation's one retry, because a later view of the same connection does not
+    /// restart the read: without the retry the Sleep and Alarms pages would stay unavailable for the rest of a
+    /// connection after one transient timeout. Once both attempts of a generation have failed the rows keep the
+    /// typed cause and wait for the next connection, which starts its own reads.
     pub(super) fn apply_readout(&mut self, report: ReadoutReport) {
         if report.generation != self.generation {
             return;
         }
+        let mut failed = false;
         for report in report.reports {
             match report {
                 TargetedReport::AutoStopTimer(Ok(timer)) => {
@@ -1144,6 +1201,7 @@ impl SettingsBinding {
                 TargetedReport::AutoStopTimer(Err(error)) => {
                     self.readout.auto_stop_timer = None;
                     self.readout.auto_stop_timer_error = Some(error);
+                    failed = true;
                 }
                 TargetedReport::Alarms(Ok(alarms)) => {
                     self.readout.alarms = Some(alarms);
@@ -1152,8 +1210,12 @@ impl SettingsBinding {
                 TargetedReport::Alarms(Err(error)) => {
                     self.readout.alarms = None;
                     self.readout.alarms_error = Some(error);
+                    failed = true;
                 }
             }
+        }
+        if failed && self.readout_started && self.readout_attempts < READOUT_ATTEMPTS {
+            self.readout_started = self.read_targeted_reports();
         }
     }
 
@@ -1583,6 +1645,27 @@ fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<SettingsPanel>
     }
 }
 
+/// One option label of a catalog select.
+///
+/// The window's own catalogue translates the stable code the shared catalog reports, so a code such as `5m` or the
+/// A3116's legacy `FiveMinutes` spelling never reaches the page. A code the catalogue has no word for keeps the
+/// catalog's own label when it differs from the code, so an identifier cannot surface even for an option the
+/// window's catalogue has not learned yet.
+fn option_label(
+    texts: &PilotText,
+    setting: &str,
+    code: &str,
+    localized: Option<&str>,
+) -> slint::SharedString {
+    let translated = texts.invoke_setting_option(setting.into(), code.into());
+    if translated.as_str() != code {
+        return translated;
+    }
+    localized
+        .filter(|label| *label != code)
+        .map_or(translated, slint::SharedString::from)
+}
+
 /// The high-volume limiter settings the Comfort page shows in its own panel.
 const LIMIT_HIGH_VOLUME_IDS: [&str; 3] = [
     "limitHighVolume",
@@ -1752,5 +1835,159 @@ fn info_row(setting: SettingId, text: String) -> SettingRow {
         step: 0,
         value: 0,
         text: text.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, mpsc};
+
+    use openscl4_models::ModelDriver;
+
+    use super::*;
+    use crate::pilot::{Dispatch, build_runtime, lifecycle};
+    use crate::test_window::hold_window;
+
+    /// A window on the software platform, so the binding publishes without a display.
+    fn headless_window() -> AppWindow {
+        hold_window();
+        use slint::platform::{
+            Platform, PlatformError, WindowAdapter,
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        };
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless))
+            .expect("this test thread's Slint context is free");
+        AppWindow::new().expect("the release window opens in tests")
+    }
+
+    /// The D1301's ready view, from the virtual responder the device-settings pages replay.
+    fn ready_d1301(
+        runtime: &tokio::runtime::Runtime,
+    ) -> (openscl4_session::SessionHandle, SessionView) {
+        runtime.block_on(async {
+            let handle =
+                lifecycle::start_virtual_session(ModelDriver::D1301).expect("a D1301 responder");
+            let mut views = handle.subscribe();
+            loop {
+                let current = views.borrow_and_update().clone();
+                if matches!(current.connection, ConnectionState::Ready(_))
+                    && current.last_confirmed.is_some()
+                {
+                    return (handle, Arc::unwrap_or_clone(current));
+                }
+                views
+                    .changed()
+                    .await
+                    .expect("the virtual session stays open");
+            }
+        })
+    }
+
+    #[test]
+    fn the_targeted_reports_are_started_once_per_connection_generation() {
+        let runtime = build_runtime().expect("the session runtime");
+        let (handle, view) = ready_d1301(&runtime);
+        let window = headless_window();
+        let (events, _received) = mpsc::channel();
+        let dispatch: Dispatch = Arc::new(move |event| {
+            let _ = events.send(event);
+        });
+        let session = crate::pilot::app_session::SessionRef::new();
+        session.set(handle);
+        let mut settings = SettingsBinding::new(
+            session,
+            runtime.handle().clone(),
+            dispatch,
+            crate::pilot::banner::BannerBinding::new(),
+        );
+        settings.attach(1);
+
+        settings.apply_view(&window, &view, true);
+        assert!(
+            settings.readout_started,
+            "the ready view starts the targeted reports"
+        );
+        assert_eq!(1, settings.readout_attempts, "the first attempt starts");
+        assert!(
+            settings.readout.alarms.is_none(),
+            "the report arrives as its own event"
+        );
+
+        // The report of the started read is applied to the connection it belongs to.
+        settings.apply_readout(ReadoutReport {
+            generation: view.generation,
+            reports: vec![TargetedReport::Alarms(Ok(Vec::new()))],
+        });
+        assert!(settings.readout.alarms.is_some());
+        assert_eq!(
+            1, settings.readout_attempts,
+            "a successful report starts no retry"
+        );
+
+        // A later view of the same connection keeps the report: it does not reset the readout or restart (and
+        // abort) the read already in flight.
+        settings.apply_view(&window, &view, true);
+        assert!(
+            settings.readout.alarms.is_some(),
+            "a later view of the same connection keeps the targeted report"
+        );
+        assert_eq!(1, settings.readout_attempts, "a view starts no second read");
+
+        // A failed report starts the generation's one retry: a later view of the same connection would not restart
+        // the read, so without it the pages would stay unavailable after one transient timeout.
+        settings.apply_readout(ReadoutReport {
+            generation: view.generation,
+            reports: vec![TargetedReport::Alarms(Err("the read timed out".to_owned()))],
+        });
+        assert_eq!(
+            2, settings.readout_attempts,
+            "the failed report starts the one retry of the generation"
+        );
+        assert!(settings.readout.alarms.is_none());
+        assert!(settings.readout.alarms_error.is_some());
+
+        // The retry failed too: the declared limitation keeps the rows unavailable until the next connection instead
+        // of retrying on every view.
+        settings.apply_readout(ReadoutReport {
+            generation: view.generation,
+            reports: vec![TargetedReport::Alarms(
+                Err("the retry timed out".to_owned()),
+            )],
+        });
+        assert_eq!(
+            READOUT_ATTEMPTS, settings.readout_attempts,
+            "a second failure is the last attempt of the generation"
+        );
+        settings.apply_view(&window, &view, true);
+        assert_eq!(
+            READOUT_ATTEMPTS, settings.readout_attempts,
+            "a later view of the same connection does not retry a report that failed twice"
+        );
+
+        // A new generation is a new connection: it clears the previous link's report and starts its own read.
+        let mut next = view;
+        next.generation += 1;
+        next.revision += 1;
+        settings.apply_view(&window, &next, true);
+        assert!(
+            settings.readout.alarms.is_none(),
+            "a new connection starts from its own confirmed reports"
+        );
+        assert!(
+            settings.readout_started,
+            "the new generation starts its own targeted reports"
+        );
+        assert_eq!(
+            1, settings.readout_attempts,
+            "the new generation starts over with the first attempt"
+        );
     }
 }

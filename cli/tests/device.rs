@@ -1954,4 +1954,92 @@ mod tests {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("read only"), "{stderr}");
     }
+
+    /// The parity matrix's exceptions are explicit in the catalog: a request for one is refused as a typed
+    /// unsupported setting (write) or an unused setting id (read), never silently accepted.
+    #[test]
+    fn the_parity_matrix_exceptions_are_explicit_unsupported_settings() {
+        let dir = tempdir().expect("temporary directory");
+
+        // A3955 immersiveExperience: written with an acknowledgement and with no readable state field, so the
+        // catalog has no value to show and the window never presents the acknowledged choice as a confirmed one.
+        let mac = add_demo(dir.path(), A3955);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "immersiveExperience=MovieMode",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("unsupported setting for A3955"),
+            "the acknowledgement-only experience is refused as unsupported: {stdout}"
+        );
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "immersiveExperience",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("does not use setting id immersiveExperience"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        // A3031/A3951 side tone: the drivers parse and publish it read-only, but the legacy registration has no
+        // setting id or write body, so the catalog exposes neither and both are typed refusals.
+        for (model, name) in [(A3031, "A3031"), (A3951, "A3951")] {
+            let mac = add_demo(dir.path(), model);
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--get",
+                    "sideTone",
+                ],
+            );
+            assert_eq!(output.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains(&format!("{name} does not use setting id sideTone")),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    "sideTone=true",
+                ],
+            );
+            assert_eq!(output.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&output.stdout)
+                    .contains(&format!("unsupported setting for {name}")),
+                "the read-only side tone has no write body: {}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+    }
 }

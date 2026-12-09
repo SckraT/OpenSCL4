@@ -20,7 +20,7 @@ PASS the connected device page offers no Connect action
 PASS the connected device page offers no Connect again action
 PASS the connected device page offers no Cancel action
 PASS the wired Edit device screen action is offered
-PASS the unwired Customize link is hidden
+PASS the wired Customize shortcuts are offered
 PASS the wired Settings page is offered in the sidebar
 PASS the scale slider can be focused with the keyboard
 PASS the confirmed snapshot reports the Normal position after the keyboard change
@@ -59,9 +59,21 @@ PASS the Case page shows the Атмосферное давление toggle
 PASS the Case page shows the Дистанционное управление камерой toggle
 PASS the Case page shows the Поиск устройства toggle
 PASS the Case page names the current prompt language
+PASS the Case page shows the case status read back from the device
 PASS the sidebar offers the wired effects page
 PASS the effects page entry can be focused with the keyboard
 PASS the effects page shows its confirmed rows
+PASS the Sound and effects page shows the confirmed spatial-audio controls
+PASS the sidebar offers the wired comfort page
+PASS the comfort page entry can be focused with the keyboard
+PASS the comfort page shows its confirmed rows
+PASS the Comfort page shows the Обнаружение наушника в ухе row
+PASS the Comfort page shows the Быстрый разговор row
+PASS the Comfort page shows the Компенсация утечки звука row
+PASS the sidebar offers the wired power page
+PASS the power page entry can be focused with the keyboard
+PASS the power page shows its confirmed rows
+PASS the Power page shows the low battery prompt row
 PASS the sidebar offers the wired about page
 PASS the about page entry can be focused with the keyboard
 PASS the about page shows its confirmed rows

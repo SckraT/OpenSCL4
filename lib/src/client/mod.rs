@@ -4,6 +4,7 @@ use crate::settings::{Setting, SettingId};
 
 pub mod availability;
 pub mod battery;
+pub mod catalog;
 pub mod controls;
 pub mod device_art;
 pub mod equalizer;

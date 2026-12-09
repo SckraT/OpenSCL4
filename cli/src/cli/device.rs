@@ -3,6 +3,7 @@ use clap::ArgMatches;
 use indexmap::IndexMap;
 use macaddr::MacAddr6;
 use openscl4_session::{DeviceState, ModelDriver, SessionHandle};
+use openscq30_lib::client::catalog::{self, Readout};
 use openscq30_lib::settings::{self, CategoryId, Setting, SettingId};
 use serde::Serialize;
 use strum::VariantArray;
@@ -11,11 +12,7 @@ use tabled::{Table, Tabled};
 use crate::{
     fmt::{CustomDisplaySetting, DisplayableValue},
     openscq30_session,
-    session::{
-        self, LocalProfiles,
-        catalog::{self, Readout},
-        execute,
-    },
+    session::{self, LocalProfiles, execute},
 };
 
 pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {

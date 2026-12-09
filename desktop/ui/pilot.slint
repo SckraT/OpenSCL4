@@ -13,6 +13,7 @@
 
 import { Palette, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { PilotText } from "types.slint";
 import { Button, ButtonKind, Toggle } from "components/basics.slint";
 import { RangeSlider } from "components/range_slider.slint";
 
@@ -320,19 +321,10 @@ export global PilotSettings {
         return @tr("{}: {}", side-name(row.side), gesture-name(row.gesture));
     }
 
-    // The action's localized name, as the release client names the same legacy action ids.
+    // The action's localized name, as the release client names the same legacy action ids. The one table lives in
+    // the window's own PilotText global, so this list and the release settings rows cannot name an action differently.
     public pure function action-name(action: int) -> string {
-        if action == 0 { return @tr("Volume up"); }
-        if action == 1 { return @tr("Volume down"); }
-        if action == 2 { return @tr("Previous song"); }
-        if action == 3 { return @tr("Next song"); }
-        if action == 4 { return @tr("Ambient sound mode"); }
-        if action == 5 { return @tr("Voice assistant"); }
-        if action == 6 { return @tr("Play/pause"); }
-        if action == 7 { return @tr("Bass up"); }
-        if action == 9 { return @tr("Gaming mode"); }
-        if action == 15 { return @tr("Disabled"); }
-        return @tr("Action {}", action);
+        return PilotText.action-name(action);
     }
 
     // A confirmed case language's name, in the app language.

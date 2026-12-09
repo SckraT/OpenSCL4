@@ -6,7 +6,6 @@
 //! and whether it is a demonstration device. Nothing on the session path reads
 //! settings through the former protocol layer.
 
-pub mod catalog;
 pub mod execute;
 pub mod profiles;
 

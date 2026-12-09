@@ -30,8 +30,8 @@ param(
 #      virtual card offers Connect again; take the screenshot;
 #   4. focus the card's Open button and press Enter: the Overview page of the same window opens;
 #   5. check the Overview: confirmed model/name/firmware/batteries, the existing 1-11 sound-mode scale with the
-#      confirmed position and the window's own mode labels and mode text, the hidden Edit device screen/Customize,
-#      and no Connect/Cancel action on the device page;
+#      confirmed position and the window's own mode labels and mode text, the wired Edit device screen action and
+#      the Customize shortcuts of the pages this backend fills, and no Connect/Cancel action on the device page;
 #   6. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
 #      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
 #      times: the scale returns to 11 and names the noise-canceling strength;
@@ -667,7 +667,12 @@ try {
     Check 'the connected device page offers no Connect again action' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
     Check 'the connected device page offers no Cancel action' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
     Check 'the wired Edit device screen action is offered' ($overview -match [regex]::Escape($editName))
-    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
+    # The shortcut follows the page the backend fills: the device pages published from the catalog and the Equalizer
+    # page keep their link, while the sound-mode block's unfilled page keeps it hidden. The per-block wiring is
+    # asserted by the Rust tests; this run shows the wired paths exist in the window. The temporary configuration has
+    # an empty profile library, so its quick-presets block (and its "All presets" link) is absent here; the
+    # migrated-library test asserts that shortcut instead.
+    Check 'the wired Customize shortcuts are offered' ($overview -match [regex]::Escape("name='$customizeName'"))
     Check 'the wired Settings page is offered in the sidebar' ($overview -match [regex]::Escape("TabItem name='$settingsName'"))
 
     Check 'the scale slider can be focused with the keyboard' (Focus-Slider 'Sound mode|Режим звука')
@@ -1411,16 +1416,17 @@ closeToTray = true
 
     # The run's own verdict, with the keyboard-focus failures separated from everything the app can control. A clean
     # master binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose
-    # only failures are those checks is a blocked environment, not a passing build: it still exits 1 and the line is
-    # a BLOCKED note in the checks file, never a PASS.
+    # only failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks
+    # file lists only checks, so the environment verdict goes to stderr and to its own `$Language-blocker.txt`; it is
+    # never a PASS and never adds a line to the checks.
     $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
     $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
     $passed = $checks.Count - $failures.Count
     Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
     if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
         $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
-        $checks.Add($blocker)
-        Write-Output $blocker
+        [Console]::Error.WriteLine($blocker)
+        Set-Content -Path (Join-Path $OutDir "$Language-blocker.txt") -Value (Scrub $blocker) -Encoding utf8
     }
 }
 finally {

@@ -50,18 +50,22 @@ export enum ControlSide { left, right }
 // prompt language, a remembered source and the local diagnostics panel. Reading them through the generated global
 // keeps every label in this window's own catalogue, so the backend has no second translation source.
 export global PilotText {
-    // A button gesture's action by its wire id, or 15 for the disabled marker.
+    // A button gesture's action by its wire id, or 15 for the disabled marker. The words live in the one option
+    // table below: this function only resolves the legacy wire id to its stable option code, so an action name is
+    // declared once and the release window's gesture rows and the closed pilot's gesture list cannot drift.
     public pure function action-name(action: int) -> string {
-        if action == 0 { return @tr("Volume up"); }
-        if action == 1 { return @tr("Volume down"); }
-        if action == 2 { return @tr("Previous song"); }
-        if action == 3 { return @tr("Next song"); }
-        if action == 4 { return @tr("Ambient sound mode"); }
-        if action == 5 { return @tr("Voice assistant"); }
-        if action == 6 { return @tr("Play/pause"); }
-        if action == 7 { return @tr("Bass up"); }
-        if action == 9 { return @tr("Gaming mode"); }
-        if action == 15 { return @tr("Disabled"); }
+        if action == 0 { return setting-option("", "VolumeUp"); }
+        if action == 1 { return setting-option("", "VolumeDown"); }
+        if action == 2 { return setting-option("", "PreviousSong"); }
+        if action == 3 { return setting-option("", "NextSong"); }
+        if action == 4 { return setting-option("", "AmbientSoundMode"); }
+        if action == 5 { return setting-option("", "VoiceAssistant"); }
+        if action == 6 { return setting-option("", "PlayPause"); }
+        if action == 7 { return setting-option("", "BassUp"); }
+        if action == 8 { return setting-option("", "NoiseCanceling"); }
+        if action == 9 { return setting-option("", "GamingMode"); }
+        if action == 13 { return setting-option("", "ChangeMode"); }
+        if action == 15 { return setting-option("", ""); }
         return @tr("Action {}", action);
     }
 
@@ -129,6 +133,18 @@ export global PilotText {
             if option == "10s" { return @tr("10 seconds"); }
             if option == "15s" { return @tr("15 seconds"); }
         }
+        // auto power off's durations: each model table's legacy codes, including the A3116's old spellings
+        if option == "5m" { return @tr("5 minutes"); }
+        if option == "FiveMinutes" { return @tr("5 minutes"); }
+        if option == "10m" { return @tr("10 minutes"); }
+        if option == "TenMinutes" { return @tr("10 minutes"); }
+        if option == "20m" { return @tr("20 minutes"); }
+        if option == "30m" { return @tr("30 minutes"); }
+        if option == "ThirtyMintes" { return @tr("30 minutes"); }
+        if option == "60m" { return @tr("60 minutes"); }
+        if option == "SixtyMinutes" { return @tr("60 minutes"); }
+        if option == "90m" { return @tr("90 minutes"); }
+        if option == "120m" { return @tr("120 minutes"); }
         // the D1301 alarm's repeat days and wake-up tunes
         if option == "Sunday" { return @tr("Sunday"); }
         if option == "Monday" { return @tr("Monday"); }
@@ -254,6 +270,10 @@ export struct OverviewBlockData {
     text: string,
     on: bool,
     has-mode-cycle: bool,
+    // Whether the backend that published this block fills the page it opens. The closed pilot sets it per block,
+    // so its overview offers a shortcut only to a page it actually fills; the release window fills every page and
+    // keeps every shortcut through its own condition.
+    wired: bool,
 }
 
 export struct OverviewRow {
