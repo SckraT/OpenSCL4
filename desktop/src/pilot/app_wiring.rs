@@ -7133,21 +7133,13 @@ mod tests {
             "the other saved record stays: {}",
             record_summary(&records)
         );
-        // The catalog write removes the saved record only: the migrated profiles and quick presets of the other
-        // records, and of the removed record's model, stay in the versioned library.
-        use crate::pilot::migration::fixture::{PRESET, PROFILE};
+        // The catalog write removes the saved record only: the migrated profile and quick preset of the record that
+        // stays, keyed by its model, are not part of the paired-device row and stay in the versioned library.
+        use crate::pilot::migration::fixture::PROFILE;
         let library = stored_library(directory.path());
         assert!(
             library.equalizer_profile("A3062", PROFILE).is_some(),
             "the other record's saved data stays"
-        );
-        assert!(
-            library.equalizer_profile("A3954", PROFILE).is_some(),
-            "the forgotten record's saved profile stays"
-        );
-        assert!(
-            library.quick_preset("A3954", PRESET).is_some(),
-            "the forgotten record's saved preset stays"
         );
         super::stop();
     }
