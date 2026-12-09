@@ -1,50 +1,54 @@
 #304 Windows gate evidence
 
-Revision: `e294954ad4485e69270a528513b3a0a5e485ec6a` (origin/master at the start; branch
-`codex/304-desktop-integration-check`).
+Revision: `a89dc52aaa1b5ed010956c547afc2e9dfd3b32b0` (ветка `codex/304-desktop-integration-check`, коммит с
+evidence рядом со скриптом/UIA-ревизией `bd3b930b9bbab83aaa56ba1bfffd3a4d32717207`; продуктовое дерево
+и тесты там те же — evidence-коммит добавляет только docs/evidence и docs/images).
 Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (HKCU `AppliedDPI` = 120).
 Build environment: `CARGO_TARGET_DIR=<build>`, `CARGO_PROFILE_DEV_DEBUG=0`, pinned toolchain from
 `rust-toolchain.toml` (rustc 1.99.1), Python 3.11.15.
-Binary: `<build>/debug/openscl4.exe`, 103,183,360 bytes,
-SHA-256 `78CADB934A6D20A3AC2CC1FFD6C04C961CF5895765BCE749109ACCA1831D9CFE`.
+Binary: `<build>/debug/openscl4.exe`, 103,183,360 bytes, SHA-256
+`240691A773015CAEEAC24E1AC24852CC45F8E40FD154B389689282CBEDE64486` (the hash the gate recorded right after
+its build step; the same gate's `cargo test` rebuilds that bin target without a source change, so a later
+hash of the same path belongs to another debug build of the same sources — the UIA runs before the gate used
+their own build of the same revision, SHA-256
+`0095621EB1B9A408878CC8F45466F75F6F87905865439482E4FE271090D572D9`).
 
-Run on 2026-12-09, 23:20-23:33 MSK, from the worktree (clean; `git status --short` printed
-nothing).
+Run on 2026-12-10, 01:47-01:53 MSK, from the worktree (clean; `git status --short` printed nothing).
 
 ## Project gate
 
 ```text
-$ cargo fmt --all --check
+$ cargo fmt --all -- --check
 exit 0
 
 $ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
-Finished `dev` profile ... in 4m 38s
+    Finished `dev` profile [unoptimized] target(s) in 1.04s
 exit 0
 
 $ cargo test --locked -p openscq30-lib -p openscq30-desktop
-test result: ok. 341 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-test result: ok. 392 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
-(and the remaining integration/doctest binaries: 0 failed)
+test result: ok. 341 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 65.34s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.76s
+test result: ok. 392 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.02s
+(remaining integration/doctest binaries: 0 failed)
 exit 0
 
 $ python -m unittest discover -s scripts/tests -v
-Ran 64 tests in 3.133s
+Ran 64 tests in 1.652s
 OK
 exit 0
 
 $ cargo build --locked -p openscq30-desktop --bin openscl4
-Finished `dev` profile ... in 2m 19s
+    Finished `dev` profile [unoptimized] target(s) in 5.28s
 exit 0
 ```
-
-The 15 PO catalogs are checked by `cargo test --locked -p openscq30-desktop --test translations`
-inside the same command (two tests: one drives every `@tr` string through all languages under
-`desktop/translations/`, one checks the Russian catalogue directly). The catalogue directories are
-`arz, bn, de, es, fr, he, id, it, ja, ko, pl, pt-BR, ru, tr, uk` (15).
 
 ## Targeted evidence at the same revision and binary
 
@@ -71,8 +75,27 @@ $ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::a_pro
 test result: ok. 1 passed; 0 failed (340 filtered out)
 ```
 
+The 15 PO catalogs are checked by `cargo test --locked -p openscq30-desktop --test translations`
+inside the same command (two tests: one drives every `@tr` string through all languages under
+`desktop/translations/`, one checks the Russian catalogue directly). The catalogue directories are
+`arz, bn, de, es, fr, he, id, it, ja, ko, pl, pt-BR, ru, tr, uk` (15).
+
+## UIA evidence at the script revision
+
+The UIA scenario ran on the same sources at revision
+`bd3b930b9bbab83aaa56ba1bfffd3a4d32717207` (the script commit; the gate's evidence commit adds docs
+only): EN and RU **259/259 PASS, exit 0**, no keyboard-focus failures, 38 screenshots per language.
+The checks, their attempts and the screenshot/log names are `docs/evidence/304-app-check-*` and
+`docs/images/304-*.png`; the attempts table is in `docs/evidence/304-appwindow-coverage.md`.
+
 ## Not run locally
 
-The Linux project gate (`dbus-run-session -- cargo test ...`, Linux clippy, `just format-check`)
-is not available on this host; it runs in CI on the draft pull request for this revision, and the
-run is named in the pull request body when it completes.
+The Linux project gate (`dbus-run-session -- cargo test ...`, Linux clippy, `just format-check`) is
+not available on this host; it runs in CI on the pushed revision, and the run is named in the pull
+request body when it completes.
+
+The Linux virtual window scenario is not covered by CI and is not claimed here: the PR test job has no
+display server or window-automation driver, and the Xvfb/Openbox/Weston checks in the release-build
+workflow only start the packaged release binary (which ignores the debug-only test seams and drives no
+in-window actions). That scenario stays with the Linux owner, #277; see
+`docs/evidence/304-appwindow-coverage.md`.
