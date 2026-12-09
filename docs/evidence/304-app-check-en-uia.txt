@@ -87,7 +87,7 @@
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Liberty 4 Pro'
-saved en-devices.png
+saved 304-devices-en.png
 === My devices page after connecting the saved record ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -177,7 +177,7 @@ saved en-devices.png
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Liberty 4 Pro'
-saved en-devices-saved-connected.png
+saved 304-devices-saved-connected-en.png
 === Overview page ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -288,7 +288,7 @@ saved en-devices-saved-connected.png
   Text name='Case battery 100%'
   Image name=''
   Text name='Connected to Liberty 4 Pro'
-saved en-overview.png
+saved 304-overview-en.png
 === after Left five times ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -399,7 +399,7 @@ saved en-overview.png
   Text name='Case battery 100%'
   Image name=''
   Text name='Connected to Liberty 4 Pro'
-saved en-mode-changed.png
+saved 304-mode-changed-en.png
 === after restoring the noise-canceling position ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -610,8 +610,8 @@ saved en-mode-changed.png
   Text name='My profiles'
   Text name='Save the current sound to come back to it later.'
   Text name='Connected to Liberty 4 Pro'
-saved en-equalizer.png
-saved en-equalizer-band.png
+saved 304-equalizer-en.png
+saved 304-equalizer-band-en.png
 === after the equalizer arrow keys on 100 Hz ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -712,15 +712,15 @@ saved en-equalizer-band.png
   Text name='My profiles'
   Text name='Save the current sound to come back to it later.'
   Text name='Connected to Liberty 4 Pro'
-saved en-equalizer-key.png
-saved en-equalizer-restored.png
-saved en-controls.png
-saved en-connections.png
-saved en-case.png
-saved en-effects.png
-saved en-comfort.png
-saved en-power.png
-saved en-about.png
+saved 304-equalizer-key-en.png
+saved 304-equalizer-restored-en.png
+saved 304-controls-en.png
+saved 304-connections-en.png
+saved 304-case-en.png
+saved 304-effects-en.png
+saved 304-comfort-en.png
+saved 304-power-en.png
+saved 304-about-en.png
 === About page after the diagnostics export ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -790,7 +790,7 @@ saved en-about.png
   Image name=''
   Text name='The serial number and firmware version help when you contact support.'
   Text name='Connected to Liberty 4 Pro'
-saved en-diagnostics.png
+saved 304-diagnostics-en.png
 === keyboard navigation back to My devices ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -1106,8 +1106,8 @@ Your mood.'
   Button name='Copy logs'
   Text name='Copy logs'
   Text name='Connected to Liberty 4 Pro'
-saved en-settings.png
-saved en-settings-dark.png
+saved 304-settings-en.png
+saved 304-settings-dark-en.png
 === Settings page before the home-screen editor ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -1219,7 +1219,7 @@ Your mood.'
   Text name='Diagnostics'
   Text name='Copy the latest log entries to find the cause of a problem.'
   Text name='Connected to Liberty 4 Pro'
-saved en-settings-layout.png
+saved 304-settings-layout-en.png
 === Home-screen editor ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -1827,7 +1827,7 @@ Your mood.'
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Liberty 4 Pro'
-saved en-add-device.png
+saved 304-add-device-en.png
 === My devices page after adding the Space One Pro ===
   Button name='Space One Pro'
   Image name=''
@@ -1919,7 +1919,7 @@ saved en-add-device.png
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Space One Pro'
-saved en-add-device-connected.png
+saved 304-add-device-connected-en.png
 === My devices page after cancelling the Add dialog ===
   Button name='Space One Pro'
   Image name=''
@@ -2011,7 +2011,7 @@ saved en-add-device-connected.png
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Space One Pro'
-saved en-forget-confirm.png
+saved 304-forget-confirm-en.png
 === My devices page after cancelling Forget ===
   Button name='Space One Pro'
   Image name=''
@@ -2158,7 +2158,7 @@ saved en-forget-confirm.png
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Disconnected'
-saved en-devices-forgotten.png
+saved 304-devices-forgotten-en.png
 === session ownership from logs/openscl4.log ===
 session events: opened,closed,opened,closed,opened,closed
 === My devices page of the saved 1.x configuration ===
@@ -2249,7 +2249,7 @@ session events: opened,closed,opened,closed,opened,closed
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Liberty 4 Pro'
-saved en-saved-config-overview.png
+saved 304-saved-config-overview-en.png
 === My devices page of the model records ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -2339,7 +2339,7 @@ saved en-saved-config-overview.png
   Text name='Add device'
   Text name='A model, then its paired device'
   Text name='Connected to Liberty 4 Pro'
-saved en-sound-modes-tiles.png
+saved 304-sound-modes-tiles-en.png
 === Sound mode page after choosing noise canceling ===
   Button name='Space One Pro'
   Image name=''
@@ -2411,8 +2411,8 @@ saved en-sound-modes-tiles.png
   Text name='Normal'
   Text name='No processing of ambient sound.'
   Text name='Connected to Space One Pro'
-saved en-sound-modes-changed.png
-saved en-a3949-equalizer.png
+saved 304-sound-modes-changed-en.png
+saved 304-a3949-equalizer-en.png
 === P20i equalizer page after applying the Piano preset ===
   Button name='P20i / P25i / R50i'
   Image name=''
@@ -2523,8 +2523,328 @@ saved en-a3949-equalizer.png
   Image name=''
   Text name='Paste'
   Text name='Connected to P20i / P25i / R50i'
-saved en-a3949-preset-applied.png
-saved en-a3949-preset-overview.png
+saved 304-a3949-preset-applied-en.png
+saved 304-a3949-preset-overview-en.png
+saved 304-equalizer-transfer-en.png
+saved 304-equalizer-import-en.png
+saved 304-equalizer-profile-applied-en.png
+saved 304-preset-created-en.png
+=== after changing the sound mode for the preset phase ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Sound mode'
+  Image name=''
+  Text name='Sound mode'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  Text name='DEVICE'
+  TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Comfort'
+  Image name=''
+  Text name='Comfort'
+  TabItem name='Power and prompts'
+  Image name=''
+  Text name='Power and prompts'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='Case'
+  Image name=''
+  Text name='Case'
+  TabItem name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  TabItem name='Settings'
+  Image name=''
+  Text name='Settings'
+  Text name='Overview'
+  Button name='Edit device screen'
+  Image name=''
+  Text name='Edit device screen'
+  Image name=''
+  Text name='SOUNDCORE · A3954'
+  Text name='Liberty 4 Pro'
+  Text name='04.29 / 04.29 / 01.58'
+  Text name='Connected'
+  Text name='Left: 96%'
+  Text name='Left'
+  Text name='96%'
+  Text name='Right: 98%'
+  Text name='Right'
+  Text name='98%'
+  Text name='Case: 100%'
+  Text name='Case'
+  Text name='100%'
+  Image name=''
+  Text name='Sound mode'
+  Text name='Normal'
+  Slider name='Sound mode from 1 to 11' range=6
+  Text name='1'
+  Text name='2'
+  Text name='3'
+  Text name='4'
+  Text name='5'
+  Text name='6'
+  Text name='7'
+  Text name='8'
+  Text name='9'
+  Text name='10'
+  Text name='11'
+  Text name='Transparency'
+  Text name='Normal'
+  Text name='Noise Canceling'
+  Image name=''
+  Text name='Your sound'
+  Button name='Customize'
+  Text name='Customize'
+  Image name=''
+  Text name='Current profile'
+  Text name='304 alt'
+  Text name='8 bands · −12.0…+13.4 dB'
+  Text name='Low frequencies'
+  Text name='High frequencies'
+  Image name=''
+  Text name='Quick presets'
+  Button name='All presets'
+  Text name='All presets'
+  Image name=''
+  Button name='304'
+  Image name=''
+  Text name='304'
+  Text name='Ambient Sound Mode · Manual Noise Canceling · Volume Adjustments'
+  Image name=''
+  Button name='Controls'
+  Image name=''
+  Text name='Controls'
+  Text name='Presses and slides'
+  Image name=''
+  Button name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  Text name='LDAC · on'
+  Image name=''
+  Button name='Connections'
+  Image name=''
+  Text name='Connections'
+  Text name='Two devices at once'
+  Image name=''
+  Button name='Case'
+  Image name=''
+  Text name='Case'
+  Text name='Case battery 100%'
+  Image name=''
+  Text name='Connected to Liberty 4 Pro'
+=== Quick presets page after applying the saved preset ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Sound mode'
+  Image name=''
+  Text name='Sound mode'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  Text name='DEVICE'
+  TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Comfort'
+  Image name=''
+  Text name='Comfort'
+  TabItem name='Power and prompts'
+  Image name=''
+  Text name='Power and prompts'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='Case'
+  Image name=''
+  Text name='Case'
+  TabItem name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  TabItem name='Settings'
+  Image name=''
+  Text name='Settings'
+  Button name='Liberty 4 Pro'
+  Text name='Liberty 4 Pro'
+  Image name=''
+  Text name='Sound'
+  Text name='Quick presets'
+  Text name='One preset. Your settings.'
+  Text name='Save your favourite combinations and return to them with a click.'
+  Button name='Create preset'
+  Image name=''
+  Text name='Create preset'
+  Text name='304'
+  Button name='More actions for 304'
+  Image name=''
+  Text name='Ambient Sound Mode'
+  Text name='Manual Noise Canceling'
+  Text name='Volume Adjustments'
+  Image name=''
+  Text name='Matches current settings'
+  Button name='Applied'
+  Image name=''
+  Text name='Applied'
+  Button name='Edit'
+  Image name=''
+  Text name='Edit'
+  Text name='Connected to Liberty 4 Pro'
+  Text name='Preset “304” applied'
+saved 304-preset-applied-en.png
+=== Overview after the preset applies ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Sound mode'
+  Image name=''
+  Text name='Sound mode'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  Text name='DEVICE'
+  TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Comfort'
+  Image name=''
+  Text name='Comfort'
+  TabItem name='Power and prompts'
+  Image name=''
+  Text name='Power and prompts'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='Case'
+  Image name=''
+  Text name='Case'
+  TabItem name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  TabItem name='Settings'
+  Image name=''
+  Text name='Settings'
+  Text name='Overview'
+  Button name='Edit device screen'
+  Image name=''
+  Text name='Edit device screen'
+  Image name=''
+  Text name='SOUNDCORE · A3954'
+  Text name='Liberty 4 Pro'
+  Text name='04.29 / 04.29 / 01.58'
+  Text name='Connected'
+  Text name='Left: 96%'
+  Text name='Left'
+  Text name='96%'
+  Text name='Right: 98%'
+  Text name='Right'
+  Text name='98%'
+  Text name='Case: 100%'
+  Text name='Case'
+  Text name='100%'
+  Image name=''
+  Text name='Sound mode'
+  Text name='Noise canceling, strength 5'
+  Slider name='Sound mode from 1 to 11' range=11
+  Text name='1'
+  Text name='2'
+  Text name='3'
+  Text name='4'
+  Text name='5'
+  Text name='6'
+  Text name='7'
+  Text name='8'
+  Text name='9'
+  Text name='10'
+  Text name='11'
+  Text name='Transparency'
+  Text name='Normal'
+  Text name='Noise Canceling'
+  Image name=''
+  Text name='Your sound'
+  Button name='Customize'
+  Text name='Customize'
+  Image name=''
+  Text name='Current profile'
+  Text name='304 road'
+  Text name='8 bands · −12.0…+13.4 dB'
+  Text name='Low frequencies'
+  Text name='High frequencies'
+  Image name=''
+  Text name='Quick presets'
+  Button name='All presets'
+  Text name='All presets'
+  Image name=''
+  Button name='304'
+  Image name=''
+  Text name='304'
+  Text name='Ambient Sound Mode · Manual Noise Canceling · Volume Adjustments'
+  Image name=''
+  Button name='Controls'
+  Image name=''
+  Text name='Controls'
+  Text name='Presses and slides'
+  Image name=''
+  Button name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  Text name='LDAC · on'
+  Image name=''
+  Button name='Connections'
+  Image name=''
+  Text name='Connections'
+  Text name='Two devices at once'
+  Image name=''
+  Button name='Case'
+  Image name=''
+  Text name='Case'
+  Text name='Case battery 100%'
+  Image name=''
+  Text name='Connected to Liberty 4 Pro'
+  Text name='Preset “304” applied'
+saved 304-overview-preset-applied-en.png
+saved 304-equalizer-preset-restored-en.png
+saved 304-equalizer-exported-en.png
+=== library phase session events from logs/openscl4.log ===
+session events: opened,closed,opened,closed
 === tray phase session events from logs/openscl4.log ===
 session events: opened
-saved en-tray-restored.png
+saved 304-tray-restored-en.png

@@ -192,6 +192,65 @@ PASS the sidebar Overview entry opens after the preset applies
 PASS the confirmed factory preset is named on the overview after the chip applies
 PASS the model pages phase kept the one window and process
 PASS the model pages phase closes the pilot with success
+PASS the library phase opened its window
+PASS the library phase starts from the saved Liberty 4 Pro catalog
+PASS the library phase connects the saved Liberty 4 Pro record
+PASS the library phase shows the saved record as the connected card
+PASS the library phase opens the saved record
+PASS the library phase shows the confirmed sound-mode scale
+PASS the library phase opens the Equalizer page
+PASS the Equalizer page offers the wired import and export panels
+PASS the import file action can be invoked from the Equalizer page
+PASS the import preview opens on the chosen profiles file
+PASS the import preview lists both profiles
+PASS the import preview names the new profiles
+PASS the import preview can be confirmed
+PASS the import is confirmed with its own note
+PASS the Equalizer page offers the wired export action after the import
+PASS the imported profiles are listed in the saved-profile panel
+PASS the import needed no error banner
+PASS the saved profile can be applied from its row
+PASS the confirmed curve matches the applied profile after the settle window
+PASS the applied profile is marked in the confirmed snapshot
+PASS the profile application needed no error banner
+PASS the sidebar Overview entry opens the sound page
+PASS the Overview offers the quick-presets block from the saved library
+PASS the All presets shortcut opens the Quick presets page
+PASS the Quick presets page opens from the Overview shortcut
+PASS the Quick presets page offers the create action
+PASS the create-preset dialog opens with its own words
+PASS the preset name can be written into the dialog
+PASS the create-preset dialog can be confirmed
+PASS the created preset is listed on the Quick presets page
+PASS the created preset names the Apply action
+PASS the created preset matches the confirmed settings
+PASS the sidebar Equalizer entry returns for the second profile
+PASS the second saved profile can be applied from its row
+PASS the confirmed curve follows the second applied profile
+PASS the second applied profile is the marked one
+PASS the sidebar Overview entry returns for the preset phase
+PASS the sound-mode scale can be focused for the preset change
+PASS the confirmed sound mode moves before the preset is applied
+PASS the sidebar Overview entry opens the preset page again
+PASS the All presets shortcut opens the preset card again
+PASS the saved preset can be applied from its card
+PASS the applied preset is marked in the confirmed snapshot
+PASS the applied preset matches the confirmed settings
+PASS the preset application needed no error banner
+PASS the sidebar Overview entry opens after the preset applies
+PASS the confirmed sound mode is restored by the applied preset
+PASS the sidebar Equalizer entry opens after the preset applies
+PASS the confirmed curve is restored by the applied preset
+PASS the applied preset keeps the saved profile in effect
+PASS the saved profiles can be exported from the Equalizer page
+PASS the export is confirmed with its own note
+PASS the export wrote the chosen profiles file
+PASS the exported file carries both saved profiles
+PASS the exported file carries the imported gains
+PASS the library phase kept the one window and process
+PASS the library phase closes the pilot with success
+PASS the library phase opened one session at a time
+PASS the library phase released its session before the process exited
 PASS the tray phase opened its window
 PASS closing with a hosted tray keeps the app running
 PASS closing with a hosted tray hides the window
