@@ -24,7 +24,11 @@ use crate::{AppState, AppWindow};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum RetryAction {
     Mode(SoundModeSetting),
+    /// A sound-mode page control without a position scale: an ambient mode tile or a shared sub-mode row.
+    ModeSelection(super::app_modes::ModeRequest),
     Equalizer(EqualizerSetting),
+    /// Apply a device factory preset on the equalizer page.
+    FactoryPreset(EqualizerSetting),
     /// A device-settings page command: a gesture, LDAC, a charging-case toggle, the case prompt language,
     /// multipoint, a reset or a remembered source.
     Setting(super::app_settings::SettingRequest),
@@ -38,8 +42,19 @@ impl RetryAction {
     /// The banner text names the setting the request changes.
     fn label(&self) -> String {
         match self {
-            Self::Mode(_) => openscq30_lib::settings::SettingId::AmbientSoundMode.translate(),
+            Self::Mode(_) | Self::ModeSelection(super::app_modes::ModeRequest::Ambient(_)) => {
+                openscq30_lib::settings::SettingId::AmbientSoundMode.translate()
+            }
+            Self::ModeSelection(super::app_modes::ModeRequest::NoiseCanceling(_)) => {
+                openscq30_lib::settings::SettingId::NoiseCancelingMode.translate()
+            }
+            Self::ModeSelection(super::app_modes::ModeRequest::Transparency(_)) => {
+                openscq30_lib::settings::SettingId::TransparencyMode.translate()
+            }
             Self::Equalizer(_) => openscq30_lib::settings::SettingId::VolumeAdjustments.translate(),
+            Self::FactoryPreset(_) => {
+                openscq30_lib::settings::SettingId::PresetEqualizerProfile.translate()
+            }
             Self::Setting(request) => request.label(),
             Self::Preset(name) | Self::Profile(name) => name.clone(),
         }
@@ -48,8 +63,8 @@ impl RetryAction {
     /// Two requests of one area supersede each other's banner; another area's banner is left alone.
     fn area(&self) -> RetryArea {
         match self {
-            Self::Mode(_) => RetryArea::Mode,
-            Self::Equalizer(_) => RetryArea::Equalizer,
+            Self::Mode(_) | Self::ModeSelection(_) => RetryArea::Mode,
+            Self::Equalizer(_) | Self::FactoryPreset(_) => RetryArea::Equalizer,
             Self::Setting(_) => RetryArea::Settings,
             Self::Preset(_) => RetryArea::Presets,
             Self::Profile(_) => RetryArea::Profile,
@@ -512,5 +527,46 @@ mod tests {
         // A clear from another generation cannot drop a banner of the shown one.
         assert!(!state.clear_area(2, RetryArea::Equalizer));
         assert_eq!(Some(eq.clone()), state.retry(1));
+    }
+
+    /// The factory-preset chip and the sound-mode page's controls are their areas' requests: a failed preset is
+    /// retried as that preset, and neither area's result replaces the other's banner.
+    #[test]
+    fn a_factory_preset_and_a_mode_selection_keep_their_own_request() {
+        use openscl4_models::SoundMode;
+        use openscl4_session::EqualizerSetting;
+
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let preset_setting = EqualizerSetting {
+            preset_id: 14,
+            volume_adjustments: [0; EQUALIZER_BANDS],
+        };
+        let preset = failed(
+            &mut state,
+            RetryAction::FactoryPreset(preset_setting),
+            FailureTone::Refused,
+        );
+        assert_eq!(
+            openscq30_lib::settings::SettingId::PresetEqualizerProfile.translate(),
+            preset.action.label()
+        );
+        assert_eq!(Some(preset.clone()), state.retry(1));
+
+        // A mode tile's request is another area and does not replace the preset banner.
+        let mode_selection = failed(
+            &mut state,
+            RetryAction::ModeSelection(super::super::app_modes::ModeRequest::Ambient(
+                SoundMode::NoiseCanceling,
+            )),
+            FailureTone::Refused,
+        );
+        assert_eq!(RetryArea::Mode, mode_selection.action.area());
+        assert_eq!(
+            openscq30_lib::settings::SettingId::AmbientSoundMode.translate(),
+            mode_selection.action.label()
+        );
+        assert_eq!(Some(mode_selection), state.retry(1));
+        assert_eq!(RetryArea::Equalizer, preset.action.area());
     }
 }

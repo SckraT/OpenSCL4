@@ -28,6 +28,16 @@
 //!
 //! The rest of the window is the release window's own surface, wired to the same one session:
 //!
+//! - [`app_modes`] fills the existing Sound mode page from the confirmed state and the model's capabilities: the
+//!   A3954 keeps the release window's one 1-11 scale, a model without a position scale is drawn as tiles of the
+//!   ambient modes it offers (written with `SetAmbientSoundMode`), and the shared ambient family's noise-canceling
+//!   and transparency sub-modes become rows of the page. The known core limits (the A3951's unselectable sub-modes,
+//!   the D1202 family's private block, the packed manual levels and the extended/dual/A3959 sub-mode families) are
+//!   named in that module.
+//! - [`app_eq`] fills the existing Equalizer page with the confirmed curve, the saved profiles and the device's own
+//!   factory presets: the A3949's 22 presets and the Motion+'s six are chips, the confirmed preset id selects one, a
+//!   chip sends the typed `ApplyQuickPreset` preset command, and a model without a custom preset (the A3949) shows
+//!   its curve read-only instead of an editor that could not reach the device.
 //! - [`app_settings`] fills the existing Controls, Connections, Case and Sound and effects pages from the confirmed
 //!   state and its capabilities (gestures and the button reset, LDAC with the shared read-only reason, the charging
 //!   case's features and prompt language, multipoint and the remembered sources, the About page's firmware), and
@@ -44,9 +54,10 @@
 //!
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
 //! answers every entry with the virtual responder of the entry's own model (the Liberty 4 Pro, the Space One Pro, the
-//! P20i/P25i/R50i and the two P31i/R60i family codes), and the catalog gains one saved record, so the UI Automation
-//! scenario can select the saved card and connect it without hardware. A model without a virtual responder is a typed
-//! refusal, never another model answering for it. A release build ignores the variable.
+//! P20i/P25i/R50i and the two P31i/R60i family codes), and the catalog gains one saved record per model the UI
+//! Automation scenario drives (the Liberty 4 Pro, the Space One Pro and the P20i/P25i/R50i), so the scenario can select
+//! each saved card and connect it without hardware. A model without a virtual responder is a typed refusal, never
+//! another model answering for it. A release build ignores the variable.
 //!
 //! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
@@ -73,6 +84,7 @@ use super::{
     app_diagnostics::{self, DiagnosticsBinding},
     app_eq::EqBinding,
     app_library::LibraryBinding,
+    app_modes::{self, ModesBinding},
     app_preferences::{Preferences, Republish, TrayFactory},
     app_session::SessionRef,
     app_settings::{CaseFeature, SettingsBinding},
@@ -171,12 +183,22 @@ pub(super) fn run() -> anyhow::Result<()> {
     let mut catalog = runtime.block_on(devices::load(&config_dir));
     let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
-        // saved-record scenario needs no Bluetooth. The synthetic record makes that path reachable in a fresh config
-        // directory.
+        // saved-record scenario needs no Bluetooth. The synthetic records make that path reachable in a fresh config
+        // directory, one per model whose page the scenario drives.
         catalog = catalog.with_saved(DeviceEntry::saved_a3954(
             "Liberty 4 Pro · test".to_owned(),
             RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
         ));
+        for (index, model, label) in [
+            (2u8, ModelDriver::A3062, "Space One Pro · test"),
+            (3, ModelDriver::A3949, "P20i / P25i / R50i · test"),
+        ] {
+            catalog = catalog.with_saved(DeviceEntry::saved(
+                model,
+                label.to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, index]),
+            ));
+        }
         Arc::new(lifecycle::VirtualOpener)
     } else {
         Arc::new(PlatformOpener)
@@ -324,6 +346,7 @@ fn start(
         numbers,
         banner.clone(),
     );
+    let modes = ModesBinding::new(session.clone(), runtime.handle().clone(), banner.clone());
     let settings = SettingsBinding::new(
         session.clone(),
         runtime.handle().clone(),
@@ -351,6 +374,7 @@ fn start(
         devices,
         session: session.clone(),
         eq: eq.clone(),
+        modes,
         banner,
         settings,
         library,
@@ -597,6 +621,7 @@ struct Backend {
     devices: AppDevices,
     session: SessionRef,
     eq: EqBinding,
+    modes: ModesBinding,
     banner: BannerBinding,
     settings: SettingsBinding,
     library: LibraryBinding,
@@ -660,6 +685,7 @@ impl Backend {
         // The banner, the equalizer page and the library marks belong to the session that is being replaced.
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
+        self.modes.reset_for_open(&window);
         self.settings.detach();
         self.library.detach(&window);
         self.diagnostics.detach();
@@ -819,9 +845,13 @@ impl Backend {
             }
         }
         self.devices.publish(&window, self.preferences.color());
-        self.eq.publish(&window, view);
+        // The library publishes the confirmed profile name first: a device factory preset is not a saved profile,
+        // so the equalizer page may then name the confirmed factory preset instead.
         self.settings.apply_view(&window, view, profile_ready);
         self.library.apply_view(&window, view, profile_ready);
+        self.eq.publish(&window, view);
+        self.modes.publish(&window, view);
+        app_modes::publish_sound_pages(&window, view.last_confirmed.as_ref());
         self.publish_overview();
         self.publish_panels();
         self.banner.apply_generation(&window, view.generation);
@@ -853,6 +883,7 @@ impl Backend {
         self.session.clear();
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
+        self.modes.reset_for_open(&window);
         self.settings.detach();
         self.library.detach(&window);
         self.diagnostics.detach();
@@ -1039,8 +1070,9 @@ impl Backend {
         if let Some(confirmed) = self.devices.confirmed {
             publish_confirmed(&window.global::<AppState>(), &confirmed, color);
         }
-        self.eq.retranslate(window, numbers);
         self.library.publish(window);
+        self.eq.retranslate(window, numbers);
+        self.modes.retranslate(window);
         self.publish_overview();
         self.publish_panels();
         self.banner.retranslate(window);
@@ -1176,7 +1208,9 @@ impl Backend {
         };
         match token.action() {
             RetryAction::Mode(setting) => self.submit_mode(setting, Some(token)),
+            RetryAction::ModeSelection(request) => self.modes.retry(&window, request, token),
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
+            RetryAction::FactoryPreset(setting) => self.eq.retry_factory(&window, setting, token),
             RetryAction::Setting(request) => self.settings.retry(&window, request, token),
             RetryAction::Preset(name) => self.library.retry(
                 &window,
@@ -1250,6 +1284,10 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
+        // The sound-mode page's tiles and sub-mode rows share this action with the device-setting rows.
+        if self.modes.set_option(&window, id, index) {
+            return;
+        }
         let Ok(index) = usize::try_from(index) else {
             return;
         };
@@ -1887,9 +1925,7 @@ fn block_supported(
     };
     let capabilities = confirmed.model.capabilities();
     match block {
-        OverviewBlock::SoundMode => {
-            capabilities.positioned_sound_mode_write && confirmed.sound_mode_setting().is_some()
-        }
+        OverviewBlock::SoundMode => app_modes::page_supported(Some(confirmed)),
         OverviewBlock::Equalizer => {
             capabilities.equalizer_write
                 && confirmed.equalizer.or(confirmed.equalizer_left).is_some()
@@ -2117,6 +2153,23 @@ mod tests {
             .expect("the measured state is valid for the A3062 driver")
     }
 
+    /// The measured virtual P20i/P25i/R50i state from `core/data`, decoded by its own driver.
+    fn a3949_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3949-pilot-state.bin"
+        ));
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3949
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3949 driver")
+    }
+
     /// An AppWindow started through the production first-start path with the migrated 1.x library and the virtual
     /// A3954 already connected. The temporary directory is returned so the configuration and store outlive the test.
     fn migrated_window() -> (
@@ -2187,6 +2240,7 @@ mod tests {
             }
         }
         crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
+        crate::pilot::app_modes::publish_snapshot(window, view);
     }
 
     /// An opener that answers every entry with the virtual responder for the entry's model, records what it opened
@@ -2619,7 +2673,7 @@ mod tests {
             assert!(app.get_mode_scale());
             assert!(app.get_pilot_limited());
             assert_eq!(
-                vec![Page::Equalizer],
+                vec![Page::SoundModes, Page::Equalizer],
                 (0..app.get_sound_pages().row_count())
                     .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
                     .collect::<Vec<_>>()
@@ -2820,6 +2874,209 @@ mod tests {
                 "the session is released when the window leaves"
             );
         }
+    }
+
+    #[test]
+    fn the_a3062_sound_modes_page_writes_the_ambient_mode_through_the_one_session() {
+        hold_window();
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the Space One Pro record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3062"
+        });
+        {
+            let app = window.global::<AppState>();
+            assert!(
+                !app.get_mode_scale(),
+                "an ambient model is drawn as tiles, not the release scale"
+            );
+            assert_eq!(3, app.get_modes().row_count());
+            let values: Vec<String> = (0..app.get_modes().row_count())
+                .map(|index| {
+                    app.get_modes()
+                        .row_data(index)
+                        .expect("a tile")
+                        .value
+                        .to_string()
+                })
+                .collect();
+            assert_eq!(vec!["NoiseCanceling", "Transparency", "Normal"], values);
+            assert_eq!(2, app.get_mode_index(), "the confirmed Normal mode");
+            assert_eq!(
+                vec![Page::SoundModes, Page::Equalizer],
+                (0..app.get_sound_pages().row_count())
+                    .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
+                    .collect::<Vec<_>>()
+            );
+        }
+
+        // A tile sends the typed ambient-mode command; the confirmed tile moves only when a fresh snapshot reports it.
+        window
+            .global::<Actions>()
+            .invoke_set_option("ambientSoundMode".into(), 0);
+        wait(
+            &window,
+            &events,
+            "the confirmed noise canceling mode",
+            |window| {
+                let app = window.global::<AppState>();
+                app.get_device_code().as_str() == "A3062" && app.get_mode_index() == 0
+            },
+        );
+        assert_eq!(
+            "",
+            window.global::<AppState>().get_error_label().as_str(),
+            "a confirmed mode change needs no error banner"
+        );
+        // Exactly one session is open behind the window.
+        assert_eq!(2, opener.opens(), "the record switch opened one session");
+        super::stop();
+    }
+
+    #[test]
+    fn the_a3949_equalizer_page_offers_factory_presets_and_a_read_only_curve() {
+        hold_window();
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("3".to_string().into());
+        wait(&window, &events, "the P20i record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3949"
+        });
+        {
+            let app = window.global::<AppState>();
+            assert!(app.get_eq_available(), "the measured state reports a curve");
+            assert!(
+                app.get_eq_read_only(),
+                "the A3949 has no custom preset, so the page shows the curve read-only"
+            );
+            assert_eq!(
+                8,
+                app.get_eq_presets().row_count(),
+                "the collapsed chip list"
+            );
+            assert_eq!(22, app.get_eq_preset_count(), "the whole factory table");
+            assert_eq!("SoundcoreSignature", app.get_eq_preset().as_str());
+            assert_eq!(
+                crate::pilot::app_eq::factory_preset_label_for_test("SoundcoreSignature"),
+                app.get_eq_name().to_string(),
+                "the overview and the page name the confirmed factory preset"
+            );
+        }
+
+        // A chip sends the typed factory-preset command; the confirmed selection moves when the read-back reports it.
+        window.global::<Actions>().invoke_eq_preset("Piano".into());
+        wait(&window, &events, "the confirmed Piano preset", |window| {
+            window.global::<AppState>().get_eq_preset().as_str() == "Piano"
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                crate::pilot::app_eq::factory_preset_label_for_test("Piano"),
+                app.get_eq_name().to_string()
+            );
+            assert_eq!("", app.get_error_label().as_str());
+        }
+        // The page's "All profiles" link expands the whole factory table without touching the session.
+        window.global::<Actions>().invoke_eq_expand(true);
+        assert_eq!(
+            22,
+            window.global::<AppState>().get_eq_presets().row_count(),
+            "the expanded page lists every factory preset"
+        );
+        window.global::<Actions>().invoke_eq_expand(false);
+        assert_eq!(
+            9,
+            window.global::<AppState>().get_eq_presets().row_count(),
+            "the collapsed page keeps the first few presets and the confirmed one below the cut"
+        );
+        super::stop();
+    }
+
+    /// A factory-preset failure's Retry repeats the typed preset command, not a live equalizer value, and a confirmed
+    /// read-back resolves the banner.
+    #[test]
+    fn the_banner_retry_repeats_a_factory_preset_through_the_typed_command() {
+        hold_window();
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        let preset = openscl4_models::EqualizerSetting {
+            preset_id: openscl4_models::LEGACY_CUSTOM_PRESET_ID,
+            volume_adjustments: [30; openscl4_models::EQUALIZER_BANDS],
+        };
+        with_backend(|backend| {
+            let token = backend
+                .banner
+                .submit(backend.generation, RetryAction::FactoryPreset(preset));
+            backend
+                .banner
+                .fail(&window, token, banner::FailureTone::Refused);
+        });
+        assert_eq!(
+            SettingId::PresetEqualizerProfile.translate(),
+            window.global::<AppState>().get_error_label().to_string(),
+            "the banner names the factory preset it will repeat"
+        );
+        // Retry repeats the exact typed request; the fresh read-back confirms it and resolves the banner.
+        window.global::<Actions>().invoke_retry();
+        wait(&window, &events, "the confirmed preset retry", |window| {
+            window
+                .global::<AppState>()
+                .get_error_label()
+                .as_str()
+                .is_empty()
+        });
+        super::stop();
+    }
+
+    #[test]
+    fn a_one_earbud_equalizer_keeps_the_confirmed_preset_and_shows_the_restriction() {
+        hold_window();
+        let window = headless_window();
+        let mut state = a3949_state();
+        state.tws_connected = Some(false);
+        publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
+        let app = window.global::<AppState>();
+        assert!(
+            app.get_one_earbud(),
+            "the confirmed TWS state is one earbud"
+        );
+        assert!(
+            !app.get_eq_available(),
+            "the shared one-earbud rule removes the curve"
+        );
+        assert!(app.get_eq_read_only());
+        assert_eq!(
+            "SoundcoreSignature",
+            app.get_eq_preset().as_str(),
+            "the confirmed preset stays on the page"
+        );
+        assert_eq!(
+            8,
+            app.get_eq_presets().row_count(),
+            "the chips stay listed, disabled by the page while one earbud is connected"
+        );
+        assert_eq!(
+            vec![Page::Equalizer],
+            (0..app.get_sound_pages().row_count())
+                .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
+                .collect::<Vec<_>>(),
+            "the A3949 has no sound-mode page"
+        );
     }
 
     #[test]

@@ -25,6 +25,7 @@
 mod app_diagnostics;
 mod app_eq;
 mod app_library;
+mod app_modes;
 mod app_preferences;
 mod app_session;
 mod app_settings;

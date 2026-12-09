@@ -23,9 +23,17 @@
 //!
 //! The saved equalizer profiles and the saved preset library are owned by [`super::app_library::LibraryBinding`]: it
 //! publishes `AppState.eq-profiles`, `AppState.eq-name` and `AppState.has-saved-profiles` from the store, and this
-//! module's publication only owns the confirmed curve, the pending position and the equalizer command result. The
-//! device's own preset selection stays hidden: the modular session has no typed command for it yet
-//! (`AppState.eq-presets` stays empty).
+//! module's publication only owns the confirmed curve, the pending position, the factory preset chips and the
+//! equalizer command result.
+//!
+//! The device's own factory presets are the modular core's tables (`A3949_PRESETS` and the legacy tables the CLI
+//! contract exposes). A chip sends [`SessionCommand::ApplyQuickPreset`] with the preset's own curve, the same typed
+//! command the saved-preset library uses, so the session's ordering with a pending live equalizer value and its
+//! read-back confirmation stay the ones the core contract defines; the chip never writes a custom curve with the
+//! preset's name. The page shows the chip of the confirmed preset id only, and a lost link keeps the last confirmed
+//! selection on screen. A model whose legacy registration has no custom preset (the A3949) shows its curve read-only
+//! with the page's own words: the core refuses a custom curve of that model before any frame, and the page must not
+//! offer an editor that cannot reach the device.
 
 use std::{
     sync::{
@@ -35,8 +43,14 @@ use std::{
     time::Duration,
 };
 
-use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver};
-use openscl4_session::{ConnectionState, DispatchError, SessionView};
+use openscl4_models::{
+    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, DeviceState, EqualizerSetting,
+    ModelDriver,
+};
+use openscl4_session::{
+    ConnectionState, DispatchError, QuickPresetValues, SessionCommand, SessionView,
+};
+use openscq30_lib::client::equalizer::factory_preset_label;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
@@ -44,7 +58,7 @@ use super::{
     banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
 };
 use crate::{
-    Actions, AppState, AppWindow, EqOutcome,
+    Actions, AppState, AppWindow, EqOutcome, ModeOption,
     equalizer::{self, Numbers},
 };
 
@@ -57,6 +71,82 @@ use crate::{
 /// fallback, not an observation of the acknowledgement: when it expires the page keeps the last confirmed curve and
 /// says that the request was not confirmed.
 const PENDING_SETTLE: Duration = Duration::from_secs(4);
+
+/// A factory preset of the model's own equalizer table, with the curve the model writes for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FactoryPreset {
+    name: &'static str,
+    setting: EqualizerSetting,
+}
+
+/// The factory presets the equalizer page offers for the confirmed model, in the table's order.
+///
+/// The modular core carries two preset tables: the common one (reported by the legacy registrations as
+/// `PresetEqualizerProfile`, here the A3949's 22 entries) and the Motion+'s six entries. The Motion+'s own nine-band
+/// whole-decibel curve has no visible layout on this page (`visible_equalizer_bands` describes only the measured eight
+/// and ten band layouts), so the page shows its preset chips without a band editor. The A3909's table has settings but
+/// no names in the core (its presets are rebuilt from the ids), so that model gets no chips rather than invented
+/// labels; every other model registers no factory preset table at all.
+fn factory_presets(model: ModelDriver) -> Vec<FactoryPreset> {
+    match model {
+        ModelDriver::A3949 => A3949_PRESETS
+            .iter()
+            .map(|preset| FactoryPreset {
+                name: preset.name,
+                setting: EqualizerSetting {
+                    preset_id: preset.id,
+                    volume_adjustments: preset.volume_adjustments,
+                },
+            })
+            .collect(),
+        ModelDriver::A3116 => A3116_PRESETS
+            .iter()
+            .map(|preset| FactoryPreset {
+                name: preset.name,
+                setting: EqualizerSetting {
+                    preset_id: preset.id,
+                    volume_adjustments: preset.volume_adjustments,
+                },
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the model admits a user-defined curve, using the core's own write rule.
+///
+/// The legacy registration of a model without a custom preset id (`custom_preset_id: None`, the A3949) has a
+/// read-only `VolumeAdjustments`, and the modular core keeps that rule: the model refuses every curve outside its
+/// factory table. The page shows the confirmed curve read-only for exactly that case instead of offering an editor
+/// whose values could never reach the device. The Motion+ writes its custom curve under its own marker, which is why
+/// the marker is the model's and not the common one.
+fn user_curve_writable(model: ModelDriver) -> bool {
+    let flat = vec![0i16; model.equalizer_bands()];
+    let mut curve = equalizer::custom_curve(&flat);
+    if model == ModelDriver::A3116 {
+        curve.preset_id = A3116_CUSTOM_PRESET_ID;
+    }
+    model.equalizer_is_writable(curve)
+}
+
+/// Submits one factory preset through the session's typed preset command.
+///
+/// This is the same `ApplyQuickPreset` command the saved-preset library and the CLI's
+/// `presetEqualizerProfile` setting use, so the session's ordering with a pending live equalizer value and its
+/// read-back confirmation are the core contract's, not a second write path of this page.
+fn dispatch_factory_preset(
+    handle: &openscl4_session::SessionHandle,
+    generation: u64,
+    setting: EqualizerSetting,
+) -> Result<openscl4_session::PendingCommand, DispatchError> {
+    handle.dispatch_in_generation(
+        SessionCommand::ApplyQuickPreset(QuickPresetValues {
+            equalizer: Some(setting),
+            ..QuickPresetValues::default()
+        }),
+        generation,
+    )
+}
 
 /// A live equalizer position shown until the session confirms it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +164,8 @@ pub(super) struct EqState {
     pending: Option<Pending>,
     outcome: EqOutcome,
     settle: Option<tokio::task::JoinHandle<()>>,
+    /// Whether the page lists every factory preset instead of the first few.
+    presets_expanded: bool,
 }
 
 impl EqState {
@@ -85,6 +177,7 @@ impl EqState {
             pending: None,
             outcome: EqOutcome::None,
             settle: None,
+            presets_expanded: false,
         }
     }
 
@@ -182,11 +275,51 @@ impl EqState {
             && !self.one_earbud()
     }
 
-    /// Whether the confirmed state admits an equalizer write; the page shows the curve read-only when it does not.
+    /// Whether the page shows the curve read-only: the confirmed state does not admit an equalizer write, or the model
+    /// registers no custom preset (the A3949), where only the factory table can reach the device.
     fn read_only(&self) -> bool {
-        self.confirmed
-            .as_ref()
-            .is_some_and(|state| !state.equalizer_write_available())
+        self.confirmed.is_some_and(|state| {
+            !state.equalizer_write_available() || !user_curve_writable(state.model)
+        })
+    }
+
+    /// The factory preset the confirmed curve reports, when the model has a factory table and the curve names one.
+    fn confirmed_preset(&self) -> Option<FactoryPreset> {
+        let state = self.confirmed.as_ref()?;
+        let preset_id = state.equalizer.or(state.equalizer_left)?.preset_id;
+        factory_presets(state.model)
+            .into_iter()
+            .find(|preset| preset.setting.preset_id == preset_id)
+    }
+
+    /// The preset chips the page shows: the first few, the confirmed one, and every one when the page is expanded.
+    ///
+    /// The values are the table's stable names, so a click maps back to the preset the confirmed snapshot reports
+    /// instead of a label the language could change. The count is the whole table, which the page uses for its
+    /// "All profiles" link.
+    fn preset_chips(&self) -> (Vec<ModeOption>, String, usize) {
+        let Some(state) = self.confirmed else {
+            return (Vec::new(), String::new(), 0);
+        };
+        let table = factory_presets(state.model);
+        let count = table.len();
+        let current = self
+            .confirmed_preset()
+            .map_or_else(String::new, |preset| preset.name.to_owned());
+        let chips = table
+            .into_iter()
+            .enumerate()
+            .filter(|(index, preset)| {
+                self.presets_expanded || *index < equalizer::SHOWN_PRESETS || preset.name == current
+            })
+            .map(|(_, preset)| ModeOption {
+                value: preset.name.into(),
+                label: factory_preset_label(preset.name)
+                    .unwrap_or_else(|| preset.name.to_owned())
+                    .into(),
+            })
+            .collect();
+        (chips, current, count)
     }
 }
 
@@ -318,6 +451,27 @@ impl EqBinding {
                 }
             });
         }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_preset(move |name| {
+                if let Some(window) = weak.upgrade() {
+                    binding.apply_factory_preset(&window, name.as_str());
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_expand(move |expanded| {
+                if let Some(window) = weak.upgrade() {
+                    let mut state = binding.lock();
+                    state.presets_expanded = expanded;
+                    drop(state);
+                    binding.republish(&window);
+                }
+            });
+        }
     }
 
     /// Publishes the page of the confirmed snapshot; called for every session view.
@@ -377,6 +531,83 @@ impl EqBinding {
     /// Submits the equalizer value the shown banner's Retry belongs to, keeping its command identity.
     pub(super) fn retry(&self, window: &AppWindow, setting: EqualizerSetting, token: CommandToken) {
         self.submit(window, setting, Some(token));
+    }
+
+    /// Repeats the factory preset the shown banner's Retry belongs to, through the same typed preset command.
+    pub(super) fn retry_factory(
+        &self,
+        window: &AppWindow,
+        setting: EqualizerSetting,
+        token: CommandToken,
+    ) {
+        self.submit_factory(window, setting, Some(token));
+    }
+
+    /// Applies one of the model's own factory presets through the typed preset command.
+    ///
+    /// The chip is user input, not a confirmed value: the page's selection, the curve and the chips move only when a
+    /// fresh confirmed snapshot reports the preset id. A refusal before any frame keeps the confirmed selection and
+    /// says why in the window's banner; a write the device did not confirm says its current value is unknown.
+    fn apply_factory_preset(&self, window: &AppWindow, name: &str) {
+        let Some(state) = self.lock().confirmed else {
+            return;
+        };
+        let Some(preset) = factory_presets(state.model)
+            .into_iter()
+            .find(|preset| preset.name == name)
+        else {
+            return;
+        };
+        self.submit_factory(window, preset.setting, None);
+    }
+
+    fn submit_factory(
+        &self,
+        window: &AppWindow,
+        setting: EqualizerSetting,
+        retry: Option<CommandToken>,
+    ) {
+        let generation = self.lock().generation;
+        let Some(handle) = self.session.handle() else {
+            return;
+        };
+        let token = retry.unwrap_or_else(|| {
+            self.banner
+                .submit(generation, RetryAction::FactoryPreset(setting))
+        });
+        match dispatch_factory_preset(&handle, generation, setting) {
+            Ok(pending) => {
+                {
+                    let mut state = self.lock();
+                    state.pending = None;
+                    state.outcome = EqOutcome::None;
+                }
+                // A newer preset request supersedes the page's older refusal banner; it confirms nothing.
+                self.banner
+                    .clear_area(window, generation, RetryAction::FactoryPreset(setting));
+                let banner = self.banner.clone();
+                let weak = window.as_weak();
+                self.runtime.spawn(async move {
+                    let (result, _revision) = pending.wait_with_admission_and_revision().await;
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            match super::banner::tone_of_outcome(&result) {
+                                None => banner.succeed(&window, token),
+                                Some(tone) => banner.fail(&window, token, tone),
+                            }
+                        }
+                    });
+                });
+            }
+            Err(error) => {
+                let outcome = refusal_outcome(&error);
+                self.set_outcome(window, outcome.unwrap_or(EqOutcome::None));
+                self.banner
+                    .fail(window, token, tone_of_dispatch_error(&error));
+                tracing::debug!("the pilot refused the factory preset: {error:?}");
+            }
+        }
+        self.republish(window);
     }
 
     /// Clears the page when a new session attempt starts; the confirmed snapshot republishes it.
@@ -573,11 +804,20 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
     app.set_eq_available(state.available());
     app.set_eq_read_only(state.read_only());
     app.set_eq_outcome(state.outcome);
-    // The modular session has no typed command for the device's own preset selection: the chips stay hidden rather
-    // than offering a selection that would not reach the device.
-    app.set_eq_presets(ModelRc::new(VecModel::default()));
-    app.set_eq_preset("".into());
-    app.set_eq_preset_count(0);
+    // The device's own factory presets, when the confirmed model has a table this page can draw. The confirmed
+    // preset id is the selected chip; a requested one never is. The current profile's name is the factory preset
+    // while one is confirmed, so the page and the overview name what the device reports instead of "your own
+    // settings".
+    let (chips, current, count) = state.preset_chips();
+    app.set_eq_presets(ModelRc::new(VecModel::from(chips)));
+    app.set_eq_preset(current.clone().into());
+    app.set_eq_preset_count(i32::try_from(count).unwrap_or(i32::MAX));
+    app.set_eq_expanded(state.presets_expanded);
+    if !current.is_empty()
+        && let Some(label) = factory_preset_label(&current)
+    {
+        app.set_eq_name(label.into());
+    }
     // `eq-name`, `has-saved-profiles`, `eq-profiles`, `eq-export-count` and `eq-legacy` belong to LibraryBinding; this
     // publication runs after live equalizer values and a settle as well as on every confirmed snapshot, and must not
     // clear the saved library or the user's export selection.
@@ -585,6 +825,12 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
 
 /// The fraction digits of the confirmed curve, for the empty-state range text.
 const DEFAULT_FRACTION_DIGITS: i16 = 1;
+
+/// The window's words for a factory preset name, for the window wiring tests.
+#[cfg(test)]
+pub(super) fn factory_preset_label_for_test(name: &str) -> String {
+    factory_preset_label(name).unwrap_or_else(|| name.to_owned())
+}
 
 /// Publishes one snapshot's equalizer page without a session, for the window wiring test.
 #[cfg(test)]
@@ -614,7 +860,7 @@ mod tests {
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac};
-    use openscl4_transport_mock::{VirtualA3909, VirtualA3949};
+    use openscl4_transport_mock::{VirtualA3116, VirtualA3909, VirtualA3949};
 
     use super::*;
 
@@ -984,5 +1230,248 @@ mod tests {
             state.outcome,
             "a settle deadline reports the write as unconfirmed, not as applied"
         );
+    }
+
+    fn a3949_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3949-pilot-state.bin"
+        ));
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3949
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3949 driver")
+    }
+
+    fn factory_preset(model: ModelDriver, name: &str) -> FactoryPreset {
+        factory_presets(model)
+            .into_iter()
+            .find(|preset| preset.name == name)
+            .expect("the table names the preset")
+    }
+
+    #[test]
+    fn the_factory_preset_tables_are_the_core_tables_and_every_preset_is_writable() {
+        let a3949 = factory_presets(ModelDriver::A3949);
+        assert_eq!(22, a3949.len(), "the legacy table's 22 presets");
+        assert_eq!("SoundcoreSignature", a3949[0].name);
+        assert_eq!(0, a3949[0].setting.preset_id);
+        assert_eq!("TrebleReducer", a3949[21].name);
+        let a3116 = factory_presets(ModelDriver::A3116);
+        let names: Vec<&str> = a3116.iter().map(|preset| preset.name).collect();
+        assert_eq!(
+            vec!["BassUp", "BassOff", "Voice", "Heavy", "Classic", "Original"],
+            names
+        );
+        for preset in &a3949 {
+            assert!(
+                ModelDriver::A3949.equalizer_is_writable(preset.setting),
+                "{} is the table's own curve",
+                preset.name
+            );
+        }
+        for preset in &a3116 {
+            assert!(
+                ModelDriver::A3116.equalizer_is_writable(preset.setting),
+                "{} is the table's own curve",
+                preset.name
+            );
+        }
+        // A page with no core table shows no chips rather than inventing presets.
+        for model in [
+            ModelDriver::A3954,
+            ModelDriver::A3909,
+            ModelDriver::A3062,
+            ModelDriver::D1202,
+        ] {
+            assert!(factory_presets(model).is_empty(), "{model:?}");
+        }
+    }
+
+    #[test]
+    fn the_a3949_shows_the_confirmed_preset_and_keeps_its_curve_read_only() {
+        let state = a3949_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        assert!(eq.available(), "the measured state reports the curve");
+        assert!(
+            eq.read_only(),
+            "the A3949 registers no custom preset, so the core refuses a user curve"
+        );
+        assert!(!user_curve_writable(ModelDriver::A3949));
+        assert!(user_curve_writable(ModelDriver::A3954));
+        assert_eq!(
+            Some("SoundcoreSignature"),
+            eq.confirmed_preset().map(|preset| preset.name)
+        );
+        let (chips, current, count) = eq.preset_chips();
+        assert_eq!(22, count, "the page counts the whole table");
+        assert_eq!("SoundcoreSignature", current);
+        assert_eq!(equalizer::SHOWN_PRESETS, chips.len());
+        assert_eq!("SoundcoreSignature", chips[0].value.as_str());
+        assert_eq!(
+            factory_preset_label("SoundcoreSignature").as_deref(),
+            Some(chips[0].label.as_str())
+        );
+        // The page's "All profiles" link expands the table.
+        eq.presets_expanded = true;
+        let (chips, _, _) = eq.preset_chips();
+        assert_eq!(22, chips.len());
+        assert_eq!("TrebleReducer", chips[21].value.as_str());
+    }
+
+    #[test]
+    fn the_confirmed_preset_stays_selected_in_the_collapsed_list_and_after_a_lost_link() {
+        let mut state = a3949_state();
+        let piano = factory_preset(ModelDriver::A3949, "Piano");
+        state.equalizer = Some(piano.setting);
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let (chips, current, _) = eq.preset_chips();
+        assert_eq!("Piano", current);
+        assert!(
+            chips.iter().any(|chip| chip.value == "Piano"),
+            "the confirmed preset is shown even below the collapsed cut"
+        );
+        assert_eq!(equalizer::SHOWN_PRESETS + 1, chips.len());
+
+        // A lost link keeps the last confirmed preset and curve on the page.
+        eq.apply_view(&view(
+            ConnectionState::Reconnecting {
+                last_confirmed: state,
+                reason: openscl4_session::SessionError::Closed,
+            },
+            Some(state),
+        ));
+        assert!(!eq.connected);
+        assert_eq!(
+            Some("Piano"),
+            eq.confirmed_preset().map(|preset| preset.name)
+        );
+        let (_, current, _) = eq.preset_chips();
+        assert_eq!("Piano", current);
+    }
+
+    #[test]
+    fn a_one_earbud_a3949_keeps_the_confirmed_preset_but_closes_the_equalizer() {
+        let mut state = a3949_state();
+        state.tws_connected = Some(false);
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        assert!(
+            !eq.available(),
+            "the shared one-earbud rule removes the equalizer page's curve"
+        );
+        assert_eq!(
+            Some("SoundcoreSignature"),
+            eq.confirmed_preset().map(|preset| preset.name),
+            "the confirmed value stays visible"
+        );
+        // The request this page sends is refused by the session before a frame, with the typed TWS cause.
+        assert_eq!(
+            Some(EqOutcome::Unavailable),
+            refusal_outcome(&DispatchError::EqualizerUnavailable)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn applying_a_factory_preset_uses_the_typed_command_and_moves_the_confirmed_chip() {
+        let handle =
+            SessionRunner::start_with_policy(VirtualA3949, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        let mut eq = EqState::new();
+        eq.apply_view(&view);
+        assert_eq!(
+            Some("SoundcoreSignature"),
+            eq.confirmed_preset().map(|preset| preset.name)
+        );
+        let piano = factory_preset(ModelDriver::A3949, "Piano");
+        let pending = dispatch_factory_preset(&handle, view.generation, piano.setting)
+            .expect("the session admits the model's own preset");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            matches!(result, Ok(openscl4_session::CommandOutcome::Applied(_))),
+            "a fresh read-back confirms the preset: {result:?}"
+        );
+        let confirmed = confirmed_view(&handle).await;
+        eq.apply_view(&confirmed);
+        assert_eq!(
+            Some(piano.setting),
+            confirmed.last_confirmed.and_then(|state| state.equalizer),
+            "the confirmed curve is the preset the table names"
+        );
+        let (_, current, _) = eq.preset_chips();
+        assert_eq!("Piano", current, "the confirmed chip moved to the preset");
+        handle.close().await.expect("close the virtual link");
+    }
+
+    /// The two writes the page can submit keep the session's order: a preset with an equalizer supersedes an earlier
+    /// unsent live value, and a live value accepted after a preset is written after it. The Motion+'s table gives the
+    /// page both a factory preset and a custom curve to order.
+    #[tokio::test(start_paused = true)]
+    async fn a_live_curve_and_a_factory_preset_keep_the_session_order() {
+        fn custom(gain: i16) -> EqualizerSetting {
+            let mut volume_adjustments = [0; openscl4_models::EQUALIZER_BANDS];
+            volume_adjustments[0] = gain;
+            EqualizerSetting {
+                preset_id: A3116_CUSTOM_PRESET_ID,
+                volume_adjustments,
+            }
+        }
+        let handle =
+            SessionRunner::start_with_policy(VirtualA3116, target(), ReconnectPolicy::External);
+        // The Motion+ answers its first state read without the checksummed framing, so the session's retries need
+        // their reply deadlines before the confirmed snapshot arrives.
+        let view = tokio::time::timeout(Duration::from_secs(10), handle.confirmed_view())
+            .await
+            .expect("the session confirms a snapshot in time")
+            .expect("the session stays open");
+        let generation = view.generation;
+        let bass_up = factory_preset(ModelDriver::A3116, "BassUp");
+        assert_eq!(
+            None,
+            {
+                let mut eq = EqState::new();
+                eq.apply_view(&view);
+                eq.confirmed_preset().map(|preset| preset.name)
+            },
+            "the measured Motion+ state reports a curve outside its factory table"
+        );
+
+        // A live value first, then a preset: the preset replaces the value that was never sent.
+        handle
+            .set_eq_live_in_generation(custom(60), generation)
+            .expect("queue the live curve");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let pending = dispatch_factory_preset(&handle, generation, bass_up.setting)
+            .expect("queue the factory preset");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            matches!(result, Ok(openscl4_session::CommandOutcome::Applied(_))),
+            "the preset applies: {result:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let confirmed = snapshot(&handle).last_confirmed.expect("a confirmed state");
+        assert_eq!(
+            Some(bass_up.setting.preset_id),
+            confirmed.equalizer.map(|curve| curve.preset_id),
+            "the superseded live value never reached the state"
+        );
+
+        // A live value accepted after the preset is written after it and is the confirmed curve.
+        handle
+            .set_eq_live_in_generation(custom(30), generation)
+            .expect("queue the live curve after the preset");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let confirmed = snapshot(&handle).last_confirmed.expect("a confirmed state");
+        let curve = confirmed.equalizer.expect("the state reports a curve");
+        assert_eq!(A3116_CUSTOM_PRESET_ID, curve.preset_id);
+        assert_eq!(30, curve.volume_adjustments[0]);
+        handle.close().await.expect("close the virtual link");
     }
 }

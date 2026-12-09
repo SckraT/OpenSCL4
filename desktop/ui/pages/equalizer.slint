@@ -4,7 +4,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
+import { AppState, Actions, Connection, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame } from "add_device.slint";
@@ -668,6 +668,9 @@ component MainColumn inherits VerticalLayout {
             for preset in AppState.eq-presets: Chip {
                 text: preset.label;
                 selected: preset.value == AppState.eq-preset;
+                // A factory preset writes the device's own equalizer, so one earbud disables the chips exactly as it
+                // disables the curve: the page says why, and a preset request would be refused before any frame.
+                enabled: !AppState.one-earbud && AppState.connection == Connection.connected;
                 clicked => { Actions.eq-preset(preset.value); }
             }
         }
@@ -687,7 +690,9 @@ component MainColumn inherits VerticalLayout {
         wrap: word-wrap;
         accessible-role: text;
     }
-    if !AppState.eq-available && !AppState.one-earbud: Note {
+    // A model whose only equalizer control is its factory preset table (the Motion+) shows the chips and no band
+    // editor; the "unavailable" sentence belongs to a page with neither.
+    if !AppState.eq-available && !AppState.one-earbud && AppState.eq-presets.length == 0: Note {
         text: @tr("Equalizer values are unavailable for this device.");
     }
     if AppState.eq-available && !AppState.eq-read-only && AppState.has-spatial: Note {

@@ -2,9 +2,52 @@
 //! EqualizerProfileTransfer.kt and SoundEqualizerPage.kt handle them.
 
 use crate::equalizer_profiles::{self, ProfileConstraints, ProfileValidationError};
+use crate::i18n::fl;
 use crate::settings::Equalizer;
 
 pub use crate::equalizer_profiles::{TransferProfile, decibels, device_values, profiles_json};
+
+/// The window's words for a factory preset the modular core's tables name.
+///
+/// The core keeps each factory preset as the legacy driver's stable identifier
+/// (`SoundcoreSignature`, `BassBooster`, ...). A client that reads only the
+/// modular confirmed state has no device select to translate them from, so the
+/// words come from the same catalogs the legacy enums use. `None` for an
+/// identifier the catalogs do not name, which a client leaves untranslated
+/// instead of guessing.
+pub fn factory_preset_label(name: &str) -> Option<String> {
+    Some(match name {
+        "SoundcoreSignature" => fl!("soundcore-signature"),
+        "Acoustic" => fl!("acoustic"),
+        "BassBooster" => fl!("bass-booster"),
+        "BassReducer" => fl!("bass-reducer"),
+        "Classical" => fl!("classical"),
+        "Podcast" => fl!("podcast"),
+        "Dance" => fl!("dance"),
+        "Deep" => fl!("deep"),
+        "Electronic" => fl!("electronic"),
+        "Flat" => fl!("flat"),
+        "HipHop" => fl!("hip-hop"),
+        "Jazz" => fl!("jazz"),
+        "Latin" => fl!("latin"),
+        "Lounge" => fl!("lounge"),
+        "Piano" => fl!("piano"),
+        "Pop" => fl!("pop"),
+        "RnB" => fl!("rnb"),
+        "Rock" => fl!("rock"),
+        "SmallSpeakers" => fl!("small-speakers"),
+        "SpokenWord" => fl!("spoken-word"),
+        "TrebleBooster" => fl!("treble-booster"),
+        "TrebleReducer" => fl!("treble-reducer"),
+        "BassUp" => fl!("bass-up"),
+        "BassOff" => fl!("bass-off"),
+        "Voice" => fl!("voice"),
+        "Heavy" => fl!("heavy"),
+        "Classic" => fl!("classic"),
+        "Original" => fl!("original"),
+        _ => return None,
+    })
+}
 
 /// The measured visible frequencies of the common equalizer curve.
 ///
@@ -337,5 +380,25 @@ mod tests {
         assert_eq!(("1.6".to_string(), true), frequency(1600));
         assert_eq!(("1".to_string(), true), frequency(1000));
         assert_eq!(("12.8".to_string(), true), frequency(12800));
+    }
+
+    /// Every identifier the modular core's factory-preset tables carry (`A3949_PRESETS` and `A3116_PRESETS`) has the
+    /// window's words; a client that reads only the confirmed state shows the same names as the release clients.
+    #[test]
+    fn every_factory_preset_the_core_tables_name_has_the_windows_words() {
+        use openscl4_models::{A3116_PRESETS, A3949_PRESETS};
+
+        let names = A3949_PRESETS
+            .iter()
+            .map(|preset| preset.name)
+            .chain(A3116_PRESETS.iter().map(|preset| preset.name));
+        for name in names {
+            let label = factory_preset_label(name);
+            assert!(
+                label.as_deref().is_some_and(|label| !label.is_empty()),
+                "{name} has a label"
+            );
+        }
+        assert_eq!(None, factory_preset_label("SomePresetNoDeviceUses"));
     }
 }
