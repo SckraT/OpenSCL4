@@ -537,7 +537,7 @@ try {
     Press-Key 0x25 5
     $normalConfirmed = Wait-Slider 'Sound mode|Режим звука' 6
     $afterDown = Dump-Tree 'after Left five times'
-    Check 'the confirmed snapshot reports the Normal position after the keyboard change' $normalConfirmed
+    Check 'the confirmed snapshot reports the Normal position after the keyboard change' ($normalConfirmed -and ((Slider-Value 'Sound mode|Режим звука') -eq 6))
     Check 'the confirmed Normal mode is named above the scale' ($afterDown -match [regex]::Escape("Text name='$normalLabel'"))
     Check 'the scale keeps its other mode labels after the change' (($afterDown -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($afterDown -match [regex]::Escape("Text name='$noiseLabel'")))
     Save-Screenshot 'mode-changed'
@@ -570,10 +570,7 @@ try {
     Check 'the wired Save profile action is offered' ($equalizer -match [regex]::Escape($saveProfile))
 
     # Tab from the sidebar into the page: the existing BandSlider FocusScope takes focus, arrows write the live value.
-    # The sidebar entry is focused again before the Tab pass so the precondition is the entry, not whatever focus a
-    # page switch may have left behind.
     $bandName = if ($Language -eq 'ru') { 'Гц|кГц' } else { 'Hz|kHz' }
-    $null = Focus-Named "^$eqName$"
     $focusedBand = Tab-Until-Slider $bandName
     if ($null -eq $focusedBand) {
         $focused = Focused-Element
@@ -768,9 +765,7 @@ try {
     Check 'the pilot offers no tray-menu choices it has no menu for' (-not (($settingsTree -match "CheckBox name='$batteryItem'") -or ($settingsTree -match "CheckBox name='$quickPresetItem'")))
     Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
 
-    # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice. The entry is
-    # focused again after the page opened, so the precondition is the entry and not whatever focus the switch left.
-    $null = Focus-Named "^$settingsName$"
+    # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice.
     Press-Key 0x09
     $focusedTheme = Focused-Element
     if ($null -eq $focusedTheme -or $focusedTheme.Current.Name -ne $followSystem) {
