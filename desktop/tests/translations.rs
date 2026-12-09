@@ -15,9 +15,11 @@
 //! The rules are checked by [`translation_problems`] against a desktop crate root, so the same rules run on a fixture
 //! as well as on this crate. A test copies this crate's own `ui/` sources and `translations/` documents to a
 //! temporary crate, so the catalog rule is also checked against the real language documents without committing a
-//! catalog file that #317 and #318 add. Every entry a `.po` document has is still checked as before: it must be a
-//! string the window uses, keep the source's placeholders and line breaks, name the same operating systems, and have
-//! as many non-empty plural forms as the document's header declares.
+//! catalog file that #317 and #318 add. The simulated catalog string is appended to `ui/messages.slint` when the
+//! copied tree already has that file, so its own strings keep their translations used. Every entry a `.po` document
+//! has is still checked as before: it must be a string the window uses, keep the source's placeholders and line
+//! breaks, name the same operating systems, and have as many non-empty plural forms as the document's header
+//! declares.
 
 use std::{
     collections::BTreeSet,
@@ -362,6 +364,22 @@ mod tests {
             self
         }
 
+        /// Adds one `@tr` source to a UI file, creating the file when it is absent and appending to it when it already
+        /// exists. The real-tree test uses this for `ui/messages.slint`: once #317 adds that file, replacing it would
+        /// drop the strings its translations are recorded for and the unused-translation rule would fail.
+        fn append_ui(&self, relative_file: &str, source: &str) -> &Self {
+            let path = self.path().join(relative_file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut text = fs::read_to_string(&path).unwrap_or_default();
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(source);
+            text.push('\n');
+            fs::write(path, text).unwrap();
+            self
+        }
+
         /// Copies this crate's own `ui/` Slint sources and `translations/` documents into the fixture, so a test
         /// can add a temporary catalog file to the language documents the window really ships.
         fn copy_real_tree(&self) -> &Self {
@@ -522,7 +540,8 @@ mod tests {
 
     /// The committed form of the #314 check: on a copy of this crate's own Slint sources and language
     /// documents, a string added only to the message catalog is required in Russian alone, so adding it does not
-    /// break the test; the same string used by static text as well needs all fifteen languages.
+    /// break the test; the same string used by static text as well needs all fifteen languages. The copy first
+    /// gets the `ui/messages.slint` shape #317 adds, so the tested string is appended to an existing catalog file.
     #[test]
     fn a_catalog_string_added_to_the_real_catalogs_needs_only_russian() {
         let desktop = Fixture::new();
@@ -533,12 +552,31 @@ mod tests {
             "the copied crate starts complete"
         );
 
+        // Simulate the catalog file #317 adds to the real tree and its Russian translation: the copy now already
+        // has a catalog file, and adding the tested string must append to it instead of replacing it.
+        let existing_id = "Existing catalog sentence {}";
+        desktop.append_ui("ui/messages.slint", &tr(existing_id));
+        append_po_entry(
+            &desktop
+                .path()
+                .join("translations")
+                .join(CATALOG_LANGUAGE)
+                .join("LC_MESSAGES/openscq30-desktop.po"),
+            existing_id,
+            "Существующее предложение каталога {}",
+        );
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the copied crate with an existing catalog starts complete"
+        );
+
         let id = "Simulated catalog sentence {}";
-        desktop.ui("ui/messages.slint", &tr(id));
+        desktop.append_ui("ui/messages.slint", &tr(id));
         assert_eq!(
             translation_problems(desktop.path()),
             vec![format!("{CATALOG_LANGUAGE} misses translations: [{id:?}]")],
-            "only the maintained language must translate a catalog string"
+            "only the maintained language must translate the appended string, and the existing string stays used"
         );
 
         let languages = language_documents(desktop.path());
@@ -572,6 +610,34 @@ mod tests {
             translation_problems(desktop.path()),
             expected,
             "the same string in static window text needs all fifteen languages"
+        );
+    }
+
+    /// #317 adds `ui/messages.slint` to the real tree, so the real-tree check above has to append its simulated
+    /// string to the copied file instead of replacing it: a replaced file loses its own catalog strings and the
+    /// translations recorded for them are reported as unused.
+    #[test]
+    fn adding_a_catalog_string_keeps_the_strings_of_an_existing_catalog_file() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/messages.slint", &tr("Existing catalog text"));
+        desktop.po(
+            "ru",
+            3,
+            "msgid \"Existing catalog text\"\nmsgstr \"Существующий текст каталога\"\n",
+        );
+        desktop.po("de", 2, "");
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the fixture starts complete"
+        );
+
+        let id = "Simulated catalog sentence {}";
+        desktop.append_ui("ui/messages.slint", &tr(id));
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec![format!("{CATALOG_LANGUAGE} misses translations: [{id:?}]")],
+            "the file's own string stays used while the appended one needs Russian alone"
         );
     }
 
