@@ -68,7 +68,7 @@ param(
 #  10c. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
 #      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
 #      file;
-#  10c. start once more on a fresh configuration for the model-sized pages: connect the saved Space One Pro record and
+#  10d. start once more on a fresh configuration for the model-sized pages: connect the saved Space One Pro record and
 #      check its Sound mode page draws the ambient modes as tiles and that choosing one is confirmed by the session
 #      (the tile's checked state moves, no error banner appears); then connect the saved P20i/P25i/R50i record and
 #      check its Equalizer page shows the first factory preset chips with the "All profiles (22)" link, names the

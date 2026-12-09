@@ -24,7 +24,7 @@
 //! The parity matrix's exceptions stay explicit here, not only in a pull
 //! request. The A3955 `immersiveExperience` is written with an acknowledgement
 //! and has no readable state field, so the catalog has no value to show and
-//! exposes it only through its typed write. The A3031/A3951 side tone is parsed
+//! refuses both its read and its write as unsupported. The A3031/A3951 side tone is parsed
 //! and published read-only by the model drivers, but the legacy registration
 //! has no setting id or write body, so neither client exposes it. Both are
 //! deliberate refusals, not gaps: a caller sees the typed unsupported result
