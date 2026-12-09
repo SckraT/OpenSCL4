@@ -924,7 +924,8 @@ impl Backend {
             .into_iter()
             .filter(|block| supported(*block))
             .collect();
-        let rows = overview_rows(&blocks, confirmed.as_ref());
+        let wired = self.wired_pages();
+        let rows = overview_rows(&blocks, confirmed.as_ref(), &wired);
         let blocks: Vec<LayoutBlock> = layout
             .blocks
             .iter()
@@ -956,6 +957,19 @@ impl Backend {
     fn library_ready(&self) -> bool {
         self.window()
             .is_some_and(|window| window.global::<AppState>().get_has_saved_profiles())
+    }
+
+    /// The pages this backend fills that an overview shortcut can open.
+    ///
+    /// The settings binding publishes the device pages from the shared catalog, the audio binding owns the
+    /// Equalizer page and the library binding owns the Presets page, so each of those shortcuts stays a real
+    /// navigation. The sound-mode page is not filled here: the pilot presents the sound mode on the Overview itself,
+    /// so its block keeps its shortcut hidden instead of opening an empty page.
+    fn wired_pages(&self) -> Vec<Page> {
+        let mut pages = self.settings.device_pages();
+        pages.push(Page::Equalizer);
+        pages.push(Page::Presets);
+        pages
     }
 
     /// The blocks the layout editor lists, in the saved order: the cards this backend fills, as
@@ -1941,7 +1955,14 @@ fn block_supported(
 }
 
 /// The visible blocks in saved order: the larger blocks two to a row, the shortcuts together.
-fn overview_rows(blocks: &[OverviewBlock], confirmed: Option<&DeviceState>) -> Vec<OverviewRow> {
+///
+/// `wired` names the pages this backend fills, so a bar block can say whether its "Customize" shortcut leads to a
+/// real page in this window.
+fn overview_rows(
+    blocks: &[OverviewBlock],
+    confirmed: Option<&DeviceState>,
+    wired: &[Page],
+) -> Vec<OverviewRow> {
     let panel = |block: OverviewBlock| {
         matches!(
             block,
@@ -1951,7 +1972,7 @@ fn overview_rows(blocks: &[OverviewBlock], confirmed: Option<&DeviceState>) -> V
     let mut rows: Vec<(bool, Vec<OverviewBlockData>)> = Vec::new();
     for block in blocks {
         let shortcut = !panel(*block);
-        let data = overview_summary(*block, confirmed);
+        let data = overview_summary(*block, confirmed, wired);
         match rows.last_mut() {
             Some((is_shortcut, items))
                 if *is_shortcut == shortcut && (shortcut || items.len() < 2) =>
@@ -1970,10 +1991,15 @@ fn overview_rows(blocks: &[OverviewBlock], confirmed: Option<&DeviceState>) -> V
 }
 
 /// What a shortcut says about its section, in numbers and names the window puts into words.
-fn overview_summary(block: OverviewBlock, confirmed: Option<&DeviceState>) -> OverviewBlockData {
+fn overview_summary(
+    block: OverviewBlock,
+    confirmed: Option<&DeviceState>,
+    wired: &[Page],
+) -> OverviewBlockData {
     let mut data = OverviewBlockData {
         kind: block_kind(block),
         page: block_page(block),
+        wired: wired.contains(&block_page(block)),
         ..OverviewBlockData::default()
     };
     let Some(confirmed) = confirmed else {
@@ -2107,6 +2133,7 @@ mod tests {
 
     use super::*;
     use crate::ConnectionActions;
+    use crate::PilotText;
     use crate::TransferNote;
     use crate::model::overview::OverviewLayout;
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
@@ -3068,6 +3095,45 @@ mod tests {
             1,
             opener.opens(),
             "the saved settings opened the one session"
+        );
+        super::stop();
+    }
+
+    /// The overview's shortcut follows the page this backend actually fills: the device pages published from the
+    /// catalog, the Equalizer page of the audio binding and the Presets page of the library binding carry their
+    /// "Customize"/"All presets" link in the pilot, while the sound-mode block's page, which this backend does not
+    /// fill, keeps its shortcut hidden instead of opening an empty page.
+    #[test]
+    fn the_overview_shortcuts_follow_the_pages_the_pilot_fills() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+
+        let state = window.global::<AppState>();
+        let device_pages: Vec<Page> = state.get_device_pages().iter().collect();
+        let rows = state.get_overview_rows();
+        let blocks: Vec<OverviewBlockData> = rows
+            .iter()
+            .flat_map(|row| row.blocks.iter().collect::<Vec<_>>())
+            .collect();
+        assert!(
+            !blocks.is_empty(),
+            "the confirmed A3954 has overview blocks"
+        );
+        for block in &blocks {
+            let wired = block.kind != BlockKind::SoundMode
+                && (matches!(block.kind, BlockKind::Equalizer | BlockKind::QuickPresets)
+                    || device_pages.contains(&block.page));
+            assert_eq!(
+                wired, block.wired,
+                "the {:?} block's shortcut follows the {:?} page this backend fills",
+                block.kind, block.page
+            );
+        }
+        assert!(
+            blocks.iter().any(|block| block.wired),
+            "the overview blocks include destinations this backend fills: {blocks:?}"
         );
         super::stop();
     }
@@ -4256,6 +4322,20 @@ mod tests {
                 .map(|label| label.to_string())
                 .collect::<Vec<_>>()
         );
+        // The repeat days are a multi-select in the shared catalog and the window's row model has no multi-select
+        // control, so the page shows the confirmed days as information instead of an editor. The limitation is
+        // declared in the catalog module and the development guide; the command line still writes the days.
+        let repeat = setting_row(&window, Page::Alarms, "alarm2Repeat").expect("the repeat row");
+        assert_eq!(
+            crate::RowKind::Info,
+            repeat.kind,
+            "the repeat days stay a declared information row"
+        );
+        assert_eq!(
+            "Sunday",
+            repeat.text.as_str(),
+            "the row names the confirmed repeat day instead of an empty editor"
+        );
 
         // The auto-switch-once-asleep choice is two confirmed writes: the enable flag, then the action.
         let choice = setting_row(&window, Page::Sleep, "autoSwitchOnceAsleep")
@@ -4328,6 +4408,45 @@ mod tests {
             "the start and the switch to the saved sleep earbuds"
         );
         super::stop();
+    }
+
+    /// The gesture action names and the catalog's select options come from the one option table in the window's
+    /// `PilotText`: `action-name` only resolves a legacy action id to its stable option code, and the closed pilot's
+    /// gesture list uses the same function. A code the table does not know would fall back to `Action {n}`, so the
+    /// exact pairs the catalog can publish are asserted here instead of a second wording table.
+    #[test]
+    fn the_gesture_action_names_come_from_the_shared_option_table() {
+        let window = headless_window();
+        let texts = window.global::<PilotText>();
+        for (action, code) in [
+            (0, "VolumeUp"),
+            (1, "VolumeDown"),
+            (2, "PreviousSong"),
+            (3, "NextSong"),
+            (4, "AmbientSoundMode"),
+            (5, "VoiceAssistant"),
+            (6, "PlayPause"),
+            (7, "BassUp"),
+            (8, "NoiseCanceling"),
+            (9, "GamingMode"),
+            (13, "ChangeMode"),
+        ] {
+            assert_eq!(
+                texts.invoke_setting_option("".into(), code.into()),
+                texts.invoke_action_name(action),
+                "action {action} must use the one option wording of {code}"
+            );
+        }
+        assert_eq!(
+            texts.invoke_setting_option("".into(), "".into()),
+            texts.invoke_action_name(15),
+            "the disabled marker uses the optional select's disabled choice"
+        );
+        assert!(
+            texts.invoke_action_name(42).as_str().contains("42"),
+            "an id with no option code keeps the declared fallback: {}",
+            texts.invoke_action_name(42)
+        );
     }
 
     #[test]

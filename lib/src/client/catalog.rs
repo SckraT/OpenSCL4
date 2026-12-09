@@ -8,6 +8,14 @@
 //! matching session command, so availability follows the measured device report
 //! rather than a cached client copy.
 //!
+//! The module lives in `lib/src/client` because the mapping is shared behavior:
+//! the command line's `device` command and the closed desktop pilot
+//! (`openscl4 --desktop-pilot`) both read and write settings through this one
+//! table, so they cannot disagree about a setting id, an option code or the
+//! command a choice sends. The Android Compose pilot does not consume it; its
+//! module talks to the modular session through its own UniFFI projection, so
+//! this module has no Android caller.
+//!
 //! The JSON envelope and value types are the ones the CLI contract has always
 //! used ([`Setting`], [`Value`], [`CategoryId`]); what changed is the source of
 //! truth. Identifiers the privacy decision reserves — serial numbers and
@@ -21,6 +29,13 @@
 //! has no setting id or write body, so neither client exposes it. Both are
 //! deliberate refusals, not gaps: a caller sees the typed unsupported result
 //! instead of a row that cannot be confirmed.
+//!
+//! The D1301 alarm repeat days are the one setting the catalog writes as a
+//! [`Setting::MultiSelect`] but the closed desktop pilot shows as information:
+//! its row model has no multi-select control, so the page shows the confirmed
+//! days read-only. That is a declared pilot limitation, not a hidden one; the
+//! command line still writes the days through the same `SetAlarm` command, and
+//! `docs/development.md` states the boundary.
 
 use std::borrow::Cow;
 
@@ -1491,6 +1506,10 @@ fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Option<Setting>
                 AlarmField::Time => Setting::TimeOfDay {
                     minutes_after_midnight: i32::from(alarm.time),
                 },
+                // The alarm repeat days are a multi-select value: the command line writes the chosen codes through
+                // `SetAlarm`, while the closed desktop pilot renders the confirmed list read-only because its row
+                // model has no multi-select control. The limitation is declared in `desktop/src/pilot/app_settings.rs`
+                // and `docs/development.md`; it is not a dropped setting.
                 AlarmField::Repeat => Setting::MultiSelect {
                     setting: Select {
                         options: ALARM_DAYS.iter().map(|day| Cow::Borrowed(*day)).collect(),
@@ -2173,7 +2192,8 @@ fn information_with_translation(value: String, translated_value: &str) -> Settin
     }
 }
 
-pub(super) fn sleep_audio_code(audio: SleepAudio) -> Option<&'static str> {
+/// The stable option code of one confirmed D1301 sleep-audio choice, for a caller that formats the value itself.
+pub fn sleep_audio_code(audio: SleepAudio) -> Option<&'static str> {
     Some(match (audio.enabled?, audio.action) {
         (false, _) => "KeepAudio",
         (true, PostSleepAudio::Pause) => "PauseAudio",

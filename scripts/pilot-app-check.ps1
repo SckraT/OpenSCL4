@@ -23,8 +23,9 @@ param(
 #      virtual card offers Connect again; take the screenshot;
 #   4. focus the card's Open button and press Enter: the Overview page of the same window opens;
 #   5. check the Overview: confirmed model/name/firmware/batteries, the existing 1-11 sound-mode scale with the
-#      confirmed position and the window's own mode labels and mode text, the hidden Edit device screen/Customize,
-#      and no Connect/Cancel action on the device page;
+#      confirmed position and the window's own mode labels and mode text, the wired Edit device screen action and
+#      the Customize/All presets shortcuts of the pages this backend fills, and no Connect/Cancel action on the
+#      device page;
 #   6. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
 #      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
 #      times: the scale returns to 11 and names the noise-canceling strength;
@@ -535,6 +536,7 @@ try {
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
     $editName = if ($Language -eq 'ru') { 'Изменить главный экран' } else { 'Edit device screen' }
     $customizeName = if ($Language -eq 'ru') { 'Настроить' } else { 'Customize' }
+    $allPresetsName = if ($Language -eq 'ru') { 'Все пресеты' } else { 'All presets' }
     Check 'the Overview page shows the confirmed model and firmware' (($overview -match 'Liberty 4 Pro') -and ($overview -match '04\.29 / 04\.29 / 01\.58'))
     Check 'the Overview page shows the confirmed batteries' (($overview -match "Text name='96%'") -and ($overview -match "Text name='98%'") -and ($overview -match "Text name='100%'"))
     Check 'the existing 1-11 sound-mode scale is shown with the confirmed position' (($overview -match 'Slider') -and ((Slider-Value 'Sound mode|Режим звука') -eq 11))
@@ -548,7 +550,11 @@ try {
     Check 'the connected device page offers no Connect again action' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
     Check 'the connected device page offers no Cancel action' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
     Check 'the wired Edit device screen action is offered' ($overview -match [regex]::Escape($editName))
-    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
+    # The shortcut follows the page the backend fills: the device, Equalizer and Presets pages keep their link,
+    # while the sound-mode block's unfilled page keeps it hidden. The per-block wiring is asserted by the Rust
+    # tests; this run shows the wired paths exist in the window.
+    Check 'the wired Customize shortcuts are offered' ($overview -match [regex]::Escape("name='$customizeName'"))
+    Check 'the wired All presets shortcut is offered' ($overview -match [regex]::Escape("name='$allPresetsName'"))
     Check 'the wired Settings page is offered in the sidebar' ($overview -match [regex]::Escape("TabItem name='$settingsName'"))
 
     Check 'the scale slider can be focused with the keyboard' (Focus-Slider 'Sound mode|Режим звука')

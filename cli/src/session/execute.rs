@@ -16,15 +16,10 @@ use openscl4_models::{Alarm, AutoStopTimer, PostSleepAudio, SleepAudio};
 use openscl4_session::{
     CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionHandle,
 };
+use openscq30_lib::client::catalog::{self, Command, LocalWrite, Readout};
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
-use crate::{
-    parse,
-    session::{
-        catalog::{self, Command, LocalWrite, Readout},
-        profiles::LocalProfiles,
-    },
-};
+use crate::{parse, session::profiles::LocalProfiles};
 
 /// One requested setting operation, in argument order.
 #[derive(Clone, Debug, PartialEq, Eq)]

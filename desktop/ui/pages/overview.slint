@@ -254,7 +254,7 @@ component BlockPanel inherits Panel {
     PanelHeading {
         text: root.data.kind == BlockKind.equalizer ? @tr("Your sound") : BlockText.title(root.data.kind);
         icon: BlockText.icon(root.data.kind);
-        if !AppState.pilot-limited: TextLink {
+        if !AppState.pilot-limited || root.data.wired: TextLink {
             text: root.data.kind == BlockKind.quick-presets ? @tr("All presets") : @tr("Customize");
             clicked => { Actions.navigate(root.data.page); }
         }

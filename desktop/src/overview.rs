@@ -147,6 +147,8 @@ fn summary(block: OverviewBlock, snapshot: &DeviceSnapshot) -> OverviewBlockData
     let mut data = OverviewBlockData {
         kind: block_kind(block),
         page: block_page(block),
+        // The release window fills every page a block opens, so its shortcut is always offered.
+        wired: true,
         ..OverviewBlockData::default()
     };
     let settings = &snapshot.settings;

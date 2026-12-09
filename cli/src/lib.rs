@@ -9,11 +9,6 @@ mod cli;
 mod fmt;
 mod parse;
 mod session;
-// The settings catalog is the user-facing mapping from the modular device state to the legacy setting ids,
-// availability and commands. The closed desktop pilot shows the same settings, so it reads this one mapping
-// instead of keeping a second copy in `desktop/src/`: the ids, option codes and write commands are the contract
-// both clients share. Only the catalog is public; the rest of the command line's modules stay private.
-pub use session::catalog;
 mod virtual_device;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
