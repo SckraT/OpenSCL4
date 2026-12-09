@@ -454,6 +454,8 @@ struct AppDevices {
     confirmed: Option<DeviceState>,
     /// Saved records whose address answered as another model. The record stays blocked until it is opened again.
     blocked: Vec<(usize, ProfileMismatch)>,
+    /// The handle the next appended entry gets; handles are assigned once and never shift when a card leaves.
+    next_id: usize,
 }
 
 /// A session identified another model at a saved record's address, so the record cannot be confirmed.
@@ -467,8 +469,10 @@ struct ProfileMismatch {
 
 impl AppDevices {
     fn new(catalog: Catalog) -> Self {
+        let entries: Vec<DeviceEntry> = catalog.entries().to_vec();
         Self {
-            entries: catalog.entries().to_vec(),
+            next_id: entries.len(),
+            entries,
             unavailable: catalog.unavailable().to_vec(),
             active: None,
             confirmed: None,
@@ -480,15 +484,16 @@ impl AppDevices {
         self.entries.first().cloned()
     }
 
+    /// The entry a card handle names. Handles are stable: removing another card neither renames nor shifts this one.
     fn entry(&self, id: usize) -> Option<DeviceEntry> {
-        self.entries.get(id).cloned()
+        self.entries.iter().find(|entry| entry.id == id).cloned()
     }
 
     /// The catalog entry a card's opaque `mac` field names.
     ///
-    /// The release window puts the device's address there; the pilot puts the entry's position instead, so no
+    /// The release window puts the device's address there; the pilot puts the entry's handle instead, so no
     /// address reaches the window and the card still identifies exactly one catalog entry. A card of an
-    /// unavailable record has no position to parse, so its Connect action opens nothing.
+    /// unavailable record has no handle to parse, so its Connect action opens nothing.
     fn entry_for_card(&self, mac: &str) -> Option<DeviceEntry> {
         let id = mac.parse::<usize>().ok()?;
         self.entry(id)
@@ -496,12 +501,13 @@ impl AppDevices {
 
     fn active_model(&self) -> Option<ModelDriver> {
         self.active
-            .and_then(|id| self.entries.get(id))
+            .and_then(|id| self.entry(id))
             .map(|entry| entry.model)
     }
 
     fn active_entry(&self) -> Option<DeviceEntry> {
-        self.active.and_then(|id| self.entries.get(id)).cloned()
+        let id = self.active?;
+        self.entry(id)
     }
 
     /// Starts a new attempt: the previous confirmed state is dropped and this record is no longer blocked.
@@ -547,6 +553,7 @@ impl AppDevices {
                 };
                 let block = self.blocked(entry.id);
                 DeviceCard {
+                    // The stable catalog handle, never the transport address: the window passes it back for Forget.
                     mac: entry.id.to_string().into(),
                     // The catalog's label carries the model name and, for duplicate records, the ordinal that keeps
                     // two saved records of one model apart. It is never an identifier.
@@ -606,7 +613,7 @@ impl AppDevices {
 
     /// The record a card's opaque `mac` field names for the Forget action.
     ///
-    /// Selectable entries use their catalog position, saved records without a driver use `unavailable:<position>`;
+    /// Selectable entries use their catalog handle, saved records without a driver use `unavailable:<position>`;
     /// neither is an address.
     fn target_for_card(&self, mac: &str) -> Option<CardTarget> {
         if let Some(position) = mac.strip_prefix(UNAVAILABLE_CARD) {
@@ -615,13 +622,13 @@ impl AppDevices {
                 .then_some(CardTarget::Unavailable(position));
         }
         let id = mac.parse::<usize>().ok()?;
-        self.entries.get(id).map(|_| CardTarget::Entry(id))
+        self.entry(id).map(|_| CardTarget::Entry(id))
     }
 
     /// The saved record a target names, when the app's catalog still holds it.
     fn saved_mac(&self, target: CardTarget) -> Option<RedactedMac> {
         match target {
-            CardTarget::Entry(id) => self.entries.get(id)?.saved_mac(),
+            CardTarget::Entry(id) => self.entry(id)?.saved_mac(),
             CardTarget::Unavailable(position) => {
                 self.unavailable.get(position).map(|record| record.mac)
             }
@@ -633,7 +640,7 @@ impl AppDevices {
         matches!(target, CardTarget::Entry(id) if self.active == Some(id))
     }
 
-    /// Appends the record the catalog path stored and returns the position of its selectable entry.
+    /// Appends the record the catalog path stored and returns the handle of its selectable entry.
     ///
     /// A record of a model the modular core does not implement is still in the app's catalog: it is appended as an
     /// unavailable card with its reason instead of disappearing, exactly as the startup load maps it.
@@ -647,43 +654,27 @@ impl AppDevices {
         }
     }
 
-    /// Appends one selectable entry and keeps the position that the window's card handles name.
+    /// Appends one selectable entry and returns the stable handle its card names.
     fn add_entry(&mut self, mut entry: DeviceEntry) -> usize {
-        entry.label = self.unique_label(&entry.label);
-        entry.id = self.entries.len();
+        entry.id = self.next_id;
+        self.next_id += 1;
+        let id = entry.id;
         self.entries.push(entry);
-        let id = self.entries.len() - 1;
-        self.renumber();
+        devices::normalize_labels(&mut self.entries);
         id
-    }
-
-    /// The model name, with an ordinal when the catalog already shows a record of that name.
-    fn unique_label(&self, base: &str) -> String {
-        // The first free ordinal, so a label a removed record left behind is reused instead of colliding with the
-        // record that still carries it.
-        for ordinal in 1usize.. {
-            let candidate = match ordinal {
-                1 => base.to_owned(),
-                ordinal => format!("{base} · {ordinal}"),
-            };
-            if !self.entries.iter().any(|entry| entry.label == candidate) {
-                return candidate;
-            }
-        }
-        unreachable!("the catalog cannot hold every ordinal")
     }
 
     /// Removes the saved record `mac` names and returns the card it was, if the catalog held it.
     fn remove_by_mac(&mut self, mac: RedactedMac) -> Option<CardTarget> {
-        if let Some(id) = self
+        if let Some(position) = self
             .entries
             .iter()
             .position(|entry| entry.saved_mac() == Some(mac))
         {
-            self.entries.remove(id);
-            self.remap_after_removal(id);
-            self.renumber();
-            return Some(CardTarget::Entry(id));
+            let removed = self.entries.remove(position);
+            self.forget_removed(removed.id);
+            devices::normalize_labels(&mut self.entries);
+            return Some(CardTarget::Entry(removed.id));
         }
         let position = self
             .unavailable
@@ -693,33 +684,15 @@ impl AppDevices {
         Some(CardTarget::Unavailable(position))
     }
 
-    /// Keeps the selected entry and the blocked records pointing at the same catalog positions after one left.
-    fn remap_after_removal(&mut self, removed: usize) {
-        let removed_active = self.active == Some(removed);
-        self.active = match self.active {
-            Some(id) if id == removed => None,
-            Some(id) if id > removed => Some(id - 1),
-            other => other,
-        };
-        if self.active.is_none() || removed_active {
+    /// Drops the removed entry's selection and block; every other handle stays the same, so nothing shifts.
+    fn forget_removed(&mut self, removed: usize) {
+        if self.active == Some(removed) {
+            self.active = None;
+        }
+        if self.active.is_none() {
             self.confirmed = None;
         }
-        let mut blocked = Vec::with_capacity(self.blocked.len());
-        for (id, mismatch) in self.blocked.drain(..) {
-            match id {
-                id if id == removed => {}
-                id if id > removed => blocked.push((id - 1, mismatch)),
-                id => blocked.push((id, mismatch)),
-            }
-        }
-        self.blocked = blocked;
-    }
-
-    /// Re-numbers the selectable entries; the positions are the handles the window's cards carry.
-    fn renumber(&mut self) {
-        for (id, entry) in self.entries.iter_mut().enumerate() {
-            entry.id = id;
-        }
+        self.blocked.retain(|(blocked, _)| *blocked != removed);
     }
 }
 
@@ -729,7 +702,7 @@ const UNAVAILABLE_CARD: &str = "unavailable:";
 /// What a device card's handle names in the app's catalog.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CardTarget {
-    /// A selectable entry of the catalog, by its position.
+    /// A selectable entry of the catalog, by its stable handle.
     Entry(usize),
     /// A saved record the modular core cannot open, by its position.
     Unavailable(usize),
@@ -798,21 +771,11 @@ impl Backend {
 
     /// Starts one catalog entry through the serialized worker, which closes the previous session first.
     fn open(&mut self, entry: DeviceEntry) {
+        self.reset_attempt_views();
         let Some(window) = self.window() else {
             return;
         };
-        self.epoch += 1;
-        self.generation = 0;
-        self.attempt_rejected = false;
-        self.session.clear();
         self.devices.opening(entry.id);
-        // The banner, the equalizer page and the library marks belong to the session that is being replaced.
-        self.banner.dismiss(&window);
-        self.eq.reset_for_open(&window);
-        self.settings.detach();
-        self.library.detach(&window);
-        self.diagnostics.detach();
-        clear_confirmed(&window);
         window
             .global::<AppState>()
             .set_connection(ConnectionView::Connecting);
@@ -1515,26 +1478,16 @@ impl Backend {
         self.render_tray();
     }
 
-    /// The window's Cancel: one worker drops a running discovery or closes the open session, and every event still
-    /// in flight for the shown attempt is stale, so a late result cannot make the window connected.
-    fn cancel_connect(&mut self) {
-        self.release_session();
-    }
-
-    /// The window's Disconnect: the same one-owner release as Cancel. The selected record stays in the catalog, so
-    /// its card's Connect opens it again; a late snapshot cannot revive the released session.
-    fn disconnect(&mut self) {
-        self.release_session();
-    }
-
-    /// Stops showing the active attempt and asks the one worker to abandon it.
+    /// The window's Cancel and Disconnect: the one worker drops a running discovery or closes the open session, and
+    /// every event still in flight for the shown attempt is stale, so a late result cannot make the window
+    /// connected. The selected record stays in the catalog, so its card's Connect opens it again.
     fn release_session(&mut self) {
         self.clear_session_view();
         self.lifecycle.cancel(self.epoch);
     }
 
-    /// Clears every view of the active attempt; the worker is asked separately to let go of its session.
-    fn clear_session_view(&mut self) {
+    /// Drops every view of the attempt that is ending: its epoch, its session and the pages that showed it.
+    fn reset_attempt_views(&mut self) {
         self.epoch += 1;
         self.generation = 0;
         self.attempt_rejected = false;
@@ -1549,6 +1502,14 @@ impl Backend {
         self.library.detach(&window);
         self.diagnostics.detach();
         clear_confirmed(&window);
+    }
+
+    /// Clears every view of the active attempt; the worker is asked separately to let go of its session.
+    fn clear_session_view(&mut self) {
+        self.reset_attempt_views();
+        let Some(window) = self.window() else {
+            return;
+        };
         {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Off);
@@ -1798,8 +1759,8 @@ fn install_actions(window: &AppWindow) {
     // The device page's actions this backend installs (#301): Cancel and Disconnect release the one session through
     // the worker, the catalog's Add dialog writes through the release client's own path, and Forget releases the
     // record's session before removing its record.
-    actions.on_cancel_connect(|| with_backend(Backend::cancel_connect));
-    actions.on_disconnect(|| with_backend(Backend::disconnect));
+    actions.on_cancel_connect(|| with_backend(Backend::release_session));
+    actions.on_disconnect(|| with_backend(Backend::release_session));
     actions.on_open_add_device(|| with_backend(Backend::open_add_device));
     actions.on_filter_models(|query, kind| {
         with_backend(|backend| backend.filter_models(query.as_str(), kind));
@@ -5241,7 +5202,7 @@ mod tests {
             assert_eq!(
                 index.to_string(),
                 card.mac.to_string(),
-                "a card carries its catalog position, not an address"
+                "a card carries its catalog handle, not an address"
             );
             for text in [card.name.to_string(), card.code.to_string()] {
                 assert!(
@@ -5544,7 +5505,7 @@ mod tests {
                 let shown = cards.row_data(index).expect("the card exists");
                 assert!(
                     shown.mac.parse::<usize>().is_ok(),
-                    "a card carries a catalog position, not an address"
+                    "a card carries a catalog handle, not an address"
                 );
                 if index == id {
                     continue;
@@ -6225,6 +6186,7 @@ mod tests {
         Catalog::new(
             vec![DeviceEntry {
                 id: 0,
+                base_label: "P30i".to_owned(),
                 label: "P30i".to_owned(),
                 model: ModelDriver::A3936,
                 demo: false,
@@ -6619,6 +6581,49 @@ mod tests {
         })
     }
 
+    /// The stored records as an assertion message names them: their stored order and models, never the addresses
+    /// the release database keeps.
+    fn record_summary(records: &[openscq30_lib::storage::PairedDevice]) -> String {
+        records
+            .iter()
+            .enumerate()
+            .map(|(position, record)| format!("{position}: {}", record.model))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The migrated 1.x library the first start published, read through the versioned store the window uses.
+    fn stored_library(config_dir: &std::path::Path) -> openscl4_profiles::ProfileSnapshot {
+        openscl4_profiles::ProfileStore::new(crate::pilot::migration::destination(config_dir))
+            .load()
+            .expect("the versioned library reads")
+            .expect("the first start imported the 1.x library")
+    }
+
+    #[test]
+    fn an_assertion_summary_names_positions_and_models_without_addresses() {
+        let records = [
+            openscq30_lib::storage::PairedDevice {
+                mac_address: macaddr::MacAddr6::from([0x02, 0x11, 0x22, 0x33, 0x44, 0x01]),
+                model: openscq30_lib::DeviceModel::SoundcoreA3062,
+                is_demo: false,
+            },
+            openscq30_lib::storage::PairedDevice {
+                mac_address: macaddr::MacAddr6::from([0x02, 0x11, 0x22, 0x33, 0x44, 0x02]),
+                model: openscq30_lib::DeviceModel::SoundcoreA3954,
+                is_demo: false,
+            },
+        ];
+        let summary = record_summary(&records);
+        assert_eq!("0: SoundcoreA3062, 1: SoundcoreA3954", summary);
+        for record in &records {
+            assert!(
+                !summary.contains(&record.mac_address.to_string()),
+                "an assertion summary carries no address: {summary}"
+            );
+        }
+    }
+
     /// Writes one more saved record into the isolated release database, as the release client would have.
     fn store_record(path: &std::path::Path, mac: [u8; 6], model: openscq30_lib::DeviceModel) {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -6848,7 +6853,7 @@ mod tests {
                 let card = cards.row_data(index).expect("the card exists");
                 assert!(
                     card.mac.parse::<usize>().is_ok(),
-                    "a card carries a catalog position, not an address"
+                    "a card carries a catalog handle, not an address"
                 );
                 assert!(!card.name.contains(':'), "the card names no address");
             }
@@ -6861,13 +6866,30 @@ mod tests {
                 record.model == openscq30_lib::DeviceModel::SoundcoreA3062
                     && record.mac_address == macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 1])
             }),
-            "the selected device was written with the platform's address: {records:?}"
+            "the selected device was written with the platform's address: {}",
+            record_summary(&records)
         );
         assert!(
             records
                 .iter()
                 .any(|record| record.model == openscq30_lib::DeviceModel::SoundcoreA3954),
             "the other saved record is untouched"
+        );
+        // The migrated 1.x library belongs to the app, not to the catalog: the write adds one saved record and
+        // leaves the profiles and quick presets the import carried for the records already there.
+        use crate::pilot::migration::fixture::{PRESET, PROFILE};
+        let library = stored_library(directory.path());
+        assert!(
+            library.equalizer_profile("A3954", PROFILE).is_some(),
+            "the migrated profile of the 1.x record stays"
+        );
+        assert!(
+            library.equalizer_profile("A3062", PROFILE).is_some(),
+            "the migrated profile of the other model stays"
+        );
+        assert!(
+            library.quick_preset("A3954", PRESET).is_some(),
+            "the migrated quick preset stays"
         );
         super::stop();
     }
@@ -7108,7 +7130,24 @@ mod tests {
             records
                 .iter()
                 .any(|record| record.model == openscq30_lib::DeviceModel::SoundcoreA3062),
-            "the other saved record stays: {records:?}"
+            "the other saved record stays: {}",
+            record_summary(&records)
+        );
+        // The catalog write removes the saved record only: the migrated profiles and quick presets of the other
+        // records, and of the removed record's model, stay in the versioned library.
+        use crate::pilot::migration::fixture::{PRESET, PROFILE};
+        let library = stored_library(directory.path());
+        assert!(
+            library.equalizer_profile("A3062", PROFILE).is_some(),
+            "the other record's saved data stays"
+        );
+        assert!(
+            library.equalizer_profile("A3954", PROFILE).is_some(),
+            "the forgotten record's saved profile stays"
+        );
+        assert!(
+            library.quick_preset("A3954", PRESET).is_some(),
+            "the forgotten record's saved preset stays"
         );
         super::stop();
     }

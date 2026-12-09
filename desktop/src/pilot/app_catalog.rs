@@ -22,7 +22,7 @@ use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 use macaddr::MacAddr6;
 use openscl4_transport::RedactedMac;
 use openscq30_lib::{
-    DeviceModel, OpenSCQ30Session, connection::ConnectionDescriptor, device, storage::PairedDevice,
+    DeviceModel, OpenSCQ30Session, connection::ConnectionDescriptor, storage::PairedDevice,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -36,45 +36,25 @@ pub(super) type CatalogFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// Why a catalog operation failed, in the window's typed terms.
 ///
-/// The mapping starts from [`crate::controller::failure`] — the release client's own classification of the same
-/// library errors — so the Add dialog tells the user the same causes whichever window asked.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum CatalogFailure {
-    /// The platform's Bluetooth adapter is off; the dialog shows the release window's Bluetooth banner.
-    BluetoothOff,
-    /// The platform does not know the device any more.
-    NotFound,
-    /// The platform or the storage did not answer in time.
-    TimedOut,
-    /// The library's own words, for a cause the window has no name for.
-    Other(String),
+/// It is the release client's own [`controller::Failure`]: the Add dialog and the release window's banner name the
+/// same library errors the same way, and neither keeps a second classification of them.
+pub(super) use crate::controller::Failure as CatalogFailure;
+
+/// The dialog's failure tone. Bluetooth-off is the dialog's own banner and has no failure kind.
+fn failure_kind(failure: &CatalogFailure) -> FailureKind {
+    match failure {
+        CatalogFailure::BluetoothOff | CatalogFailure::Other(_) => FailureKind::Other,
+        CatalogFailure::NotFound => FailureKind::NotFound,
+        CatalogFailure::TimedOut => FailureKind::TimedOut,
+    }
 }
 
-impl CatalogFailure {
-    /// The typed failure of a library operation, as the window shows it.
-    fn of(error: &device::Error) -> Self {
-        match controller::failure(error) {
-            controller::Failure::BluetoothOff => Self::BluetoothOff,
-            controller::Failure::NotFound => Self::NotFound,
-            controller::Failure::TimedOut => Self::TimedOut,
-            controller::Failure::Other(details) => Self::Other(details),
-        }
-    }
-
-    /// The dialog's failure tone. Bluetooth-off is the dialog's own banner and has no failure kind.
-    fn kind(&self) -> FailureKind {
-        match self {
-            Self::BluetoothOff | Self::Other(_) => FailureKind::Other,
-            Self::NotFound => FailureKind::NotFound,
-            Self::TimedOut => FailureKind::TimedOut,
-        }
-    }
-
-    /// The library's own words, for a cause the window has no name for; empty otherwise.
-    fn details(&self) -> String {
-        match self {
-            Self::Other(details) => details.clone(),
-            Self::BluetoothOff | Self::NotFound | Self::TimedOut => String::new(),
+/// The library's own words, for a cause the window has no name for; empty otherwise.
+fn failure_details(failure: &CatalogFailure) -> String {
+    match failure {
+        CatalogFailure::Other(details) => details.clone(),
+        CatalogFailure::BluetoothOff | CatalogFailure::NotFound | CatalogFailure::TimedOut => {
+            String::new()
         }
     }
 }
@@ -127,11 +107,11 @@ impl CatalogPath for ReleaseCatalog {
             }
             let session = OpenSCQ30Session::new(database)
                 .await
-                .map_err(|error| CatalogFailure::of(&error))?;
+                .map_err(|error| controller::failure(&error))?;
             session
                 .list_devices(model)
                 .await
-                .map_err(|error| CatalogFailure::of(&error))
+                .map_err(|error| controller::failure(&error))
         })
     }
 
@@ -140,11 +120,11 @@ impl CatalogPath for ReleaseCatalog {
         Box::pin(async move {
             let session = OpenSCQ30Session::new(database)
                 .await
-                .map_err(|error| CatalogFailure::of(&error))?;
+                .map_err(|error| controller::failure(&error))?;
             session
                 .pair(record)
                 .await
-                .map_err(|error| CatalogFailure::of(&error))
+                .map_err(|error| controller::failure(&error))
         })
     }
 
@@ -153,11 +133,11 @@ impl CatalogPath for ReleaseCatalog {
         Box::pin(async move {
             let session = OpenSCQ30Session::new(database)
                 .await
-                .map_err(|error| CatalogFailure::of(&error))?;
+                .map_err(|error| controller::failure(&error))?;
             session
                 .unpair(MacAddr6::from(mac.octets()))
                 .await
-                .map_err(|error| CatalogFailure::of(&error))
+                .map_err(|error| controller::failure(&error))
         })
     }
 }
@@ -240,12 +220,12 @@ impl AddFlow {
         state.set_add_failure_kind(
             self.failure
                 .as_ref()
-                .map_or(FailureKind::None, CatalogFailure::kind),
+                .map_or(FailureKind::None, failure_kind),
         );
         state.set_add_error(
             self.failure
                 .as_ref()
-                .map(CatalogFailure::details)
+                .map(failure_details)
                 .unwrap_or_default()
                 .into(),
         );

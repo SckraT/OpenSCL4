@@ -63,7 +63,9 @@ pub enum Error {
     SettingWriteNotApplied { setting_id: SettingId },
     #[error("device disconnected")]
     Disconnected,
-    #[error("device with mac address {mac_address} not found")]
+    // The address stays in the variant for the caller that retries or removes the record, but not in the text:
+    // `Display` reaches the clients' banners and logs, where a device is named by its model or catalog position.
+    #[error("device not found")]
     DeviceNotFound { mac_address: MacAddr6 },
 }
 pub type Result<T> = std::result::Result<T, Error>;
@@ -162,4 +164,22 @@ pub trait OpenSCQ30Device {
         &self,
         setting_values: Vec<(SettingId, Value)>,
     ) -> Result<Vec<SettingWriteOutcome>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_not_found_error_keeps_the_address_out_of_its_text() {
+        let address = MacAddr6::from([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
+        let text = Error::DeviceNotFound {
+            mac_address: address,
+        }
+        .to_string();
+        assert!(
+            !text.contains(&address.to_string()),
+            "the error text names no address: {text}"
+        );
+    }
 }

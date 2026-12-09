@@ -56,9 +56,13 @@ pub(super) const DATABASE_FILE: &str = "database.sqlite";
 /// One selectable device: the virtual test device, or one saved record the modular core implements.
 #[derive(Clone)]
 pub(super) struct DeviceEntry {
-    /// The position in the selector and the value the window passes back.
+    /// The stable handle the window passes back with a card's action. It is assigned once, so removing another
+    /// card neither renames nor shifts it.
     pub(super) id: usize,
-    /// The model name, with an ordinal digit when two records share it. Never an identifier.
+    /// The model name without a duplicate ordinal: the card shows it inside [`DeviceEntry::label`].
+    pub(super) base_label: String,
+    /// The name the card shows: the model name, or its ordinal when the catalog holds several records of it. Never
+    /// an identifier.
     pub(super) label: String,
     /// The modular driver the entry opens; the profile's model in the published open result.
     pub(super) model: ModelDriver,
@@ -81,9 +85,11 @@ pub(super) enum DeviceSource {
 impl DeviceEntry {
     /// The virtual Liberty 4 Pro. The session reads its identity from the state response.
     pub(super) fn virtual_a3954() -> Self {
+        let label = crate::view::model_name(VIRTUAL_STORAGE_MODEL);
         Self {
             id: 0,
-            label: crate::view::model_name(VIRTUAL_STORAGE_MODEL),
+            base_label: label.clone(),
+            label,
             model: VIRTUAL_MODEL,
             demo: true,
             source: DeviceSource::Virtual,
@@ -94,6 +100,7 @@ impl DeviceEntry {
     pub(super) fn saved(model: ModelDriver, label: String, mac: RedactedMac) -> Self {
         Self {
             id: 0,
+            base_label: label.clone(),
             label,
             model,
             demo: false,
@@ -226,7 +233,7 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
-    /// Puts the virtual entry first and gives every selectable entry its selector id.
+    /// Puts the virtual entry first, numbers the entries and gives every card its model-name label.
     pub(super) fn new(saved: Vec<DeviceEntry>, error: Option<CatalogError>) -> Self {
         let mut entries = Vec::with_capacity(saved.len() + 1);
         entries.push(DeviceEntry::virtual_a3954());
@@ -234,6 +241,7 @@ impl Catalog {
         for (id, entry) in entries.iter_mut().enumerate() {
             entry.id = id;
         }
+        normalize_labels(&mut entries);
         Self {
             entries,
             unavailable: Vec::new(),
@@ -262,17 +270,40 @@ impl Catalog {
         self.error.map_or("", CatalogError::code)
     }
 
-    /// Appends one saved entry and renumbers the selector.
+    /// Appends one saved entry and gives every card its model-name label.
     ///
     /// This is the debug-only test seam the UI Automation scenario uses to reach the saved-record path in a fresh
     /// configuration directory; the production catalog is exactly the virtual entry plus the release database's
     /// saved records.
-    pub(super) fn with_saved(mut self, entry: DeviceEntry) -> Self {
+    pub(super) fn with_saved(mut self, mut entry: DeviceEntry) -> Self {
+        entry.id = self.entries.len();
         self.entries.push(entry);
-        for (id, entry) in self.entries.iter_mut().enumerate() {
-            entry.id = id;
-        }
+        normalize_labels(&mut self.entries);
         self
+    }
+}
+
+/// Gives every saved entry the label its card shows: the model name while one record of it is in the catalog, and
+/// the numbered ordinals `Name · 1`..`Name · N` when several are.
+///
+/// The startup load and a live add or remove run this same rule, so two records of one model read the same whichever
+/// path put them in the catalog, and a record that left does not leave an ordinal behind. The virtual entry is the
+/// window's own demo device, not a saved record of that model, so it keeps its model-name label.
+pub(super) fn normalize_labels(entries: &mut [DeviceEntry]) {
+    let mut totals: HashMap<String, usize> = HashMap::new();
+    for entry in entries.iter().filter(|entry| !entry.demo) {
+        *totals.entry(entry.base_label.clone()).or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for entry in entries.iter_mut() {
+        let base = entry.base_label.clone();
+        if entry.demo || totals.get(&base).copied().unwrap_or_default() < 2 {
+            entry.label = base;
+            continue;
+        }
+        let position = seen.entry(base.clone()).or_default();
+        *position += 1;
+        entry.label = format!("{base} · {position}");
     }
 }
 
@@ -319,8 +350,8 @@ pub(super) async fn load(config_dir: &Path) -> Catalog {
 /// list of its own, so every registered public code (all forty of them) is offered as soon as the core implements
 /// it. A model the registry does not implement becomes an [`UnavailableRecord`] with its reason. Demonstration
 /// records are not offered: the virtual entry is the reproducible demo device, and the release client's demo
-/// devices are not real saved links the platform transport could open. Duplicate labels get an ordinal so the
-/// selector stays unambiguous without publishing an address.
+/// devices are not real saved links the platform transport could open. Every entry keeps the model's name; the
+/// catalog numbers duplicates when the entries reach it, so no address is needed to tell two records apart.
 fn saved_records(records: &[PairedDevice]) -> (Vec<DeviceEntry>, Vec<UnavailableRecord>) {
     let mut entries = Vec::new();
     let mut unavailable = Vec::new();
@@ -332,24 +363,6 @@ fn saved_records(records: &[PairedDevice]) -> (Vec<DeviceEntry>, Vec<Unavailable
                 RedactedMac::from_octets(record.mac_address.into_array()),
             )),
         }
-    }
-    let mut totals: HashMap<String, usize> = HashMap::new();
-    for entry in &entries {
-        *totals.entry(entry.label.clone()).or_default() += 1;
-    }
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for entry in &mut entries {
-        if totals
-            .get(entry.label.as_str())
-            .copied()
-            .unwrap_or_default()
-            < 2
-        {
-            continue;
-        }
-        let position = seen.entry(entry.label.clone()).or_default();
-        *position += 1;
-        entry.label = format!("{} · {}", entry.label, *position);
     }
     (entries, unavailable)
 }
@@ -706,15 +719,22 @@ mod tests {
             record([2, 17, 34, 51, 68, 87], DeviceModel::SoundcoreA3062, false),
         ]);
         assert!(unavailable.is_empty());
+        let catalog = Catalog::new(entries, None);
         assert_eq!(
-            entries
+            catalog
+                .entries()
                 .iter()
                 .map(|entry| entry.label.as_str())
                 .collect::<Vec<_>>(),
-            ["Liberty 4 Pro · 1", "Liberty 4 Pro · 2", "Space One Pro"],
-            "only duplicate labels get an ordinal"
+            [
+                "Liberty 4 Pro",
+                "Liberty 4 Pro · 1",
+                "Liberty 4 Pro · 2",
+                "Space One Pro"
+            ],
+            "two saved records of one model are told apart by an ordinal, the virtual entry stays the demo device"
         );
-        for entry in &entries {
+        for entry in &catalog.entries()[1..] {
             let debug = format!("{entry:?}");
             assert!(
                 !debug.contains("85"),

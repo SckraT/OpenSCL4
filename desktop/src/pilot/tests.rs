@@ -842,9 +842,11 @@ fn saved_entry(address: [u8; 6]) -> DeviceEntry {
 /// A saved record of another pilot model. The production selector only offers the Liberty 4 Pro; the tests
 /// build the entry directly so the A3949 and A3909 contract scenarios run through the same window and worker.
 fn model_entry(model: ModelDriver) -> DeviceEntry {
+    let label = format!("Test {}", model.code());
     DeviceEntry {
         id: 0,
-        label: format!("Test {}", model.code()),
+        base_label: label.clone(),
+        label,
         model,
         demo: false,
         source: DeviceSource::Saved(RedactedMac::from_octets(SAVED_ADDRESS)),

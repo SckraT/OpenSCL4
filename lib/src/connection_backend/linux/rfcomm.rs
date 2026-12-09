@@ -81,9 +81,10 @@ impl BluerRfcommBackend {
             match Self::device_from_adapter(&adapter, mac_address).await {
                 Ok(Some(device)) => return Ok(device),
                 Ok(None) => (),
-                // Keep going on error in case another adapter has the device
+                // Keep going on error in case another adapter has the device. The device's address stays out of
+                // the log line; a saved record is named by its model or catalog position.
                 Err(err) => tracing::error!(
-                    "failed to find device {mac_address} on bluetoooth adapter {adapter:?}: {err:?}"
+                    "failed to find the device on bluetooth adapter {adapter:?}: {err:?}"
                 ),
             }
         }
