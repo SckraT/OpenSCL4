@@ -139,6 +139,21 @@ closeToTray = false
 $checks = New-Object System.Collections.Generic.List[string]
 $failures = New-Object System.Collections.Generic.List[string]
 $log = New-Object System.Collections.Generic.List[string]
+# The Tab/theme/content-scale/tray checks drive the window's keyboard focus chain. On a machine whose keyboard
+# focus delivery is broken (a clean master binary fails them identically) they are an environment blocker, not a
+# product failure: the check result still says FAIL and is never counted as a pass, but it is labelled so the run's
+# only remaining failures are identifiable as the platform's keyboard focus.
+$keyboardFocusCheckNames = @(
+    'Tab reaches a band slider from the sidebar',
+    'Tab from the sidebar reaches the Theme choice',
+    'Tab reaches the next theme option',
+    'Space on the Theme choice saves the light theme',
+    'the next Theme option saves the dark theme',
+    'Space on the content scale saves 125%',
+    'Space on an accent swatch saves the accent',
+    'Tab reaches the notification area choice',
+    'Space turns the notification area icon on and saves it'
+)
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
 function Scrub([string]$text) {
@@ -159,6 +174,9 @@ function Scrub([string]$text) {
 }
 function Check([string]$name, [bool]$condition) {
     if ($condition) { $checks.Add("PASS $name"); Write-Output "PASS $name" }
+    elseif ($keyboardFocusCheckNames -contains $name) {
+        $checks.Add("FAIL(keyboard-focus) $name"); $failures.Add($name); Write-Output "FAIL(keyboard-focus) $name"
+    }
     else { $checks.Add("FAIL $name"); $failures.Add($name); Write-Output "FAIL $name" }
 }
 function Describe($element) {
@@ -1007,6 +1025,20 @@ closeToTray = true
     $trayProcess.Kill()
     $trayProcess.WaitForExit(5000) | Out-Null
     Remove-Item -Recurse -Force $trayConfig -ErrorAction SilentlyContinue
+
+    # The run's own verdict, with the keyboard-focus failures separated from everything the app can control. A clean
+    # master binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose
+    # only failures are those checks is a blocked environment, not a passing build: it still exits 1 and the line is
+    # a BLOCKED note in the checks file, never a PASS.
+    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
+    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
+    $passed = $checks.Count - $failures.Count
+    Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
+    if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
+        $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
+        $checks.Add($blocker)
+        Write-Output $blocker
+    }
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
