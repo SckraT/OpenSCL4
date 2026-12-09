@@ -13,9 +13,11 @@
 //! needs every language. A third model-sourced file is added to [`CATALOG_FILES`].
 //!
 //! The rules are checked by [`translation_problems`] against a desktop crate root, so the same rules run on a fixture
-//! as well as on this crate. Every entry a `.po` document has is still checked as before: it must be a string the
-//! window uses, keep the source's placeholders and line breaks, name the same operating systems, and have as many
-//! non-empty plural forms as the document's header declares.
+//! as well as on this crate. A test copies this crate's own `ui/` sources and `translations/` documents to a
+//! temporary crate, so the catalog rule is also checked against the real language documents without committing a
+//! catalog file that #317 and #318 add. Every entry a `.po` document has is still checked as before: it must be a
+//! string the window uses, keep the source's placeholders and line breaks, name the same operating systems, and have
+//! as many non-empty plural forms as the document's header declares.
 
 use std::{
     collections::BTreeSet,
@@ -360,6 +362,29 @@ mod tests {
             self
         }
 
+        /// Copies this crate's own `ui/` Slint sources and `translations/` documents into the fixture, so a test
+        /// can add a temporary catalog file to the language documents the window really ships.
+        fn copy_real_tree(&self) -> &Self {
+            let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let mut ui_files = Vec::new();
+            slint_files(&manifest.join("ui"), &mut ui_files);
+            for source in ui_files {
+                self.copy(manifest, &source);
+            }
+            for (_, document) in language_documents(manifest) {
+                self.copy(manifest, &document);
+            }
+            self
+        }
+
+        /// Copies one file of the real crate, keeping its path relative to the crate root.
+        fn copy(&self, manifest: &Path, path: &Path) {
+            let relative = path.strip_prefix(manifest).unwrap();
+            let target = self.path().join(relative);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(path, target).unwrap();
+        }
+
         /// Writes a language document whose header declares `nplurals` plural forms. `entries` are the `.po` entries
         /// on one line each, as the desktop catalogs are written.
         fn po(&self, language: &str, nplurals: usize, entries: &str) -> &Self {
@@ -385,6 +410,13 @@ mod tests {
     /// A UI source line that contributes one `@tr` string to the scan.
     fn tr(text: &str) -> String {
         format!("text: @tr(\"{text}\");")
+    }
+
+    /// Appends one `.po` entry to a document of the fixture, as the desktop catalogs write each string on one line.
+    fn append_po_entry(path: &Path, id: &str, translation: &str) {
+        let mut document = fs::read_to_string(path).unwrap();
+        document.push_str(&format!("\nmsgid \"{id}\"\nmsgstr \"{translation}\"\n"));
+        fs::write(path, document).unwrap();
     }
 
     #[test]
@@ -485,6 +517,61 @@ mod tests {
         assert_eq!(
             translation_problems(desktop.path()),
             vec!["de misses translations: [\"Shared text\"]".to_string()]
+        );
+    }
+
+    /// The committed form of the #314 check: on a copy of this crate's own Slint sources and language
+    /// documents, a string added only to the message catalog is required in Russian alone, so adding it does not
+    /// break the test; the same string used by static text as well needs all fifteen languages.
+    #[test]
+    fn a_catalog_string_added_to_the_real_catalogs_needs_only_russian() {
+        let desktop = Fixture::new();
+        desktop.copy_real_tree();
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the copied crate starts complete"
+        );
+
+        let id = "Simulated catalog sentence {}";
+        desktop.ui("ui/messages.slint", &tr(id));
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec![format!("{CATALOG_LANGUAGE} misses translations: [{id:?}]")],
+            "only the maintained language must translate a catalog string"
+        );
+
+        let languages = language_documents(desktop.path());
+        assert_eq!(
+            languages.len(),
+            15,
+            "the copy keeps every translation document of the desktop"
+        );
+        append_po_entry(
+            &desktop
+                .path()
+                .join("translations")
+                .join(CATALOG_LANGUAGE)
+                .join("LC_MESSAGES/openscq30-desktop.po"),
+            id,
+            "Симулированное предложение каталога {}",
+        );
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the other languages fall back to the English source"
+        );
+
+        desktop.ui("ui/pages/simulated_static.slint", &tr(id));
+        let expected: Vec<String> = languages
+            .iter()
+            .filter(|(language, _)| language != CATALOG_LANGUAGE)
+            .map(|(language, _)| format!("{language} misses translations: [{id:?}]"))
+            .collect();
+        assert_eq!(
+            translation_problems(desktop.path()),
+            expected,
+            "the same string in static window text needs all fifteen languages"
         );
     }
 
