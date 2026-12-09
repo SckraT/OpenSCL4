@@ -31,6 +31,36 @@ The donor's separate pilot-window components (`device_card.slint`, `sound_mode.s
 `pilot.slint` composition) are not part of this transfer; that earlier work was superseded by the window-level
 integration. The pilot's bindings, session rules and protocol behavior remain this project's own.
 
+### Size tokens and shared primitives (#313)
+
+The first wave of the larger UI-kit transfer adapts the donor's own size tokens and reusable components from the
+same revision. The donor is GPL-3.0-or-later (root `LICENSE`, `NOTICE`: Copyright (C) 2026 Soundcore research
+contributors); OpenSCL4 is GPL-3.0-or-later as well, so the adapted parts stay under the same license and the
+attribution is kept in this section and in the affected file headers.
+
+- `desktop/ui/theme.slint`: the semantic size tokens — `space-1` … `space-8`, `radius-small`,
+  `control-height`, `control-height-compact`, `icon-small`, `icon-medium`, `icon-large`, `font-device` and
+  `font-metric`. Every dimensional token already includes `Theme.content-scale`; a page must not multiply a
+  token by the scale a second time. The colour tokens are the window's own palette and were not part of the
+  transfer. `desktop/src/presentation.rs` pins both the 100 % values and the single multiplication for every
+  token;
+- `desktop/ui/components/basics.slint`: the composition primitives `Stack` (vertical rhythm), `Row`
+  (horizontal rhythm) and `Spacer`; the type primitives `BodyText`, `CaptionText` and `CodeText` (Consolas
+  stays reserved for commands and file names); the display primitives `StatusIcon` with `StatusKind`,
+  `ProgressBar` and `MetricTile`. `StatusIcon` and `MetricTile` are displays, not buttons. The existing
+  `Icon`, `Button`, `Chip` and `Panel` now use the icon, control-height and panel-padding tokens instead of
+  their fixed sizes, so they scale with the rest of the window;
+- `desktop/ui/pages/overview.slint`: the page's local dimensions were replaced with the size tokens (or with
+  `Npx * Theme.content-scale` where the semantic scale has no step), the page's text and composition use
+  `Stack`, `Row`, `BodyText` and `CaptionText`, and the device identity is centred by layout
+  (`cross-axis-alignment`) instead of a manual child `y`. The page structure, callbacks, device strings and
+  device behavior are unchanged. The hero, quick-toggle and grid redesign is `#321`/`#322`; the shared input
+  field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
+  consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
+
+The donor's `TextField`, `components/localized.slint`, `messages.slint` and diagnostics page are not part of this
+wave.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).
