@@ -4,7 +4,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Connection, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
+import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame } from "add_device.slint";
@@ -668,9 +668,11 @@ component MainColumn inherits VerticalLayout {
             for preset in AppState.eq-presets: Chip {
                 text: preset.label;
                 selected: preset.value == AppState.eq-preset;
-                // A factory preset writes the device's own equalizer, so one earbud disables the chips exactly as it
-                // disables the curve: the page says why, and a preset request would be refused before any frame.
-                enabled: !AppState.one-earbud && AppState.connection == Connection.connected;
+                // A factory preset writes the device's own equalizer, so the closed pilot disables the chips while
+                // one earbud disables the curve too: the page says why, and a preset request would be refused before
+                // any frame. The release window keeps its previous chip behaviour (`AppState.pilot-limited` is the
+                // closed pilot's own switch); this PR does not change the release client.
+                enabled: !(AppState.pilot-limited && AppState.one-earbud);
                 clicked => { Actions.eq-preset(preset.value); }
             }
         }
@@ -691,8 +693,9 @@ component MainColumn inherits VerticalLayout {
         accessible-role: text;
     }
     // A model whose only equalizer control is its factory preset table (the Motion+) shows the chips and no band
-    // editor; the "unavailable" sentence belongs to a page with neither.
-    if !AppState.eq-available && !AppState.one-earbud && AppState.eq-presets.length == 0: Note {
+    // editor; the "unavailable" sentence belongs to a page with neither. The release window keeps its previous rule
+    // (the `pilot-limited` half of the condition only narrows it inside the closed pilot).
+    if !AppState.eq-available && !AppState.one-earbud && (!AppState.pilot-limited || AppState.eq-presets.length == 0): Note {
         text: @tr("Equalizer values are unavailable for this device.");
     }
     if AppState.eq-available && !AppState.eq-read-only && AppState.has-spatial: Note {

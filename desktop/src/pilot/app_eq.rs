@@ -43,14 +43,13 @@ use std::{
     time::Duration,
 };
 
-use openscl4_models::{
-    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, DeviceState, EqualizerSetting,
-    ModelDriver,
-};
+use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver};
 use openscl4_session::{
     ConnectionState, DispatchError, QuickPresetValues, SessionCommand, SessionView,
 };
-use openscq30_lib::client::equalizer::factory_preset_label;
+use openscq30_lib::client::equalizer::{
+    FactoryPreset, equalizer_page_read_only, factory_preset_label, factory_presets,
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
@@ -71,63 +70,6 @@ use crate::{
 /// fallback, not an observation of the acknowledgement: when it expires the page keeps the last confirmed curve and
 /// says that the request was not confirmed.
 const PENDING_SETTLE: Duration = Duration::from_secs(4);
-
-/// A factory preset of the model's own equalizer table, with the curve the model writes for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FactoryPreset {
-    name: &'static str,
-    setting: EqualizerSetting,
-}
-
-/// The factory presets the equalizer page offers for the confirmed model, in the table's order.
-///
-/// The modular core carries two preset tables: the common one (reported by the legacy registrations as
-/// `PresetEqualizerProfile`, here the A3949's 22 entries) and the Motion+'s six entries. The Motion+'s own nine-band
-/// whole-decibel curve has no visible layout on this page (`visible_equalizer_bands` describes only the measured eight
-/// and ten band layouts), so the page shows its preset chips without a band editor. The A3909's table has settings but
-/// no names in the core (its presets are rebuilt from the ids), so that model gets no chips rather than invented
-/// labels; every other model registers no factory preset table at all.
-fn factory_presets(model: ModelDriver) -> Vec<FactoryPreset> {
-    match model {
-        ModelDriver::A3949 => A3949_PRESETS
-            .iter()
-            .map(|preset| FactoryPreset {
-                name: preset.name,
-                setting: EqualizerSetting {
-                    preset_id: preset.id,
-                    volume_adjustments: preset.volume_adjustments,
-                },
-            })
-            .collect(),
-        ModelDriver::A3116 => A3116_PRESETS
-            .iter()
-            .map(|preset| FactoryPreset {
-                name: preset.name,
-                setting: EqualizerSetting {
-                    preset_id: preset.id,
-                    volume_adjustments: preset.volume_adjustments,
-                },
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Whether the model admits a user-defined curve, using the core's own write rule.
-///
-/// The legacy registration of a model without a custom preset id (`custom_preset_id: None`, the A3949) has a
-/// read-only `VolumeAdjustments`, and the modular core keeps that rule: the model refuses every curve outside its
-/// factory table. The page shows the confirmed curve read-only for exactly that case instead of offering an editor
-/// whose values could never reach the device. The Motion+ writes its custom curve under its own marker, which is why
-/// the marker is the model's and not the common one.
-fn user_curve_writable(model: ModelDriver) -> bool {
-    let flat = vec![0i16; model.equalizer_bands()];
-    let mut curve = equalizer::custom_curve(&flat);
-    if model == ModelDriver::A3116 {
-        curve.preset_id = A3116_CUSTOM_PRESET_ID;
-    }
-    model.equalizer_is_writable(curve)
-}
 
 /// Submits one factory preset through the session's typed preset command.
 ///
@@ -276,11 +218,11 @@ impl EqState {
     }
 
     /// Whether the page shows the curve read-only: the confirmed state does not admit an equalizer write, or the model
-    /// registers no custom preset (the A3949), where only the factory table can reach the device.
+    /// registers no custom preset (the A3949), where only the factory table can reach the device. The rule is the
+    /// shared [`equalizer_page_read_only`], so the page and the CLI contract cannot drift from the core's write rule.
     fn read_only(&self) -> bool {
-        self.confirmed.is_some_and(|state| {
-            !state.equalizer_write_available() || !user_curve_writable(state.model)
-        })
+        self.confirmed
+            .is_some_and(|state| equalizer_page_read_only(&state))
     }
 
     /// The factory preset the confirmed curve reports, when the model has a factory table and the curve names one.
@@ -296,7 +238,8 @@ impl EqState {
     ///
     /// The values are the table's stable names, so a click maps back to the preset the confirmed snapshot reports
     /// instead of a label the language could change. The count is the whole table, which the page uses for its
-    /// "All profiles" link.
+    /// "All profiles" link. The collapsed cut is the release page's own [`equalizer::preset_shown`] rule, so both
+    /// pages list the same chips in the same state.
     fn preset_chips(&self) -> (Vec<ModeOption>, String, usize) {
         let Some(state) = self.confirmed else {
             return (Vec::new(), String::new(), 0);
@@ -310,7 +253,11 @@ impl EqState {
             .into_iter()
             .enumerate()
             .filter(|(index, preset)| {
-                self.presets_expanded || *index < equalizer::SHOWN_PRESETS || preset.name == current
+                equalizer::preset_shown(
+                    *index,
+                    self.presets_expanded,
+                    preset.name == current.as_str(),
+                )
             })
             .map(|(_, preset)| ModeOption {
                 value: preset.name.into(),
@@ -856,11 +803,12 @@ pub(super) fn publish_unconfirmed_snapshot(
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{EQUALIZER_BANDS, ModelDriver};
+    use openscl4_models::{A3116_CUSTOM_PRESET_ID, EQUALIZER_BANDS, ModelDriver};
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac};
     use openscl4_transport_mock::{VirtualA3116, VirtualA3909, VirtualA3949};
+    use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
     use super::*;
 
@@ -1303,8 +1251,8 @@ mod tests {
             eq.read_only(),
             "the A3949 registers no custom preset, so the core refuses a user curve"
         );
-        assert!(!user_curve_writable(ModelDriver::A3949));
-        assert!(user_curve_writable(ModelDriver::A3954));
+        assert!(!custom_equalizer_curve_writable(ModelDriver::A3949));
+        assert!(custom_equalizer_curve_writable(ModelDriver::A3954));
         assert_eq!(
             Some("SoundcoreSignature"),
             eq.confirmed_preset().map(|preset| preset.name)

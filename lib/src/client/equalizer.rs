@@ -1,52 +1,117 @@
 //! Equalizer values and the profile file format, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
 //! EqualizerProfileTransfer.kt and SoundEqualizerPage.kt handle them.
 
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use openscl4_models::{
+    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, DeviceState, EQUALIZER_BANDS,
+    EqualizerSetting, LEGACY_CUSTOM_PRESET_ID, ModelDriver,
+};
+
+use crate::devices::soundcore::{a3116, common::modules::equalizer as legacy_equalizer};
 use crate::equalizer_profiles::{self, ProfileConstraints, ProfileValidationError};
-use crate::i18n::fl;
 use crate::settings::Equalizer;
 
 pub use crate::equalizer_profiles::{TransferProfile, decibels, device_values, profiles_json};
+
+/// Every factory preset identifier the legacy registrations name, with the client's words for it.
+///
+/// The words are the registration tables' own `localized_name` closures (the common twenty-two-entry table and the
+/// Motion+'s six-entry table), the same strings the release window shows. A modular client reads them from there instead
+/// of repeating the catalog ids a third time. The table is built once.
+fn legacy_preset_labels() -> &'static BTreeMap<&'static str, fn() -> String> {
+    static LABELS: LazyLock<BTreeMap<&'static str, fn() -> String>> = LazyLock::new(|| {
+        let mut labels = BTreeMap::new();
+        for preset in legacy_equalizer::common_settings().presets {
+            labels.insert(preset.name, preset.localized_name);
+        }
+        for preset in a3116::modules::equalizer::module_settings().presets {
+            labels.insert(preset.name, preset.localized_name);
+        }
+        labels
+    });
+    &LABELS
+}
 
 /// The window's words for a factory preset the modular core's tables name.
 ///
 /// The core keeps each factory preset as the legacy driver's stable identifier
 /// (`SoundcoreSignature`, `BassBooster`, ...). A client that reads only the
 /// modular confirmed state has no device select to translate them from, so the
-/// words come from the same catalogs the legacy enums use. `None` for an
-/// identifier the catalogs do not name, which a client leaves untranslated
+/// words come from the legacy registrations' own tables. `None` for an
+/// identifier no registration names, which a client leaves untranslated
 /// instead of guessing.
 pub fn factory_preset_label(name: &str) -> Option<String> {
-    Some(match name {
-        "SoundcoreSignature" => fl!("soundcore-signature"),
-        "Acoustic" => fl!("acoustic"),
-        "BassBooster" => fl!("bass-booster"),
-        "BassReducer" => fl!("bass-reducer"),
-        "Classical" => fl!("classical"),
-        "Podcast" => fl!("podcast"),
-        "Dance" => fl!("dance"),
-        "Deep" => fl!("deep"),
-        "Electronic" => fl!("electronic"),
-        "Flat" => fl!("flat"),
-        "HipHop" => fl!("hip-hop"),
-        "Jazz" => fl!("jazz"),
-        "Latin" => fl!("latin"),
-        "Lounge" => fl!("lounge"),
-        "Piano" => fl!("piano"),
-        "Pop" => fl!("pop"),
-        "RnB" => fl!("rnb"),
-        "Rock" => fl!("rock"),
-        "SmallSpeakers" => fl!("small-speakers"),
-        "SpokenWord" => fl!("spoken-word"),
-        "TrebleBooster" => fl!("treble-booster"),
-        "TrebleReducer" => fl!("treble-reducer"),
-        "BassUp" => fl!("bass-up"),
-        "BassOff" => fl!("bass-off"),
-        "Voice" => fl!("voice"),
-        "Heavy" => fl!("heavy"),
-        "Classic" => fl!("classic"),
-        "Original" => fl!("original"),
-        _ => return None,
+    legacy_preset_labels()
+        .get(name)
+        .map(|localized_name| localized_name())
+}
+
+/// A factory preset of a model's own equalizer table, with the curve the model writes for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FactoryPreset {
+    /// The preset's stable legacy identifier, which is also the value a client sends.
+    pub name: &'static str,
+    /// The curve the model writes for this preset.
+    pub setting: EqualizerSetting,
+}
+
+/// The factory presets the Equalizer page offers for the confirmed model, in the table's order.
+///
+/// The modular core carries the model's preset table: the common one the legacy registrations report as
+/// `PresetEqualizerProfile` (the A3949's twenty-two entries) and the Motion+'s six entries. The A3909's table has ids
+/// but no names in the core (its presets are rebuilt from the ids), so it gets no chips rather than invented labels;
+/// every other model registers no factory preset table at all. The rule lives here, next to the words and the write
+/// rule, so the desktop page and the CLI setting contract cannot disagree about which model has a table.
+pub fn factory_presets(model: ModelDriver) -> Vec<FactoryPreset> {
+    match model {
+        ModelDriver::A3949 => A3949_PRESETS
+            .iter()
+            .map(|preset| FactoryPreset {
+                name: preset.name,
+                setting: EqualizerSetting {
+                    preset_id: preset.id,
+                    volume_adjustments: preset.volume_adjustments,
+                },
+            })
+            .collect(),
+        ModelDriver::A3116 => A3116_PRESETS
+            .iter()
+            .map(|preset| FactoryPreset {
+                name: preset.name,
+                setting: EqualizerSetting {
+                    preset_id: preset.id,
+                    volume_adjustments: preset.volume_adjustments,
+                },
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the model admits a user-defined curve, using the core's own write rule.
+///
+/// The legacy registration of a model without a custom preset id (`custom_preset_id: None`, the A3949) has a
+/// read-only `VolumeAdjustments`, and the modular core keeps that rule: the model refuses every curve outside its
+/// factory table. The Motion+ writes its custom curve under its own marker, which is why the marker is the model's and
+/// not the common one.
+pub fn custom_equalizer_curve_writable(model: ModelDriver) -> bool {
+    let preset_id = if model == ModelDriver::A3116 {
+        A3116_CUSTOM_PRESET_ID
+    } else {
+        LEGACY_CUSTOM_PRESET_ID
+    };
+    model.equalizer_is_writable(EqualizerSetting {
+        preset_id,
+        volume_adjustments: [0; EQUALIZER_BANDS],
     })
+}
+
+/// Whether the Equalizer page shows the confirmed curve read-only: the confirmed state does not admit a write, or the
+/// model registers no user curve (the A3949), where only the factory table can reach the device.
+pub fn equalizer_page_read_only(state: &DeviceState) -> bool {
+    !state.equalizer_write_available() || !custom_equalizer_curve_writable(state.model)
 }
 
 /// The measured visible frequencies of the common equalizer curve.
@@ -400,5 +465,100 @@ mod tests {
             );
         }
         assert_eq!(None, factory_preset_label("SomePresetNoDeviceUses"));
+    }
+
+    /// The modular page's factory tables are the core's own tables, entry for entry, and every other model has none.
+    /// If the core table or the model list changes, this test fails instead of the page showing a stale table.
+    #[test]
+    fn the_page_preset_tables_are_the_core_tables() {
+        let a3949 = factory_presets(ModelDriver::A3949);
+        assert_eq!(A3949_PRESETS.len(), a3949.len());
+        for (preset, expected) in a3949.iter().zip(A3949_PRESETS) {
+            assert_eq!(expected.name, preset.name);
+            assert_eq!(
+                EqualizerSetting {
+                    preset_id: expected.id,
+                    volume_adjustments: expected.volume_adjustments,
+                },
+                preset.setting
+            );
+        }
+        let a3116 = factory_presets(ModelDriver::A3116);
+        assert_eq!(A3116_PRESETS.len(), a3116.len());
+        for (preset, expected) in a3116.iter().zip(A3116_PRESETS) {
+            assert_eq!(expected.name, preset.name);
+            assert_eq!(
+                EqualizerSetting {
+                    preset_id: expected.id,
+                    volume_adjustments: expected.volume_adjustments,
+                },
+                preset.setting
+            );
+        }
+        // The A3909's core table has ids but no names; every other model registers no table at all.
+        for model in [
+            ModelDriver::A3909,
+            ModelDriver::A3954,
+            ModelDriver::A3062,
+            ModelDriver::A3931,
+            ModelDriver::D1202,
+        ] {
+            assert!(
+                factory_presets(model).is_empty(),
+                "{model:?} has no named factory table"
+            );
+        }
+    }
+
+    /// The page's read-only rule is the core's own custom-curve rule: the shared helper must not drift from the core
+    /// when a model's write capability or its custom marker changes.
+    #[test]
+    fn the_page_write_rule_matches_the_core_custom_curve_rule() {
+        assert!(
+            !custom_equalizer_curve_writable(ModelDriver::A3949),
+            "the A3949 has no custom preset, so its curve stays read-only"
+        );
+        assert!(
+            custom_equalizer_curve_writable(ModelDriver::A3116),
+            "the Motion+ writes a user curve under its own marker"
+        );
+        assert!(
+            custom_equalizer_curve_writable(ModelDriver::A3909),
+            "the A3909 keeps its acknowledgement-only user curve"
+        );
+        // The models whose measured curve is the shared ten-band layout keep the user editor.
+        for model in [
+            ModelDriver::A3062,
+            ModelDriver::A3931,
+            ModelDriver::A3954,
+            ModelDriver::D1202,
+        ] {
+            assert!(custom_equalizer_curve_writable(model), "{model:?}");
+        }
+        // Every model that writes an equalizer at all is decided by the core's own write rule; the A3949 alone is
+        // refused a user curve because its legacy registration has no custom preset.
+        for model in [
+            ModelDriver::A3949,
+            ModelDriver::A3116,
+            ModelDriver::A3909,
+            ModelDriver::A3062,
+            ModelDriver::A3954,
+            ModelDriver::A3931,
+            ModelDriver::D1202,
+        ] {
+            let preset_id = if model == ModelDriver::A3116 {
+                A3116_CUSTOM_PRESET_ID
+            } else {
+                LEGACY_CUSTOM_PRESET_ID
+            };
+            assert_eq!(
+                model.equalizer_is_writable(EqualizerSetting {
+                    preset_id,
+                    volume_adjustments: [0; EQUALIZER_BANDS],
+                }),
+                custom_equalizer_curve_writable(model),
+                "{model:?}"
+            );
+        }
     }
 }

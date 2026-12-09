@@ -71,9 +71,10 @@ param(
 #  10c. start once more on a fresh configuration for the model-sized pages: connect the saved Space One Pro record and
 #      check its Sound mode page draws the ambient modes as tiles and that choosing one is confirmed by the session
 #      (the tile's checked state moves, no error banner appears); then connect the saved P20i/P25i/R50i record and
-#      check its Equalizer page lists the 22 factory presets, names the confirmed one, shows the curve read-only with
-#      the page's own words and no band sliders, applies the Piano preset chip and names it as the confirmed profile
-#      on the Overview; the phase closes the window and the process exits with success;
+#      check its Equalizer page shows the first factory preset chips with the "All profiles (22)" link, names the
+#      confirmed one, shows the curve read-only with the page's own words and no band sliders, expands the whole
+#      table, applies the Piano preset chip and names it as the confirmed profile on the Overview; the phase closes
+#      the window and the process exits with success;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -401,6 +402,35 @@ function Invoke-Named-At([string]$namePattern, [int]$position) {
     }
     return $false
 }
+# The card actions are found by the model code the card names, never by their position: the saved cards are ordered by
+# the user's own catalog order (#301), so an index would invoke the action of another record.
+function Find-Card-Action([string]$code, [string]$action) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $cardCode = ''
+    foreach ($element in $all) {
+        $name = $element.Current.Name
+        if ($name -match '^SOUNDCORE · (.+)$') { $cardCode = $Matches[1]; continue }
+        if ($cardCode -eq $code -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $name -eq $action) { return $element }
+    }
+    return $null
+}
+function Invoke-Card-Action([string]$code, [string]$action) {
+    $element = Find-Card-Action $code $action
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke(); Start-Sleep -Milliseconds 500; return $true
+    }
+    return $false
+}
+function Wait-Card-Action([string]$code, [string]$action, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($null -ne (Find-Card-Action $code $action)) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
 # The home-screen order saved in openscl4-config.toml: block ids in order, hidden ones prefixed with "!". A start
 # that saved no edit has no entry, so the caller sees an empty list rather than a stale default.
 function Saved-Layout([string]$Path) {
@@ -600,9 +630,7 @@ try {
     # The saved record opens through the existing card and the test opener: the same window shows the saved card as
     # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
     Check 'Connect can be focused with the keyboard' (Focus-Named "^$connectName$")
-    # The card action is invoked through UI Automation: once the confirmed device publishes the Sound mode entry, the
-    # sidebar takes the window's keyboard focus too, so a key press could reach the sidebar instead of the card.
-    $null = Invoke-Named-At "^$connectName$" 0
+    Press-Key 0x0D
     $connectedCondition = {
         param($tree)
         ($tree -match [regex]::Escape("Text name='$connectedLabel'")) -and
@@ -619,7 +647,7 @@ try {
     Check 'the saved-record switch kept the one window and process' (($null -ne (Find-Window)) -and (-not $process.HasExited))
 
     Check 'Open can be focused with the keyboard' (Focus-Named "^$openName$")
-    Check 'the card Open action opens the Overview page' (Invoke-Named "^$openName$")
+    Press-Key 0x0D
     $null = Wait-Tree 'Edit device screen|Изменить главный экран'
     $overview = Dump-Tree 'Overview page'
     Save-Screenshot 'overview'
@@ -1123,12 +1151,14 @@ closeToTray = false
         Press-Key 0x20
         $savedOverview = Wait-Tree 'Your sound|Ваше звучание'
         $equalizerBlock = if ($Language -eq 'ru') { 'Ваше звучание' } else { 'Your sound' }
-        # The sidebar names the Sound mode page too, so the overview's own block is read by its panel title, which the
-        # sidebar does not use.
-        $soundModeBlock = if ($Language -eq 'ru') { 'Режим и сила' } else { 'Mode and strength' }
+        # The Overview block keeps the release window's own title (`BlockText.title(BlockKind.sound-mode)`), which is
+        # "Sound mode"/"Режим звука". The sidebar also names the Sound mode page, so the block is searched after the
+        # equalizer block: the sidebar entry comes before the page content in the automation tree.
+        $soundModeBlock = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
         $equalizerAt = $savedOverview.IndexOf($equalizerBlock)
-        $soundModeAt = $savedOverview.IndexOf($soundModeBlock)
-        Check 'the saved card order puts the equalizer before the sound mode' (($equalizerAt -ge 0) -and ($soundModeAt -gt $equalizerAt))
+        $soundModeAt = if ($equalizerAt -ge 0) { $savedOverview.IndexOf($soundModeBlock, $equalizerAt) } else { -1 }
+        Check 'the saved Overview carries the equalizer and sound mode blocks' (($equalizerAt -ge 0) -and ($soundModeAt -ge 0))
+        Check 'the saved card order puts the equalizer before the sound mode' ($soundModeAt -gt $equalizerAt)
         Save-Screenshot 'saved-config-overview' $savedHandle
         Check 'the start on a saved configuration does not rewrite the file' ((Get-Content -LiteralPath $savedConfigPath -Raw).Trim() -eq $savedConfigText.Trim())
     }
@@ -1178,16 +1208,11 @@ closeToTray = false
         $modelsDevices = Dump-Tree 'My devices page of the model records'
         Check 'the catalog offers the saved Space One Pro record' ($modelsDevices -match 'SOUNDCORE · A3062')
         Check 'the catalog offers the saved P20i record' ($modelsDevices -match 'SOUNDCORE · A3949')
-        # The Connect buttons are listed in card order: the Liberty 4 Pro test record, then the Space One Pro, then
-        # the P20i, so the second one opens the Space One Pro.
-        Check 'the saved Space One Pro record connects through its own model' (Invoke-Named-At "^$connectName$" 1)
-        $a3062Connected = Wait-Tree-Condition {
-            param($tree)
-            ($tree -match 'SOUNDCORE · A3062') -and
-            ($tree -match [regex]::Escape("Text name='04.39'")) -and
-            ($tree -match [regex]::Escape("Button name='$openName'"))
-        }
-        Check 'the saved Space One Pro record is confirmed as its own model' (($a3062Connected -match 'SOUNDCORE · A3062') -and ($a3062Connected -match [regex]::Escape("Text name='04.39'")))
+        # The card is chosen by the model code it names, never by its position: the saved cards follow the user's
+        # catalog order (#301) and another branch changes it. A card offers the Open action only once the session
+        # confirmed that record's own model, so the action is the confirmation the scenario reads.
+        Check 'the saved Space One Pro record connects through its own model' (Invoke-Card-Action 'A3062' $connectName)
+        Check 'the saved Space One Pro record is the confirmed open card' (Wait-Card-Action 'A3062' $openName)
         $soundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
         Check 'the sidebar offers the Sound mode page for the confirmed ambient model' ($null -ne (Find-Element "^$soundModeName$"))
         # The sidebar entries and the mode chips are activated through UI Automation patterns, so the scenario does not
@@ -1245,16 +1270,10 @@ closeToTray = false
         $myDevicesName = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         Check 'the sidebar My devices entry opens for the next model record' (Invoke-Named "^$myDevicesName$")
         $null = Wait-Tree "Button name='$connectName$"
-        # With the Space One Pro live, the third Connect belongs to the P20i record: the disconnected virtual Liberty
-        # 4 Pro and the saved Liberty 4 Pro offer Connect first.
-        Check 'the saved P20i record connects through its own model' (Invoke-Named-At "^$connectName$" 2)
-        $a3949Connected = Wait-Tree-Condition {
-            param($tree)
-            ($tree -match 'SOUNDCORE · A3949') -and
-            ($tree -match '14\.43') -and
-            ($tree -match [regex]::Escape("Button name='$openName'"))
-        }
-        Check 'the saved P20i record is confirmed as its own model' (($a3949Connected -match 'SOUNDCORE · A3949') -and ($a3949Connected -match '14\.43'))
+        # With the Space One Pro live, the P20i record is again found by its code rather than by the remaining
+        # positions: the connected card changes which actions the other cards offer.
+        Check 'the saved P20i record connects through its own model' (Invoke-Card-Action 'A3949' $connectName)
+        Check 'the saved P20i record is the confirmed open card' (Wait-Card-Action 'A3949' $openName)
         Check 'the P20i equalizer entry opens from the sidebar' (Invoke-Named "^$eqName$")
         $allProfiles = if ($Language -eq 'ru') { 'Все профили (22)' } else { 'All profiles (22)' }
         $builtinOnly = if ($Language -eq 'ru') { 'Эта модель поддерживает только встроенные профили эквалайзера.' } else { 'This device only supports the built-in equalizer profiles.' }

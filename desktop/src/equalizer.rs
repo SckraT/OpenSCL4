@@ -76,6 +76,12 @@ pub fn custom_curve(gains: &[i16]) -> EqualizerSetting {
 /// How many of the device's profiles show before "All profiles".
 pub const SHOWN_PRESETS: usize = 8;
 
+/// Whether the profile at `index` is listed on a page that is collapsed: the first few do, and the one in effect does
+/// wherever it is. The release page and the closed pilot's factory chips read the same rule, so both show the same cut.
+pub fn preset_shown(index: usize, expanded: bool, is_current: bool) -> bool {
+    expanded || index < SHOWN_PRESETS || is_current
+}
+
 /// The chart's path commands are in a box of this size; the window stretches it to the chart.
 const CHART_WIDTH: f32 = 600.0;
 const CHART_HEIGHT: f32 = 200.0;
@@ -155,7 +161,7 @@ pub fn presets(snapshot: &DeviceSnapshot, expanded: bool) -> (Vec<ModeOption>, S
         .iter()
         .zip(&select.localized_options)
         .enumerate()
-        .filter(|(index, (option, _))| expanded || *index < SHOWN_PRESETS || **option == value)
+        .filter(|(index, (option, _))| preset_shown(*index, expanded, **option == value))
         .map(|(_, (option, label))| ModeOption {
             value: option.to_string().into(),
             label: label.clone().into(),

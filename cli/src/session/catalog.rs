@@ -16,16 +16,16 @@
 use std::borrow::Cow;
 
 use openscl4_models::{
-    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, A3959MultiScene, A3959NoiseCancelingMode,
-    Alarm, AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
-    AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button,
-    ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting,
-    DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting, EasyChatWaitTime,
-    EqualizerSetting, ExtendedSoundModeSetting, FamilyButton, Gesture, LEGACY_CUSTOM_PRESET_ID,
-    LimitHighVolume, ListeningMode, ModelDriver, MultiSceneNoiseCanceling, NoiseCancelingMode,
-    PostSleepAudio, RgbColor, SleepAudio, SoundMode, SoundModeSetting, SpatialAudioMode,
-    SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite, TransparencyMode,
-    TransportationMode, VolumeLimitRefreshRate, a3909_preset_setting,
+    A3116_CUSTOM_PRESET_ID, A3959MultiScene, A3959NoiseCancelingMode, Alarm, AlarmRepeat,
+    AlarmWakeUpTune, AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
+    AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button, ButtonAction, CaseFeatures,
+    CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting, DeviceState, DoublePressConfiguration,
+    DualButton, EasyChatSetting, EasyChatWaitTime, EqualizerSetting, ExtendedSoundModeSetting,
+    FamilyButton, Gesture, LEGACY_CUSTOM_PRESET_ID, LimitHighVolume, ListeningMode, ModelDriver,
+    MultiSceneNoiseCanceling, NoiseCancelingMode, PostSleepAudio, RgbColor, SleepAudio, SoundMode,
+    SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
+    SpatialAudioWrite, TransparencyMode, TransportationMode, VolumeLimitRefreshRate,
+    a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -1374,36 +1374,22 @@ fn custom_curve(
 }
 
 /// The preset table the model exposes through `presetEqualizerProfile`.
+///
+/// The tables of the models the modular core carries (`A3116_PRESETS` and `A3949_PRESETS`) come from the shared
+/// client rule in `openscq30_lib::client::equalizer`, the same one the desktop pilot's chips use, so the CLI
+/// contract and the page cannot list different presets. The A3909 is the CLI's own case: the core keeps its table as
+/// identifiers without names, and the legacy identifiers below are the names its contract reports.
 fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSetting)>> {
+    let shared = openscq30_lib::client::equalizer::factory_presets(model);
+    if !shared.is_empty() {
+        return Some(
+            shared
+                .into_iter()
+                .map(|preset| (preset.name, preset.setting))
+                .collect(),
+        );
+    }
     match model {
-        ModelDriver::A3116 => Some(
-            A3116_PRESETS
-                .iter()
-                .map(|preset| {
-                    (
-                        preset.name,
-                        EqualizerSetting {
-                            preset_id: preset.id,
-                            volume_adjustments: preset.volume_adjustments,
-                        },
-                    )
-                })
-                .collect(),
-        ),
-        ModelDriver::A3949 => Some(
-            A3949_PRESETS
-                .iter()
-                .map(|preset| {
-                    (
-                        preset.name,
-                        EqualizerSetting {
-                            preset_id: preset.id,
-                            volume_adjustments: preset.volume_adjustments,
-                        },
-                    )
-                })
-                .collect(),
-        ),
         ModelDriver::A3909 => PRESET_NAMES
             .iter()
             .enumerate()
@@ -2203,15 +2189,13 @@ fn sound_mode_options(state: &DeviceState) -> Vec<&'static str> {
     if state.sound_mode_setting().is_some() {
         return vec!["Normal", "NoiseCanceling", "Transparency"];
     }
-    [
-        SoundMode::NoiseCanceling,
-        SoundMode::Transparency,
-        SoundMode::Normal,
-    ]
-    .into_iter()
-    .filter(|mode| state.model.supports_ambient_mode(*mode))
-    .map(SoundMode::code)
-    .collect()
+    // The ambient choices, their order and the model filter are the shared client rule
+    // (`openscq30_lib::client::sound_mode::ambient_mode_choices`), the same one the desktop pilot draws its tiles
+    // from, so the CLI contract and the page cannot offer different modes for one model.
+    openscq30_lib::client::sound_mode::ambient_mode_choices(state.model)
+        .into_iter()
+        .map(SoundMode::code)
+        .collect()
 }
 
 fn ambient_sound_mode_command(

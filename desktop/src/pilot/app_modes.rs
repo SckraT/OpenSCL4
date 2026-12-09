@@ -26,16 +26,25 @@
 //!   their own typed commands, but this binding does not offer those rows in this milestone: their per-model ordered
 //!   migration is covered by the core session tests, and a page control for them needs a per-model confirmed value
 //!   this binding does not publish yet. They are named here instead of hidden behind a control that would not reach
-//!   the device.
+//!   the device;
+//! - the D1301 (Sleep A30) reports a boolean noise-canceling flag, and the core writes it with
+//!   `SessionCommand::SetNoiseCanceling`, but the model confirms no sound mode. The page's shapes are the release
+//!   1-11 scale, ambient tiles and the current mode's sub-mode rows; a boolean flag fits none of them, so wiring it
+//!   would add a new row shape to the release page and a Sound modes page for a model the release window never
+//!   lists. The flag is a named limit ([`NOISE_CANCELING_WITHOUT_SOUND_MODE`]) instead of a silently missing
+//!   control; the core command and the state field stay covered by the core session tests.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use openscl4_models::{AmbientNoiseCancelingMode, DeviceState, SoundMode, TransparencyMode};
+use openscl4_models::{
+    AmbientNoiseCancelingMode, DeviceState, ModelDriver, SoundMode, TransparencyMode,
+};
 use openscl4_session::{SessionCommand, SessionView};
 use openscq30_i18n::Translate;
 use openscq30_lib::{
     client::sound_mode::{
-        ambient_mode_label, ambient_noise_canceling_mode_label, ambient_transparency_mode_label,
+        ambient_mode_choices, ambient_mode_label, ambient_noise_canceling_mode_label,
+        ambient_transparency_mode_label,
     },
     settings::SettingId,
 };
@@ -90,26 +99,19 @@ impl ModesState {
             .is_some_and(|state| state.sound_mode_setting().is_some())
     }
 
-    /// The ambient modes the confirmed model offers, in the legacy registration's order.
+    /// The ambient modes the confirmed model offers, in the shared order both the core and the legacy select use.
     ///
     /// Only a model without a position scale uses tiles: one with a scale keeps the release window's scale, which
-    /// is why the scale check comes first.
+    /// is why the scale check comes first. The mode set and its order are the shared
+    /// [`ambient_mode_choices`] rule, so this page cannot draw a tile for a mode the session would refuse.
     fn ambient_modes(&self) -> Vec<SoundMode> {
         let Some(state) = self.confirmed else {
             return Vec::new();
         };
-        if self.scale() || !state.model.capabilities().ambient_sound_mode_write {
+        if self.scale() {
             return Vec::new();
         }
-        // The legacy ambient select lists noise canceling, transparency and normal in that order.
-        [
-            SoundMode::NoiseCanceling,
-            SoundMode::Transparency,
-            SoundMode::Normal,
-        ]
-        .into_iter()
-        .filter(|mode| state.model.supports_ambient_mode(*mode))
-        .collect()
+        ambient_mode_choices(state.model)
     }
 
     /// The tile options and the confirmed mode's position in them.
@@ -203,9 +205,29 @@ fn select_row(setting: SettingId, options: Vec<slint::SharedString>, index: i32)
     }
 }
 
+/// Models whose confirmed state reports the boolean noise-canceling flag but no sound mode, so this page cannot draw
+/// its control.
+///
+/// The D1301 is the only one: its state carries `noise_canceling` and the session writes it with
+/// [`SessionCommand::SetNoiseCanceling`], but the page draws a sound mode (the release 1-11 scale, ambient tiles, the
+/// current mode's sub-mode rows) and a boolean flag fits none of those shapes. A control would need a new boolean row
+/// form on the release page and a Sound modes page for a model the release window never lists, i.e. a new page shape
+/// that needs its own evidence; this milestone names the limit instead of drawing a control the page cannot confirm.
+/// The test below keeps the constant from going stale and proves the page publishes no fictitious control for these
+/// models.
+const NOISE_CANCELING_WITHOUT_SOUND_MODE: &[ModelDriver] = &[ModelDriver::D1301];
+
 /// Whether the confirmed state offers the Sound modes page: a reported mode plus the typed command that changes it.
+///
+/// The D1301's boolean noise-canceling flag alone is not a page: it is the named limit
+/// [`NOISE_CANCELING_WITHOUT_SOUND_MODE`].
 pub(super) fn page_supported(confirmed: Option<&DeviceState>) -> bool {
     confirmed.is_some_and(|state| {
+        // The named limit is applied here, not only documented: a model whose only sound control is the boolean
+        // noise-canceling flag gets no page that would have to invent a row shape for it.
+        if NOISE_CANCELING_WITHOUT_SOUND_MODE.contains(&state.model) {
+            return false;
+        }
         state.sound_mode.is_some()
             && (state.sound_mode_setting().is_some()
                 || state.model.capabilities().ambient_sound_mode_write)
@@ -415,8 +437,11 @@ mod tests {
     use openscl4_models::{DeviceState, ModelDriver};
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ConnectionState, ReconnectPolicy, SessionHandle, SessionRunner};
-    use openscl4_transport::{ConnectTarget, RedactedMac};
-    use openscl4_transport_mock::{VirtualA3062, VirtualA3931, VirtualA3949};
+    use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
+    use openscl4_transport_mock::{
+        VirtualA3062, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939,
+        VirtualA3949, VirtualA3952, VirtualA3968,
+    };
     use slint::Model;
 
     use super::*;
@@ -448,6 +473,16 @@ mod tests {
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../core/data/a3949-pilot-state.bin"
+            )),
+        )
+    }
+
+    fn d1301_state() -> DeviceState {
+        state_from_fixture(
+            ModelDriver::D1301,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/d1301-post-sleep-pause.bin"
             )),
         )
     }
@@ -540,6 +575,70 @@ mod tests {
         let (tiles, index) = modes.tiles();
         assert!(tiles.is_empty());
         assert_eq!(-1, index);
+        assert!(
+            modes.rows().is_empty(),
+            "the A3949 has no confirmed mode, so no sub-mode row is invented for it"
+        );
+    }
+
+    /// The D1301's boolean noise-canceling flag is a named limit, not a silently missing control: the core writes it,
+    /// but the model confirms no sound mode, so the page draws nothing for it instead of a fictitious row.
+    #[test]
+    fn the_sleep_buds_noise_canceling_flag_is_a_named_limit_not_a_page_control() {
+        let state = d1301_state();
+        assert_eq!(None, state.sound_mode, "the D1301 confirms no sound mode");
+        assert!(
+            state.noise_canceling.is_some(),
+            "the measured sleep state reports the flag"
+        );
+        assert!(
+            state.model.capabilities().noise_canceling_write,
+            "the core writes the flag"
+        );
+        assert!(
+            NOISE_CANCELING_WITHOUT_SOUND_MODE.contains(&state.model),
+            "the model is named in the limit"
+        );
+        assert!(
+            !page_supported(Some(&state)),
+            "no page without a sound mode to draw"
+        );
+        assert_eq!(vec![crate::Page::Equalizer], sound_pages(Some(&state)));
+        let mut modes = ModesState::default();
+        modes.apply_view(&ready(state));
+        assert!(
+            modes.rows().is_empty(),
+            "the page must not show a fictitious noise-canceling control"
+        );
+        let (tiles, index) = modes.tiles();
+        assert!(tiles.is_empty());
+        assert_eq!(-1, index);
+    }
+
+    /// The limit names every model the core gives the noise-canceling write without a sound-mode page shape; a new
+    /// capability fails this test instead of silently getting no control on the page.
+    #[test]
+    fn every_model_with_the_flag_and_no_sound_mode_is_named_in_the_limit() {
+        for model in openscl4_models::registry::DRIVERS {
+            if !model.capabilities().noise_canceling_write {
+                continue;
+            }
+            let capabilities = model.capabilities();
+            assert!(
+                NOISE_CANCELING_WITHOUT_SOUND_MODE.contains(&model)
+                    || capabilities.positioned_sound_mode_write
+                    || capabilities.ambient_sound_mode_write,
+                "{model:?} writes the noise-canceling flag but has no Sound modes page shape"
+            );
+        }
+        for model in NOISE_CANCELING_WITHOUT_SOUND_MODE {
+            let capabilities = model.capabilities();
+            assert!(capabilities.noise_canceling_write, "{model:?}");
+            assert!(
+                !capabilities.positioned_sound_mode_write && !capabilities.ambient_sound_mode_write,
+                "{model:?} has a sound-mode page shape"
+            );
+        }
     }
 
     #[test]
@@ -705,5 +804,327 @@ mod tests {
             "the last confirmed mode stays on the page"
         );
         assert!(page_supported(Some(&state)));
+    }
+
+    /// The confirmed view of a virtual model, with its session still open.
+    async fn confirmed_session(
+        provider: impl TransportProvider,
+    ) -> (SessionHandle, Arc<SessionView>) {
+        let handle =
+            SessionRunner::start_with_policy(provider, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        (handle, view)
+    }
+
+    fn tile_values(modes: &ModesState) -> Vec<String> {
+        let (tiles, _) = modes.tiles();
+        tiles.iter().map(|tile| tile.value.to_string()).collect()
+    }
+
+    fn expected_tile_index(state: &DeviceState) -> i32 {
+        ambient_mode_choices(state.model)
+            .iter()
+            .position(|mode| Some(*mode) == state.sound_mode)
+            .map_or(-1, |index| i32::try_from(index).unwrap_or(-1))
+    }
+
+    /// One fixture of the shared four-byte ambient contract: the tiles are the shared order, the mode tile writes the
+    /// typed ambient command, and each confirmed sub-mode publishes its select whose command writes the other value.
+    async fn the_shared_ambient_model_writes_both_sub_modes(provider: impl TransportProvider) {
+        let (handle, view) = confirmed_session(provider).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        let model = state.model;
+        let mut modes = ModesState::default();
+        modes.apply_view(&view);
+        assert!(!modes.scale(), "{model:?} is not drawn as the scale");
+        let choices = ambient_mode_choices(model);
+        assert_eq!(3, choices.len(), "{model:?} offers the three ambient modes");
+        assert_eq!(
+            choices
+                .iter()
+                .map(|mode| mode.code().to_string())
+                .collect::<Vec<_>>(),
+            tile_values(&modes),
+            "{model:?} keeps the shared tile order"
+        );
+        assert_eq!(
+            expected_tile_index(&state),
+            modes.tiles().1,
+            "{model:?} selects its confirmed mode"
+        );
+        // The transparency tile's typed command moves the confirmed mode...
+        let pending = handle
+            .dispatch_in_generation(
+                ModeRequest::Ambient(SoundMode::Transparency).command(),
+                view.generation,
+            )
+            .expect("the ambient write is admitted");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            matches!(result, Ok(openscl4_session::CommandOutcome::Applied(_))),
+            "{model:?}: {result:?}"
+        );
+        let confirmed = handle
+            .confirmed_view()
+            .await
+            .expect("the session stays open");
+        assert_eq!(
+            Some(SoundMode::Transparency),
+            confirmed.last_confirmed.and_then(|state| state.sound_mode),
+            "{model:?}"
+        );
+        // ...and the confirmed transparency sub-mode publishes its select with the registration's own options.
+        modes.apply_view(&confirmed);
+        let rows = modes.rows();
+        assert_eq!(1, rows.len(), "{model:?} offers its transparency sub-mode");
+        assert_eq!("transparencyMode", rows[0].id.as_str());
+        let state = confirmed
+            .last_confirmed
+            .expect("the session confirms the state");
+        let options = state.model.ambient_transparency_modes();
+        assert!(
+            !options.is_empty(),
+            "{model:?} registers its transparency sub-modes"
+        );
+        assert_eq!(
+            options
+                .iter()
+                .map(|mode| ambient_transparency_mode_label(*mode))
+                .collect::<Vec<_>>(),
+            rows[0]
+                .options
+                .iter()
+                .map(|option| option.to_string())
+                .collect::<Vec<_>>(),
+            "{model:?}"
+        );
+        let current = state
+            .ambient_transparency_mode()
+            .expect("the confirmed transparency sub-mode");
+        let target = options
+            .iter()
+            .copied()
+            .find(|mode| *mode != current)
+            .expect("a second transparency sub-mode");
+        // The row's select sends `SetTransparencyMode`; the fresh confirmed snapshot reports the write.
+        let pending = handle
+            .dispatch_in_generation(
+                ModeRequest::Transparency(target).command(),
+                confirmed.generation,
+            )
+            .expect("the transparency write is admitted");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(result.is_ok(), "{model:?}: {result:?}");
+        let after = handle
+            .confirmed_view()
+            .await
+            .expect("the session stays open");
+        assert_eq!(
+            Some(target),
+            after
+                .last_confirmed
+                .and_then(DeviceState::ambient_transparency_mode),
+            "{model:?}"
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    /// The shared four-byte family's page contract, exercised on the virtual responders that confirm both sub-mode
+    /// writes: the A3931/A3933/A3935/A3939 models. The A3027/A3030 and A3028/A3029/A3031 families publish the same rows
+    /// from the same confirmed-state rule (`ModesState::rows`), but their virtual responders only reproduce the
+    /// legacy ordered workaround, so their write confirmation stays with the core session replays
+    /// (`a3027_family_replay`) instead of this page test. The pairs differ only in their registration order
+    /// (`lib/src/client/sound_mode.rs` keeps the order shared, the models keep the options).
+    #[tokio::test(start_paused = true)]
+    async fn the_shared_ambient_models_offer_and_confirm_both_sub_modes() {
+        the_shared_ambient_model_writes_both_sub_modes(VirtualA3931).await;
+        the_shared_ambient_model_writes_both_sub_modes(VirtualA3933).await;
+        the_shared_ambient_model_writes_both_sub_modes(VirtualA3935).await;
+        the_shared_ambient_model_writes_both_sub_modes(VirtualA3939).await;
+    }
+
+    /// The dual six-byte family has no shared sub-mode block, so its page keeps the tiles only and the tile's typed
+    /// ambient command still reaches the device.
+    async fn the_dual_family_model_writes_its_ambient_mode(provider: impl TransportProvider) {
+        let (handle, view) = confirmed_session(provider).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        let model = state.model;
+        let mut modes = ModesState::default();
+        modes.apply_view(&view);
+        let choices = ambient_mode_choices(model);
+        assert_eq!(3, choices.len(), "{model:?}");
+        assert_eq!(
+            choices
+                .iter()
+                .map(|mode| mode.code().to_string())
+                .collect::<Vec<_>>(),
+            tile_values(&modes),
+            "{model:?}"
+        );
+        assert_eq!(expected_tile_index(&state), modes.tiles().1, "{model:?}");
+        assert!(
+            modes.rows().is_empty(),
+            "{model:?} publishes no sub-mode value this page can show"
+        );
+        let target = choices
+            .iter()
+            .copied()
+            .find(|mode| Some(*mode) != state.sound_mode)
+            .expect("another ambient mode");
+        let pending = handle
+            .dispatch_in_generation(ModeRequest::Ambient(target).command(), view.generation)
+            .expect("the ambient write is admitted");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            matches!(result, Ok(openscl4_session::CommandOutcome::Applied(_))),
+            "{model:?}: {result:?}"
+        );
+        let confirmed = handle
+            .confirmed_view()
+            .await
+            .expect("the session stays open");
+        assert_eq!(
+            Some(target),
+            confirmed.last_confirmed.and_then(|state| state.sound_mode),
+            "{model:?}"
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_dual_six_byte_family_gets_tiles_and_its_typed_ambient_write() {
+        the_dual_family_model_writes_its_ambient_mode(VirtualA3936).await;
+        the_dual_family_model_writes_its_ambient_mode(VirtualA3952).await;
+        the_dual_family_model_writes_its_ambient_mode(VirtualA3968).await;
+    }
+
+    /// One fixture per ambient contract that has tiles only: the extended A3947/A3955 blocks, the single-command A3959
+    /// fields, the private seven-byte D1202 block, the separate-identity A3930/A3951, the packed A3035/A3040 and A3062
+    /// layouts, the measured A3004 and the A3953/A3957 captures.
+    ///
+    /// Every one of them shows the same tiles and no sub-mode row: their sub-modes are written by their own typed
+    /// commands (the core session tests cover them), but the confirmed state publishes no value this page could show,
+    /// so the page draws no control that would not reach the device. These are the documented core limits, kept as a
+    /// fixture test instead of a comment only. The families whose confirmed state does publish a sub-mode row
+    /// (A3027/A3030, A3028/A3029, A3031 and A3931/A3933/A3935/A3939) are not here: the A3027/A3030, A3028/A3029 and
+    /// A3031 writes are covered by the core session replays, and the virtual A3931 family round-trip is
+    /// [`the_shared_ambient_models_offer_and_confirm_both_sub_modes`].
+    #[test]
+    fn every_remaining_ambient_contract_has_one_fixture_on_the_page() {
+        let fixtures: [(ModelDriver, &[u8]); 13] = [
+            (
+                ModelDriver::A3947,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3947-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3955,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3955-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3959,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3959-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3951,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3951-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::D1202,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/d1202-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::D1202C,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/d1202c-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3035,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3035-state-reference.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3040,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3040-state-reference.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3062,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3062-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3004,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3004-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3930,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3930-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3953,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3953-pilot-state.bin"
+                )),
+            ),
+            (
+                ModelDriver::A3957,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../core/data/a3957-pilot-state.bin"
+                )),
+            ),
+        ];
+        for (model, bytes) in fixtures {
+            let state = state_from_fixture(model, bytes);
+            let mut modes = ModesState::default();
+            modes.apply_view(&ready(state));
+            assert!(page_supported(Some(&state)), "{model:?}");
+            assert!(!modes.scale(), "{model:?} is not drawn as the scale");
+            let choices = ambient_mode_choices(model);
+            assert!(!choices.is_empty(), "{model:?}");
+            assert_eq!(
+                choices
+                    .iter()
+                    .map(|mode| mode.code().to_string())
+                    .collect::<Vec<_>>(),
+                tile_values(&modes),
+                "{model:?}"
+            );
+            assert_eq!(expected_tile_index(&state), modes.tiles().1, "{model:?}");
+            assert!(
+                modes.rows().is_empty(),
+                "{model:?} has no published sub-mode row"
+            );
+        }
     }
 }

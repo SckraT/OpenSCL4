@@ -1,9 +1,13 @@
 //! The sound modes as one scale from 1 to 11, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
 //! SoundModeScale.kt: 1 to 5 transparency (1 the strongest), 6 normal, 7 to 11 noise canceling (11 the strongest).
 
+use crate::devices::soundcore::common::structures::{
+    NoiseCancelingMode as LegacyNoiseCancelingMode, TransparencyMode as LegacyTransparencyMode,
+};
 use crate::i18n::fl;
 use crate::settings::{Setting, SettingId, Value};
-use openscl4_models::{AmbientNoiseCancelingMode, TransparencyMode};
+use openscl4_models::{AmbientNoiseCancelingMode, ModelDriver, SoundMode, TransparencyMode};
+use openscq30_i18n::Translate;
 
 use super::SettingMap;
 
@@ -21,6 +25,33 @@ pub mod ambient_mode {
 
     /// Every name a rule may read. The shared examples must cover each one.
     pub const ALL: &[&str] = &[NOISE_CANCELING, TRANSPARENCY, NORMAL, AIRPLANE];
+}
+
+/// The ambient modes a client offers as one choice each, in the order the core's `SoundMode` declares them and the
+/// legacy ambient select lists them: noise canceling, transparency and normal.
+///
+/// A client filters this shared list by the model's own registration instead of building its own order, so the release
+/// clients and the closed pilot cannot show the same device in different orders. Airplane mode is not a choice: no
+/// model registers it as a selectable mode.
+pub const MODE_CHOICES: &[SoundMode] = &[
+    SoundMode::NoiseCanceling,
+    SoundMode::Transparency,
+    SoundMode::Normal,
+];
+
+/// The ambient modes `model` offers as choices, in [`MODE_CHOICES`] order.
+///
+/// A model without the ambient-mode write gets no choices, and a model whose registration excludes a mode does not
+/// offer it: the caller never draws a control whose command the session would refuse before any frame.
+pub fn ambient_mode_choices(model: ModelDriver) -> Vec<SoundMode> {
+    if !model.capabilities().ambient_sound_mode_write {
+        return Vec::new();
+    }
+    MODE_CHOICES
+        .iter()
+        .copied()
+        .filter(|mode| model.supports_ambient_mode(*mode))
+        .collect()
 }
 
 /// The localized name of an ambient sound mode value a device reports.
@@ -56,21 +87,25 @@ pub mod noise_canceling_mode {
 /// The window's words for a shared ambient noise-canceling sub-mode.
 ///
 /// The modular state reports the sub-mode as a typed value, without the legacy select's translated options, so a
-/// client that reads only the confirmed state translates it here instead of showing the raw stable code.
+/// client translates it here through the legacy registration enum's own `Translate` table instead of repeating the
+/// catalog ids. The words are exactly the ones the release window shows for the same value.
 pub fn ambient_noise_canceling_mode_label(mode: AmbientNoiseCancelingMode) -> String {
-    match mode {
-        AmbientNoiseCancelingMode::Transport => fl!("transport"),
-        AmbientNoiseCancelingMode::Outdoor => fl!("outdoor"),
-        AmbientNoiseCancelingMode::Indoor => fl!("indoor"),
-    }
+    let legacy = match mode {
+        AmbientNoiseCancelingMode::Transport => LegacyNoiseCancelingMode::Transport,
+        AmbientNoiseCancelingMode::Outdoor => LegacyNoiseCancelingMode::Outdoor,
+        AmbientNoiseCancelingMode::Indoor => LegacyNoiseCancelingMode::Indoor,
+    };
+    legacy.translate()
 }
 
-/// The window's words for a shared ambient transparency sub-mode.
+/// The window's words for a shared ambient transparency sub-mode, from the legacy registration enum's own
+/// `Translate` table, so the pilot shows exactly the release window's words.
 pub fn ambient_transparency_mode_label(mode: TransparencyMode) -> String {
-    match mode {
-        TransparencyMode::FullyTransparent => fl!("fully-transparent"),
-        TransparencyMode::VocalMode => fl!("vocal-mode"),
-    }
+    let legacy = match mode {
+        TransparencyMode::FullyTransparent => LegacyTransparencyMode::FullyTransparent,
+        TransparencyMode::VocalMode => LegacyTransparencyMode::VocalMode,
+    };
+    legacy.translate()
 }
 
 // Models that keep the mode and its strength as one position from 1 to 11, which is what the scale shows. They offer
@@ -613,5 +648,88 @@ mod tests {
         ] {
             assert!(!ambient_transparency_mode_label(mode).is_empty());
         }
+    }
+
+    /// The shared choice order and the models' subsets come from the modular core. If the core changes which ambient
+    /// mode a model can select, this test fails instead of letting a client draw a control the session would refuse.
+    #[test]
+    fn the_choice_order_follows_the_core_model_registry() {
+        // Every model whose session writes the ambient mode offers the three shared choices in the shared order.
+        let full_family = [
+            ModelDriver::A3004,
+            ModelDriver::A3027,
+            ModelDriver::A3030,
+            ModelDriver::A3031,
+            ModelDriver::A3028,
+            ModelDriver::A3029,
+            ModelDriver::A3035,
+            ModelDriver::A3040,
+            ModelDriver::A3062,
+            ModelDriver::A3931,
+            ModelDriver::A3933,
+            ModelDriver::A3935,
+            ModelDriver::A3936,
+            ModelDriver::A3939,
+            ModelDriver::A3952,
+            ModelDriver::A3953,
+            ModelDriver::A3957,
+            ModelDriver::A3959,
+            ModelDriver::A3947,
+            ModelDriver::A3955,
+            ModelDriver::A3968,
+            ModelDriver::D1202,
+            ModelDriver::D1202C,
+        ];
+        for model in full_family {
+            assert!(
+                model.capabilities().ambient_sound_mode_write,
+                "{model:?} writes the ambient mode"
+            );
+            assert_eq!(
+                MODE_CHOICES,
+                ambient_mode_choices(model).as_slice(),
+                "{model:?} offers the shared modes in the shared order"
+            );
+        }
+        // A registration that excludes a mode gets the subset, still in the shared order.
+        assert_eq!(
+            vec![SoundMode::Transparency, SoundMode::Normal],
+            ambient_mode_choices(ModelDriver::A3930),
+            "the A3930 has no noise-canceling mode"
+        );
+        assert_eq!(
+            MODE_CHOICES,
+            ambient_mode_choices(ModelDriver::A3951).as_slice(),
+            "the A3951 offers all three"
+        );
+        // A model without the write offers no choice at all, so no control is invented for it.
+        for model in [
+            ModelDriver::A3005,
+            ModelDriver::A3033,
+            ModelDriver::A3116,
+            ModelDriver::A3330,
+            ModelDriver::A3388,
+            ModelDriver::A3876,
+            ModelDriver::A3909,
+            ModelDriver::A3926,
+            ModelDriver::A3944,
+            ModelDriver::A3945,
+            ModelDriver::A3948,
+            ModelDriver::A3949,
+            ModelDriver::A3954,
+            ModelDriver::D1101,
+            ModelDriver::D1301,
+        ] {
+            assert!(
+                !model.capabilities().ambient_sound_mode_write,
+                "{model:?} has no ambient write"
+            );
+            assert!(
+                ambient_mode_choices(model).is_empty(),
+                "{model:?} gets no choice"
+            );
+        }
+        // The core's `SoundMode` order is the shared order: airplane mode is never a choice.
+        assert!(!MODE_CHOICES.contains(&SoundMode::AirplaneMode));
     }
 }
