@@ -227,15 +227,16 @@ mod tests {
 
     /// Every dimensional theme token already includes the content scale: at 100% it draws its base value,
     /// and at a raised scale exactly that value times the scale. A token the window multiplied by the scale
-    /// again would grow the shapes twice as fast as the text, so the test pins both points for every token
-    /// instead of trusting the stylesheet to stay free of a second multiplication.
+    /// again would grow the shapes twice as fast as the text, so the test pins all three points for every one
+    /// of the theme's dimensional tokens instead of trusting the stylesheet to stay free of a second
+    /// multiplication.
     #[test]
     fn the_size_tokens_include_the_content_scale_once() {
         with_saved_presentation(|window, _| {
             let check = |scale: f32| {
                 let theme = window.global::<Theme>();
                 theme.set_content_scale(scale);
-                let tokens: [(&str, f32, f32); 25] = [
+                let tokens: [(&str, f32, f32); 26] = [
                     ("space-1", 4.0, theme.get_space_1()),
                     ("space-2", 8.0, theme.get_space_2()),
                     ("space-3", 12.0, theme.get_space_3()),
@@ -265,6 +266,7 @@ mod tests {
                     ("font-title", 17.0, theme.get_font_title()),
                     ("font-device", 24.0, theme.get_font_device()),
                     ("font-metric", 20.0, theme.get_font_metric()),
+                    ("font-slogan", 30.0, theme.get_font_slogan()),
                 ];
                 for (name, base, value) in tokens {
                     let expected = base * scale;

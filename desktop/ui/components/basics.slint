@@ -81,19 +81,26 @@ export component StatusIcon inherits Rectangle {
     }
 }
 
-// Determinate progress, clamped to 0…1 and announced through the accessibility value.
+// Determinate progress, clamped to 0…1 and announced through the accessibility value with the same range.
 export component ProgressBar inherits Rectangle {
     in property <float> progress;
+    // The fraction the bar draws and assistive technology announces. A page that hands over a device percentage
+    // or an out-of-range request must not make the tree report a value outside the declared range: the
+    // progress-indicator role carries no range of its own, so the minimum and maximum below are what the platform
+    // reports and this value stays inside them.
+    out property <float> announced-progress: max(0, min(1, root.progress));
     in property <length> thickness: 7px * Theme.content-scale;
     height: root.thickness;
     border-radius: root.height / 2;
     background: Theme.container;
     clip: true;
     accessible-role: progress-indicator;
-    accessible-value: root.progress;
+    accessible-value: root.announced-progress;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
     Rectangle {
         x: 0px;
-        width: parent.width * max(0, min(1, root.progress));
+        width: parent.width * root.announced-progress;
         height: parent.height;
         border-radius: parent.height / 2;
         background: Theme.primary;
