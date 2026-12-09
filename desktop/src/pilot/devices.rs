@@ -51,7 +51,7 @@ const VIRTUAL_MODEL: ModelDriver = ModelDriver::A3954;
 const VIRTUAL_STORAGE_MODEL: DeviceModel = DeviceModel::SoundcoreA3954;
 
 /// The database file the release client and the CLI keep their saved devices in, under the config directory.
-const DATABASE_FILE: &str = "database.sqlite";
+pub(super) const DATABASE_FILE: &str = "database.sqlite";
 
 /// One selectable device: the virtual test device, or one saved record the modular core implements.
 #[derive(Clone)]
@@ -111,6 +111,23 @@ impl DeviceEntry {
     pub(super) fn profile(&self) -> String {
         format!("{} ({})", self.label, self.model.code())
     }
+
+    /// Whether the app's catalog holds this entry as a saved record, so its card can offer Forget.
+    ///
+    /// The virtual Liberty 4 Pro is served by the window itself and has no record to remove; every saved entry
+    /// (and every saved record without a driver, whose card is built from [`UnavailableRecord`]) does.
+    pub(super) fn forgettable(&self) -> bool {
+        matches!(self.source, DeviceSource::Saved(_))
+    }
+
+    /// The saved record's address, when this entry is one. The address goes only to the storage operation, never to
+    /// the window or a log line.
+    pub(super) fn saved_mac(&self) -> Option<RedactedMac> {
+        match self.source {
+            DeviceSource::Saved(mac) => Some(mac),
+            DeviceSource::Virtual => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for DeviceEntry {
@@ -128,21 +145,25 @@ impl std::fmt::Debug for DeviceEntry {
 /// A saved record whose model the modular core has no driver for.
 ///
 /// The record is not offered as a selection: the window lists it with its model and the reason it cannot be
-/// opened, so the entry is explained instead of disappearing from the user's device list.
+/// opened, so the entry is explained instead of disappearing from the user's device list. It stays a saved record
+/// of the app's catalog, so its card can still offer Forget (#301).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct UnavailableRecord {
     /// The storage model the saved record names, for the card's name, code and art.
     pub(super) model: DeviceModel,
     /// Why no selection can open it.
     pub(super) reason: UnavailableReason,
+    /// The record's address, kept for the catalog write that removes it and published nowhere.
+    pub(super) mac: RedactedMac,
 }
 
 impl UnavailableRecord {
     /// A saved record of `model` with the reason its driver is missing.
-    pub(super) const fn no_driver(model: DeviceModel) -> Self {
+    pub(super) const fn no_driver(model: DeviceModel, mac: RedactedMac) -> Self {
         Self {
             model,
             reason: UnavailableReason::NoDriver,
+            mac,
         }
     }
 }
@@ -153,7 +174,7 @@ impl std::fmt::Debug for UnavailableRecord {
         f.debug_struct("UnavailableRecord")
             .field("model", &self.model)
             .field("reason", &self.reason)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -304,15 +325,13 @@ fn saved_records(records: &[PairedDevice]) -> (Vec<DeviceEntry>, Vec<Unavailable
     let mut entries = Vec::new();
     let mut unavailable = Vec::new();
     for record in records.iter().filter(|record| !record.is_demo) {
-        let Some(model) = driver(record.model) else {
-            unavailable.push(UnavailableRecord::no_driver(record.model));
-            continue;
-        };
-        entries.push(DeviceEntry::saved(
-            model,
-            crate::view::model_name(record.model),
-            RedactedMac::from_octets(record.mac_address.into_array()),
-        ));
+        match saved_entry(record) {
+            Some(entry) => entries.push(entry),
+            None => unavailable.push(UnavailableRecord::no_driver(
+                record.model,
+                RedactedMac::from_octets(record.mac_address.into_array()),
+            )),
+        }
     }
     let mut totals: HashMap<String, usize> = HashMap::new();
     for entry in &entries {
@@ -333,6 +352,39 @@ fn saved_records(records: &[PairedDevice]) -> (Vec<DeviceEntry>, Vec<Unavailable
         entry.label = format!("{} · {}", entry.label, *position);
     }
     (entries, unavailable)
+}
+
+/// The saved entry a record of a model the modular core implements names, or `None` when it has no driver.
+///
+/// The label is the model's own name; the caller that appends an entry to a live catalog disambiguates duplicates.
+pub(super) fn saved_entry(record: &PairedDevice) -> Option<DeviceEntry> {
+    let model = driver(record.model)?;
+    Some(DeviceEntry::saved(
+        model,
+        crate::view::model_name(record.model),
+        RedactedMac::from_octets(record.mac_address.into_array()),
+    ))
+}
+
+/// The record a stored catalog write left behind, for the entry the window appends to its live catalog.
+///
+/// A model the modular core implements becomes a selectable entry; any other saved model becomes an
+/// [`UnavailableRecord`] with its reason, exactly as the startup load maps it.
+pub(super) enum SavedRecord {
+    Entry(DeviceEntry),
+    Unavailable(UnavailableRecord),
+}
+
+impl SavedRecord {
+    pub(super) fn of(record: &PairedDevice) -> Self {
+        match saved_entry(record) {
+            Some(entry) => Self::Entry(entry),
+            None => Self::Unavailable(UnavailableRecord::no_driver(
+                record.model,
+                RedactedMac::from_octets(record.mac_address.into_array()),
+            )),
+        }
+    }
 }
 
 /// Maps a saved storage model to its modular driver, as the CLI does before opening a saved device.
@@ -599,7 +651,8 @@ mod tests {
         assert!(entries.is_empty(), "an unimplemented model is no selection");
         assert_eq!(
             vec![UnavailableRecord::no_driver(
-                DeviceModel::SoundcoreDevelopment
+                DeviceModel::SoundcoreDevelopment,
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
             )],
             unavailable
         );
@@ -607,6 +660,14 @@ mod tests {
             "SavedDevice(NoDriver)",
             unavailable[0].reason.code(),
             "the reason has a stable code"
+        );
+        assert_eq!(
+            "UnavailableRecord",
+            format!("{:?}", unavailable[0])
+                .split(' ')
+                .next()
+                .unwrap_or(""),
+            "the record's address stays out of its debug output"
         );
 
         // The catalog still starts on the virtual entry and lists the record as a card with its reason.

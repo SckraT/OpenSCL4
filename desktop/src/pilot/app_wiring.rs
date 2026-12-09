@@ -70,6 +70,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::{
     CLOSE_TIMEOUT, Dispatch, Event,
+    app_catalog::{self, CatalogPath},
     app_diagnostics::{self, DiagnosticsBinding},
     app_eq::EqBinding,
     app_library::LibraryBinding,
@@ -216,6 +217,9 @@ pub(super) fn run() -> anyhow::Result<()> {
             make_tray,
             library,
             transfer: app_transfer::Setup::platform(),
+            catalog: Arc::new(app_catalog::ReleaseCatalog::new(
+                config_dir.join(devices::DATABASE_FILE),
+            )),
             diagnostics: app_diagnostics::Setup {
                 chooser: Arc::new(app_diagnostics::choose_path),
             },
@@ -279,6 +283,8 @@ struct Setup {
     library: super::profiles::Store,
     /// The platform dialogs and clipboard of the equalizer page's import and export panels.
     transfer: app_transfer::Setup,
+    /// The release client's catalog path: the Add dialog's discovery and the saved-record writes.
+    catalog: Arc<dyn CatalogPath>,
     /// The local diagnostics panel's save-dialog seam.
     diagnostics: app_diagnostics::Setup,
     /// Ends the Slint event loop when the app quits.
@@ -293,7 +299,7 @@ struct Setup {
 fn start(
     window: &AppWindow,
     runtime: tokio::runtime::Runtime,
-    catalog: Catalog,
+    device_catalog: Catalog,
     opener: Arc<dyn SessionOpener>,
     dispatch: Dispatch,
     setup: Setup,
@@ -307,6 +313,7 @@ fn start(
         make_tray,
         library,
         transfer,
+        catalog,
         diagnostics: diagnostics_setup,
         end_event_loop,
         present,
@@ -344,8 +351,10 @@ fn start(
         dispatch.clone(),
         diagnostics_setup,
     );
-    let lifecycle = Lifecycle::spawn(runtime.handle(), opener, dispatch, open_timeout);
-    let devices = AppDevices::new(catalog);
+    let lifecycle = Lifecycle::spawn(runtime.handle(), opener, dispatch.clone(), open_timeout);
+    let catalog =
+        app_catalog::CatalogBinding::new(catalog, dispatch.clone(), runtime.handle().clone());
+    let devices = AppDevices::new(device_catalog);
     let backend = Backend {
         window: window.as_weak(),
         devices,
@@ -354,6 +363,7 @@ fn start(
         banner,
         settings,
         library,
+        catalog,
         diagnostics,
         preferences,
         overview_fingerprint: String::new(),
@@ -365,6 +375,7 @@ fn start(
         generation: 0,
         epoch: 0,
         attempt_rejected: false,
+        pending_forget: None,
         runtime,
         lifecycle,
     };
@@ -555,6 +566,7 @@ impl AppDevices {
                     ),
                     current: Some(entry.id) == self.active,
                     demo: entry.demo,
+                    forgettable: entry.forgettable(),
                     unavailable: block.map_or(DeviceUnavailable::None, |_| {
                         DeviceUnavailable::ProfileMismatch
                     }),
@@ -573,13 +585,15 @@ impl AppDevices {
                 .enumerate()
                 .map(|(position, record)| DeviceCard {
                     // Not a selectable position: the card's Connect action resolves no catalog entry.
-                    mac: format!("unavailable:{position}").into(),
+                    mac: format!("{UNAVAILABLE_CARD}{position}").into(),
                     name: crate::view::model_name(record.model).into(),
                     code: crate::view::model_code(record.model).into(),
                     firmware: "".into(),
                     art: crate::view::art_image(record.model, color),
                     current: false,
                     demo: false,
+                    // a saved record without a driver is still in the app's catalog, so it can be forgotten
+                    forgettable: true,
                     unavailable: DeviceUnavailable::UnsupportedModel,
                     unavailable_saved: "".into(),
                     unavailable_detected: "".into(),
@@ -589,6 +603,140 @@ impl AppDevices {
             .global::<AppState>()
             .set_devices(ModelRc::new(VecModel::from(cards)));
     }
+
+    /// The record a card's opaque `mac` field names for the Forget action.
+    ///
+    /// Selectable entries use their catalog position, saved records without a driver use `unavailable:<position>`;
+    /// neither is an address.
+    fn target_for_card(&self, mac: &str) -> Option<CardTarget> {
+        if let Some(position) = mac.strip_prefix(UNAVAILABLE_CARD) {
+            let position = position.parse::<usize>().ok()?;
+            return (position < self.unavailable.len())
+                .then_some(CardTarget::Unavailable(position));
+        }
+        let id = mac.parse::<usize>().ok()?;
+        self.entries.get(id).map(|_| CardTarget::Entry(id))
+    }
+
+    /// The saved record a target names, when the app's catalog still holds it.
+    fn saved_mac(&self, target: CardTarget) -> Option<RedactedMac> {
+        match target {
+            CardTarget::Entry(id) => self.entries.get(id)?.saved_mac(),
+            CardTarget::Unavailable(position) => {
+                self.unavailable.get(position).map(|record| record.mac)
+            }
+        }
+    }
+
+    /// Whether the session worker owns this record's connection: the active entry's attempt or session.
+    fn owns_session(&self, target: CardTarget) -> bool {
+        matches!(target, CardTarget::Entry(id) if self.active == Some(id))
+    }
+
+    /// Appends the record the catalog path stored and returns the position of its selectable entry.
+    ///
+    /// A record of a model the modular core does not implement is still in the app's catalog: it is appended as an
+    /// unavailable card with its reason instead of disappearing, exactly as the startup load maps it.
+    fn add_record(&mut self, record: &openscq30_lib::storage::PairedDevice) -> Option<usize> {
+        match devices::SavedRecord::of(record) {
+            devices::SavedRecord::Entry(entry) => Some(self.add_entry(entry)),
+            devices::SavedRecord::Unavailable(unavailable) => {
+                self.unavailable.push(unavailable);
+                None
+            }
+        }
+    }
+
+    /// Appends one selectable entry and keeps the position that the window's card handles name.
+    fn add_entry(&mut self, mut entry: DeviceEntry) -> usize {
+        entry.label = self.unique_label(&entry.label);
+        entry.id = self.entries.len();
+        self.entries.push(entry);
+        let id = self.entries.len() - 1;
+        self.renumber();
+        id
+    }
+
+    /// The model name, with an ordinal when the catalog already shows a record of that name.
+    fn unique_label(&self, base: &str) -> String {
+        let same = |label: &str| {
+            label == base
+                || label
+                    .strip_prefix(base)
+                    .is_some_and(|rest| rest.starts_with(" · "))
+        };
+        let count = self
+            .entries
+            .iter()
+            .filter(|entry| same(&entry.label))
+            .count();
+        if count == 0 {
+            base.to_owned()
+        } else {
+            format!("{base} · {}", count + 1)
+        }
+    }
+
+    /// Removes the saved record `mac` names and returns the card it was, if the catalog held it.
+    fn remove_by_mac(&mut self, mac: RedactedMac) -> Option<CardTarget> {
+        if let Some(id) = self
+            .entries
+            .iter()
+            .position(|entry| entry.saved_mac() == Some(mac))
+        {
+            self.entries.remove(id);
+            self.remap_after_removal(id);
+            self.renumber();
+            return Some(CardTarget::Entry(id));
+        }
+        let position = self
+            .unavailable
+            .iter()
+            .position(|record| record.mac == mac)?;
+        self.unavailable.remove(position);
+        Some(CardTarget::Unavailable(position))
+    }
+
+    /// Keeps the selected entry and the blocked records pointing at the same catalog positions after one left.
+    fn remap_after_removal(&mut self, removed: usize) {
+        let removed_active = self.active == Some(removed);
+        self.active = match self.active {
+            Some(id) if id == removed => None,
+            Some(id) if id > removed => Some(id - 1),
+            other => other,
+        };
+        if self.active.is_none() || removed_active {
+            self.confirmed = None;
+        }
+        let mut blocked = Vec::with_capacity(self.blocked.len());
+        for (id, mismatch) in self.blocked.drain(..) {
+            match id {
+                id if id == removed => {}
+                id if id > removed => blocked.push((id - 1, mismatch)),
+                id => blocked.push((id, mismatch)),
+            }
+        }
+        self.blocked = blocked;
+    }
+
+    /// Re-numbers the selectable entries; the positions are the handles the window's cards carry.
+    fn renumber(&mut self) {
+        for (id, entry) in self.entries.iter_mut().enumerate() {
+            entry.id = id;
+        }
+    }
+}
+
+/// The prefix of an unavailable record's card handle; the rest is its position in that list.
+const UNAVAILABLE_CARD: &str = "unavailable:";
+
+/// What a device card's handle names in the app's catalog.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CardTarget {
+    /// A selectable entry of the catalog, by its position.
+    Entry(usize),
+    /// A saved record the modular core cannot open, by its position.
+    Unavailable(usize),
 }
 
 /// Everything the release-window backend keeps between callbacks; it lives on the UI thread.
@@ -600,6 +748,8 @@ struct Backend {
     banner: BannerBinding,
     settings: SettingsBinding,
     library: LibraryBinding,
+    /// The Add device dialog and the release client's catalog path behind it.
+    catalog: app_catalog::CatalogBinding,
     diagnostics: DiagnosticsBinding,
     /// The app's own settings page: the saved appearance, card order, language and notification area, and the
     /// handlers its choices call.
@@ -624,6 +774,9 @@ struct Backend {
     /// The attempt's session identified another model than the selected record, so the record is blocked and the
     /// rest of this attempt's snapshots are ignored.
     attempt_rejected: bool,
+    /// The saved record whose session the worker is releasing before its catalog write; the record is removed from
+    /// the catalog only when the worker confirms the release.
+    pending_forget: Option<RedactedMac>,
     runtime: tokio::runtime::Runtime,
     lifecycle: Lifecycle,
 }
@@ -757,6 +910,28 @@ impl Backend {
                 }
             }
             Event::EqSettled { .. } => {}
+            // The Add dialog's results. The dialog owns the request token, so a result of a request it already
+            // abandoned (closed, another model, a refresh) changes nothing; a stored record is still returned to
+            // the catalog when the write finished after the dialog was closed.
+            Event::DiscoveryFinished { token, result } => {
+                if let Some(window) = self.window() {
+                    let color = self.preferences.color();
+                    self.catalog.discovered(&window, color, token, result);
+                }
+            }
+            Event::Paired { token, result } => {
+                if let Some(window) = self.window() {
+                    let color = self.preferences.color();
+                    if let Some(outcome) = self.catalog.paired(&window, color, token, result) {
+                        self.catalog_paired(outcome);
+                    }
+                }
+            }
+            Event::ForgottenForCatalog => self.catalog_forgotten(),
+            Event::RecordRemoved { mac, error } => self.catalog_removed(mac, error),
+            // The worker's confirmation that a cancelled attempt or session was released. The window already
+            // stopped showing it when it asked, so there is nothing left to change.
+            Event::Cancelled => {}
             // The shell stopped showing the icon: only a window the pilot hid into the notification area has nowhere
             // to come back from, so only that window is shown again. A visible, background or hand-minimized window
             // keeps its state and focus. The session is not touched, so the restore never opens a second connection.
@@ -1041,6 +1216,7 @@ impl Backend {
         }
         self.eq.retranslate(window, numbers);
         self.library.publish(window);
+        self.catalog.publish(window, color);
         self.publish_overview();
         self.publish_panels();
         self.banner.retranslate(window);
@@ -1213,6 +1389,180 @@ impl Backend {
             return;
         };
         self.open(entry);
+    }
+
+    /// The window's Add device action: the release client's own dialog over the app's catalog path.
+    fn open_add_device(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.catalog.open(&window, self.preferences.color());
+        window.global::<AppState>().set_add_step(0);
+    }
+
+    /// The dialog's model search and kind chip.
+    fn filter_models(&mut self, query: &str, kind: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.catalog
+            .filter(&window, self.preferences.color(), query, kind);
+    }
+
+    /// The dialog's model choice: the window moves to its paired-device step and the platform discovery starts.
+    fn choose_model(&mut self, code: &str) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let known = crate::view::find_model(code).is_some();
+        self.catalog.choose(&window, self.preferences.color(), code);
+        if known {
+            window.global::<AppState>().set_add_step(1);
+        }
+    }
+
+    /// The dialog's Refresh: the platform's paired devices of the chosen model are listed again.
+    fn refresh_paired(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.catalog.refresh(&window, self.preferences.color());
+    }
+
+    /// The dialog's paired-device choice: the record is written into the app's catalog.
+    fn pair(&mut self, handle: &str) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.catalog.pair(&window, self.preferences.color(), handle);
+    }
+
+    /// The dialog's demo-mode switch.
+    ///
+    /// The pilot's catalog opens saved records through its transport and presents the virtual entry as its demo
+    /// device, so a saved demonstration record would be a record this window could never open: the dialog does not
+    /// offer the choice, and a stale tree asking for it writes no record. The release window keeps its own mode.
+    fn set_demo(&mut self, demo: bool) {
+        if demo {
+            tracing::debug!("the pilot's catalog has no demo transport; no record was written");
+        }
+    }
+
+    /// A catalog write finished: the new card appears and the device opens, as the release window does after
+    /// pairing. A model the modular core cannot open stays a card with its reason and is not claimed as connected.
+    fn catalog_paired(&mut self, outcome: app_catalog::PairOutcome) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let id = self.devices.add_record(&outcome.record);
+        let color = self.preferences.color();
+        if !outcome.open {
+            self.devices.publish(&window, color);
+            return;
+        }
+        match id.and_then(|id| self.devices.entry(id)) {
+            Some(entry) => self.open(entry),
+            None => {
+                self.devices.publish(&window, color);
+                self.publish_overview();
+            }
+        }
+    }
+
+    /// The Forget confirmation.
+    ///
+    /// The record's session and transport belong to the one worker: when it owns this record, the worker closes
+    /// and releases them first and only then may the catalog write remove the record. A record whose session the
+    /// worker does not hold (another entry is active, or nothing is) is removed at once.
+    fn forget(&mut self, card: &str) {
+        let Some(target) = self.devices.target_for_card(card) else {
+            return;
+        };
+        let Some(mac) = self.devices.saved_mac(target) else {
+            return;
+        };
+        if self.devices.owns_session(target) {
+            self.pending_forget = Some(mac);
+            self.clear_session_view();
+            self.lifecycle.forget();
+        } else {
+            self.catalog.remove_record(mac);
+        }
+    }
+
+    /// The worker released the forgotten record's session: the catalog write may remove the record now.
+    fn catalog_forgotten(&mut self) {
+        let Some(mac) = self.pending_forget.take() else {
+            return;
+        };
+        self.catalog.remove_record(mac);
+    }
+
+    /// The catalog path removed a saved record, or refused with its typed cause.
+    ///
+    /// A failed write leaves the card in place: the record is still in the catalog, so the window must not pretend
+    /// it was removed.
+    fn catalog_removed(&mut self, mac: RedactedMac, error: Option<app_catalog::CatalogFailure>) {
+        if let Some(error) = error {
+            tracing::warn!("the catalog could not remove a saved record: {error:?}");
+            return;
+        }
+        if self.devices.remove_by_mac(mac).is_none() {
+            return;
+        }
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.devices.publish(&window, self.preferences.color());
+        self.publish_overview();
+        self.publish_panels();
+        self.render_tray();
+    }
+
+    /// The window's Cancel: one worker drops a running discovery or closes the open session, and every event still
+    /// in flight for the shown attempt is stale, so a late result cannot make the window connected.
+    fn cancel_connect(&mut self) {
+        self.release_session();
+    }
+
+    /// The window's Disconnect: the same one-owner release as Cancel. The selected record stays in the catalog, so
+    /// its card's Connect opens it again; a late snapshot cannot revive the released session.
+    fn disconnect(&mut self) {
+        self.release_session();
+    }
+
+    /// Stops showing the active attempt and asks the one worker to abandon it.
+    fn release_session(&mut self) {
+        self.clear_session_view();
+        self.lifecycle.cancel(self.epoch);
+    }
+
+    /// Clears every view of the active attempt; the worker is asked separately to let go of its session.
+    fn clear_session_view(&mut self) {
+        self.epoch += 1;
+        self.generation = 0;
+        self.attempt_rejected = false;
+        self.session.clear();
+        self.devices.confirmed = None;
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.banner.dismiss(&window);
+        self.eq.reset_for_open(&window);
+        self.settings.detach();
+        self.library.detach(&window);
+        self.diagnostics.detach();
+        clear_confirmed(&window);
+        {
+            let state = window.global::<AppState>();
+            state.set_connection(ConnectionView::Off);
+            state.set_connection_reason("".into());
+        }
+        let color = self.preferences.color();
+        self.devices.publish(&window, color);
+        self.publish_overview();
+        self.publish_panels();
+        self.render_tray();
     }
 
     /// A device page's toggle: the local capture flag or a typed device setting.
@@ -1449,6 +1799,20 @@ fn install_actions(window: &AppWindow) {
     actions.on_set_scale(|position| with_backend(|backend| backend.set_scale(position)));
     actions.on_retry(|| with_backend(Backend::retry));
     actions.on_connect(|mac| with_backend(|backend| backend.connect(mac.as_str())));
+    // The device page's actions this backend installs (#301): Cancel and Disconnect release the one session through
+    // the worker, the catalog's Add dialog writes through the release client's own path, and Forget releases the
+    // record's session before removing its record.
+    actions.on_cancel_connect(|| with_backend(Backend::cancel_connect));
+    actions.on_disconnect(|| with_backend(Backend::disconnect));
+    actions.on_open_add_device(|| with_backend(Backend::open_add_device));
+    actions.on_filter_models(|query, kind| {
+        with_backend(|backend| backend.filter_models(query.as_str(), kind));
+    });
+    actions.on_choose_model(|code| with_backend(|backend| backend.choose_model(code.as_str())));
+    actions.on_set_demo(|demo| with_backend(|backend| backend.set_demo(demo)));
+    actions.on_refresh_paired(|| with_backend(Backend::refresh_paired));
+    actions.on_pair(|handle, _name| with_backend(|backend| backend.pair(handle.as_str())));
+    actions.on_forget(|mac| with_backend(|backend| backend.forget(mac.as_str())));
     actions.on_set_toggle(|id, on| with_backend(|backend| backend.set_toggle(id.as_str(), on)));
     actions.on_set_option(|id, index| {
         with_backend(|backend| backend.set_option(id.as_str(), index));
@@ -1659,6 +2023,22 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
     // home-screen editor and that page's controls are not gated by it.
     state.set_pilot_limited(true);
+    // The Add dialog is the release window's own; its demo mode is the one part this catalog path cannot offer
+    // (#298, #301), and its fields start as the release window starts them.
+    state.set_add_demo_unavailable(true);
+    state.set_adding(false);
+    state.set_add_step(0);
+    state.set_models(ModelRc::new(VecModel::default()));
+    state.set_model_query("".into());
+    state.set_model_kind(0);
+    state.set_add_demo(false);
+    state.set_add_loading(false);
+    state.set_paired_options(ModelRc::new(VecModel::default()));
+    state.set_add_failure_kind(FailureKind::None);
+    state.set_add_error("".into());
+    state.set_add_bluetooth_off(false);
+    state.set_confirm_forget_mac("".into());
+    state.set_confirm_forget_name("".into());
 }
 
 /// Clears the confirmed values of the previous entry while the next session opens.
@@ -2190,19 +2570,23 @@ mod tests {
     }
 
     /// An opener that answers every entry with the virtual responder for the entry's model, records what it opened
-    /// and lets a test make one entry answer as another model (a mismatch the window must block).
+    /// and lets a test make one entry answer as another model (a mismatch the window must block). A test can also
+    /// hold the next attempt at its gate, so the Connecting stage (and the window's Cancel action) is reachable.
     struct VirtualTestOpener {
         opens: AtomicUsize,
-        handles: Mutex<Vec<SessionHandle>>,
+        handles: Arc<Mutex<Vec<SessionHandle>>>,
         answers: Mutex<std::collections::HashMap<usize, ModelDriver>>,
+        /// When set, the next open waits for this gate before it starts its session.
+        gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     }
 
     impl VirtualTestOpener {
         fn new() -> Self {
             Self {
                 opens: AtomicUsize::new(0),
-                handles: Mutex::new(Vec::new()),
+                handles: Arc::new(Mutex::new(Vec::new())),
                 answers: Mutex::new(std::collections::HashMap::new()),
+                gate: Mutex::new(None),
             }
         }
 
@@ -2215,6 +2599,13 @@ mod tests {
                 .lock()
                 .expect("the handles are not poisoned")
                 .clone()
+        }
+
+        /// Makes the next open attempt wait; drop or send on the returned sender to let it continue.
+        fn hold_next_open(&self) -> tokio::sync::oneshot::Sender<()> {
+            let (release, held) = tokio::sync::oneshot::channel();
+            *self.gate.lock().expect("the gate is not poisoned") = Some(held);
+            release
         }
 
         /// Makes the entry at `id` answer as `model` instead of its saved model.
@@ -2246,16 +2637,31 @@ mod tests {
     impl SessionOpener for VirtualTestOpener {
         fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
             self.opens.fetch_add(1, SeqCst);
+            let answer = self.answer(entry);
+            let gate = self.gate.lock().expect("the gate is not poisoned").take();
             // The same responder set the debug-only seam uses, so the test window and the UI Automation scenario
             // open a record's model through one mapping.
-            let result = lifecycle::start_virtual_session(self.answer(entry));
-            if let Ok(handle) = &result {
-                self.handles
-                    .lock()
-                    .expect("the handles are not poisoned")
-                    .push(handle.clone());
-            }
-            Box::pin(async move { result })
+            let handles = self.shared_handles();
+            Box::pin(async move {
+                if let Some(gate) = gate {
+                    let _ = gate.await;
+                }
+                let result = lifecycle::start_virtual_session(answer);
+                if let Ok(handle) = &result {
+                    handles
+                        .lock()
+                        .expect("the handles are not poisoned")
+                        .push(handle.clone());
+                }
+                result
+            })
+        }
+    }
+
+    impl VirtualTestOpener {
+        /// The handle list as a shared pointer, for the deferred open attempt.
+        fn shared_handles(&self) -> Arc<Mutex<Vec<SessionHandle>>> {
+            Arc::clone(&self.handles)
         }
     }
 
@@ -2339,6 +2745,20 @@ mod tests {
         ))
     }
 
+    /// A fresh path the Add dialog's default catalog path writes to; a test that exercises the dialog replaces it
+    /// with its own isolated database.
+    fn test_catalog_path() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "openscl4-app-wiring-catalog-{}-{}.sqlite",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
     /// The settings a fresh app starts with, in the window's own language so the words a test reads are stable.
     fn test_config() -> Config {
         let path = test_config_path();
@@ -2412,6 +2832,7 @@ mod tests {
                 }),
                 library,
                 transfer,
+                catalog: Arc::new(app_catalog::ReleaseCatalog::new(test_catalog_path())),
                 diagnostics,
                 end_event_loop: {
                     let requests = Arc::clone(&self.end_requests);
@@ -2575,15 +2996,17 @@ mod tests {
                 ConnectionView::Failed,
                 ConnectionView::Connected,
             ] {
-                assert!(
-                    !gates.invoke_offers_cancel(connection, true),
-                    "the pilot offers no Cancel action in {connection:?}"
+                let offered = matches!(
+                    connection,
+                    ConnectionView::Connecting | ConnectionView::Recovering
+                );
+                assert_eq!(
+                    offered,
+                    gates.invoke_offers_cancel(connection),
+                    "Cancel is offered exactly while the connection is being opened or recovered, in the \
+                     release window and the pilot alike: {connection:?}"
                 );
             }
-            assert!(gates.invoke_offers_cancel(ConnectionView::Connecting, false));
-            assert!(gates.invoke_offers_cancel(ConnectionView::Recovering, false));
-            assert!(!gates.invoke_offers_cancel(ConnectionView::Lost, false));
-            assert!(!gates.invoke_offers_cancel(ConnectionView::Connected, false));
         }
 
         // The confirmed snapshot publishes the release window's values.
@@ -3716,21 +4139,27 @@ mod tests {
     }
 
     #[test]
-    fn the_pilot_offers_only_the_settings_actions_it_answers() {
+    fn the_pilot_installs_the_device_actions_it_offers_and_keeps_the_rest_behind_its_limit() {
         let window = headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
         let state = window.global::<AppState>();
 
-        // The actions the pilot does not install stay hidden behind the pilot limit, which still covers the device
-        // pages' Add/Forget/Cancel.
+        // The pilot's limit still covers the controls this milestone does not wire: the notification area's menu
+        // sections and the tiles/scale choice. The device pages' Add/Forget/Cancel are installed (#301), so they
+        // are not gated by it any more.
         assert!(state.get_pilot_limited());
         let gates = window.global::<ConnectionActions>();
         assert!(
-            !gates.invoke_offers_cancel(ConnectionView::Connecting, state.get_pilot_limited()),
-            "the pilot offers no Cancel action"
+            gates.invoke_offers_cancel(ConnectionView::Connecting),
+            "the pilot installs Cancel, so the connecting stage offers it"
         );
+        assert!(
+            gates.invoke_offers_cancel(ConnectionView::Recovering),
+            "a recovering connection can be cancelled through the same session owner"
+        );
+        assert!(!gates.invoke_offers_cancel(ConnectionView::Connected));
         // The Settings page's own values are published even with the limit on, so its visibility no longer depends on
         // it: the page is part of this backend's surface.
         assert!(!state.get_app_version().is_empty());
@@ -3747,17 +4176,58 @@ mod tests {
             "the pilot shows only the 1-11 scale, so it offers no tiles/scale choice"
         );
 
-        // The hidden device actions have no handler: invoking them from a stale tree changes nothing.
+        // Only a saved record is in the app's catalog, so only its card offers Forget; the virtual entry is the
+        // window's own demo device and has no record to remove.
+        assert!(
+            !card(&window, 0).forgettable,
+            "the virtual entry is not a saved record"
+        );
+        assert!(
+            (1..state_devices(&window)).all(|index| card(&window, index).forgettable),
+            "every saved record's card offers Forget"
+        );
+
+        // The Add action opens the release window's dialog over the catalog path. Its demo mode is not offered:
+        // a saved demonstration record would be one this window's transport could never open.
         let actions = window.global::<Actions>();
         actions.invoke_open_add_device();
-        assert!(!state.get_adding(), "the pilot has no Add device flow");
-        actions.invoke_forget("0".into());
         assert!(
-            state.get_confirm_forget_mac().is_empty(),
-            "the pilot has no Forget flow"
+            state.get_adding(),
+            "the Add action opens the existing dialog"
         );
-        assert_eq!(1, opener.opens());
+        assert_eq!(0, state.get_add_step());
+        assert!(
+            state.get_models().row_count() > 0,
+            "the dialog lists the models the release client lists"
+        );
+        assert!(state.get_add_demo_unavailable());
+        assert!(!state.get_add_demo());
+        actions.invoke_set_demo(true);
+        assert!(
+            !state.get_add_demo(),
+            "a stale demo-mode call writes no demonstration record"
+        );
+        state.set_adding(false);
+
+        // Forgetting the virtual card names no saved record, so nothing is removed and the session stays.
+        let before = state_devices(&window);
+        actions.invoke_forget("0".into());
+        assert_eq!(before, state_devices(&window));
+        assert_eq!(
+            ConnectionView::Connected,
+            window.global::<AppState>().get_connection()
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the catalog actions opened no second session"
+        );
         super::stop();
+    }
+
+    /// How many device cards the window shows.
+    fn state_devices(window: &AppWindow) -> usize {
+        window.global::<AppState>().get_devices().row_count()
     }
 
     #[test]
@@ -4675,6 +5145,7 @@ mod tests {
         let window = headless_window();
         let catalog = test_catalog().with_unavailable(vec![devices::UnavailableRecord::no_driver(
             DeviceModel::SoundcoreDevelopment,
+            RedactedMac::from_octets([0, 0, 0, 0, 0, 9]),
         )]);
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
@@ -6040,6 +6511,664 @@ mod tests {
         assert!(
             stored.quick_preset("A3936", "Работа").is_some(),
             "the saved preset survives a partial application"
+        );
+        super::stop();
+    }
+
+    /// A paired device the substituted discovery answers with: the Space One Pro the virtual opener confirms.
+    fn discovered_space_one_pro() -> openscq30_lib::connection::ConnectionDescriptor {
+        openscq30_lib::connection::ConnectionDescriptor {
+            name: "Space One Pro".to_owned(),
+            mac_address: macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
+        }
+    }
+
+    /// The release client's catalog path with a substituted platform discovery.
+    ///
+    /// The Add dialog, the catalog write and the removal are the production ones: the write and the removal open
+    /// the release client's own `OpenSCQ30Session` over the isolated test database. Only the platform's answer about
+    /// which paired devices exist is the test's, exactly the part Bluetooth would answer in a real run.
+    struct TestCatalog {
+        database: std::path::PathBuf,
+        found: Mutex<Vec<openscq30_lib::connection::ConnectionDescriptor>>,
+        opener: Arc<VirtualTestOpener>,
+        /// Set by `remove`: whether every session the window opened was already released when the catalog write ran.
+        released_before_removal: Arc<Mutex<Option<bool>>>,
+    }
+
+    impl TestCatalog {
+        fn new(
+            directory: &std::path::Path,
+            opener: Arc<VirtualTestOpener>,
+            found: Vec<openscq30_lib::connection::ConnectionDescriptor>,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                database: directory.join(crate::pilot::migration::DATABASE_FILE),
+                found: Mutex::new(found),
+                opener,
+                released_before_removal: Arc::new(Mutex::new(None)),
+            })
+        }
+
+        fn released_before_removal(&self) -> Option<bool> {
+            *self
+                .released_before_removal
+                .lock()
+                .expect("the observation is not poisoned")
+        }
+
+        fn inner(&self) -> app_catalog::ReleaseCatalog {
+            app_catalog::ReleaseCatalog::new(self.database.clone())
+        }
+    }
+
+    impl CatalogPath for TestCatalog {
+        fn discover(
+            &self,
+            _model: openscq30_lib::DeviceModel,
+        ) -> app_catalog::CatalogFuture<
+            Result<
+                Vec<openscq30_lib::connection::ConnectionDescriptor>,
+                app_catalog::CatalogFailure,
+            >,
+        > {
+            let found = self
+                .found
+                .lock()
+                .expect("the discovery answer is not poisoned")
+                .clone();
+            Box::pin(async move { Ok(found) })
+        }
+
+        fn save(
+            &self,
+            record: openscq30_lib::storage::PairedDevice,
+        ) -> app_catalog::CatalogFuture<Result<(), app_catalog::CatalogFailure>> {
+            self.inner().save(record)
+        }
+
+        fn remove(
+            &self,
+            mac: RedactedMac,
+        ) -> app_catalog::CatalogFuture<Result<(), app_catalog::CatalogFailure>> {
+            // The window asks for the removal only after the worker released the record's session. Read the
+            // sessions the test opener handed out *now*, so the assertion is about the real ordering.
+            let released = self
+                .opener
+                .handles()
+                .iter()
+                .all(|handle| handle.subscribe().borrow().connection.is_terminal());
+            *self
+                .released_before_removal
+                .lock()
+                .expect("the observation is not poisoned") = Some(released);
+            self.inner().remove(mac)
+        }
+    }
+
+    /// Reads the saved records the release database holds, through the release client's own database API.
+    fn stored_records(path: &std::path::Path) -> Vec<openscq30_lib::storage::PairedDevice> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread test runtime");
+        runtime.block_on(async {
+            let database = openscq30_lib::storage::OpenSCQ30Database::new_file(path.to_path_buf())
+                .await
+                .expect("the isolated catalog database opens");
+            database
+                .fetch_all_paired_devices()
+                .await
+                .expect("the saved records read")
+        })
+    }
+
+    /// Writes one more saved record into the isolated release database, as the release client would have.
+    fn store_record(path: &std::path::Path, mac: [u8; 6], model: openscq30_lib::DeviceModel) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread test runtime");
+        runtime.block_on(async {
+            let database = openscq30_lib::storage::OpenSCQ30Database::new_file(path.to_path_buf())
+                .await
+                .expect("the isolated catalog database opens");
+            database
+                .upsert_paired_device(openscq30_lib::storage::PairedDevice {
+                    mac_address: macaddr::MacAddr6::from(mac),
+                    model,
+                    is_demo: false,
+                })
+                .await
+                .expect("the record is saved");
+        });
+    }
+
+    /// A window on the production first-start path with an isolated 1.x database, a substituted platform discovery
+    /// and the recording virtual opener: the test transport the session opens through.
+    fn catalog_window(
+        extra: Option<(openscq30_lib::DeviceModel, [u8; 6])>,
+        found: Vec<openscq30_lib::connection::ConnectionDescriptor>,
+    ) -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+        Arc<VirtualTestOpener>,
+        Arc<TestCatalog>,
+    ) {
+        use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let database = directory.path().join(DATABASE_FILE);
+        drop(legacy_database(&database));
+        if let Some((model, mac)) = extra {
+            store_record(&database, mac, model);
+        }
+        let opener = Arc::new(VirtualTestOpener::new());
+        let catalog = TestCatalog::new(directory.path(), Arc::clone(&opener), found);
+        let device_catalog = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread test runtime")
+            .block_on(devices::load(directory.path()));
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let mut setup = TestSeams::default().setup(
+            TrayBinding::presence(false, false, true),
+            test_config(),
+            library,
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        setup.catalog = Arc::clone(&catalog) as Arc<dyn CatalogPath>;
+        let events = start_for_test_with_catalog(&window, opener.clone(), device_catalog, setup);
+        wait_for_connected(&window, &events);
+        (directory, window, events, opener, catalog)
+    }
+
+    /// Dispatches every queued background event, so a test can assert what a late result did after it released it.
+    fn settle(events: &std::sync::mpsc::Receiver<Event>) {
+        while let Ok(event) = events.recv_timeout(Duration::from_millis(300)) {
+            dispatch(event);
+        }
+    }
+
+    /// Applies queued background events until one matches `ready`, and returns it.
+    fn wait_event(
+        events: &std::sync::mpsc::Receiver<Event>,
+        description: &str,
+        ready: impl Fn(&Event) -> bool,
+    ) -> Event {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("waiting for {description}: {error}"));
+            if ready(&event) {
+                return event;
+            }
+            dispatch(event);
+        }
+    }
+
+    /// The handle of the saved-record card that shows the public model code.
+    ///
+    /// The window's own virtual entry can share a public code with a saved record (both A3954); the demo card is not
+    /// a saved record, so it is skipped here.
+    fn card_handle(window: &AppWindow, code: &str) -> String {
+        let cards = window.global::<AppState>().get_devices();
+        for index in 0..cards.row_count() {
+            let card = cards.row_data(index).expect("the card exists");
+            if card.code.as_str() == code && card.mac.parse::<usize>().is_ok() && !card.demo {
+                return card.mac.to_string();
+            }
+        }
+        panic!("no saved-record card for {code}");
+    }
+
+    /// The published open attempt's card is the selected record, or nothing is selected.
+    fn active_is(id: Option<usize>) -> bool {
+        BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .active
+                == id
+        })
+    }
+
+    #[test]
+    fn a_device_added_through_the_release_catalog_path_is_stored_and_connects_from_the_window() {
+        // Criterion 1 and 3: an isolated 1.x database and the test transport, from Add to a connected session, all
+        // through the release client's own catalog path (`OpenSCQ30Session::pair` over the app's database).
+        let (directory, window, events, opener, _catalog) =
+            catalog_window(None, vec![discovered_space_one_pro()]);
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        assert_eq!(
+            2,
+            window.global::<AppState>().get_devices().row_count(),
+            "the virtual entry and the 1.x saved record"
+        );
+        assert_eq!(1, stored_records(&database).len());
+
+        // The existing Add action opens the release dialog; the exact model is chosen first.
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        {
+            let state = window.global::<AppState>();
+            assert!(state.get_adding(), "the Add action opens the dialog");
+            assert_eq!(0, state.get_add_step());
+        }
+        actions.invoke_filter_models("A3062".into(), 0);
+        let codes: Vec<String> = window
+            .global::<AppState>()
+            .get_models()
+            .iter()
+            .map(|model| model.code.to_string())
+            .collect();
+        assert!(
+            codes.iter().any(|code| code == "A3062"),
+            "the model search lists the exact model: {codes:?}"
+        );
+        actions.invoke_choose_model("A3062".into());
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_add_step(),
+            "the dialog moves to the paired-device step"
+        );
+
+        // The platform's answer lists one paired device; its row carries a position, never an address.
+        wait(
+            &window,
+            &events,
+            "the platform's paired devices",
+            |window| {
+                let state = window.global::<AppState>();
+                !state.get_add_loading() && state.get_paired_options().row_count() == 1
+            },
+        );
+        let option = window
+            .global::<AppState>()
+            .get_paired_options()
+            .row_data(0)
+            .expect("the paired device row");
+        assert_eq!("Space One Pro", option.name.as_str());
+        assert!(
+            option.mac.parse::<usize>().is_ok(),
+            "the paired row carries a position, not an address: {}",
+            option.mac
+        );
+        actions.invoke_pair(option.mac.clone(), option.name.clone());
+
+        // Pairing writes the selected device into the release database and opens it from the same window.
+        wait(&window, &events, "the added device to connect", |window| {
+            let state = window.global::<AppState>();
+            state.get_connection() == ConnectionView::Connected
+                && state.get_device_code().as_str() == "A3062"
+                && state.get_devices().row_count() == 3
+                && !state.get_adding()
+        });
+        assert_eq!(2, opener.opens(), "the initial entry and the added one");
+        {
+            let cards = window.global::<AppState>().get_devices();
+            for index in 0..cards.row_count() {
+                let card = cards.row_data(index).expect("the card exists");
+                assert!(
+                    card.mac.parse::<usize>().is_ok(),
+                    "a card carries a catalog position, not an address"
+                );
+                assert!(!card.name.contains(':'), "the card names no address");
+            }
+        }
+        // The record is in the app's catalog, next to the 1.x record the fixture saved.
+        let records = stored_records(&database);
+        assert_eq!(2, records.len(), "the added record and the 1.x record");
+        assert!(
+            records.iter().any(|record| {
+                record.model == openscq30_lib::DeviceModel::SoundcoreA3062
+                    && record.mac_address == macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 1])
+            }),
+            "the selected device was written with the platform's address: {records:?}"
+        );
+        assert!(
+            records
+                .iter()
+                .any(|record| record.model == openscq30_lib::DeviceModel::SoundcoreA3954),
+            "the other saved record is untouched"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_late_discovery_result_of_a_closed_dialog_writes_nothing() {
+        let (_directory, window, events, _opener, _catalog) =
+            catalog_window(None, vec![discovered_space_one_pro()]);
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        actions.invoke_choose_model("A3062".into());
+        assert!(window.global::<AppState>().get_add_loading());
+
+        // The dialog's own X clears `AppState.adding` in the window file; the discovery answer arrives afterwards.
+        window.global::<AppState>().set_adding(false);
+        settle(&events);
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                !state.get_adding(),
+                "a result of the abandoned discovery cannot reopen the dialog"
+            );
+            assert_eq!(0, state.get_paired_options().row_count());
+            assert_eq!(
+                2,
+                state.get_devices().row_count(),
+                "no record was written by a cancelled discovery"
+            );
+        }
+        super::stop();
+    }
+
+    #[test]
+    fn cancelling_disconnecting_and_reconnecting_keep_one_session_owner() {
+        // Criterion 2: Cancel, Disconnect and a repeated Connect all go through the one worker; a late result of a
+        // cancelled attempt never reaches the connected stage.
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        assert_eq!(1, opener.opens());
+
+        // Connect another saved card, but hold the attempt inside discovery.
+        let release = opener.hold_next_open();
+        actions.invoke_connect("2".to_string().into());
+        assert_eq!(
+            ConnectionView::Connecting,
+            window.global::<AppState>().get_connection()
+        );
+        assert!(active_is(Some(2)), "the selected card is opening");
+        actions.invoke_cancel_connect();
+        assert_eq!(
+            ConnectionView::Off,
+            window.global::<AppState>().get_connection(),
+            "Cancel stops showing the attempt at once"
+        );
+        assert_eq!("", window.global::<AppState>().get_device_name().as_str());
+        // Wait until the worker reports the abandoned attempt, then let the held discovery finish: the future was
+        // dropped, so there is nothing left that could start a session for it.
+        wait_event(&events, "the cancelled attempt", |event| {
+            matches!(event, Event::Cancelled)
+        });
+        let _ = release.send(());
+        settle(&events);
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(
+                ConnectionView::Off,
+                state.get_connection(),
+                "the late result of a cancelled opening does not connect the window"
+            );
+            assert_eq!("", state.get_device_code().as_str());
+        }
+        assert_eq!(2, opener.opens(), "one attempt per Connect");
+        assert_eq!(
+            1,
+            opener.handles().len(),
+            "the cancelled attempt started no session"
+        );
+
+        // Reconnect the saved card: the previous transport was released before this session opened.
+        actions.invoke_connect("2".to_string().into());
+        wait(&window, &events, "the reconnected saved record", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+                && window.global::<AppState>().get_device_code().as_str() == "A3062"
+        });
+        let handles = opener.handles();
+        assert_eq!(2, handles.len());
+        assert!(
+            handles[0].subscribe().borrow().connection.is_terminal(),
+            "the previous transport stays released"
+        );
+
+        // Disconnect keeps the selected record in the catalog and releases its session through the same worker.
+        actions.invoke_disconnect();
+        assert_eq!(
+            ConnectionView::Off,
+            window.global::<AppState>().get_connection()
+        );
+        wait_until("the disconnected session to be released", || {
+            handles[1].subscribe().borrow().connection.is_terminal()
+        });
+        assert!(
+            (0..window.global::<AppState>().get_devices().row_count()).any(|index| index == 2),
+            "the selected card stays in the catalog after Disconnect"
+        );
+        // The card's Connect opens the same record again, through the one worker.
+        actions.invoke_connect("2".to_string().into());
+        wait(
+            &window,
+            &events,
+            "the reconnect after Disconnect",
+            |window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+                    && window.global::<AppState>().get_device_code().as_str() == "A3062"
+            },
+        );
+        assert_eq!(
+            4,
+            opener.opens(),
+            "one attempt per Connect, and Cancel opened nothing"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn forgetting_the_active_record_releases_its_session_before_the_catalog_write() {
+        // Criterion 1: the active record's session and transport are released first, then the record leaves the
+        // app's catalog; the other saved records and their saved data stay.
+        let (directory, window, events, opener, catalog) = catalog_window(
+            Some((
+                openscq30_lib::DeviceModel::SoundcoreA3062,
+                [0, 0, 0, 0, 0, 2],
+            )),
+            Vec::new(),
+        );
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        assert_eq!(3, window.global::<AppState>().get_devices().row_count());
+        assert_eq!(2, stored_records(&database).len());
+
+        // Open the saved Liberty 4 Pro record (the 1.x record) and forget it while it is the active one.
+        let actions = window.global::<Actions>();
+        let forgotten_handle = card_handle(&window, "A3954");
+        actions.invoke_connect(forgotten_handle.clone().into());
+        wait(&window, &events, "the saved Liberty 4 Pro", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+                && window.global::<AppState>().get_device_code().as_str() == "A3954"
+        });
+        let sessions = opener.handles();
+        let forgotten = sessions.last().expect("the active session").clone();
+        assert!(!forgotten.subscribe().borrow().connection.is_terminal());
+
+        actions.invoke_forget(forgotten_handle.into());
+        assert_eq!(
+            ConnectionView::Off,
+            window.global::<AppState>().get_connection(),
+            "the window stops showing the forgotten record at once"
+        );
+        wait(&window, &events, "the forgotten card to leave", |window| {
+            window.global::<AppState>().get_devices().row_count() == 2
+        });
+        assert_eq!(
+            Some(true),
+            catalog.released_before_removal(),
+            "the session and its transport were released before the catalog write"
+        );
+        assert!(
+            forgotten.subscribe().borrow().connection.is_terminal(),
+            "the forgotten record's session is released"
+        );
+        let records = stored_records(&database);
+        assert_eq!(
+            1,
+            records.len(),
+            "only the forgotten record left the catalog"
+        );
+        assert!(
+            records
+                .iter()
+                .any(|record| record.model == openscq30_lib::DeviceModel::SoundcoreA3062),
+            "the other saved record stays: {records:?}"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn forgetting_a_saved_record_that_holds_no_session_keeps_the_active_one() {
+        let (directory, window, events, opener, _catalog) = catalog_window(None, Vec::new());
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        let actions = window.global::<Actions>();
+
+        // The virtual entry is active; forget the saved 1.x record next to it.
+        let saved = card_handle(&window, "A3954");
+        actions.invoke_forget(saved.into());
+        wait(&window, &events, "the saved card to leave", |window| {
+            window.global::<AppState>().get_devices().row_count() == 1
+        });
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(ConnectionView::Connected, state.get_connection());
+            assert_eq!("A3954", state.get_device_code().as_str());
+        }
+        assert!(stored_records(&database).is_empty());
+        assert_eq!(
+            1,
+            opener.opens(),
+            "removing a saved record opened no session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn adding_a_model_the_core_cannot_open_is_a_stored_card_with_its_reason_not_a_fake_connection()
+    {
+        // The ticket's typed-refusal rule: the release path stores the record, but the window does not claim a
+        // session for a model the modular core has no driver for; its card names the reason. The development model
+        // is the one stored model without a driver, and the release dialog does not list it; the test asks for it
+        // directly to exercise the path a stored record of such a model takes.
+        let (directory, window, events, opener, _catalog) = catalog_window(
+            None,
+            vec![openscq30_lib::connection::ConnectionDescriptor {
+                name: "Development".to_owned(),
+                mac_address: macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 7]),
+            }],
+        );
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        actions.invoke_choose_model("Development".into());
+        wait(
+            &window,
+            &events,
+            "the paired development device",
+            |window| !window.global::<AppState>().get_add_loading(),
+        );
+        let option = window
+            .global::<AppState>()
+            .get_paired_options()
+            .row_data(0)
+            .expect("the paired device row");
+        actions.invoke_pair(option.mac.clone(), option.name.clone());
+        wait(&window, &events, "the stored card", |window| {
+            window.global::<AppState>().get_devices().row_count() == 3
+        });
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                !state.get_adding(),
+                "the dialog closes once the record is stored"
+            );
+            let added = card(&window, 2);
+            assert_eq!(DeviceUnavailable::UnsupportedModel, added.unavailable);
+            assert!(added.firmware.is_empty());
+            assert!(
+                state.get_device_code().as_str() == "A3954",
+                "the window stays on the device it had confirmed, not on the stored model"
+            );
+            assert_eq!(
+                2,
+                stored_records(&database).len(),
+                "the stored development record is in the database next to the 1.x record"
+            );
+        }
+        assert_eq!(
+            1,
+            opener.opens(),
+            "a model without a driver opens no session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_multipoint_source_forget_stays_a_session_command_outside_the_catalog() {
+        // Criterion 3: the remembered sources' Forget is the session's peer command; it removes no saved record.
+        let (directory, window, events, opener, _catalog) = catalog_window(None, Vec::new());
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        let before = stored_records(&database);
+        assert_eq!(1, before.len());
+        let cards = window.global::<AppState>().get_devices().row_count();
+
+        if let Some(sources) = setting_row(&window, Page::Connections, "dualConnectionsDevices")
+            && sources.options.row_count() > 0
+        {
+            window
+                .global::<Actions>()
+                .invoke_remove_item("dualConnectionsDevices".into(), 0);
+            wait(&window, &events, "the confirmed source list", |window| {
+                setting_row(window, Page::Connections, "dualConnectionsDevices")
+                    .is_some_and(|row| row.options.row_count() < sources.options.row_count())
+            });
+        } else if let Some(flag) = setting_row(&window, Page::Connections, "dualConnections") {
+            // A multipoint-off confirmed state has no list; the flag itself is still a typed session write.
+            let target = !flag.checked;
+            window
+                .global::<Actions>()
+                .invoke_set_toggle("dualConnections".into(), target);
+            wait(
+                &window,
+                &events,
+                "the confirmed multipoint flag",
+                |window| {
+                    setting_row(window, Page::Connections, "dualConnections")
+                        .is_some_and(|row| row.checked == target)
+                },
+            );
+        }
+        assert_eq!(
+            before,
+            stored_records(&database),
+            "the multipoint command changes no saved record"
+        );
+        assert_eq!(
+            cards,
+            window.global::<AppState>().get_devices().row_count(),
+            "the multipoint command removes no device card"
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the multipoint command runs in the one session, not a new one"
         );
         super::stop();
     }

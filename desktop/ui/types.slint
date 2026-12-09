@@ -27,17 +27,19 @@ export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
 
 // Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
 // the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
-// pilot starts its own session but can open another catalog entry, so Connect is a real action there; Cancel stays
-// pilot-only-hidden because the pilot has no cancellation the window could ask for.
+// pilot starts its own session but can open another catalog entry, so Connect is a real action there. The pilot
+// installs Cancel as well: a cancelled open is dropped by the one session worker before it can confirm the device
+// (#301), so both windows offer Cancel while the connection is being opened or recovered.
 export global ConnectionActions {
     // Whether a device card offers Connect. A live card opens the device page instead; a saved record the modular
     // core cannot open at all offers no action, while a record blocked by a profile mismatch can be retried.
     public pure function offers-connect(live: bool, unavailable: DeviceUnavailable) -> bool {
         return !live && unavailable != DeviceUnavailable.unsupported-model;
     }
-    // Whether the connection screen offers Cancel. A pilot session has no cancellation the window could ask for.
-    public pure function offers-cancel(connection: Connection, pilot-limited: bool) -> bool {
-        return !pilot-limited && (connection == Connection.connecting || connection == Connection.recovering);
+    // Whether the connection screen offers Cancel. Both windows install the cancellation, so the shown stage alone
+    // decides it; a connected, lost or failed connection has nothing to cancel.
+    public pure function offers-cancel(connection: Connection) -> bool {
+        return connection == Connection.connecting || connection == Connection.recovering;
     }
 }
 
@@ -108,6 +110,9 @@ export struct DeviceCard {
     art: image,
     current: bool,
     demo: bool,
+    // Whether the card is a saved record the window can remove from the app's catalog. The pilot's virtual entry is
+    // not a saved record, so it offers no Forget action; every saved record (implemented or not) does.
+    forgettable: bool,
     // why the card cannot be opened, empty while it can; the codes below name the saved model and, for a profile
     // mismatch, the model the session confirmed. Public codes only, never an address or serial number.
     unavailable: DeviceUnavailable,
@@ -301,6 +306,10 @@ export global AppState {
     in property <image> add-model-art;
     in property <bool> add-model-is-speaker;
     in-out property <bool> add-demo;
+    // The modular window opens saved devices through its own transport and presents the virtual entry as its demo
+    // device (#298), so the release client's demo-mode add has nothing to open there; the pilot hides that part of
+    // the dialog instead of writing a record it could never connect (#301). The release window leaves it false.
+    in property <bool> add-demo-unavailable;
     in property <bool> add-loading;
     in property <[PairedOption]> paired-options;
     in property <FailureKind> add-failure-kind;

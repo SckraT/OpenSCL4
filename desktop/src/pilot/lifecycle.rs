@@ -107,9 +107,31 @@ pub(super) struct VirtualOpener;
 
 impl SessionOpener for VirtualOpener {
     fn open(&self, entry: &DeviceEntry) -> OpenFuture {
-        let result = start_virtual_session(entry.model);
-        Box::pin(async move { result })
+        let model = entry.model;
+        Box::pin(async move {
+            // The debug-only UI Automation seam: the virtual open waits so the window's Connecting stage (and its
+            // Cancel action) stays reachable for a moment. A release build never selects this opener.
+            if let Some(delay) = test_open_delay() {
+                tokio::time::sleep(delay).await;
+            }
+            start_virtual_session(model)
+        })
     }
+}
+
+/// How long the debug-only virtual opener waits before it starts its session, from `OPENSCL4_PILOT_TEST_OPEN_DELAY_MS`.
+///
+/// Only `VirtualOpener` reads it: the platform transport's own deadlines are not changed, and a release build
+/// ignores the variable entirely.
+fn test_open_delay() -> Option<Duration> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let milliseconds = std::env::var("OPENSCL4_PILOT_TEST_OPEN_DELAY_MS")
+        .ok()?
+        .parse::<u64>()
+        .ok()?;
+    Some(Duration::from_millis(milliseconds.min(10_000)))
 }
 
 /// Lets the window pass a shared opener to the worker as a trait object.
@@ -225,6 +247,17 @@ enum Request {
     /// Closing stays with the worker that opened the session, so the window never closes a session it only
     /// observes, and any transport the session holds is released before the worker handles the next request.
     Close,
+    /// Abandon the attempt the window shows and close the session it opened, without starting another one.
+    ///
+    /// This is the window's Cancel/Disconnect: the worker drops a discovery that is still running, so no session is
+    /// opened for it, and closes a session that already exists and waits for its transport release. The window has
+    /// already stopped showing the attempt, so no event follows; the worker's queue keeps one owner of the session.
+    Cancel { epoch: u64 },
+    /// Release the session of a record the user is forgetting, then tell the window that the record may be removed.
+    ///
+    /// A pending discovery is dropped and a live session is closed and released before the event, so the catalog
+    /// write that follows never runs while a transport for that record is still open.
+    Forget,
     /// Close the open session and confirm when the transport is released.
     Shutdown(oneshot::Sender<()>),
 }
@@ -260,6 +293,22 @@ impl Lifecycle {
     /// transport release; the window only observes the session, so it never closes the worker's handle itself.
     pub(super) fn close(&self) {
         if self.requests.send(Request::Close).is_err() {
+            tracing::debug!("the pilot session worker is gone");
+        }
+    }
+
+    /// Abandons the attempt the window shows: the worker drops a running discovery and closes and releases a
+    /// session that already exists. The window has stopped showing the attempt already, so no event follows.
+    pub(super) fn cancel(&self, epoch: u64) {
+        if self.requests.send(Request::Cancel { epoch }).is_err() {
+            tracing::debug!("the pilot session worker is gone");
+        }
+    }
+
+    /// Releases the session of the record being forgotten and reports back once its transport is released, so the
+    /// catalog write that follows it cannot run beside a live transport.
+    pub(super) fn forget(&self) {
+        if self.requests.send(Request::Forget).is_err() {
             tracing::debug!("the pilot session worker is gone");
         }
     }
@@ -343,6 +392,11 @@ async fn run(
                         error,
                     }),
                     OpenAttempt::Superseded(request) => superseding = Some(request),
+                    // The window cancelled the attempt or is forgetting its record. The discovery future was
+                    // dropped with the attempt, so nothing was opened; a forget reports that its record may be
+                    // removed, and a cancel reports the release so the window (and the tests) can observe it.
+                    OpenAttempt::Cancelled => dispatch(Event::Cancelled),
+                    OpenAttempt::Forgotten => dispatch(Event::ForgottenForCatalog),
                     OpenAttempt::Shutdown(done) => {
                         let _ = done.send(());
                         return;
@@ -359,6 +413,18 @@ async fn run(
             // closes the session it opened and waits for its transport release, exactly as it does for a switch
             // or the final shutdown; nothing else closes a session the worker owns.
             Request::Close => close_session(&mut active).await,
+            // Cancel and Forget are handled inside the open attempt when one is running; here they only have to
+            // release an opened session. The window already stopped showing it, and a forget must report the
+            // release before its catalog write starts.
+            Request::Cancel { epoch } => {
+                tracing::debug!("the window cancelled the attempt of epoch {epoch}");
+                close_session(&mut active).await;
+                dispatch(Event::Cancelled);
+            }
+            Request::Forget => {
+                close_session(&mut active).await;
+                dispatch(Event::ForgottenForCatalog);
+            }
         }
     }
     close_session(&mut active).await;
@@ -371,6 +437,11 @@ enum OpenAttempt {
     Finished(Result<SessionHandle, OpenError>),
     /// A newer open request arrived while discovery was still running; it replaces this attempt.
     Superseded(Request),
+    /// The window cancelled the attempt; the discovery future is dropped and no session is opened.
+    Cancelled,
+    /// The window is forgetting the attempt's record: the discovery future is dropped and the window is told the
+    /// record may be removed.
+    Forgotten,
     /// The window left the pilot; the open is abandoned and the close is confirmed.
     Shutdown(oneshot::Sender<()>),
     /// The window's handle is gone without a final wait; nothing confirms the abandon.
@@ -405,6 +476,10 @@ async fn open_attempt(
                 Some(Request::Close) => {
                     tracing::debug!("a close request found no open session to release");
                 }
+                // Cancel and Forget abandon this attempt: dropping the parked future releases whatever the platform
+                // transport holds for the unfinished discovery, so no session is started behind the window's back.
+                Some(Request::Cancel { .. }) => return OpenAttempt::Cancelled,
+                Some(Request::Forget) => return OpenAttempt::Forgotten,
                 Some(Request::Shutdown(done)) => return OpenAttempt::Shutdown(done),
                 None => return OpenAttempt::Abandoned,
             },
@@ -459,6 +534,7 @@ fn subscribe(handle: &SessionHandle, epoch: u64, dispatch: &Dispatch) -> JoinHan
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::{Receiver, channel};
+    use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
     use openscl4_session::ConnectionState;
@@ -472,6 +548,38 @@ mod tests {
             model.code().to_owned(),
             RedactedMac::from_octets([0; 6]),
         )
+    }
+
+    /// An opener that answers like the virtual seam but can hold the next attempt before it starts a session.
+    struct GatedOpener {
+        gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    }
+
+    impl GatedOpener {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                gate: Mutex::new(None),
+            })
+        }
+
+        fn hold_next_open(&self) -> tokio::sync::oneshot::Sender<()> {
+            let (release, held) = tokio::sync::oneshot::channel();
+            *self.gate.lock().expect("the gate is not poisoned") = Some(held);
+            release
+        }
+    }
+
+    impl SessionOpener for GatedOpener {
+        fn open(&self, entry: &DeviceEntry) -> OpenFuture {
+            let model = entry.model;
+            let gate = self.gate.lock().expect("the gate is not poisoned").take();
+            Box::pin(async move {
+                if let Some(gate) = gate {
+                    let _ = gate.await;
+                }
+                start_virtual_session(model)
+            })
+        }
     }
 
     /// The next `Opened` event of `epoch`, as the worker dispatched it.
@@ -490,6 +598,20 @@ mod tests {
                 && opened == epoch
             {
                 return handle;
+            }
+        }
+    }
+
+    /// Applies events until one matches `ready`; returns it.
+    fn wait_for_event(events: &Receiver<Event>, ready: impl Fn(&Event) -> bool) -> Event {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .expect("the worker reports the request's end");
+            if ready(&event) {
+                return event;
             }
         }
     }
@@ -571,5 +693,94 @@ mod tests {
             opened.subscribe().borrow().connection.is_terminal(),
             "leaving the pilot releases the session the worker opened"
         );
+    }
+
+    #[test]
+    fn a_cancel_request_drops_a_pending_open_and_starts_no_session() {
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let (dispatch, events) = channel();
+        let opener = GatedOpener::new();
+        let lifecycle = Lifecycle::spawn(
+            runtime.handle(),
+            Arc::clone(&opener) as Arc<dyn SessionOpener>,
+            Arc::new(move |event| {
+                let _ = dispatch.send(event);
+            }),
+            OPEN_ATTEMPT_TIMEOUT,
+        );
+
+        // The attempt is held inside the opener when the window cancels it.
+        let release = opener.hold_next_open();
+        lifecycle.open(1, saved_entry(ModelDriver::A3062));
+        lifecycle.cancel(2);
+        wait_for_event(&events, |event| matches!(event, Event::Cancelled));
+        // The held future was dropped: releasing its gate starts nothing, so no session is opened for the attempt.
+        let _ = release.send(());
+        assert!(
+            events.recv_timeout(Duration::from_millis(500)).is_err(),
+            "a cancelled attempt reports no session and no snapshot"
+        );
+
+        // The worker stays usable: the next open starts a session.
+        lifecycle.open(3, saved_entry(ModelDriver::A3954));
+        let opened = wait_for_opened(&events, 3);
+        assert!(!opened.subscribe().borrow().connection.is_terminal());
+        lifecycle.shutdown(&runtime);
+        assert!(opened.subscribe().borrow().connection.is_terminal());
+    }
+
+    #[test]
+    fn a_forget_request_releases_the_open_session_before_it_reports_the_record() {
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let (lifecycle, events) = worker(&runtime);
+
+        lifecycle.open(1, saved_entry(ModelDriver::A3062));
+        let opened = wait_for_opened(&events, 1);
+        wait_until("the session to confirm", || {
+            matches!(
+                opened.subscribe().borrow().connection,
+                ConnectionState::Ready(_)
+            )
+        });
+
+        lifecycle.forget();
+        wait_for_event(&events, |event| matches!(event, Event::ForgottenForCatalog));
+        assert!(
+            opened.subscribe().borrow().connection.is_terminal(),
+            "the record may be removed only once its session and transport are released"
+        );
+
+        // The next open happens after that release, as a switch after a forget does.
+        lifecycle.open(2, saved_entry(ModelDriver::A3949));
+        let next = wait_for_opened(&events, 2);
+        assert!(!next.subscribe().borrow().connection.is_terminal());
+        lifecycle.shutdown(&runtime);
+    }
+
+    #[test]
+    fn a_forget_request_drops_a_pending_open_and_reports_the_record() {
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let (dispatch, events) = channel();
+        let opener = GatedOpener::new();
+        let lifecycle = Lifecycle::spawn(
+            runtime.handle(),
+            Arc::clone(&opener) as Arc<dyn SessionOpener>,
+            Arc::new(move |event| {
+                let _ = dispatch.send(event);
+            }),
+            OPEN_ATTEMPT_TIMEOUT,
+        );
+
+        let release = opener.hold_next_open();
+        lifecycle.open(1, saved_entry(ModelDriver::A3954));
+        lifecycle.forget();
+        wait_for_event(&events, |event| matches!(event, Event::ForgottenForCatalog));
+        let _ = release.send(());
+        assert!(
+            events.recv_timeout(Duration::from_millis(500)).is_err(),
+            "the abandoned attempt opened no session"
+        );
+
+        lifecycle.shutdown(&runtime);
     }
 }

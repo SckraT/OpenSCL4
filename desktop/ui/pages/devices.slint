@@ -45,7 +45,9 @@ component DeviceCardView inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            if !AppState.pilot-limited: IconButton {
+            // Only a saved record is in the app's catalog: the pilot's virtual entry is not, so removing it has
+            // nothing to forget (#301).
+            if root.card.forgettable: IconButton {
                 icon: Icons.trash;
                 label: @tr("Forget device");
                 tint: root.live ? Theme.on-sage : Theme.muted;
@@ -170,7 +172,7 @@ export component EmptyDevices inherits VerticalLayout {
         horizontal-alignment: center;
         wrap: word-wrap;
     }
-    if !AppState.pilot-limited: HorizontalLayout {
+    HorizontalLayout {
         alignment: center;
         Button {
             text: @tr("Add device");
@@ -185,7 +187,7 @@ export component EmptyDevices inherits VerticalLayout {
 export component DevicesPage inherits VerticalLayout {
     PageHeading {
         page: Page.devices;
-        if AppState.devices.length > 0 && !AppState.pilot-limited: Button {
+        if AppState.devices.length > 0: Button {
             text: @tr("Add device");
             kind: ButtonKind.primary;
             has-icon: true;
@@ -207,7 +209,7 @@ export component DevicesPage inherits VerticalLayout {
             width: grid.cell-width;
             height: grid.cell-height;
         }
-        if !AppState.pilot-limited: AddCard {
+        AddCard {
             x: mod(AppState.devices.length, grid.columns) * (grid.cell-width + grid.gap);
             y: floor(AppState.devices.length / grid.columns) * (grid.cell-height + grid.gap);
             width: grid.cell-width;
@@ -276,7 +278,7 @@ export component ConnectionState inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         spacing: 8px;
-        if ConnectionActions.offers-cancel(AppState.connection, AppState.pilot-limited): Button {
+        if ConnectionActions.offers-cancel(AppState.connection): Button {
             text: @tr("Cancel");
             clicked => { Actions.cancel-connect(); }
         }
