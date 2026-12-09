@@ -107,31 +107,9 @@ pub(super) struct VirtualOpener;
 
 impl SessionOpener for VirtualOpener {
     fn open(&self, entry: &DeviceEntry) -> OpenFuture {
-        let model = entry.model;
-        Box::pin(async move {
-            // The debug-only UI Automation seam: the virtual open waits so the window's Connecting stage (and its
-            // Cancel action) stays reachable for a moment. A release build never selects this opener.
-            if let Some(delay) = test_open_delay() {
-                tokio::time::sleep(delay).await;
-            }
-            start_virtual_session(model)
-        })
+        let result = start_virtual_session(entry.model);
+        Box::pin(async move { result })
     }
-}
-
-/// How long the debug-only virtual opener waits before it starts its session, from `OPENSCL4_PILOT_TEST_OPEN_DELAY_MS`.
-///
-/// Only `VirtualOpener` reads it: the platform transport's own deadlines are not changed, and a release build
-/// ignores the variable entirely.
-fn test_open_delay() -> Option<Duration> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
-    let milliseconds = std::env::var("OPENSCL4_PILOT_TEST_OPEN_DELAY_MS")
-        .ok()?
-        .parse::<u64>()
-        .ok()?;
-    Some(Duration::from_millis(milliseconds.min(10_000)))
 }
 
 /// Lets the window pass a shared opener to the worker as a trait object.

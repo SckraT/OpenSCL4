@@ -6,16 +6,15 @@ param(
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
 # session with one owner: the saved-record catalog (the virtual Liberty 4 Pro and, through the debug-only test opener,
-# a saved Liberty 4 Pro record), the device cards and their Connect action, the overview, the sound-mode scale and the
-# equalizer changed by keyboard - all in the existing window, and the process exits with its session released.
+# a saved Liberty 4 Pro record), the device cards and their Connect action, the Add/Forget actions of the app's
+# catalog, the overview, the sound-mode scale and the equalizer changed by keyboard - all in the existing window, and
+# the process exits with its session released.
 #
 # The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
 # record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
 # Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
 # is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
-# so the existing dialog writes a real record through the release client's catalog path without Bluetooth. The
-# debug-only `OPENSCL4_PILOT_TEST_OPEN_DELAY_MS` keeps the Connecting stage visible long enough to be asserted; it
-# changes no production decision and a release build ignores it.
+# so the existing dialog writes a real record through the release client's catalog path without Bluetooth.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
@@ -64,9 +63,9 @@ param(
 #      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
 #      file;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
-#      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time (open, close, open, close) and the
-#      last session closed before the process left. The UIA tree alone cannot show session ownership, so that part
-#      of the evidence is the log file, not a screenshot;
+#      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
+#      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
+#      file, not a screenshot;
 #  12. restart with the notification area on: WM_CLOSE hides the window and keeps the process, a second start of the
 #      same app restores it, and the session log still shows one open and no second session. The tray Quit item is
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
@@ -452,9 +451,6 @@ try {
     # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
     # writes a real record through the release client's catalog path without Bluetooth.
     $env:OPENSCL4_PILOT_TEST_DISCOVERY = '1'
-    # Keeps the Connecting stage visible long enough for the scenario to assert its Cancel action; every session
-    # still opens, confirms and closes as it does without the seam.
-    $env:OPENSCL4_PILOT_TEST_OPEN_DELAY_MS = '4000'
     # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
     # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
@@ -520,8 +516,7 @@ try {
     $forgetConfirmName = if ($Language -eq 'ru') { 'Забыть' } else { 'Forget' }
     $spaceOnePro = 'Space One Pro'
     $firmware = '04\.29 / 04\.29 / 01\.58'
-    # The debug-only open delay makes the first session take a few seconds; the page is ready when its confirmed
-    # connection appears, not after a fixed sleep.
+    # The page is ready when its confirmed connection appears, not after a fixed sleep.
     $null = Wait-Tree-Condition {
         param($tree)
         $tree -match [regex]::Escape("Text name='$connectedLabel'")
