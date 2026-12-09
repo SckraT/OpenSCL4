@@ -1010,12 +1010,15 @@ try {
     $null = Wait-Tree ([regex]::Escape($addTitle))
     Check 'another model can be chosen' (Invoke-Named '^Q11i$')
     $secondStep = Wait-Tree ([regex]::Escape($addReady))
-    Check 'the second dialog reaches its paired-device step' ($secondStep -match [regex]::Escape($addReady))
+    Check 'the second dialog reaches its paired-device step for the chosen Q11i' (($secondStep -match [regex]::Escape($addReady)) -and ($secondStep -match 'Q11i'))
     Check 'closing the dialog cancels the chosen discovery' (Invoke-Named "^$closeName$")
     $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($addTitle) } 10
     Start-Sleep -Seconds 2
     $afterCancel = Dump-Tree 'My devices page after cancelling the Add dialog'
-    Check 'a cancelled discovery adds no card' ($afterCancel -match 'A3062')
+    # The second dialog chose the Q11i, whose record was never written: the added Space One Pro card stays the only
+    # change on the page. The check names the model that was abandoned instead of the card that was already there.
+    Check 'a cancelled discovery adds no Q11i card' (-not ($afterCancel -match 'Q11i'))
+    Check 'the cancelled discovery kept the added Space One Pro card' ($afterCancel -match 'A3062')
     Check 'the cancelled Add dialog left the one session connected' ($afterCancel -match [regex]::Escape("Text name='$connectedLabel'"))
 
     # The existing Forget confirmation: Cancel keeps the record, confirming releases its session and removes it.

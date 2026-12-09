@@ -595,6 +595,9 @@ pub fn failure(err: &device::Error) -> Failure {
 }
 
 /// The error and everything it was caused by, for the log and the error banner.
+///
+/// The text crosses into the window and the log, so every Bluetooth address in it is replaced first: a device is
+/// named by its model or catalog position there, never by the address the transport used for it.
 fn describe(err: &(dyn std::error::Error + 'static)) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
@@ -603,7 +606,44 @@ fn describe(err: &(dyn std::error::Error + 'static)) -> String {
         text.push_str(&cause.to_string());
         source = cause.source();
     }
-    text
+    mask_addresses(&text)
+}
+
+/// What a masked Bluetooth address reads as in a reported text.
+const MASKED_ADDRESS: &str = "<redacted-mac>";
+
+/// The length of a Bluetooth address in its colon-separated text form.
+const ADDRESS_LENGTH: usize = 17;
+
+/// Replaces every Bluetooth address in `text` with [`MASKED_ADDRESS`].
+fn mask_addresses(text: &str) -> String {
+    let mut masked = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = address_at(rest) {
+        masked.push_str(&rest[..start]);
+        masked.push_str(MASKED_ADDRESS);
+        rest = &rest[start + ADDRESS_LENGTH..];
+    }
+    masked.push_str(rest);
+    masked
+}
+
+/// The byte offset of the first Bluetooth address in `text`, if it has one.
+fn address_at(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let last_start = bytes.len().checked_sub(ADDRESS_LENGTH)?;
+    (0..=last_start).find(|start| {
+        bytes[*start..*start + ADDRESS_LENGTH]
+            .iter()
+            .enumerate()
+            .all(|(offset, byte)| {
+                if offset % 3 == 2 {
+                    *byte == b':'
+                } else {
+                    byte.is_ascii_hexdigit()
+                }
+            })
+    })
 }
 
 #[cfg(test)]
@@ -756,6 +796,50 @@ mod tests {
             Some(openscq30_lib::settings::Setting::Toggle { value: true, .. })
         ));
         controller.shutdown();
+    }
+
+    /// An error whose own text carries a Bluetooth address, as a library cause may.
+    #[derive(Debug)]
+    struct AddressBearingError(MacAddr6);
+
+    impl std::fmt::Display for AddressBearingError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(formatter, "no link to {}", self.0)
+        }
+    }
+
+    impl std::error::Error for AddressBearingError {}
+
+    #[test]
+    fn a_reported_error_masks_the_bluetooth_address() {
+        let address = MacAddr6::from([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
+        let reported = describe(&device::Error::other(AddressBearingError(address)));
+        assert_eq!(
+            "other: no link to <redacted-mac>", reported,
+            "the error text the window shows and the log keeps names no address"
+        );
+        match failure(&device::Error::other(AddressBearingError(address))) {
+            Failure::Other(details) => assert_eq!("other: no link to <redacted-mac>", details),
+            other => panic!("the unknown cause is reported with its masked text: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_not_found_error_keeps_the_address_out_of_the_reported_text() {
+        let address = MacAddr6::from([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
+        let reported = describe(&device::Error::DeviceNotFound {
+            mac_address: address,
+        });
+        assert!(
+            !reported.contains(&address.to_string()),
+            "the library's not-found text carries no address: {reported}"
+        );
+        assert_eq!(
+            Failure::NotFound,
+            failure(&device::Error::DeviceNotFound {
+                mac_address: address
+            })
+        );
     }
 
     #[test]
