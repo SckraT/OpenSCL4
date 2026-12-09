@@ -9,12 +9,16 @@ param(
 # a saved Liberty 4 Pro record), the device cards and their Connect action, the Add/Forget actions of the app's
 # catalog, the overview, the sound-mode scale and the equalizer changed by keyboard - all in the existing window, and
 # the process exits with its session released.
+# a saved record of each model the scenario opens), the device cards and their Connect action, the overview, the
+# sound-mode controls and the equalizer - all in the existing window, and the process exits with its session released.
 #
 # The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
 # record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
 # Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
 # is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
 # so the existing dialog writes a real record through the release client's catalog path without Bluetooth.
+# record per model the scenario drives (the Liberty 4 Pro, the Space One Pro and the P20i/P25i/R50i) to the existing
+# catalog and answer every entry with the virtual responder of the entry's own model. A release build ignores it.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
@@ -62,6 +66,12 @@ param(
 #  10c. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
 #      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
 #      file;
+#  10c. start once more on a fresh configuration for the model-sized pages: connect the saved Space One Pro record and
+#      check its Sound mode page draws the ambient modes as tiles and that choosing one is confirmed by the session
+#      (the tile's checked state moves, no error banner appears); then connect the saved P20i/P25i/R50i record and
+#      check its Equalizer page lists the 22 factory presets, names the confirmed one, shows the curve read-only with
+#      the page's own words and no band sliders, applies the Piano preset chip and names it as the confirmed profile
+#      on the Overview; the phase closes the window and the process exits with success;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -536,7 +546,9 @@ try {
     # The saved record opens through the existing card and the test opener: the same window shows the saved card as
     # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
     Check 'Connect can be focused with the keyboard' (Focus-Named "^$connectName$")
-    Press-Key 0x0D
+    # The card action is invoked through UI Automation: once the confirmed device publishes the Sound mode entry, the
+    # sidebar takes the window's keyboard focus too, so a key press could reach the sidebar instead of the card.
+    $null = Invoke-Named-At "^$connectName$" 0
     $connectedCondition = {
         param($tree)
         ($tree -match [regex]::Escape("Text name='$connectedLabel'")) -and
@@ -553,8 +565,8 @@ try {
     Check 'the saved-record switch kept the one window and process' (($null -ne (Find-Window)) -and (-not $process.HasExited))
 
     Check 'Open can be focused with the keyboard' (Focus-Named "^$openName$")
-    Press-Key 0x0D
-    $null = Wait-Tree 'Sound mode|Режим звука'
+    Check 'the card Open action opens the Overview page' (Invoke-Named "^$openName$")
+    $null = Wait-Tree 'Edit device screen|Изменить главный экран'
     $overview = Dump-Tree 'Overview page'
     Save-Screenshot 'overview'
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
@@ -701,7 +713,7 @@ try {
     $overviewPage = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
     Check 'the sidebar Overview entry can be focused again' (Focus-Named "^$overviewPage$")
     Press-Key 0x20
-    $null = Wait-Tree 'Sound mode|Режим звука'
+    $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
     Check 'the scale slider can be focused again for a captured write' (Focus-Slider 'Sound mode|Режим звука')
     Press-Key 0x25 1
     Press-Key 0x27 1
@@ -741,9 +753,9 @@ try {
     $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
     Check 'the sidebar Overview entry can be focused' (Focus-Named "^$overviewName$")
     Press-Key 0x20
-    $null = Wait-Tree 'Sound mode|Режим звука'
+    $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
     $backToOverview = Dump-Tree 'keyboard navigation back to Overview'
-    Check 'Enter on the sidebar entry navigates to Overview' ($backToOverview -match 'Sound mode|Режим звука')
+    Check 'Enter on the sidebar entry navigates to Overview' ($backToOverview -match "Slider name='Sound mode|Режим звука'")
 
     # --- the app's own Settings page: wired to the same configuration, applied without a second session ---
     $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
@@ -1029,9 +1041,11 @@ closeToTray = false
         $overviewSaved = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
         Check 'the saved configuration opens the Overview entry' (Focus-Named "^$overviewSaved$")
         Press-Key 0x20
-        $savedOverview = Wait-Tree 'Sound mode|Режим звука'
+        $savedOverview = Wait-Tree 'Your sound|Ваше звучание'
         $equalizerBlock = if ($Language -eq 'ru') { 'Ваше звучание' } else { 'Your sound' }
-        $soundModeBlock = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        # The sidebar names the Sound mode page too, so the overview's own block is read by its panel title, which the
+        # sidebar does not use.
+        $soundModeBlock = if ($Language -eq 'ru') { 'Режим и сила' } else { 'Mode and strength' }
         $equalizerAt = $savedOverview.IndexOf($equalizerBlock)
         $soundModeAt = $savedOverview.IndexOf($soundModeBlock)
         Check 'the saved card order puts the equalizer before the sound mode' (($equalizerAt -ge 0) -and ($soundModeAt -gt $equalizerAt))
@@ -1041,6 +1055,194 @@ closeToTray = false
     $savedProcess.Kill()
     $savedProcess.WaitForExit(5000) | Out-Null
     Remove-Item -Recurse -Force $savedConfigDirectory -ErrorAction SilentlyContinue
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+
+    # --- the model-sized sound and equalizer pages: a saved Space One Pro and P20i record ---
+    # The debug-only seam adds one saved record per model; each record opens through the virtual responder of its own
+    # model, so this phase drives the ambient-mode tiles and the factory preset chips without Bluetooth or hardware.
+    $modelsConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-models-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $modelsConfig | Out-Null
+    # This phase closes the window, so it keeps the app out of the notification area exactly like the main scenario.
+    Set-Content -Path (Join-Path $modelsConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $modelsConfig
+    $modelsProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $modelsHandle = [IntPtr]::Zero
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
+        Start-Sleep -Milliseconds 250
+        if ($modelsProcess.HasExited) { throw 'the model pages pilot exited before its window opened' }
+        $script:foundWindow = [IntPtr]::Zero
+        $modelsTarget = $modelsProcess.Id
+        $modelsCallback = [PilotApp+EnumWindowsProc]{
+            param($window, $parameter)
+            $windowProcessId = 0
+            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+            if ($windowProcessId -eq $modelsTarget -and [PilotApp]::IsWindowVisible($window)) {
+                $title = New-Object System.Text.StringBuilder 256
+                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+            }
+            return $true
+        }
+        [PilotApp]::EnumWindows($modelsCallback, [IntPtr]::Zero) | Out-Null
+        if ($script:foundWindow -ne [IntPtr]::Zero) { $modelsHandle = $script:foundWindow; break }
+    }
+    Check 'the model pages phase opened its window' ($modelsHandle -ne [IntPtr]::Zero)
+    Start-Sleep -Seconds 8
+    if ($modelsHandle -ne [IntPtr]::Zero) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($modelsHandle)
+        $retryName = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
+        $modelsDevices = Dump-Tree 'My devices page of the model records'
+        Check 'the catalog offers the saved Space One Pro record' ($modelsDevices -match 'SOUNDCORE · A3062')
+        Check 'the catalog offers the saved P20i record' ($modelsDevices -match 'SOUNDCORE · A3949')
+        # The Connect buttons are listed in card order: the Liberty 4 Pro test record, then the Space One Pro, then
+        # the P20i, so the second one opens the Space One Pro.
+        Check 'the saved Space One Pro record connects through its own model' (Invoke-Named-At "^$connectName$" 1)
+        $a3062Connected = Wait-Tree-Condition {
+            param($tree)
+            ($tree -match 'SOUNDCORE · A3062') -and
+            ($tree -match [regex]::Escape("Text name='04.39'")) -and
+            ($tree -match [regex]::Escape("Button name='$openName'"))
+        }
+        Check 'the saved Space One Pro record is confirmed as its own model' (($a3062Connected -match 'SOUNDCORE · A3062') -and ($a3062Connected -match [regex]::Escape("Text name='04.39'")))
+        $soundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        Check 'the sidebar offers the Sound mode page for the confirmed ambient model' ($null -ne (Find-Element "^$soundModeName$"))
+        # The sidebar entries and the mode chips are activated through UI Automation patterns, so the scenario does not
+        # depend on which window of the desktop currently holds the keyboard focus.
+        Check 'the Sound mode entry opens from the sidebar' (Invoke-Named "^$soundModeName$")
+        # The tiles carry the library's own words for the modes, which are the window's words for every sound mode.
+        $tileNoiseLabel = if ($Language -eq 'ru') { 'Шумоподавление' } else { 'Noise Canceling' }
+        $tileTransparencyLabel = if ($Language -eq 'ru') { 'Прозрачность' } else { 'Transparency' }
+        $tileNormalLabel = if ($Language -eq 'ru') { 'Обычный' } else { 'Normal' }
+        $models = Wait-Tree "Button name='$tileNoiseLabel'"
+        Save-Screenshot 'sound-modes-tiles' $modelsHandle
+        Check 'the Sound mode page draws the ambient modes as tiles' (
+            ($models -match [regex]::Escape("Button name='$tileNoiseLabel'")) -and
+            ($models -match [regex]::Escape("Button name='$tileTransparencyLabel'")) -and
+            ($models -match [regex]::Escape("Button name='$tileNormalLabel'")))
+        $checkedTile = {
+            param([string]$label)
+            $found = $false
+            $elements = @(Find-Pattern-Elements "^$([regex]::Escape($label))$" ([System.Windows.Automation.TogglePattern]::Pattern))
+            foreach ($element in $elements) {
+                if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+                $pattern = $null
+                if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                    $found = $pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+                }
+                if ($found) { break }
+            }
+            $found
+        }
+        Check 'the confirmed Normal mode is the checked tile' (& $checkedTile $tileNormalLabel)
+        # The tile's accessibility toggle runs the same action a click does; the checked tile moves only when the
+        # session's fresh snapshot reports the requested mode.
+        $noiseTiles = @(Find-Pattern-Elements "^$([regex]::Escape($tileNoiseLabel))$" ([System.Windows.Automation.TogglePattern]::Pattern))
+        $noiseTile = $null
+        foreach ($element in $noiseTiles) {
+            if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) { $noiseTile = $element; break }
+        }
+        if ($null -ne $noiseTile) {
+            $pattern = $null
+            $noiseTile.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern) | Out-Null
+            $pattern.Toggle()
+        }
+        $noiseSelected = $false
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline -and -not $noiseSelected) {
+            $noiseSelected = & $checkedTile $tileNoiseLabel
+            if (-not $noiseSelected) { Start-Sleep -Milliseconds 300 }
+        }
+        $afterMode = Dump-Tree 'Sound mode page after choosing noise canceling'
+        Save-Screenshot 'sound-modes-changed' $modelsHandle
+        Check 'the confirmed ambient mode selects its tile' $noiseSelected
+        Check 'the confirmed mode change needed no error banner' ($afterMode -notmatch [regex]::Escape("Button name='$retryName'"))
+
+        # The P20i record: its equalizer page lists the factory presets and shows the curve read-only.
+        $myDevicesName = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
+        Check 'the sidebar My devices entry opens for the next model record' (Invoke-Named "^$myDevicesName$")
+        $null = Wait-Tree "Button name='$connectName$"
+        # With the Space One Pro live, the third Connect belongs to the P20i record: the disconnected virtual Liberty
+        # 4 Pro and the saved Liberty 4 Pro offer Connect first.
+        Check 'the saved P20i record connects through its own model' (Invoke-Named-At "^$connectName$" 2)
+        $a3949Connected = Wait-Tree-Condition {
+            param($tree)
+            ($tree -match 'SOUNDCORE · A3949') -and
+            ($tree -match '14\.43') -and
+            ($tree -match [regex]::Escape("Button name='$openName'"))
+        }
+        Check 'the saved P20i record is confirmed as its own model' (($a3949Connected -match 'SOUNDCORE · A3949') -and ($a3949Connected -match '14\.43'))
+        Check 'the P20i equalizer entry opens from the sidebar' (Invoke-Named "^$eqName$")
+        $allProfiles = if ($Language -eq 'ru') { 'Все профили (22)' } else { 'All profiles (22)' }
+        $builtinOnly = if ($Language -eq 'ru') { 'Эта модель поддерживает только встроенные профили эквалайзера.' } else { 'This device only supports the built-in equalizer profiles.' }
+        $signatureLabel = if ($Language -eq 'ru') { 'Фирменное звучание Soundcore' } else { 'Soundcore Signature' }
+        $pianoLabel = if ($Language -eq 'ru') { 'Фортепиано' } else { 'Piano' }
+        $p20iEq = Wait-Tree ([regex]::Escape($allProfiles))
+        Save-Screenshot 'a3949-equalizer' $modelsHandle
+        Check 'the P20i equalizer page lists the whole factory preset table' ($p20iEq -match [regex]::Escape($allProfiles))
+        # The chip of the confirmed preset is checked, so the page shows the device's reported preset rather than a
+        # requested one.
+        $checkedChip = {
+            param([string]$label)
+            $found = $false
+            $elements = @(Find-Pattern-Elements "^$([regex]::Escape($label))$" ([System.Windows.Automation.TogglePattern]::Pattern))
+            foreach ($element in $elements) {
+                if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+                $pattern = $null
+                if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                    $found = $pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+                }
+                if ($found) { break }
+            }
+            $found
+        }
+        Check 'the confirmed factory preset is the selected chip' (& $checkedChip $signatureLabel)
+        Check 'the P20i page shows the user curve is unavailable with the page''s own words' ($p20iEq -match [regex]::Escape($builtinOnly))
+        Check 'the P20i page offers no editable band sliders' (-not ($p20iEq -match "Slider name='"))
+        # The page's own link expands the whole 22-entry table; the Piano chip is below the collapsed cut.
+        $allProfilesPattern = "^" + [regex]::Escape($allProfiles) + "$"
+        Check 'the factory preset table can be expanded from the page' (Invoke-Named $allProfilesPattern)
+        $expandedEq = Wait-Tree "Button name='$pianoLabel'"
+        Check 'the expanded page lists a preset below the collapsed cut' ($expandedEq -match [regex]::Escape("Button name='$pianoLabel'"))
+        # A chip is a checkable button: UI Automation toggles it, which runs the same action a click does, and the
+        # checked chip moves only when the read-back reports the preset.
+        $pianoChips = @(Find-Pattern-Elements "^$([regex]::Escape($pianoLabel))$" ([System.Windows.Automation.TogglePattern]::Pattern))
+        $pianoChip = $null
+        foreach ($element in $pianoChips) {
+            if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) { $pianoChip = $element; break }
+        }
+        if ($null -ne $pianoChip) {
+            $pattern = $null
+            $pianoChip.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern) | Out-Null
+            $pattern.Toggle()
+        }
+        $pianoConfirmed = $false
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline -and -not $pianoConfirmed) {
+            $pianoConfirmed = & $checkedChip $pianoLabel
+            if (-not $pianoConfirmed) { Start-Sleep -Milliseconds 300 }
+        }
+        $p20iAfter = Dump-Tree 'P20i equalizer page after applying the Piano preset'
+        Save-Screenshot 'a3949-preset-applied' $modelsHandle
+        Check 'a factory preset chip can be invoked' ($null -ne $pianoChip)
+        Check 'the confirmed factory preset selects its chip after the apply' $pianoConfirmed
+        Check 'the applied factory preset needed no error banner' ($p20iAfter -notmatch [regex]::Escape("Button name='$retryName'"))
+        # The overview's equalizer block names the confirmed profile; the chips are left behind, so the name there is
+        # the confirmed factory preset and not just a chip that is always listed.
+        Check 'the sidebar Overview entry opens after the preset applies' (Invoke-Named "^$overviewName$")
+        $p20iOverview = Wait-Tree ([regex]::Escape($pianoLabel))
+        Save-Screenshot 'a3949-preset-overview' $modelsHandle
+        Check 'the confirmed factory preset is named on the overview after the chip applies' ($p20iOverview -match [regex]::Escape($pianoLabel))
+        Check 'the model pages phase kept the one window and process' (($null -ne (Find-Window)) -and (-not $modelsProcess.HasExited))
+        [PilotApp]::PostMessage($modelsHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        $modelsClosed = $modelsProcess.WaitForExit(20000)
+        Check 'the model pages phase closes the pilot with success' ($modelsClosed -and $modelsProcess.ExitCode -eq 0)
+    }
+    if (-not $modelsProcess.HasExited) { $modelsProcess.Kill(); $modelsProcess.WaitForExit(5000) | Out-Null }
+    Remove-Item -Recurse -Force $modelsConfig -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- the notification area: closing hides, the second start restores, no second session appears ---
@@ -1110,6 +1312,15 @@ closeToTray = true
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
+    # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
+    # process another pilot started.
+    foreach ($name in @('savedProcess', 'modelsProcess', 'trayProcess', 'second')) {
+        $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
+        if ($null -ne $extra -and -not $extra.HasExited) {
+            $extra.Kill()
+            $extra.WaitForExit(5000) | Out-Null
+        }
+    }
     Remove-Item -Recurse -Force $configDirectory -ErrorAction SilentlyContinue
     Set-Content -Path (Join-Path $OutDir "$Language-uia.txt") -Value (Scrub ($log -join "`r`n")) -Encoding utf8
     Set-Content -Path (Join-Path $OutDir "$Language-checks.txt") -Value (Scrub ($checks -join "`r`n")) -Encoding utf8

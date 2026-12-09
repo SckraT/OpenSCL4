@@ -3,6 +3,7 @@
 
 use crate::i18n::fl;
 use crate::settings::{Setting, SettingId, Value};
+use openscl4_models::{AmbientNoiseCancelingMode, TransparencyMode};
 
 use super::SettingMap;
 
@@ -50,6 +51,26 @@ pub mod noise_canceling_mode {
 
     /// Every name a rule may read. The shared examples must cover each one.
     pub const ALL: &[&str] = &[MANUAL, CUSTOM, ADAPTIVE];
+}
+
+/// The window's words for a shared ambient noise-canceling sub-mode.
+///
+/// The modular state reports the sub-mode as a typed value, without the legacy select's translated options, so a
+/// client that reads only the confirmed state translates it here instead of showing the raw stable code.
+pub fn ambient_noise_canceling_mode_label(mode: AmbientNoiseCancelingMode) -> String {
+    match mode {
+        AmbientNoiseCancelingMode::Transport => fl!("transport"),
+        AmbientNoiseCancelingMode::Outdoor => fl!("outdoor"),
+        AmbientNoiseCancelingMode::Indoor => fl!("indoor"),
+    }
+}
+
+/// The window's words for a shared ambient transparency sub-mode.
+pub fn ambient_transparency_mode_label(mode: TransparencyMode) -> String {
+    match mode {
+        TransparencyMode::FullyTransparent => fl!("fully-transparent"),
+        TransparencyMode::VocalMode => fl!("vocal-mode"),
+    }
 }
 
 // Models that keep the mode and its strength as one position from 1 to 11, which is what the scale shows. They offer
@@ -573,5 +594,24 @@ mod tests {
             Some(SCALE_NORMAL + 9),
             scale_position(ambient_mode::NOISE_CANCELING, Some(9))
         );
+    }
+
+    /// The modular confirmed state carries the typed sub-modes, so the words a client shows for them come from the
+    /// same catalogs as the legacy options; every value a device can report has a label.
+    #[test]
+    fn every_shared_ambient_sub_mode_has_the_windows_words() {
+        for mode in [
+            AmbientNoiseCancelingMode::Transport,
+            AmbientNoiseCancelingMode::Outdoor,
+            AmbientNoiseCancelingMode::Indoor,
+        ] {
+            assert!(!ambient_noise_canceling_mode_label(mode).is_empty());
+        }
+        for mode in [
+            TransparencyMode::FullyTransparent,
+            TransparencyMode::VocalMode,
+        ] {
+            assert!(!ambient_transparency_mode_label(mode).is_empty());
+        }
     }
 }
