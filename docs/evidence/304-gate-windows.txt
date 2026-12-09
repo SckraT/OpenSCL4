@@ -1,0 +1,78 @@
+#304 Windows gate evidence
+
+Revision: `e294954ad4485e69270a528513b3a0a5e485ec6a` (origin/master at the start; branch
+`codex/304-desktop-integration-check`).
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (HKCU `AppliedDPI` = 120).
+Build environment: `CARGO_TARGET_DIR=<build>`, `CARGO_PROFILE_DEV_DEBUG=0`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1), Python 3.11.15.
+Binary: `<build>/debug/openscl4.exe`, 103,183,360 bytes,
+SHA-256 `78CADB934A6D20A3AC2CC1FFD6C04C961CF5895765BCE749109ACCA1831D9CFE`.
+
+Run on 2026-12-09, 23:20-23:33 MSK, from the worktree (clean; `git status --short` printed
+nothing).
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+Finished `dev` profile ... in 4m 38s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+test result: ok. 341 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 392 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
+(and the remaining integration/doctest binaries: 0 failed)
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 3.133s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+Finished `dev` profile ... in 2m 19s
+exit 0
+```
+
+The 15 PO catalogs are checked by `cargo test --locked -p openscq30-desktop --test translations`
+inside the same command (two tests: one drives every `@tr` string through all languages under
+`desktop/translations/`, one checks the Russian catalogue directly). The catalogue directories are
+`arz, bn, de, es, fr, he, id, it, ja, ko, pl, pt-BR, ru, tr, uk` (15).
+
+## Targeted evidence at the same revision and binary
+
+```text
+$ cargo test --locked -p openscq30-desktop --test translations
+test result: ok. 2 passed; 0 failed
+
+$ cargo test --locked -p openscq30-desktop --lib pilot::devices::tests::every_registered_code_maps_through_the_core_registry
+test result: ok. 1 passed; 0 failed (340 filtered out)
+
+$ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::every_registered_driver_has_a_storage_model
+test result: ok. 1 passed; 0 failed (340 filtered out)
+
+$ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset
+test result: ok. 1 passed; 0 failed (340 filtered out)
+
+$ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow
+test result: ok. 1 passed; 0 failed (340 filtered out)
+
+$ cargo test --locked -p openscq30-desktop --lib pilot::app_modes::tests::every_remaining_ambient_contract_has_one_fixture_on_the_page
+test result: ok. 1 passed; 0 failed (340 filtered out)
+
+$ cargo test --locked -p openscq30-desktop --lib pilot::app_wiring::tests::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow
+test result: ok. 1 passed; 0 failed (340 filtered out)
+```
+
+## Not run locally
+
+The Linux project gate (`dbus-run-session -- cargo test ...`, Linux clippy, `just format-check`)
+is not available on this host; it runs in CI on the draft pull request for this revision, and the
+run is named in the pull request body when it completes.
