@@ -7133,13 +7133,25 @@ mod tests {
             "the other saved record stays: {}",
             record_summary(&records)
         );
-        // The catalog write removes the saved record only: the migrated profile and quick preset of the record that
-        // stays, keyed by its model, are not part of the paired-device row and stay in the versioned library.
-        use crate::pilot::migration::fixture::PROFILE;
+        // The catalog write is the release client's own `Unpair` (`controller.rs`, `OpenSCQ30Session::unpair` ->
+        // `delete_paired_device`): it removes the paired-device row only. Profiles and quick presets are keyed by model
+        // and are not part of that row, so the forgotten record's saved data stays as well as the other record's, and
+        // this is what the release window does too. The shared Forget dialog's "together with its profiles and presets"
+        // wording therefore overpromises in both windows; the PR records it as an inherited limitation, not a new
+        // behavior of this catalog.
+        use crate::pilot::migration::fixture::{PRESET, PROFILE};
         let library = stored_library(directory.path());
         assert!(
             library.equalizer_profile("A3062", PROFILE).is_some(),
             "the other record's saved data stays"
+        );
+        assert!(
+            library.equalizer_profile("A3954", PROFILE).is_some(),
+            "the forgotten record's saved profile stays, as the release client's Unpair leaves it"
+        );
+        assert!(
+            library.quick_preset("A3954", PRESET).is_some(),
+            "the forgotten record's saved preset stays, as the release client's Unpair leaves it"
         );
         super::stop();
     }
