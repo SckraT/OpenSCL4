@@ -1369,3 +1369,15 @@ msgstr "90 минут"
 msgid "120 minutes"
 msgstr "120 минут"
 
+# Operation state
+msgid "Succeeded"
+msgstr "Успешно"
+
+msgid "Failed"
+msgstr "Ошибка"
+
+msgid "Pending"
+msgstr "Ожидание"
+
+msgid "Not run"
+msgstr "Не запускалось"

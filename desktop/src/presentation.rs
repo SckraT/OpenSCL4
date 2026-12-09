@@ -225,6 +225,61 @@ mod tests {
         });
     }
 
+    /// Every dimensional theme token already includes the content scale: at 100% it draws its base value,
+    /// and at a raised scale exactly that value times the scale. A token the window multiplied by the scale
+    /// again would grow the shapes twice as fast as the text, so the test pins both points for every token
+    /// instead of trusting the stylesheet to stay free of a second multiplication.
+    #[test]
+    fn the_size_tokens_include_the_content_scale_once() {
+        with_saved_presentation(|window, _| {
+            let check = |scale: f32| {
+                let theme = window.global::<Theme>();
+                theme.set_content_scale(scale);
+                let tokens: [(&str, f32, f32); 25] = [
+                    ("space-1", 4.0, theme.get_space_1()),
+                    ("space-2", 8.0, theme.get_space_2()),
+                    ("space-3", 12.0, theme.get_space_3()),
+                    ("space-4", 16.0, theme.get_space_4()),
+                    ("space-5", 20.0, theme.get_space_5()),
+                    ("space-6", 24.0, theme.get_space_6()),
+                    ("space-7", 28.0, theme.get_space_7()),
+                    ("space-8", 32.0, theme.get_space_8()),
+                    ("radius-small", 8.0, theme.get_radius_small()),
+                    ("radius-chip", 10.0, theme.get_radius_chip()),
+                    ("radius-control", 12.0, theme.get_radius_control()),
+                    ("radius-card", 17.0, theme.get_radius_card()),
+                    ("radius-panel", 24.0, theme.get_radius_panel()),
+                    ("control-height", 37.0, theme.get_control_height()),
+                    (
+                        "control-height-compact",
+                        31.0,
+                        theme.get_control_height_compact(),
+                    ),
+                    ("icon-small", 16.0, theme.get_icon_small()),
+                    ("icon-medium", 20.0, theme.get_icon_medium()),
+                    ("icon-large", 26.0, theme.get_icon_large()),
+                    ("font-caption", 11.0, theme.get_font_caption()),
+                    ("font-small", 12.0, theme.get_font_small()),
+                    ("font-body", 13.0, theme.get_font_body()),
+                    ("font-section", 15.0, theme.get_font_section()),
+                    ("font-title", 17.0, theme.get_font_title()),
+                    ("font-device", 24.0, theme.get_font_device()),
+                    ("font-metric", 20.0, theme.get_font_metric()),
+                ];
+                for (name, base, value) in tokens {
+                    let expected = base * scale;
+                    assert!(
+                        (value - expected).abs() < 0.001,
+                        "{name} at {scale}: {value}, expected {expected} (the token already includes the scale)"
+                    );
+                }
+            };
+            check(1.0);
+            check(1.1);
+            check(1.25);
+        });
+    }
+
     #[test]
     fn the_saved_card_order_reaches_the_overview_models() {
         with_saved_presentation(|window, presentation| {

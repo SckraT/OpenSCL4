@@ -1366,3 +1366,15 @@ msgstr "90 minutes"
 msgid "120 minutes"
 msgstr "120 minutes"
 
+# Operation state
+msgid "Succeeded"
+msgstr "Erfolgreich"
+
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+msgid "Pending"
+msgstr "Ausstehend"
+
+msgid "Not run"
+msgstr "Nicht ausgeführt"

@@ -1366,3 +1366,15 @@ msgstr "90 minutes"
 msgid "120 minutes"
 msgstr "120 minutes"
 
+# Operation state
+msgid "Succeeded"
+msgstr "সফল হয়েছে"
+
+msgid "Failed"
+msgstr "ব্যর্থ হয়েছে"
+
+msgid "Pending"
+msgstr "অপেক্ষমাণ"
+
+msgid "Not run"
+msgstr "চালানো হয়নি"
