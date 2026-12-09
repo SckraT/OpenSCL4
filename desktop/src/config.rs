@@ -1,12 +1,17 @@
 //! The app's own settings, kept in openscl4-config.toml next to its database.
+//!
+//! A save writes the document to a temporary file beside the settings and renames it over the old document, so
+//! an interrupted save leaves the previous document instead of a partial one.
 
 use std::{
     collections::HashMap,
     fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
+use tempfile::NamedTempFile;
 
 use crate::model::device_art::EarbudsColor;
 
@@ -172,7 +177,7 @@ impl Config {
     pub fn save(&self) {
         let result = toml::to_string_pretty(&self.settings)
             .map_err(anyhow::Error::from)
-            .and_then(|text| write(&self.path, &text));
+            .and_then(|text| write_atomically(&self.path, &text));
         if let Err(err) = result {
             tracing::error!(
                 "could not save settings to {}: {err:?}",
@@ -182,17 +187,54 @@ impl Config {
     }
 }
 
-fn write(path: &Path, text: &str) -> anyhow::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(path, text)?;
-    Ok(())
+/// Writes `text` beside `path` and replaces `path` with it in one rename, once the complete document is on
+/// disk.
+///
+/// The temporary file is in the same directory, so the rename stays on one volume, and the rename replaces the
+/// existing document, including on Windows.
+fn write_atomically(path: &Path, text: &str) -> anyhow::Result<()> {
+    write_atomically_with(path, text, |staged, path| {
+        staged.persist(path).map_err(|error| error.error)?;
+        Ok(())
+    })
+}
+
+/// [`write_atomically`] with the replacement of the document exposed, so a test can fail the save after the
+/// complete new document is staged and check that the previous document survives. Production always replaces
+/// the document with one rename.
+fn write_atomically_with(
+    path: &Path,
+    text: &str,
+    replace: impl FnOnce(NamedTempFile, &Path) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(directory)?;
+
+    let mut staged = NamedTempFile::new_in(directory)?;
+    staged.write_all(text.as_bytes())?;
+    // The complete document reaches the disk before the rename publishes it: a crash after the rename leaves
+    // the new document, a crash before it leaves the old one.
+    staged.as_file().sync_all()?;
+    replace(staged, path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names of the temporary files a save stages beside the settings document.
+    fn temporary_siblings(directory: &Path) -> Vec<String> {
+        let mut names = fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".tmp"))
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        names
+    }
 
     #[test]
     fn settings_survive_saving_and_missing_ones_get_defaults() {
@@ -256,5 +298,209 @@ mod tests {
         assert_eq!(ContentScale::Percent100, ContentScale::from_index(7));
         assert_eq!(1.0_f32, ContentScale::Percent100.factor());
         assert_eq!(1.25_f32, ContentScale::Percent125.factor());
+    }
+
+    /// A save that fails before the rename publishes nothing: the previous document stays as it was, and the
+    /// staged temporary file is removed.
+    #[test]
+    fn an_interrupted_save_keeps_the_previous_settings_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        let mut config = Config::load(path.clone());
+        config.settings.theme = AppTheme::Dark;
+        config.save();
+        let previous = fs::read(&path).unwrap();
+
+        // The complete new document is staged beside the old one, and the save fails before the rename that
+        // would make it the settings document.
+        let error = write_atomically_with(&path, "theme = \"light\"\n", |staged, destination| {
+            assert_eq!(
+                Some(directory.path()),
+                staged.path().parent(),
+                "the new document is staged beside the old one"
+            );
+            assert_eq!(
+                path.as_path(),
+                destination,
+                "it replaces the settings document"
+            );
+            Err(anyhow::anyhow!("the document could not be replaced"))
+        })
+        .expect_err("the interrupted save reports its error");
+        assert_eq!("the document could not be replaced", error.to_string());
+        assert_eq!(
+            previous,
+            fs::read(&path).unwrap(),
+            "the previous settings document is untouched"
+        );
+        assert_eq!(
+            AppTheme::Dark,
+            Config::load(path).settings.theme,
+            "the previous settings are what loads"
+        );
+        assert_eq!(
+            Vec::<String>::new(),
+            temporary_siblings(directory.path()),
+            "the staged document is removed"
+        );
+    }
+
+    /// A destination that can not be replaced reports its error instead of leaving a partial document or a
+    /// staged temporary file behind.
+    #[test]
+    fn a_failed_replace_reports_the_error_and_leaves_no_temporary_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        // A directory can not be replaced by a file, the way a destination that is held open can not.
+        fs::create_dir(&path).unwrap();
+
+        let error = write_atomically(&path, "theme = \"light\"\n")
+            .expect_err("the failed replace is reported");
+        assert!(
+            error.downcast_ref::<std::io::Error>().is_some(),
+            "the underlying I/O error is kept: {error}"
+        );
+        assert!(path.is_dir(), "the destination is left as it was");
+        assert_eq!(
+            Vec::<String>::new(),
+            temporary_siblings(directory.path()),
+            "the staged document is removed"
+        );
+    }
+
+    /// A missing or unreadable document keeps giving the defaults: the start does not fail and the document is
+    /// not rewritten.
+    #[test]
+    fn a_missing_or_unreadable_document_gives_defaults() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        assert_eq!(
+            Settings::default(),
+            Config::load(path.clone()).settings,
+            "a missing document gives the defaults"
+        );
+
+        for document in [
+            // a value this build does not know
+            "theme = \"ultraviolet\"\n",
+            // a truncated document from an older write
+            "[trayItems\n",
+        ] {
+            fs::write(&path, document).unwrap();
+            assert_eq!(
+                Settings::default(),
+                Config::load(path.clone()).settings,
+                "an unreadable document gives the defaults: {document:?}"
+            );
+        }
+
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        let unreadable = fs::read(&path).unwrap();
+        assert_eq!(
+            Settings::default(),
+            Config::load(path.clone()).settings,
+            "a document that is not text gives the defaults"
+        );
+        assert_eq!(
+            unreadable,
+            fs::read(&path).unwrap(),
+            "loading does not rewrite the document"
+        );
+
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert_eq!(
+            Settings::default(),
+            Config::load(path).settings,
+            "a document that can not be read gives the defaults"
+        );
+    }
+
+    #[test]
+    fn saving_replaces_the_existing_document_and_leaves_no_temporary_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        let mut config = Config::load(path.clone());
+        config.settings.theme = AppTheme::Dark;
+        config.save();
+        config.settings.theme = AppTheme::Light;
+        config.settings.language = Some("ru".to_string());
+        config.save();
+
+        let loaded = Config::load(path);
+        assert_eq!(
+            AppTheme::Light,
+            loaded.settings.theme,
+            "the last save replaces the document"
+        );
+        assert_eq!(Some("ru".to_string()), loaded.settings.language);
+
+        let mut names = fs::read_dir(directory.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(
+            vec!["config.toml".to_string()],
+            names,
+            "the document is published without leaving a temporary file"
+        );
+    }
+
+    /// A first save creates the configuration directory, as the direct write did.
+    #[test]
+    fn a_save_creates_the_configuration_directory() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("nested").join("config.toml");
+        let mut config = Config::load(path.clone());
+        config.settings.tray = false;
+        config.save();
+
+        let loaded = Config::load(path);
+        assert!(!loaded.settings.tray);
+    }
+
+    /// The settings document holds the app's settings only: the app remembers the last device it opened, but
+    /// never the state the device reported (battery, firmware, equalizer, volume and the like).
+    #[test]
+    fn the_settings_document_holds_app_settings_and_not_device_state() {
+        let settings = Settings {
+            theme: AppTheme::Dark,
+            accent: Accent::Rose,
+            content_scale: ContentScale::Percent125,
+            earbuds_color: Some(EarbudsColor::Black),
+            language: Some("ru".to_string()),
+            overview_layout: Some("!soundModes".to_string()),
+            last_device: Some("00:11:22:33:44:55".to_string()),
+            ..Settings::default()
+        };
+        let document = toml::to_string_pretty(&settings).unwrap();
+        let document: toml::Value = toml::from_str(&document).unwrap();
+        let mut keys = document
+            .as_table()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        keys.sort_unstable();
+        assert_eq!(
+            vec![
+                "accent",
+                "closeToTray",
+                "contentScale",
+                "earbudsColor",
+                "language",
+                "lastDevice",
+                "oneEarbudBadge",
+                "overviewLayout",
+                "quickToggles",
+                "soundModeView",
+                "theme",
+                "tray",
+                "trayItems",
+            ],
+            keys,
+            "the settings document holds the app's settings; device state is not part of it"
+        );
     }
 }
