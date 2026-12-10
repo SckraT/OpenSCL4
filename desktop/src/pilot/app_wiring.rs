@@ -3360,6 +3360,11 @@ mod tests {
             assert_eq!("+13.4", app.get_eq_max_text().as_str());
             assert!(!app.get_eq_chart_line().is_empty());
             assert!(!app.get_eq_chart_area().is_empty());
+            assert_eq!(
+                0.0625,
+                app.get_eq_chart_inset(),
+                "the guides share the eight-band plot's half-column margin (#344)"
+            );
             assert_eq!(8, app.get_eq_band_count());
             assert_eq!(0, app.get_eq_presets().row_count());
             assert!(!app.get_has_saved_profiles());

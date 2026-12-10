@@ -1668,6 +1668,11 @@ mod tests {
                 app.navigate(Page::Equalizer);
                 let bands = state.get_eq_bands();
                 assert_eq!(bands.row_data(0).unwrap().value, 0);
+                assert_eq!(
+                    0.5,
+                    state.get_eq_chart_inset(),
+                    "a one-band chart keeps its drawn region in the middle (#344)"
+                );
                 app.navigate(Page::Overview);
                 let Connection::Connected(snapshot) = &mut app.connection else {
                     panic!("expected a connected demo device");
