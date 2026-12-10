@@ -853,14 +853,12 @@ impl Backend {
                 };
                 self.devices.opening(entry.id);
                 self.devices.publish(&window, self.preferences.color());
+                let speaker = storage_model(entry.model).is_some_and(crate::view::is_speaker);
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
                 let kind = failure_kind_for_open(error);
                 state.set_failure_kind(kind);
-                state.set_failure_text("".into());
-                state.set_failure_message(
-                    failure_message(kind).unwrap_or_else(crate::messages::empty),
-                );
+                state.set_failure_message(failure_message(kind, speaker));
                 self.publish_overview();
                 self.publish_panels();
             }
@@ -979,6 +977,9 @@ impl Backend {
         {
             let state = window.global::<AppState>();
             let expected = self.devices.active_model();
+            let speaker = expected
+                .and_then(storage_model)
+                .is_some_and(crate::view::is_speaker);
             match &view.connection {
                 ConnectionState::Ready(device) if Some(device.model) != expected => {
                     // The entry was opened on a device of another model: the session is not the selected profile,
@@ -986,10 +987,9 @@ impl Backend {
                     state.set_connection(ConnectionView::Failed);
                     state.set_connection_message(crate::messages::empty());
                     state.set_failure_kind(FailureKind::Unidentified);
-                    state.set_failure_text("".into());
                     state.set_failure_message(crate::messages::connect_unidentified());
                 }
-                connection => publish_connection(&state, connection),
+                connection => publish_connection(&state, connection, speaker),
             }
             if let Some(confirmed) = view.last_confirmed.as_ref()
                 && Some(confirmed.model) == expected
@@ -1046,7 +1046,6 @@ impl Backend {
             state.set_connection(ConnectionView::Failed);
             state.set_connection_message(crate::messages::empty());
             state.set_failure_kind(FailureKind::Unidentified);
-            state.set_failure_text("".into());
             state.set_failure_message(crate::messages::connect_unidentified());
         }
         self.devices.publish(&window, self.preferences.color());
@@ -1631,7 +1630,6 @@ impl Backend {
         {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Off);
-            state.set_connection_reason("".into());
             state.set_connection_message(crate::messages::empty());
         }
         let color = self.preferences.color();
@@ -2108,17 +2106,13 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_importing(false);
     state.set_import_blocked(false);
     state.set_toast(crate::ToastKind::None);
-    state.set_error_label("".into());
     state.set_error_message(crate::messages::empty());
-    state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
     state.set_app_version(env!("CARGO_PKG_VERSION").into());
     state.set_app_language(0);
     state.set_one_earbud(false);
-    state.set_connection_reason("".into());
     state.set_connection_message(crate::messages::empty());
     state.set_failure_kind(FailureKind::None);
-    state.set_failure_text("".into());
     state.set_failure_message(crate::messages::empty());
     // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
     // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
@@ -2136,7 +2130,6 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_add_loading(false);
     state.set_paired_options(ModelRc::new(VecModel::default()));
     state.set_add_failure_kind(FailureKind::None);
-    state.set_add_error("".into());
     state.set_add_error_message(crate::messages::empty());
     state.set_add_bluetooth_off(false);
     state.set_confirm_forget_mac("".into());
@@ -2154,7 +2147,6 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_one_earbud(false);
     state.set_one_earbud_badge_applies(false);
     state.set_failure_kind(FailureKind::None);
-    state.set_failure_text("".into());
     state.set_failure_message(crate::messages::empty());
 }
 
@@ -2292,10 +2284,10 @@ pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
 
 /// Publishes a session snapshot's connection state into the existing `AppState`.
 ///
-/// The message fields carry catalog keys and part keys only; the string fields keep the values the window renders
-/// today, so a phrase belongs to the model as a key instead of a sentence (#317).
-fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
-    state.set_failure_text("".into());
+/// The state carries the phrase as a catalog message with keys and part keys only; the window renders it through
+/// `Messages.text`, so a phrase belongs to the model as a key instead of a sentence (#317, #319). `speaker` is the
+/// chosen catalog entry's kind, which picks the generic connection failure's advice.
+fn publish_connection(state: &AppState<'_>, connection: &ConnectionState, speaker: bool) {
     state.set_failure_message(crate::messages::empty());
     state.set_connection_message(crate::messages::empty());
     match connection {
@@ -2321,7 +2313,7 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
             state.set_connection(ConnectionView::Failed);
             let kind = failure_kind_for(error);
             state.set_failure_kind(kind);
-            state.set_failure_message(failure_message(kind).unwrap_or_else(crate::messages::empty));
+            state.set_failure_message(failure_message(kind, speaker));
         }
         ConnectionState::PoweringOff | ConnectionState::PoweredOff | ConnectionState::Closed => {
             state.set_connection(ConnectionView::Off);
@@ -2329,14 +2321,14 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     }
 }
 
-/// The message for a typed failure the window has its own words for, or `None` for a cause it leaves to the
-/// session's generic failure text.
-fn failure_message(kind: FailureKind) -> Option<crate::UiMessage> {
+/// The message for a typed failure. A cause the window has no sentence for gets its advice for the device kind the
+/// chosen catalog entry names, so every failed attempt has translated words (#319).
+fn failure_message(kind: FailureKind, speaker: bool) -> crate::UiMessage {
     match kind {
-        FailureKind::NotFound => Some(crate::messages::connect_not_found()),
-        FailureKind::TimedOut => Some(crate::messages::connect_timed_out()),
-        FailureKind::Unidentified => Some(crate::messages::connect_unidentified()),
-        FailureKind::None | FailureKind::Other => None,
+        FailureKind::NotFound => crate::messages::connect_not_found(),
+        FailureKind::TimedOut => crate::messages::connect_timed_out(),
+        FailureKind::Unidentified => crate::messages::connect_unidentified(),
+        FailureKind::None | FailureKind::Other => crate::messages::connect_failed(speaker),
     }
 }
 
@@ -2758,9 +2750,14 @@ mod tests {
     /// select English first, as a backend start does for its saved language.
     fn publish_for_test(window: &AppWindow, view: &SessionView) {
         crate::model::languages::apply(Some("en"));
+        let speaker = view
+            .last_confirmed
+            .as_ref()
+            .and_then(|confirmed| storage_model(confirmed.model))
+            .is_some_and(crate::view::is_speaker);
         {
             let state = window.global::<AppState>();
-            publish_connection(&state, &view.connection);
+            publish_connection(&state, &view.connection, speaker);
             if let Some(confirmed) = view.last_confirmed.as_ref() {
                 publish_confirmed(window, confirmed, EarbudsColor::Silver);
             }
@@ -3303,9 +3300,7 @@ mod tests {
             let app = window.global::<AppState>();
             assert_eq!(ConnectionView::Failed, app.get_connection());
             assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
-            assert_eq!("", app.get_failure_text().as_str());
-            // The model carries the catalog key, not the sentence the window words itself (#317); the old string
-            // field keeps its previous value until #319 renders the message.
+            // The model carries the catalog key, not the sentence the window words itself (#317, #319).
             assert_eq!(
                 crate::messages::CONNECT_UNIDENTIFIED,
                 app.get_failure_message().key.as_str()
@@ -3328,7 +3323,6 @@ mod tests {
         {
             let app = window.global::<AppState>();
             assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
-            assert_eq!("", app.get_failure_text().as_str());
             assert_eq!(
                 crate::messages::CONNECT_TIMED_OUT,
                 app.get_failure_message().key.as_str()
@@ -3336,7 +3330,7 @@ mod tests {
         }
 
         // A recovering link names the reason it started as another key, which the catalog resolves to the word the
-        // sentence quotes (#317). The old string field stays empty, as it was before.
+        // sentence quotes (#317, #319).
         publish_for_test(
             &window,
             &view(
@@ -3350,7 +3344,6 @@ mod tests {
         {
             let app = window.global::<AppState>();
             assert_eq!(ConnectionView::Recovering, app.get_connection());
-            assert_eq!("", app.get_connection_reason().as_str());
             assert_eq!(
                 crate::messages::CONNECT_RECOVERING,
                 app.get_connection_message().key.as_str()
@@ -3438,17 +3431,19 @@ mod tests {
             banner.fail(&window, token.clone(), banner::FailureTone::Refused);
             let app = window.global::<AppState>();
             assert_eq!(
-                SettingId::AmbientSoundMode.translate(),
-                app.get_error_label().to_string(),
-                "the banner names the setting the refused command changes"
-            );
-            assert!(
-                !app.get_error_unconfirmed(),
+                crate::messages::ERROR_SETTING_WRITE,
+                app.get_error_message().key.as_str(),
                 "a refusal before a frame says the device kept its previous value"
             );
+            assert_eq!(
+                crate::messages::SUBJECT_SOUND_MODE,
+                app.get_error_message().arg0.as_str(),
+                "the banner names the noun the refused command changes, not its sentence"
+            );
             banner.fail(&window, token.clone(), banner::FailureTone::Unconfirmed);
-            assert!(
-                window.global::<AppState>().get_error_unconfirmed(),
+            assert_eq!(
+                crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                window.global::<AppState>().get_error_message().key.as_str(),
                 "an unconfirmed write does not claim the device kept its previous value"
             );
             assert_eq!(
@@ -3456,7 +3451,10 @@ mod tests {
                 banner.retry(1).map(|token| token.action())
             );
             banner.dismiss(&window);
-            assert_eq!("", window.global::<AppState>().get_error_label().as_str());
+            assert_eq!(
+                "",
+                window.global::<AppState>().get_error_message().key.as_str()
+            );
         }
 
         // An unconfirmed equalizer write keeps the last confirmed curve on the page and reports the write as
@@ -3548,7 +3546,7 @@ mod tests {
         );
         assert_eq!(
             "",
-            window.global::<AppState>().get_error_label().as_str(),
+            window.global::<AppState>().get_error_message().key.as_str(),
             "a confirmed mode change needs no error banner"
         );
         // Exactly one session is open behind the window.
@@ -3603,7 +3601,11 @@ mod tests {
                 crate::pilot::app_eq::factory_preset_label_for_test("Piano"),
                 app.get_eq_name().to_string()
             );
-            assert_eq!("", app.get_error_label().as_str());
+            assert_eq!(
+                "",
+                app.get_error_message().key.as_str(),
+                "the confirmed preset clears the banner"
+            );
         }
         // The page's "All profiles" link expands the whole factory table without touching the session.
         window.global::<Actions>().invoke_eq_expand(true);
@@ -3643,17 +3645,25 @@ mod tests {
                 .fail(&window, token, banner::FailureTone::Refused);
         });
         assert_eq!(
-            SettingId::PresetEqualizerProfile.translate(),
-            window.global::<AppState>().get_error_label().to_string(),
-            "the banner names the factory preset it will repeat"
+            crate::messages::ERROR_SETTING_WRITE,
+            window.global::<AppState>().get_error_message().key.as_str(),
+            "the banner names the factory preset it will repeat by its catalog key"
+        );
+        assert_eq!(
+            crate::messages::SUBJECT_EQUALIZER_PROFILE,
+            window
+                .global::<AppState>()
+                .get_error_message()
+                .arg0
+                .as_str()
         );
         // Retry repeats the exact typed request; the fresh read-back confirms it and resolves the banner.
         window.global::<Actions>().invoke_retry();
         wait(&window, &events, "the confirmed preset retry", |window| {
             window
                 .global::<AppState>()
-                .get_error_label()
-                .as_str()
+                .get_error_message()
+                .key
                 .is_empty()
         });
         super::stop();
@@ -3737,6 +3747,39 @@ mod tests {
             FailureKind::TimedOut,
             failure_kind_for(&SessionError::Timeout(openscl4_session::IoStage::Receive))
         );
+    }
+
+    /// Every typed failure the connection screen can show has catalog words, including the generic one whose advice
+    /// depends on the device kind the chosen entry names (#319).
+    #[test]
+    fn every_connection_failure_kind_has_a_catalog_message() {
+        assert_eq!(
+            crate::messages::CONNECT_NOT_FOUND,
+            failure_message(FailureKind::NotFound, false).key.as_str()
+        );
+        assert_eq!(
+            crate::messages::CONNECT_TIMED_OUT,
+            failure_message(FailureKind::TimedOut, true).key.as_str()
+        );
+        assert_eq!(
+            crate::messages::CONNECT_UNIDENTIFIED,
+            failure_message(FailureKind::Unidentified, false)
+                .key
+                .as_str()
+        );
+        assert_eq!(
+            crate::messages::CONNECT_FAILED_HEADPHONES,
+            failure_message(FailureKind::Other, false).key.as_str(),
+            "a generic failure on a pair of headphones names its own advice"
+        );
+        assert_eq!(
+            crate::messages::CONNECT_FAILED_SPEAKER,
+            failure_message(FailureKind::Other, true).key.as_str(),
+            "the same failure on a speaker names the speaker"
+        );
+        for kind in [FailureKind::None, FailureKind::Other] {
+            assert!(!failure_message(kind, false).key.is_empty());
+        }
     }
 
     #[test]
@@ -5815,7 +5858,7 @@ mod tests {
         window.global::<Actions>().invoke_press("powerOff".into());
         wait(&window, &events, "the acknowledged power off", |window| {
             let state = window.global::<AppState>();
-            state.get_error_label().is_empty()
+            state.get_error_message().key.is_empty()
                 && state.get_connection() != ConnectionView::Connected
         });
 
@@ -5895,7 +5938,7 @@ mod tests {
         );
         assert_eq!(
             "",
-            window.global::<AppState>().get_error_label().as_str(),
+            window.global::<AppState>().get_error_message().key.as_str(),
             "a result of the replaced device is ignored"
         );
         super::stop();
@@ -6629,13 +6672,15 @@ mod tests {
             .invoke_set_toggle("ldac".into(), target);
         let state = window.global::<AppState>();
         assert_eq!(
-            SettingId::Ldac.translate(),
-            state.get_error_label().to_string(),
+            crate::messages::ERROR_SETTING_WRITE,
+            state.get_error_message().key.as_str(),
             "the refusal is a typed banner for the changed setting"
         );
-        assert!(
-            !state.get_error_unconfirmed(),
-            "an admission refusal before a frame says the device kept its previous value"
+        let subject: &'static str = SettingId::Ldac.into();
+        assert_eq!(
+            subject,
+            state.get_error_message().arg0.as_str(),
+            "the banner quotes the setting's catalog key, not a translated label"
         );
         let row = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
         assert_eq!(
@@ -7626,13 +7671,14 @@ mod tests {
         {
             let app = window.global::<AppState>();
             assert_eq!(
-                SettingId::AmbientSoundMode.translate(),
-                app.get_error_label().to_string(),
-                "the banner names the field that was not confirmed"
-            );
-            assert!(
-                app.get_error_unconfirmed(),
+                crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                app.get_error_message().key.as_str(),
                 "the write was sent and not confirmed, so its current value is unknown"
+            );
+            assert_eq!(
+                crate::messages::SUBJECT_SOUND_MODE,
+                app.get_error_message().arg0.as_str(),
+                "the banner names the field that was not confirmed by its catalog noun"
             );
             assert_eq!(
                 1,
@@ -7948,7 +7994,10 @@ mod tests {
     #[test]
     fn a_store_refusal_is_a_transfer_note_and_not_a_device_error() {
         let (_directory, window, _events, _opener) = migrated_window();
-        assert_eq!("", window.global::<AppState>().get_error_label().as_str());
+        assert_eq!(
+            "",
+            window.global::<AppState>().get_error_message().key.as_str()
+        );
 
         window
             .global::<Actions>()
@@ -7963,12 +8012,8 @@ mod tests {
             );
             assert_eq!(
                 "",
-                app.get_error_label().as_str(),
+                app.get_error_message().key.as_str(),
                 "a store refusal is not shown as a device write"
-            );
-            assert!(
-                !app.get_error_unconfirmed(),
-                "a store refusal leaves the device untouched"
             );
         }
         assert_eq!(
@@ -8092,6 +8137,8 @@ mod tests {
     struct TestCatalog {
         database: std::path::PathBuf,
         found: Mutex<Vec<openscq30_lib::connection::ConnectionDescriptor>>,
+        /// The typed failure the next discovery answers with, when a test wants the dialog's error state.
+        failure: Mutex<Option<app_catalog::CatalogFailure>>,
         opener: Arc<VirtualTestOpener>,
         /// Set by `remove`: whether every session the window opened was already released when the catalog write ran.
         released_before_removal: Arc<Mutex<Option<bool>>>,
@@ -8106,9 +8153,15 @@ mod tests {
             Arc::new(Self {
                 database: directory.join(crate::pilot::migration::DATABASE_FILE),
                 found: Mutex::new(found),
+                failure: Mutex::new(None),
                 opener,
                 released_before_removal: Arc::new(Mutex::new(None)),
             })
+        }
+
+        /// Makes the next discovery answer a typed failure instead of the paired devices.
+        fn fail_discovery(&self, failure: app_catalog::CatalogFailure) {
+            *self.failure.lock().expect("the failure is not poisoned") = Some(failure);
         }
 
         fn released_before_removal(&self) -> Option<bool> {
@@ -8133,12 +8186,17 @@ mod tests {
                 app_catalog::CatalogFailure,
             >,
         > {
+            let failure = self
+                .failure
+                .lock()
+                .expect("the failure is not poisoned")
+                .take();
             let found = self
                 .found
                 .lock()
                 .expect("the discovery answer is not poisoned")
                 .clone();
-            Box::pin(async move { Ok(found) })
+            Box::pin(async move { failure.map_or(Ok(found), Err) })
         }
 
         fn save(
@@ -8493,6 +8551,48 @@ mod tests {
         assert!(
             library.quick_preset("A3954", PRESET).is_some(),
             "the migrated quick preset stays"
+        );
+        super::stop();
+    }
+
+    /// The Add dialog's failure travels as a catalog message: the dialog keeps no sentence of its own, and the
+    /// model's key is what the window resolves. Both a typed cause with its own sentence and a cause with only the
+    /// generic advice are covered (#319).
+    #[test]
+    fn the_add_dialog_shows_a_typed_failure_as_a_catalog_message() {
+        let (_directory, window, events, _opener, catalog) = catalog_window(None, vec![]);
+        catalog.fail_discovery(app_catalog::CatalogFailure::NotFound);
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        actions.invoke_choose_model("A3062".into());
+        wait(&window, &events, "the dialog's typed failure", |window| {
+            window.global::<AppState>().get_add_failure_kind() == FailureKind::NotFound
+        });
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(
+                crate::messages::CONNECT_NOT_FOUND,
+                state.get_add_error_message().key.as_str(),
+                "the dialog carries the model's catalog key, not a sentence"
+            );
+            assert_eq!(0, state.get_paired_options().row_count());
+        }
+
+        // A cause without a typed sentence gets the dialog's own generic advice as a catalog message.
+        catalog.fail_discovery(app_catalog::CatalogFailure::Other(
+            "store failed".to_owned(),
+        ));
+        actions.invoke_refresh_paired();
+        wait(&window, &events, "the dialog's generic failure", |window| {
+            window.global::<AppState>().get_add_failure_kind() == FailureKind::Other
+        });
+        assert_eq!(
+            crate::messages::ADD_FAILED,
+            window
+                .global::<AppState>()
+                .get_add_error_message()
+                .key
+                .as_str()
         );
         super::stop();
     }

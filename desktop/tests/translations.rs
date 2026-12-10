@@ -14,6 +14,11 @@
 //! translation; a string static window text uses as well keeps the stricter rule. A third model-sourced file is
 //! added to [`CATALOG_FILES`].
 //!
+//! The #319 wave migrates the window state from ready-made strings to messages: the retired string fields
+//! (`connection-reason`, `failure-text`, `add-error`, `error-label`, `error-unconfirmed`) and the `FailureText`
+//! fallback have no reader left, so this test also checks that the window reads the phrases only as messages and
+//! that an empty translation is rejected like a missing one.
+//!
 //! The rules are checked by [`translation_problems`] against a desktop crate root, so the same rules run on a fixture
 //! as well as on this crate. A test copies this crate's own `ui/` sources and `translations/` documents to a
 //! temporary crate, so the catalog rule is also checked against the real language documents. The simulated catalog
@@ -981,6 +986,12 @@ mod tests {
                 ));
                 continue;
             };
+            if source.is_empty() {
+                problems.push(format!(
+                    "the catalog branch of model key {key:?} returns no @tr source"
+                ));
+                continue;
+            }
             if !translated.contains(source) {
                 problems.push(format!(
                     "{CATALOG_LANGUAGE} has no non-empty translation for {source:?}, the source of model key {key:?}"
@@ -988,6 +999,95 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// An empty translation is as wrong as a missing one for the model-sourced catalogs: the window would show an
+    /// empty phrase where the device model has something to explain (#319).
+    #[test]
+    fn an_empty_catalog_translation_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/messages.slint", &tr("Catalog text"));
+        desktop.po("ru", 3, "msgid \"Catalog text\"\nmsgstr \"\"\n");
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec![format!(
+                "{CATALOG_LANGUAGE} misses translations: [\"Catalog text\"]"
+            )],
+            "an empty translation is a missing one"
+        );
+    }
+
+    /// The window reads the migrated phrases only as messages: the retired string fields and the `FailureText`
+    /// fallback have no reader left, and `AppState` declares the message fields instead (#319). The structural half
+    /// of the guard is in `desktop/src/messages.rs`.
+    #[test]
+    fn the_window_reads_the_migrated_phrases_only_as_messages() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let types = fs::read_to_string(manifest.join("ui/types.slint")).unwrap();
+        for field in [
+            "connection-message",
+            "failure-message",
+            "add-error-message",
+            "error-message",
+        ] {
+            assert!(
+                types.contains(&format!("in property <UiMessage> {field};")),
+                "AppState.{field} must be a UiMessage"
+            );
+        }
+        for retired in [
+            "in property <string> connection-reason;",
+            "in property <string> failure-text;",
+            "in property <string> add-error;",
+            "in property <string> error-label;",
+            "in property <bool> error-unconfirmed;",
+        ] {
+            assert!(
+                !types.contains(retired),
+                "the retired state field is still declared: {retired}"
+            );
+        }
+        let mut files = Vec::new();
+        slint_files(&manifest.join("ui"), &mut files);
+        assert!(!files.is_empty(), "the scanner found the UI sources");
+        for path in files {
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(
+                !text.contains("FailureText"),
+                "{} still uses the retired FailureText fallback",
+                path.display()
+            );
+            for retired in [
+                "connection-reason",
+                "failure-text",
+                "add-error",
+                "error-label",
+                "error-unconfirmed",
+            ] {
+                assert!(
+                    !reads_state(&text, retired),
+                    "{} still reads the retired state field {retired}",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    /// Whether a UI source reads `AppState.<name>` as a whole property. The occurrence must end at the name, so the
+    /// message field whose name starts with a retired one (`add-error-message` versus `add-error`) is not counted.
+    fn reads_state(text: &str, name: &str) -> bool {
+        let pattern = format!("AppState.{name}");
+        let mut rest = text;
+        while let Some(index) = rest.find(&pattern) {
+            let after = &rest[index + pattern.len()..];
+            if !after.starts_with(|character: char| {
+                character.is_ascii_alphanumeric() || character == '-' || character == '_'
+            }) {
+                return true;
+            }
+            rest = after;
+        }
+        false
     }
 
     /// The catalog declares each identifier once: two branches of one key would make the resolved sentence depend

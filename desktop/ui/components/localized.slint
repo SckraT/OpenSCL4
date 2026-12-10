@@ -86,10 +86,25 @@ export global LocalizedText {
         if id == "dualConnections" { return @tr("Dual Connections"); }
         if id == "dualConnectionsDevices" { return @tr("Dual Connections Devices"); }
         if id == "atmospheric" { return @tr("Atmospheric"); }
+        // The settings a failed change can name in the error banner: their shared setting id resolves through this
+        // branch set, so the banner quotes a translated name instead of the identifier.
+        if id == "customNoiseCanceling" { return @tr("Custom Noise Canceling"); }
+        if id == "presetEqualizerProfile" { return @tr("Preset Profile"); }
+        if id == "customEqualizerProfile" { return @tr("Custom Profile"); }
+        if id == "volumeAdjustments" { return @tr("Volume Adjustments"); }
+        if id == "singlePress" { return @tr("Single Press"); }
+        if id == "airplaneMode" { return @tr("Airplane Mode"); }
         return "";
     }
 
     pure function setting-label-3(id: string) -> string {
+        if id == "autoPlayPause" { return @tr("Auto Play/Pause"); }
+        if id == "pressSensitivity" { return @tr("Press Sensitivity"); }
+        if id == "ambientSoundPrompt" { return @tr("Ambient Sound Prompt"); }
+        if id == "immersiveExperience" { return @tr("Immersive Experience"); }
+        if id == "sideTone" { return @tr("Side Tone"); }
+        if id == "dolbyAudio" { return @tr("Dolby Audio"); }
+        if id == "realTimeAdaptiveNoiseCanceling" { return @tr("Real Time Adaptive Noise Canceling"); }
         if id == "remoteCamera" { return @tr("Remote Camera"); }
         if id == "findDevice" { return @tr("Find Device"); }
         if id == "spatialAudio" { return @tr("Spatial Audio"); }

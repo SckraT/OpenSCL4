@@ -96,9 +96,9 @@ pub(super) enum RowEdit {
 }
 
 impl SettingRequest {
-    /// The banner names the setting the request changes.
-    pub(super) fn label(self) -> String {
-        let setting = match self {
+    /// The shared setting the request changes, so the window names it by one catalogue entry.
+    fn setting(self) -> SettingId {
+        match self {
             Self::Ldac(_) => SettingId::Ldac,
             Self::CaseFeature(CaseFeature::Atmospheric, _) => SettingId::Atmospheric,
             Self::CaseFeature(CaseFeature::RemoteCamera, _) => SettingId::RemoteCamera,
@@ -111,8 +111,13 @@ impl SettingRequest {
             Self::DualConnections(_) => SettingId::DualConnections,
             Self::ForgetSource(_) => SettingId::DualConnectionsDevices,
             Self::Catalog { setting, .. } => setting,
-        };
-        setting.translate()
+        }
+    }
+
+    /// The banner's subject: the shared setting id the localization global translates, not a ready-made label. The
+    /// model carries the identifier; the window quotes the translated name (#319).
+    pub(super) fn subject(self) -> &'static str {
+        self.setting().into()
     }
 
     /// Which part of the settings pages the request belongs to, so a result names its area.

@@ -49,12 +49,15 @@ fn failure_kind(failure: &CatalogFailure) -> FailureKind {
     }
 }
 
-/// The library's own words, for a cause the window has no name for; empty otherwise.
-fn failure_details(failure: &CatalogFailure) -> String {
+/// The dialog's failure as a catalog message. A cause with its own sentence reuses the connection-failure sentence;
+/// the dialog draws its own lead-in, so the model carries only the key (#319).
+fn add_failure_message(failure: Option<&CatalogFailure>) -> crate::UiMessage {
     match failure {
-        CatalogFailure::Other(details) => details.clone(),
-        CatalogFailure::BluetoothOff | CatalogFailure::NotFound | CatalogFailure::TimedOut => {
-            String::new()
+        None => crate::messages::empty(),
+        Some(CatalogFailure::NotFound) => crate::messages::connect_not_found(),
+        Some(CatalogFailure::TimedOut) => crate::messages::connect_timed_out(),
+        Some(CatalogFailure::BluetoothOff | CatalogFailure::Other(_)) => {
+            crate::messages::add_failed()
         }
     }
 }
@@ -103,7 +106,7 @@ impl CatalogPath for ReleaseCatalog {
             // record it writes is a normal saved record; only the discovery answer is substituted. A release build
             // ignores the variable.
             if let Some(found) = test_discovery(model) {
-                return Ok(found);
+                return found;
             }
             let session = OpenSCQ30Session::new(database)
                 .await
@@ -145,15 +148,21 @@ impl CatalogPath for ReleaseCatalog {
 /// The debug-only discovery answer of the UI Automation scenario, when it asks for one.
 ///
 /// It is one synthetic paired device of the chosen model: the dialog's suggestion rule matches it to the model, and
-/// pairing it writes the same `PairedDevice` row the platform path writes. A release build never calls the seam.
-fn test_discovery(model: DeviceModel) -> Option<Vec<ConnectionDescriptor>> {
-    if !cfg!(debug_assertions) || std::env::var_os("OPENSCL4_PILOT_TEST_DISCOVERY").is_none() {
+/// pairing it writes the same `PairedDevice` row the platform path writes. A value that names a model code (such as
+/// `A3005`) makes the discovery of that model answer the window's typed not-found failure instead, so the UI
+/// Automation scenario can drive the dialog's translated failure state. A release build never calls the seam.
+fn test_discovery(model: DeviceModel) -> Option<Result<Vec<ConnectionDescriptor>, CatalogFailure>> {
+    if !cfg!(debug_assertions) {
         return None;
     }
-    Some(vec![ConnectionDescriptor {
+    let requested = std::env::var("OPENSCL4_PILOT_TEST_DISCOVERY").ok()?;
+    if requested == view::model_code(model) {
+        return Some(Err(CatalogFailure::NotFound));
+    }
+    Some(Ok(vec![ConnectionDescriptor {
         name: view::model_name(model),
         mac_address: MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
-    }])
+    }]))
 }
 
 /// The dialog's published state and the request it is showing.
@@ -222,13 +231,7 @@ impl AddFlow {
                 .as_ref()
                 .map_or(FailureKind::None, failure_kind),
         );
-        state.set_add_error(
-            self.failure
-                .as_ref()
-                .map(failure_details)
-                .unwrap_or_default()
-                .into(),
-        );
+        state.set_add_error_message(add_failure_message(self.failure.as_ref()));
     }
 
     /// Opens the dialog at the model step, abandoning whatever request the previous dialog had in flight.

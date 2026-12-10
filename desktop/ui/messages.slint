@@ -4,31 +4,40 @@
 // model carries no English sentence itself. A key without a branch resolves to no text.
 //
 // A phrase that quotes a word inside its sentence takes that word as another key: `MessageParts.subject` names the
-// setting a failed write was about, `MessageParts.reason` says why a connection is recovering, and
-// `MessageParts.value` words a missing value while passing a technical value through unchanged.
+// setting or noun a failed write was about, `MessageParts.reason` says why a connection is recovering or lost, and
+// `MessageParts.value` words a missing value while passing a technical value through unchanged. A setting's name is
+// resolved through the localization global by its shared setting id, so the setting name has one translated source.
 //
 // The catalog shape is adapted from SoundcoreNext `v2.0.0` (`desktop/ui/messages.slint`,
 // c1bf3e6881d2806972bf1fbe7f52fd5589997462`), GPL-3.0-or-later, Copyright (C) 2026 Soundcore research
-// contributors. The branch set is the OpenSCL4 model's phrases (#317); see docs/history/upstream.md.
+// contributors. The branch set is the OpenSCL4 model's phrases (#317, #319); see docs/history/upstream.md.
 import { UiMessage } from "types.slint";
+import { LocalizedText } from "components/localized.slint";
 
 // The words a message quotes inside its sentence, resolved from the argument keys the model passes.
 export global MessageParts {
+    // A noun the window words itself. The model names the noun, never the sentence; the few nouns that are not a
+    // shared setting keep their own branch.
     public pure function subject(key: string) -> string {
         if key == "subject.sound-mode" { return @tr("Sound mode"); }
         if key == "subject.equalizer-profile" { return @tr("Equalizer profile"); }
         if key == "subject.equalizer-bands" { return @tr("Equalizer bands"); }
         if key == "subject.ldac" { return @tr("LDAC"); }
-        return "";
+        if key == "subject.quick-preset" { return @tr("Quick preset"); }
+        // A shared setting id resolves through the localization global, the one catalogue of setting names. A subject
+        // neither catalogue knows still quotes a translated noun instead of showing a protocol identifier.
+        if LocalizedText.setting-label(key, "") != "" { return LocalizedText.setting-label(key, ""); }
+        return @tr("Setting");
     }
 
-    // Why a link is recovering: a short clause the sentence quotes, not a ready-made sentence of its own.
+    // Why a link is recovering or lost: a short clause the sentence quotes, not a ready-made sentence of its own.
     public pure function reason(key: string) -> string {
         if key == "reason.no-answer" { return @tr("no answer"); }
         if key == "reason.connection-lost" { return @tr("connection lost"); }
         if key == "reason.unreadable-answer" { return @tr("unreadable answer"); }
         if key == "reason.device-not-found" { return @tr("device not found"); }
         if key == "reason.connection-failed" { return @tr("connection failed"); }
+        if key == "reason.bluetooth-unavailable" { return @tr("Bluetooth is not available"); }
         return "";
     }
 
@@ -56,20 +65,45 @@ export global Messages {
         if message.key == "connect.unidentified" {
             return @tr("This device could not be identified. It may not be supported by this release.");
         }
-        // A link that is being recovered: the reason it started is a word of its own, so the sentence quotes it
-        // through `MessageParts.reason`.
+        // A connection failure with no typed cause the window words itself: the window's existing advice for the
+        // device kind, chosen by the model because it knows which device the attempt was about.
+        if message.key == "connect.failed-speaker" {
+            return @tr("Check that your speaker is nearby and connected to this computer by Bluetooth.");
+        }
+        if message.key == "connect.failed-headphones" {
+            return @tr("Check that your headphones are nearby and connected to this computer by Bluetooth.");
+        }
+        // A link that is being recovered, or that ended when recovery ran out: the reason it started is a word of
+        // its own, so the sentence quotes it through `MessageParts.reason`.
         if message.key == "connect.recovering" {
             return @tr("Reconnecting: {}. Settings will return when the device reconnects.", MessageParts.reason(message.arg0));
         }
+        if message.key == "connect.lost" {
+            return @tr("The connection ended: {}.", MessageParts.reason(message.arg0));
+        }
 
-        // A change the device did not take above the page. The sentence quotes the setting it was about; the second
-        // key says whether a frame may have reached the device.
+        // A change the device did not take above the page. The sentence quotes the setting or noun it was about; the
+        // second key says whether a frame may have reached the device.
         if message.key == "error.setting-write" {
             return @tr("Could not change “{}”. The device kept its previous value.", MessageParts.subject(message.arg0));
         }
         if message.key == "error.setting-write-unconfirmed" {
             return @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", MessageParts.subject(message.arg0));
         }
+
+        // The Add device dialog's failure when the cause has no typed sentence of its own.
+        if message.key == "add.failed" {
+            return @tr("Try again.");
+        }
+
+        // The diagnostics page's probe states (#333/#320). The page's typed status maps to these keys; the core API is
+        // not part of this catalog's wave.
+        if message.key == "diagnostics.probe.done" { return @tr("Done"); }
+        if message.key == "diagnostics.probe.no-answer" { return @tr("No answer"); }
+        if message.key == "diagnostics.probe.empty-reply" { return @tr("Empty reply"); }
+        if message.key == "diagnostics.probe.unexpected" { return @tr("Unexpected"); }
+        if message.key == "diagnostics.probe.bad-checksum" { return @tr("Bad checksum"); }
+        if message.key == "diagnostics.probe.waiting" { return @tr("Waiting…"); }
         return "";
     }
 }

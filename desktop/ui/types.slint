@@ -298,9 +298,8 @@ export global AppState {
     in property <[Page]> device-pages;
 
     in property <Connection> connection: Connection.no-device;
-    // why the connection is recovering or was lost, empty otherwise
-    in property <string> connection-reason;
-    // the same cause as a catalog message: keys instead of the sentence the window currently shows (#317)
+    // Why the connection is recovering or was lost, as a catalog message with keys instead of a sentence; the empty
+    // message otherwise. The window resolves it through `Messages.text` (#319).
     in property <UiMessage> connection-message;
     in property <string> device-name;
     in property <string> device-code;
@@ -312,9 +311,7 @@ export global AppState {
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;
     in property <FailureKind> failure-kind;
-    // the library's own words, for failures the window has no name for
-    in property <string> failure-text;
-    // the typed failure as a catalog message, next to the library's own words above (#317)
+    // why a connection attempt failed, as a catalog message; the empty message when it did not fail (#319)
     in property <UiMessage> failure-message;
 
     in property <[DeviceCard]> devices;
@@ -337,8 +334,7 @@ export global AppState {
     in property <bool> add-loading;
     in property <[PairedOption]> paired-options;
     in property <FailureKind> add-failure-kind;
-    in property <string> add-error;
-    // the Add dialog's failure as a catalog message, next to the library's own words above (#317)
+    // the Add dialog's failure as a catalog message; the empty message while there is none (#319)
     in property <UiMessage> add-error-message;
     in property <bool> add-bluetooth-off;
 
@@ -469,11 +465,8 @@ export global AppState {
     in property <bool> has-spatial;
     in property <string> case-battery;
 
-    // a change the device did not take, shown above the page; when the write was sent but not confirmed, the window
-    // must not claim the device kept its previous value
-    in property <string> error-label;
-    in property <bool> error-unconfirmed;
-    // the same failed change as a catalog message, next to the banner's label above (#317)
+    // a change the device did not take, shown above the page, as a catalog message; the empty message hides the
+    // banner. The message's key says whether a write that may have reached the device was confirmed (#319).
     in property <UiMessage> error-message;
     in property <ToastKind> toast;
     in property <int> toast-count;

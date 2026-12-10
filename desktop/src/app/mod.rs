@@ -9,7 +9,6 @@ use std::{
 };
 
 use macaddr::MacAddr6;
-use openscq30_i18n::Translate;
 use openscq30_lib::{
     DeviceModel,
     client::{
@@ -137,6 +136,9 @@ pub struct App {
     /// Open the device's overview once it connects.
     open_on_connect: bool,
     failed_command: Option<Command>,
+    /// Whether the shown failed command may have reached the device without being confirmed, so the banner must not
+    /// claim the device kept its previous value.
+    failed_unconfirmed: bool,
     /// A write cut off by a reconnect; its error is shown only once its window has passed.
     pending_write: Option<PendingWrite>,
     add: AddFlow,
@@ -202,6 +204,7 @@ fn start_with_dispatch(
         connection: Connection::Off,
         open_on_connect: false,
         failed_command: None,
+        failed_unconfirmed: false,
         pending_write: None,
         add: AddFlow::default(),
         dark: false,
@@ -317,6 +320,7 @@ fn install_actions(window: &AppWindow) {
     actions.on_dismiss_error(|| {
         with_app(|app| {
             app.failed_command = None;
+            app.failed_unconfirmed = false;
             app.pending_write = None;
             app.render();
         });
@@ -552,6 +556,7 @@ impl App {
                     // the session has used its whole recovery budget, so the cut-off write is final
                     if let Some(pending) = self.pending_write.take() {
                         self.failed_command = Some(pending.command);
+                        self.failed_unconfirmed = true;
                     }
                 }
             }
@@ -571,14 +576,21 @@ impl App {
                     tracing::warn!("{command:?} failed: {failure:?}");
                     self.equalizer_failed();
                     self.failed_command = Some(command);
+                    self.failed_unconfirmed = false;
                 }
             },
             Event::SettingsNotApplied { command, outcomes } => {
                 tracing::warn!("{command:?} was not confirmed by the device: {outcomes:?}");
+                // A timeout is a write that may have reached the device without being confirmed; a rejection or an
+                // unsupported value was refused before any frame, so the device kept its previous value.
+                let unconfirmed = outcomes
+                    .iter()
+                    .any(|outcome| matches!(outcome.outcome, WriteOutcome::TimedOut));
                 match write_failure(command, &outcomes, Instant::now()) {
                     WriteFailure::Now(command) => {
                         self.equalizer_failed();
                         self.failed_command = Some(command);
+                        self.failed_unconfirmed = unconfirmed;
                     }
                     WriteFailure::AfterReconnect(pending) => {
                         // The device dropped the link while applying the change (dual connections and
@@ -588,6 +600,7 @@ impl App {
                         if matches!(self.connection, Connection::Lost(_)) {
                             // the session used its budget before the write answered
                             self.failed_command = Some(pending.command);
+                            self.failed_unconfirmed = true;
                         } else {
                             self.pending_write = Some(pending);
                             slint::Timer::single_shot(RECONNECT_WAIT, || {
@@ -661,6 +674,7 @@ impl App {
             return;
         }
         self.failed_command = None;
+        self.failed_unconfirmed = false;
         self.pending_write = None;
         self.controller.send(command);
         self.render();
@@ -730,6 +744,7 @@ impl App {
         self.current = Some(mac);
         self.open_on_connect = open;
         self.failed_command = None;
+        self.failed_unconfirmed = false;
         self.pending_write = None;
         self.config.settings.last_device = Some(mac.to_string());
         self.config.save();
@@ -749,6 +764,7 @@ impl App {
     }
 
     fn retry(&mut self) {
+        self.failed_unconfirmed = false;
         if let Some(command) = self.failed_command.take() {
             self.controller.send(command);
         } else if let Some(mac) = self.current {
@@ -774,6 +790,7 @@ impl App {
         }
         self.equalizer_failed();
         self.failed_command = Some(pending.command);
+        self.failed_unconfirmed = true;
         self.render();
     }
 
@@ -907,17 +924,24 @@ impl App {
             .is_some_and(|s| is_only_one_earbud_connected(&s.settings));
         state.set_one_earbud(one_earbud);
         state.set_connection(connection_view(&self.connection, self.paired.is_empty()));
-        state.set_connection_reason(
-            match &self.connection {
-                Connection::Recovering(_, reason) | Connection::Lost(reason) => reason.translate(),
-                _ => String::new(),
+        // The reason and the failure travel as catalog keys: the window resolves them through `Messages.text`, so a
+        // phrase belongs to the model as keys and is translated like static text (#319).
+        state.set_connection_message(match &self.connection {
+            Connection::Recovering(_, reason) => {
+                crate::messages::connect_recovering(reason_key(*reason))
             }
-            .into(),
-        );
-        if let Connection::Failed(failure) = &self.connection {
-            state.set_failure_kind(failure_kind(failure));
-            state.set_failure_text(failure_details(failure).into());
-        }
+            Connection::Lost(reason) => crate::messages::connect_lost(reason_key(*reason)),
+            _ => crate::messages::empty(),
+        });
+        let speaker = model.is_some_and(view::is_speaker);
+        state.set_failure_kind(match &self.connection {
+            Connection::Failed(failure) => failure_kind(failure),
+            _ => FailureKind::None,
+        });
+        state.set_failure_message(match &self.connection {
+            Connection::Failed(failure) => failure_message(failure, speaker),
+            _ => crate::messages::empty(),
+        });
 
         let (sound, device) = self
             .snapshot()
@@ -984,12 +1008,12 @@ impl App {
         }
         state.set_show_one_earbud_badge(self.config.settings.one_earbud_badge);
 
-        state.set_error_label(
+        state.set_error_message(
             self.failed_command
                 .as_ref()
-                .map(command_label)
-                .unwrap_or_default()
-                .into(),
+                .map_or_else(crate::messages::empty, |command| {
+                    error_message(command, self.failed_unconfirmed)
+                }),
         );
 
         // adding a device
@@ -1008,14 +1032,7 @@ impl App {
                 .as_ref()
                 .map_or(FailureKind::None, failure_kind),
         );
-        state.set_add_error(
-            self.add
-                .error
-                .as_ref()
-                .map(failure_details)
-                .unwrap_or_default()
-                .into(),
-        );
+        state.set_add_error_message(add_failure_message(self.add.error.as_ref()));
         let model_name = self
             .add
             .model
@@ -1223,19 +1240,56 @@ impl App {
     }
 }
 
-/// What a failed command was about, for the error banner.
-fn command_label(command: &Command) -> String {
+/// What a failed command was about, as the key the banner's sentence quotes: the shared setting id for a setting
+/// write (the localization global translates it), or a noun key for a command that is not about one setting. The
+/// model sends keys, never the sentence or a translated label (#319).
+fn command_subject(command: &Command) -> &'static str {
     match command {
-        Command::SetSettings(values) => values
-            .first()
-            .map(|(id, _)| id.translate())
-            .unwrap_or_default(),
-        Command::ActivatePreset(name) | Command::SavePreset(name) | Command::DeletePreset(name) => {
-            name.clone()
+        Command::SetSettings(values) => values.first().map_or("", |(id, _)| (*id).into()),
+        Command::ActivatePreset(_) | Command::SavePreset(_) | Command::DeletePreset(_) => {
+            crate::messages::SUBJECT_QUICK_PRESET
         }
-        Command::TogglePresetField { setting_id, .. } => setting_id.translate(),
-        Command::MigrateLegacyProfiles(_) => SettingId::CustomEqualizerProfile.translate(),
-        _ => String::new(),
+        Command::TogglePresetField { setting_id, .. } => (*setting_id).into(),
+        Command::MigrateLegacyProfiles(_) => crate::messages::SUBJECT_EQUALIZER_PROFILE,
+        _ => "",
+    }
+}
+
+/// The error banner's message for a failed command; the key says whether the device kept its previous value or the
+/// outcome is unknown.
+fn error_message(command: &Command, unconfirmed: bool) -> crate::UiMessage {
+    let subject = command_subject(command);
+    if unconfirmed {
+        crate::messages::setting_write_unconfirmed(subject)
+    } else {
+        crate::messages::setting_write_failure(subject)
+    }
+}
+
+/// The catalog key of the typed cause a link started recovering from or ended with, so the sentence quotes the
+/// reason as a word. The library's causes are finer grained than the window's words, so related causes share a
+/// clause.
+fn reason_key(reason: SessionFailureReason) -> &'static str {
+    match reason {
+        SessionFailureReason::ConnectTimedOut | SessionFailureReason::WriteTimedOut => {
+            crate::messages::REASON_NO_ANSWER
+        }
+        SessionFailureReason::TransportLost
+        | SessionFailureReason::ConnectionStatusDisconnected
+        | SessionFailureReason::ReadChannelClosed => crate::messages::REASON_CONNECTION_LOST,
+        SessionFailureReason::SilenceWatchdogFailed | SessionFailureReason::StateRefreshFailed => {
+            crate::messages::REASON_UNREADABLE_ANSWER
+        }
+        SessionFailureReason::DeviceNotFound | SessionFailureReason::Unpaired => {
+            crate::messages::REASON_DEVICE_NOT_FOUND
+        }
+        SessionFailureReason::BluetoothAdapterUnavailable => {
+            crate::messages::REASON_BLUETOOTH_UNAVAILABLE
+        }
+        SessionFailureReason::WriteFailed
+        | SessionFailureReason::PermissionDenied
+        | SessionFailureReason::SecurityFailure
+        | SessionFailureReason::ConnectionFailed => crate::messages::REASON_CONNECTION_FAILED,
     }
 }
 
@@ -1312,6 +1366,87 @@ mod tests {
         .unwrap();
         test(&window, &events);
         stop();
+    }
+
+    /// The legacy backend's window state carries catalog messages, so the release window resolves the same
+    /// translated sentences as the modular one and no library sentence reaches the UI (#319).
+    #[test]
+    fn the_legacy_window_state_carries_messages() {
+        with_headless_window(|window, _events| {
+            let state = window.global::<AppState>();
+            with_app(|app| {
+                app.current = Some(MacAddr6::nil());
+                app.paired = vec![PairedDevice {
+                    mac_address: MacAddr6::nil(),
+                    model: DeviceModel::SoundcoreA3954,
+                    is_demo: true,
+                }];
+                app.connection =
+                    Connection::Failed(Failure::Other("other: the library's own words".to_owned()));
+                app.render();
+            });
+            assert_eq!(
+                ConnectionView::Failed,
+                state.get_connection(),
+                "the connection is a typed state, not a sentence"
+            );
+            assert_eq!(
+                crate::messages::CONNECT_FAILED_HEADPHONES,
+                state.get_failure_message().key.as_str(),
+                "a generic failure quotes the translated advice for the device kind"
+            );
+
+            with_app(|app| {
+                app.connection =
+                    Connection::Recovering(snapshot(), SessionFailureReason::TransportLost);
+                app.render();
+            });
+            assert_eq!(
+                crate::messages::CONNECT_RECOVERING,
+                state.get_connection_message().key.as_str()
+            );
+            assert_eq!(
+                crate::messages::REASON_CONNECTION_LOST,
+                state.get_connection_message().arg0.as_str(),
+                "the recovering sentence quotes the typed cause as a reason key"
+            );
+
+            with_app(|app| {
+                app.connection =
+                    Connection::Lost(SessionFailureReason::BluetoothAdapterUnavailable);
+                app.failed_command = Some(Command::SetSettings(vec![(
+                    SettingId::Ldac,
+                    Value::Bool(true),
+                )]));
+                app.failed_unconfirmed = true;
+                app.add.error = Some(Failure::NotFound);
+                app.render();
+            });
+            assert_eq!(
+                crate::messages::CONNECT_LOST,
+                state.get_connection_message().key.as_str()
+            );
+            assert_eq!(
+                crate::messages::REASON_BLUETOOTH_UNAVAILABLE,
+                state.get_connection_message().arg0.as_str()
+            );
+            assert_eq!(
+                crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                state.get_error_message().key.as_str(),
+                "a write whose outcome is unknown does not claim the device kept its value"
+            );
+            assert_eq!(
+                crate::messages::CONNECT_NOT_FOUND,
+                state.get_add_error_message().key.as_str(),
+                "the Add dialog carries the model's typed failure as a catalog key"
+            );
+            let subject: &'static str = SettingId::Ldac.into();
+            assert_eq!(
+                subject,
+                state.get_error_message().arg0.as_str(),
+                "the banner's subject is the shared setting id"
+            );
+        });
     }
 
     #[test]
@@ -1625,6 +1760,136 @@ mod tests {
         assert_eq!(ConnectionView::Lost, connection_view(&connection, false));
     }
 
+    /// The legacy backend sends the window keys, never sentences: a recovering or lost link quotes the typed cause
+    /// as a catalog reason key, so both backends translate through the same catalog (#319).
+    #[test]
+    fn the_legacy_connection_causes_map_to_catalog_reason_keys() {
+        assert_eq!(
+            crate::messages::REASON_CONNECTION_LOST,
+            reason_key(SessionFailureReason::TransportLost)
+        );
+        assert_eq!(
+            crate::messages::REASON_NO_ANSWER,
+            reason_key(SessionFailureReason::ConnectTimedOut)
+        );
+        assert_eq!(
+            crate::messages::REASON_BLUETOOTH_UNAVAILABLE,
+            reason_key(SessionFailureReason::BluetoothAdapterUnavailable)
+        );
+        assert_eq!(
+            crate::messages::REASON_DEVICE_NOT_FOUND,
+            reason_key(SessionFailureReason::DeviceNotFound)
+        );
+        assert_eq!(
+            crate::messages::REASON_UNREADABLE_ANSWER,
+            reason_key(SessionFailureReason::StateRefreshFailed)
+        );
+        assert_eq!(
+            crate::messages::REASON_CONNECTION_FAILED,
+            reason_key(SessionFailureReason::ConnectionFailed)
+        );
+        // Every typed cause has words, and a key is an identifier rather than a sentence.
+        for reason in [
+            SessionFailureReason::TransportLost,
+            SessionFailureReason::ConnectionStatusDisconnected,
+            SessionFailureReason::ReadChannelClosed,
+            SessionFailureReason::WriteFailed,
+            SessionFailureReason::WriteTimedOut,
+            SessionFailureReason::SilenceWatchdogFailed,
+            SessionFailureReason::ConnectTimedOut,
+            SessionFailureReason::StateRefreshFailed,
+            SessionFailureReason::BluetoothAdapterUnavailable,
+            SessionFailureReason::DeviceNotFound,
+            SessionFailureReason::PermissionDenied,
+            SessionFailureReason::Unpaired,
+            SessionFailureReason::SecurityFailure,
+            SessionFailureReason::ConnectionFailed,
+        ] {
+            let key = reason_key(reason);
+            assert!(!key.is_empty(), "{reason:?} has no catalog key");
+            assert!(!key.contains(' '), "{key:?} is not a key");
+        }
+    }
+
+    /// The legacy failure screen and error banner carry catalog keys too; a failed command's subject is the shared
+    /// setting id (or a noun key), never a translated label or the library's own error text (#319).
+    #[test]
+    fn the_legacy_failure_and_banner_messages_are_catalog_keys() {
+        assert_eq!(
+            crate::messages::CONNECT_NOT_FOUND,
+            failure_message(&Failure::NotFound, false).key.as_str()
+        );
+        assert_eq!(
+            crate::messages::CONNECT_TIMED_OUT,
+            failure_message(&Failure::TimedOut, true).key.as_str()
+        );
+        let other = Failure::Other("no link".to_owned());
+        assert_eq!(
+            crate::messages::CONNECT_FAILED_HEADPHONES,
+            failure_message(&other, false).key.as_str(),
+            "the fallback advice depends on the device kind, not a library sentence"
+        );
+        assert_eq!(
+            crate::messages::CONNECT_FAILED_SPEAKER,
+            failure_message(&other, true).key.as_str()
+        );
+        assert!(
+            failure_message(&Failure::BluetoothOff, false)
+                .key
+                .is_empty(),
+            "the Bluetooth-off screen has its own words"
+        );
+        assert_eq!(
+            crate::messages::ADD_FAILED,
+            add_failure_message(Some(&other)).key.as_str()
+        );
+        assert_eq!(
+            crate::messages::CONNECT_NOT_FOUND,
+            add_failure_message(Some(&Failure::NotFound)).key.as_str()
+        );
+        assert!(add_failure_message(None).key.is_empty());
+
+        let command = Command::SetSettings(vec![(SettingId::Ldac, Value::Bool(true))]);
+        let subject: &'static str = SettingId::Ldac.into();
+        assert_eq!(
+            subject,
+            command_subject(&command),
+            "a setting write quotes the shared setting id, not a translated name"
+        );
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE,
+            error_message(&command, false).key.as_str()
+        );
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+            error_message(&command, true).key.as_str()
+        );
+        let toggle = Command::TogglePresetField {
+            name: "Preset".to_owned(),
+            setting_id: SettingId::AmbientSoundMode,
+            enabled: true,
+        };
+        let subject: &'static str = SettingId::AmbientSoundMode.into();
+        assert_eq!(subject, command_subject(&toggle));
+        assert_eq!(
+            crate::messages::SUBJECT_QUICK_PRESET,
+            command_subject(&Command::ActivatePreset("Preset".to_owned()))
+        );
+        assert_eq!(
+            crate::messages::SUBJECT_QUICK_PRESET,
+            command_subject(&Command::SavePreset("Preset".to_owned()))
+        );
+        assert_eq!(
+            crate::messages::SUBJECT_EQUALIZER_PROFILE,
+            command_subject(&Command::MigrateLegacyProfiles(Vec::new()))
+        );
+        assert_eq!(
+            "",
+            command_subject(&Command::Disconnect),
+            "a command with no subject quotes the catalog's generic noun"
+        );
+    }
+
     #[test]
     fn a_write_cut_off_by_the_reconnect_waits_before_it_shows_an_error() {
         let now = Instant::now();
@@ -1691,7 +1956,7 @@ mod tests {
     }
 }
 
-/// How the window tells failures apart; the words for them are in the .slint files.
+/// How the window tells failures apart; the phrase for each cause lives in the catalog.
 fn failure_kind(failure: &Failure) -> FailureKind {
     match failure {
         Failure::BluetoothOff | Failure::Other(_) => FailureKind::Other,
@@ -1700,11 +1965,28 @@ fn failure_kind(failure: &Failure) -> FailureKind {
     }
 }
 
-/// The library's own words, for failures the window has no name for.
-fn failure_details(failure: &Failure) -> String {
+/// The catalog message of a failed connection attempt. The causes the window has no sentence for get the advice for
+/// the device kind the attempt was about, so no library error text reaches the window and every sentence is
+/// translated (#319).
+fn failure_message(failure: &Failure, speaker: bool) -> crate::UiMessage {
     match failure {
-        Failure::Other(details) => details.clone(),
-        _ => String::new(),
+        Failure::NotFound => crate::messages::connect_not_found(),
+        Failure::TimedOut => crate::messages::connect_timed_out(),
+        // The Bluetooth-off screen has its own heading and advice, so there is no failure sentence next to it.
+        Failure::BluetoothOff => crate::messages::empty(),
+        Failure::Other(_) => crate::messages::connect_failed(speaker),
+    }
+}
+
+/// The Add dialog's failure as a catalog message; the dialog draws its own lead-in.
+fn add_failure_message(failure: Option<&Failure>) -> crate::UiMessage {
+    match failure {
+        None => crate::messages::empty(),
+        Some(Failure::NotFound) => crate::messages::connect_not_found(),
+        Some(Failure::TimedOut) => crate::messages::connect_timed_out(),
+        // The Bluetooth-off banner in the dialog is the dialog's own; there is no second sentence to add.
+        Some(Failure::BluetoothOff) => crate::messages::empty(),
+        Some(Failure::Other(_)) => crate::messages::add_failed(),
     }
 }
 
