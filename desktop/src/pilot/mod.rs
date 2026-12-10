@@ -108,6 +108,14 @@ enum Event {
     },
     /// A submitted local export reached its typed end.
     DiagnosticsFinished { report: diagnostics::Report },
+    /// One probe of the modular diagnostics page's run reached its typed end.
+    DiagnosticsProbe {
+        report: app_diagnostics::ProbeReport,
+    },
+    /// The modular diagnostics page's run reached its typed end.
+    DiagnosticsRun { report: app_diagnostics::RunReport },
+    /// The modular diagnostics page's save reached its typed end.
+    DiagnosticsSaved { report: app_diagnostics::SaveReport },
     /// A local profile import or export reached its typed end. The result belongs to the open attempt that
     /// submitted it, so a file read or write that finishes after a device switch changes nothing.
     ProfileTransferFinished {
@@ -733,6 +741,11 @@ impl Pilot {
             Event::DiagnosticsFinished { report } => {
                 self.diagnostics.apply_report(&window, report);
             }
+            // The modular window's diagnostics page has its own backend (`app_wiring`); the comparison stand keeps
+            // the panel of its own diagnostics binding and never submits the page's run.
+            Event::DiagnosticsProbe { .. }
+            | Event::DiagnosticsRun { .. }
+            | Event::DiagnosticsSaved { .. } => {}
             // The previous pilot window has no local profile store, so only the release-window backend submits
             // profile imports and exports; its own tests drive those through the release-window binding.
             Event::ProfileTransferFinished { .. } => {}

@@ -1372,3 +1372,105 @@ msgstr "Tertunda"
 
 msgid "Not run"
 msgstr "Belum dijalankan"
+
+msgid "See what the device reports."
+msgstr "Lihat apa yang dilaporkan perangkat."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Tiga probe hanya-baca dan bingkai koneksi yang tertangkap. Tidak ada yang dikirim secara otomatis."
+
+msgid "Capture"
+msgstr "Tangkap"
+
+msgid "Review"
+msgstr "Tinjau"
+
+msgid "Charging"
+msgstr "Pengisian"
+
+msgid "What is collected"
+msgstr "Apa yang dikumpulkan"
+
+msgid "Start capture"
+msgstr "Mulai tangkap"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Hubungkan perangkat untuk menjalankan diagnostik."
+
+msgid "Open My devices"
+msgstr "Buka Perangkat saya"
+
+msgid "{} of 3 probes"
+msgstr "{} dari 3 probe"
+
+msgid "Recording frames…"
+msgstr "Merekam bingkai…"
+
+msgid "State"
+msgstr "Status"
+
+msgid "Probes"
+msgstr "Probe"
+
+msgid "Archive"
+msgstr "Arsip"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Arsip berisi manifes, hasil probe, dan bingkai yang tertangkap."
+
+msgid "{} frames"
+msgstr "{} bingkai"
+
+msgid "Note (optional)"
+msgstr "Catatan (opsional)"
+
+msgid "Describe what happened"
+msgstr "Jelaskan apa yang terjadi"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Jangan memasukkan nomor seri, alamat Bluetooth, atau data pribadi."
+
+msgid "Save ZIP"
+msgstr "Simpan ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Buka masalah GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "Masalah hanya menyebutkan model dan hasil probe. Catatan tetap di arsip."
+
+msgid "The archive is saved."
+msgstr "Arsip tersimpan."
+
+msgid "{} bytes"
+msgstr "{} byte"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Kumpulkan data koneksi dan simpan arsip untuk dikirim ke dukungan."
+
+msgid "Open diagnostics"
+msgstr "Buka diagnostik"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Arsip tetap di komputer ini kecuali Anda mengirimnya sendiri."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "Tidak ada nomor seri, alamat Bluetooth, atau nama perangkat terhubung yang ditulis ke arsip."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Aplikasi mengajukan tiga pertanyaan hanya-baca kepada perangkat dan merekam bingkai yang dipertukarkan. Probe tidak menulis apa pun ke perangkat."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Diagnostik tidak tersedia: perangkat tidak teridentifikasi, jadi probe tidak dapat dijalankan. Bingkai yang tertangkap tetap dapat disimpan."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Diagnostik tidak tersedia: sesi belum siap. Hubungkan perangkat dan coba lagi."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "Koneksi terputus atau berubah selama proses, jadi tidak ada hasil yang disimpan."
+
+msgid "The archive could not be saved."
+msgstr "Arsip tidak dapat disimpan."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Arsip berisi manifes dan bingkai apa pun yang ditangkap saat halaman ini terbuka. Arsip mungkin tidak berisi bingkai."

@@ -1372,3 +1372,105 @@ msgstr "保留中"
 
 msgid "Not run"
 msgstr "未実行"
+
+msgid "See what the device reports."
+msgstr "デバイスが報告する内容を確認します。"
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "3つの読み取り専用プローブとキャプチャした接続フレーム。何も自動で送信されません。"
+
+msgid "Capture"
+msgstr "キャプチャ"
+
+msgid "Review"
+msgstr "確認"
+
+msgid "Charging"
+msgstr "充電"
+
+msgid "What is collected"
+msgstr "収集されるもの"
+
+msgid "Start capture"
+msgstr "キャプチャを開始"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "診断を実行するにはデバイスを接続してください。"
+
+msgid "Open My devices"
+msgstr "マイデバイスを開く"
+
+msgid "{} of 3 probes"
+msgstr "3件中{}件のプローブ"
+
+msgid "Recording frames…"
+msgstr "フレームを記録中…"
+
+msgid "State"
+msgstr "状態"
+
+msgid "Probes"
+msgstr "プローブ"
+
+msgid "Archive"
+msgstr "アーカイブ"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "アーカイブにはマニフェスト、プローブ結果、キャプチャしたフレームが含まれます。"
+
+msgid "{} frames"
+msgstr "{}フレーム"
+
+msgid "Note (optional)"
+msgstr "メモ（任意）"
+
+msgid "Describe what happened"
+msgstr "何が起きたかを入力"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "シリアル番号、Bluetooth アドレス、個人情報を入力しないでください。"
+
+msgid "Save ZIP"
+msgstr "ZIP を保存"
+
+msgid "Open GitHub issue"
+msgstr "GitHub イシューを開く"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "イシューにはモデルとプローブ結果のみが記載されます。メモはアーカイブに残ります。"
+
+msgid "The archive is saved."
+msgstr "アーカイブを保存しました。"
+
+msgid "{} bytes"
+msgstr "{} バイト"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "接続データを収集し、サポートに送るアーカイブを保存します。"
+
+msgid "Open diagnostics"
+msgstr "診断を開く"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "ご自身で送信しない限り、アーカイブはこのコンピューターに残ります。"
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "シリアル番号、Bluetooth アドレス、ペアリング先の名前はアーカイブに書き込まれません。"
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "アプリはデバイスに 3 つの読み取り専用の問い合わせを行い、やり取りされたフレームを記録します。プローブはデバイスに何も書き込みません。"
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "診断を利用できません: デバイスが識別されていないため、プローブを実行できません。キャプチャしたフレームは保存できます。"
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "診断を利用できません: セッションの準備ができていません。デバイスを接続してやり直してください。"
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "実行中に接続が失われたか変更されたため、結果は保存されていません。"
+
+msgid "The archive could not be saved."
+msgstr "アーカイブを保存できませんでした。"
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "アーカイブにはマニフェストと、このページを開いている間にキャプチャしたフレームが含まれます。フレームが含まれない場合もあります。"

@@ -1375,3 +1375,105 @@ msgstr "Pendiente"
 
 msgid "Not run"
 msgstr "No ejecutado"
+
+msgid "See what the device reports."
+msgstr "Mira lo que informa el dispositivo."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Tres sondas de solo lectura y las tramas de conexión capturadas. Nada se envía automáticamente."
+
+msgid "Capture"
+msgstr "Captura"
+
+msgid "Review"
+msgstr "Revisión"
+
+msgid "Charging"
+msgstr "Carga"
+
+msgid "What is collected"
+msgstr "Qué se recopila"
+
+msgid "Start capture"
+msgstr "Iniciar captura"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Conecta un dispositivo para ejecutar los diagnósticos."
+
+msgid "Open My devices"
+msgstr "Abrir Mis dispositivos"
+
+msgid "{} of 3 probes"
+msgstr "{} de 3 sondas"
+
+msgid "Recording frames…"
+msgstr "Grabando tramas…"
+
+msgid "State"
+msgstr "Estado"
+
+msgid "Probes"
+msgstr "Sondas"
+
+msgid "Archive"
+msgstr "Archivo"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "El archivo contiene el manifiesto, los resultados de las sondas y las tramas capturadas."
+
+msgid "{} frames"
+msgstr "{} tramas"
+
+msgid "Note (optional)"
+msgstr "Nota (opcional)"
+
+msgid "Describe what happened"
+msgstr "Describe qué ocurrió"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "No introduzcas un número de serie, una dirección Bluetooth ni datos personales."
+
+msgid "Save ZIP"
+msgstr "Guardar ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Abrir incidencia en GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "La incidencia solo nombra el modelo y los resultados de las sondas. La nota permanece en el archivo."
+
+msgid "The archive is saved."
+msgstr "El archivo se ha guardado."
+
+msgid "{} bytes"
+msgstr "{} bytes"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Recopila datos de conexión y guarda un archivo para enviarlo al soporte."
+
+msgid "Open diagnostics"
+msgstr "Abrir diagnósticos"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "El archivo permanece en este ordenador a menos que lo envíes tú mismo."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "En el archivo no se escribe ningún número de serie, dirección Bluetooth ni nombre de dispositivo vinculado."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "La aplicación hace al dispositivo tres preguntas de solo lectura y graba las tramas intercambiadas. Las sondas no escriben nada en el dispositivo."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Diagnósticos no disponibles: el dispositivo no está identificado, así que las sondas no pueden ejecutarse. Las tramas capturadas se pueden guardar igualmente."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Diagnósticos no disponibles: la sesión no está lista. Conecta el dispositivo e inténtalo de nuevo."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "La conexión se perdió o cambió durante la ejecución, así que no se conservó ningún resultado."
+
+msgid "The archive could not be saved."
+msgstr "No se pudo guardar el archivo."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "El archivo contiene el manifiesto y los fotogramas capturados mientras esta página estuvo abierta. Puede no contener fotogramas."

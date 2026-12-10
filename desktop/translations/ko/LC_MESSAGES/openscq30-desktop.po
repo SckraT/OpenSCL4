@@ -1372,3 +1372,105 @@ msgstr "대기 중"
 
 msgid "Not run"
 msgstr "실행 안 됨"
+
+msgid "See what the device reports."
+msgstr "기기가 보고하는 내용을 확인하세요."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "세 개의 읽기 전용 프로브와 캡처된 연결 프레임. 아무것도 자동으로 전송되지 않습니다."
+
+msgid "Capture"
+msgstr "캡처"
+
+msgid "Review"
+msgstr "검토"
+
+msgid "Charging"
+msgstr "충전"
+
+msgid "What is collected"
+msgstr "수집되는 항목"
+
+msgid "Start capture"
+msgstr "캡처 시작"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "진단을 실행하려면 기기를 연결하세요."
+
+msgid "Open My devices"
+msgstr "내 기기 열기"
+
+msgid "{} of 3 probes"
+msgstr "프로브 3개 중 {}개"
+
+msgid "Recording frames…"
+msgstr "프레임 기록 중…"
+
+msgid "State"
+msgstr "상태"
+
+msgid "Probes"
+msgstr "프로브"
+
+msgid "Archive"
+msgstr "보관 파일"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "보관 파일에는 매니페스트, 프로브 결과, 캡처된 프레임이 포함됩니다."
+
+msgid "{} frames"
+msgstr "프레임 {}개"
+
+msgid "Note (optional)"
+msgstr "메모(선택 사항)"
+
+msgid "Describe what happened"
+msgstr "무슨 일이 있었는지 설명하세요"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "일련번호, Bluetooth 주소 또는 개인 데이터를 입력하지 마세요."
+
+msgid "Save ZIP"
+msgstr "ZIP 저장"
+
+msgid "Open GitHub issue"
+msgstr "GitHub 이슈 열기"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "이슈에는 모델과 프로브 결과만 기록됩니다. 메모는 보관 파일에 남습니다."
+
+msgid "The archive is saved."
+msgstr "보관 파일이 저장되었습니다."
+
+msgid "{} bytes"
+msgstr "{}바이트"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "연결 데이터를 수집하고 지원팀에 보낼 보관 파일을 저장합니다."
+
+msgid "Open diagnostics"
+msgstr "진단 열기"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "직접 보내지 않는 한 보관 파일은 이 컴퓨터에 남습니다."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "일련번호, Bluetooth 주소 또는 페어링 기기 이름은 보관 파일에 기록되지 않습니다."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "앱은 기기에 세 가지 읽기 전용 질문을 보내고 주고받은 프레임을 기록합니다. 프로브는 기기에 아무것도 쓰지 않습니다."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "진단을 사용할 수 없습니다: 기기가 식별되지 않아 프로브를 실행할 수 없습니다. 캡처된 프레임은 저장할 수 있습니다."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "진단을 사용할 수 없습니다: 세션이 준비되지 않았습니다. 기기를 연결하고 다시 시도하세요."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "실행 중 연결이 끊기거나 변경되어 결과가 유지되지 않았습니다."
+
+msgid "The archive could not be saved."
+msgstr "보관 파일을 저장할 수 없습니다."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "보관 파일에는 매니페스트와 이 페이지가 열려 있는 동안 캡처된 프레임이 포함됩니다. 프레임이 없을 수도 있습니다."

@@ -45,10 +45,17 @@ param(
 #      Connections (multipoint, remembered sources), Case (four features, prompt language, the
 #      read-back status), Sound and effects (LDAC, spatial audio), Comfort (the high-volume limiter, wearing
 #      detection, Easy Chat, sound leak compensation) and Power (auto power off, the low battery prompt), About the
-#      device (confirmed firmware, the diagnostics panel); take a screenshot of each page;
-#   8b. on the About page, enable the opt-in frame capture and export the sanitized ZIP through the debug-only
-#      `OPENSCL4_PILOT_TEST_EXPORT_PATH` seam; check the archive exists, has `manifest.json` and `frames.jsonl` and
-#      carries no control address or serial number;
+#      device (confirmed firmware, no diagnostics panel any more); take a screenshot of each page;
+#   8b. the diagnostics page (#320): the modular Settings page offers one compact "Open diagnostics" row instead of
+#      the old diagnostics panel, and that row opens the page. The page starts at its device step; Start capture runs
+#      the three read-only probes with live "N of 3 probes" progress and Cancel. The review lists the three probe
+#      rows (the virtual Liberty 4 Pro answers the state probe and stays silent for the battery and charging probes,
+#      which are reported as unanswered instead of invented), warns about identifiers in the note, and the note the
+#      scenario writes reaches the local archive only. Save ZIP writes through the debug-only path seam; the archive
+#      is inspected for its manifest schema, typed probe statuses, note, frame count, redaction flags and the absence
+#      of the control address or any serial number. The prefilled issue is opened only by its button, and the URL it
+#      records is checked for absent identifiers; Copy logs moved here from the Settings panel; Done returns to the
+#      device step. The confirmed sound-mode position is unchanged afterwards, so the probes wrote nothing;
 #   9. Tab from the sidebar into the page until a band slider has focus, press Down/Up twice: the slider reports the
 #      requested value, and after the pending-settle window the field still reports it - the request was confirmed
 #      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way;
@@ -125,14 +132,16 @@ param(
 # evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). Exits 1 on a failed
 # check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
 # debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
-# dialog, and `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` name the Equalizer
-# page's profiles file instead of the platform open/save dialogs.
+# dialog, `OPENSCL4_PILOT_TEST_OPEN_URI_PATH` records the diagnostics issue URL instead of opening a browser, and
+# `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` name the Equalizer page's
+# profiles file instead of the platform open/save dialogs.
 #
 # Example:
 #   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 304 -ExePath D:\OpenSCL4-target\304\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 321 -ExePath D:\OpenSCL4-target\321\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 322 -ExePath D:\OpenSCL4-target\322\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -912,6 +921,9 @@ try {
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
     # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
     $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+    # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
+    # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
+    $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
     # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
     # cannot drive; the library phase writes the import file before it starts its own process.
     $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
@@ -1157,8 +1169,6 @@ try {
     $reset = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
     $features = if ($Language -eq 'ru') { @('Атмосферное давление', 'Дистанционное управление камерой', 'Поиск устройства') } else { @('Atmospheric', 'Remote Camera', 'Find Device') }
     $sources = if ($Language -eq 'ru') { 'Наушники не сообщили о сопряжённых устройствах|Устройство ' } else { 'No paired devices reported|Device ' }
-    $capture = if ($Language -eq 'ru') { 'Запись кадров' } else { 'Capture frames' }
-    $exportName = if ($Language -eq 'ru') { 'Экспорт' } else { 'Export' }
     $diagnostics = if ($Language -eq 'ru') { 'Диагностика' } else { 'Diagnostics' }
     $wearing = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing Detection' }
     $easyChat = if ($Language -eq 'ru') { 'Быстрый разговор' } else { 'Easy Chat' }
@@ -1214,50 +1224,167 @@ try {
         }
         if ($name -eq 'about') {
             Check 'the About page shows the confirmed firmware row' ($tree -match '04\.29 / 04\.29 / 01\.58')
-            Check 'the About page shows the opt-in capture toggle' ($tree -match [regex]::Escape($capture))
-            Check 'the About page shows the diagnostics export and result rows' (($tree -match [regex]::Escape($exportName)) -and ($tree -match [regex]::Escape($diagnostics)))
+            Check 'the About page no longer carries the diagnostics panel' ((-not ($tree -match 'Запись кадров|Capture frames')) -and (-not ($tree -match 'Экспорт|Export')))
         }
     }
 
-    # --- the local diagnostics export, from the same session and through the debug-only path chooser ---
+    # --- the diagnostics page (#320): three read-only probes, the review, the local archive and the prefilled issue ---
+    $settingsPage = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
+    $openDiagnostics = if ($Language -eq 'ru') { 'Открыть диагностику' } else { 'Open diagnostics' }
+    $copyLogs = if ($Language -eq 'ru') { 'Скопировать логи' } else { 'Copy logs' }
+    $copied = if ($Language -eq 'ru') { 'Скопировано' } else { 'Copied' }
+    $startCapture = if ($Language -eq 'ru') { 'Начать запись' } else { 'Start capture' }
+    $cancel = if ($Language -eq 'ru') { 'Отменить' } else { 'Cancel' }
+    $probeProgress = if ($Language -eq 'ru') { 'из 3 проб' } else { 'of 3 probes' }
+    $probeNames = if ($Language -eq 'ru') { @('Состояние', 'Заряд', 'Зарядка') } else { @('State', 'Battery', 'Charging') }
+    $doneWord = if ($Language -eq 'ru') { 'Готово' } else { 'Done' }
+    $noAnswer = if ($Language -eq 'ru') { 'Нет ответа' } else { 'No answer' }
+    $noteLabel = if ($Language -eq 'ru') { 'Заметка (необязательно)' } else { 'Note (optional)' }
+    $noteWarning = if ($Language -eq 'ru') { 'Не вводите серийный номер' } else { 'Do not enter a serial number' }
+    $saveZip = if ($Language -eq 'ru') { 'Сохранить ZIP' } else { 'Save ZIP' }
+    $openIssue = if ($Language -eq 'ru') { 'Открыть issue на GitHub' } else { 'Open GitHub issue' }
+    $archiveSaved = if ($Language -eq 'ru') { 'Архив сохранён' } else { 'The archive is saved.' }
+    $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
     $exportPath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_EXPORT_PATH
     if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
-    Check 'the capture toggle can be toggled from the About page' (Toggle-Named "^$capture$")
-    # a write gives the capture frames to record before the export
-    $overviewPage = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
-    Check 'the sidebar Overview entry can be focused again' (Focus-Named "^$overviewPage$")
+    $issuePath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
+    if (Test-Path $issuePath) { Remove-Item -Force $issuePath }
+
+    # The modular Settings page no longer carries the old diagnostics panel: it has one compact way into the page.
+    Check 'the sidebar Settings entry can be focused' (Focus-Named "^$settingsPage$")
     Press-Key 0x20
-    $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
-    Check 'the scale slider can be focused again for a captured write' (Focus-Slider 'Sound mode|Режим звука')
-    Press-Key 0x25 1
-    Press-Key 0x27 1
-    $rootPage = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
-    Check 'the About page entry can be focused for the export' (Focus-Named "^$rootPage$")
+    $settingsTree = Wait-Tree ([regex]::Escape($openDiagnostics))
+    Check 'the modular Settings page offers the diagnostics page' ($settingsTree -match [regex]::Escape($openDiagnostics))
+    Check 'the modular Settings page has no second diagnostics panel with its own actions' (-not ($settingsTree -match [regex]::Escape($copyLogs)))
+    Check 'the Settings row opens the diagnostics page' (Invoke-Named "^$([regex]::Escape($openDiagnostics))$")
+
+    # The device step: what is collected, that nothing is sent automatically, and the one action.
+    $pageTree = Scroll-Until-Tree ([regex]::Escape($startCapture))
+    Check 'the diagnostics page names itself and starts at the device step' (($pageTree -match [regex]::Escape($diagnostics)) -and ($pageTree -match [regex]::Escape($startCapture)))
+    Check 'the diagnostics page says the archive stays on this computer' ($pageTree -match 'этом компьютере|this computer')
+    Check 'the device card names the confirmed model' ($pageTree -match '3954')
+    # The diagnostics phase runs on the saved record; the demo marker belongs to the virtual demo entry, so the page
+    # must not claim the saved record's readings are simulated.
+    Check 'the saved record is not claimed as simulated on the diagnostics page' (-not ($pageTree -match 'Пример данных|Simulated device data'))
+    Save-Screenshot 'diagnostics-device'
+
+    Check 'the Start capture action can be focused with the keyboard' (Focus-Named "^$([regex]::Escape($startCapture))$")
     Press-Key 0x20
-    $null = Wait-Tree ([regex]::Escape($exportName))
-    Check 'the export action can be invoked from the About page' (Invoke-Named "^$exportName$")
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-Date) -lt $deadline -and -not (Test-Path $exportPath)) { Start-Sleep -Milliseconds 250 }
-    Check 'the diagnostics export wrote the chosen archive' (Test-Path $exportPath)
+    $captureTree = Scroll-Until-Tree ([regex]::Escape($probeProgress))
+    Check 'the capture step reports progress through the three fixed probes' ($captureTree -match [regex]::Escape($probeProgress))
+    Check 'the capture step offers Cancel' ($captureTree -match [regex]::Escape($cancel))
+    Save-Screenshot 'diagnostics-capture'
+
+    # The review replaces the capture step once the run ends: Save ZIP exists only on the review, and the probe
+    # rows are near the review's top, so the checks read the page from its top after the run finished.
+    $null = Scroll-Until-Tree ([regex]::Escape($saveZip)) 30
+    Scroll-Top
+    $reviewTree = Dump-Tree 'the diagnostics review'
+    Check 'the diagnostics page reaches its review step' (($reviewTree -match [regex]::Escape($probeNames[0])) -and ($reviewTree -match [regex]::Escape($probeNames[1])))
+    Check 'the review lists the three probes of the fixed catalog' (($reviewTree -match [regex]::Escape($probeNames[0])) -and ($reviewTree -match [regex]::Escape($probeNames[1])) -and ($reviewTree -match [regex]::Escape($probeNames[2])))
+    Check 'the diagnostics page shows no device error banner' (-not ($reviewTree -match 'Повторить|Retry'))
+    $unanswered = ([regex]::Matches($reviewTree, [regex]::Escape($noAnswer))).Count
+    Check 'the two silent probes are reported as unanswered instead of invented data' ($unanswered -ge 2)
+    $succeeded = if ($Language -eq 'ru') { 'Успешно' } else { 'Succeeded' }
+    $failed = if ($Language -eq 'ru') { 'Ошибка' } else { 'Failed' }
+    Check 'the state probe is marked as a succeeded reading' (([regex]::Matches($reviewTree, [regex]::Escape($succeeded))).Count -ge 1)
+    Check 'the unanswered probes are marked as failed readings' (([regex]::Matches($reviewTree, [regex]::Escape($failed))).Count -ge 2)
+    Check 'the review warns before the user writes identifiers into the note' ((Scroll-Until-Tree $([regex]::Escape($noteWarning))) -match [regex]::Escape($noteWarning))
+    Check 'the review explains what the archive contains' ((Scroll-Until-Tree 'манифест|manifest') -match 'манифест|manifest')
+
+    # The optional note is user text; it is written only into the local manifest.
+    $noteText = 'uia note'
+    $null = Scroll-Until-Tree ([regex]::Escape($noteLabel))
+    $noteEdit = Find-Edit-Named "^$([regex]::Escape($noteLabel))$"
+    Check 'the review note field announces its accessible label' ($null -ne $noteEdit)
+    if ($null -ne $noteEdit) {
+        $notePattern = $null
+        if ($noteEdit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$notePattern)) {
+            $notePattern.SetValue($noteText)
+            Start-Sleep -Milliseconds 400
+            Check 'the review note accepts the user text' ($notePattern.Current.Value -eq $noteText)
+        } else {
+            Check 'the review note accepts the user text' $false
+        }
+    } else {
+        Check 'the review note accepts the user text' $false
+    }
+
+    $reviewBottom = Scroll-Until-Tree ([regex]::Escape($saveZip))
+    Check 'the review offers Save ZIP' ($reviewBottom -match [regex]::Escape($saveZip))
+    Check 'the Save ZIP action can be invoked from the review' (Invoke-Named "^$([regex]::Escape($saveZip))$")
+    $saveDeadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $saveDeadline -and -not (Test-Path $exportPath)) { Start-Sleep -Milliseconds 250 }
+    Check 'the diagnostics page wrote the chosen archive' (Test-Path $exportPath)
+    $doneTree = Scroll-Until-Tree ([regex]::Escape($archiveSaved))
+    Check 'the done step names the saved archive' ($doneTree -match [regex]::Escape((Split-Path -Leaf $exportPath)))
+    Check 'the done step names the archive size' ($doneTree -match '\d+ (байт|bytes)')
+    Save-Screenshot 'diagnostics-done'
+
     if (Test-Path $exportPath) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [System.IO.Compression.ZipFile]::OpenRead($exportPath)
         try {
             $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
-            Check 'the archive has its manifest and frame records' (($entryNames -contains 'manifest.json') -and ($entryNames -contains 'frames.jsonl'))
+            Check 'the archive has the report manifest, the frame records and the readme' (($entryNames -contains 'manifest.json') -and ($entryNames -contains 'frames.jsonl') -and ($entryNames -contains 'README.txt'))
             $archiveText = ''
+            $manifestText = ''
             foreach ($entry in $archive.Entries) {
                 $reader = New-Object System.IO.StreamReader($entry.Open())
-                try { $archiveText += $reader.ReadToEnd() } finally { $reader.Dispose() }
+                try {
+                    $content = $reader.ReadToEnd()
+                    $archiveText += $content
+                    if ($entry.FullName -eq 'manifest.json') { $manifestText = $content }
+                } finally { $reader.Dispose() }
             }
-            Check 'the archive carries no control address or serial number' ((-not ($archiveText -match '00:00:00:00:00:01')) -and (-not ($archiveText -match 'Liberty 4 Pro · test')))
-        }
-        finally { $archive.Dispose() }
-        $exportedTree = Dump-Tree 'About page after the diagnostics export'
-        Check 'the export result names the written file' ($exportedTree -match [regex]::Escape((Split-Path -Leaf $exportPath)))
+            # The archive is checked for the identifiers the UIA transport carries: the synthetic control address,
+            # the saved record's name and the virtual responder's identity serial. The state-frame serial masking
+            # itself is asserted by the headless A3027 probe test, whose captured state body carries a synthetic
+            # serial; this run's captured frames are the probe reads, not the identity response with the serial.
+            Check 'the archive carries no control address or saved device name' ((-not ($archiveText -match '00:00:00:00:00:01')) -and (-not ($archiveText -match 'Liberty 4 Pro · test')))
+            Check 'the archive carries no serial-shaped identifier' ((-not ($archiveText -match 'A3954DEMO0000000')) -and (-not ($archiveText -match '3027TEST00000000')))
+            $log.Add("archive bytes: " + (Get-Item $exportPath).Length)
+            $manifest = $manifestText | ConvertFrom-Json
+            Check 'the manifest is the typed probe report' (($manifest.schema -eq 2) -and ($manifest.probeCount -eq 3) -and ($manifest.model -eq 'A3954'))
+            Check 'the manifest carries the typed probe statuses instead of invented values' (($manifest.probes[0].status -eq 'ok') -and ($manifest.probes[1].status -eq 'timeout') -and ($manifest.probes[2].status -eq 'timeout'))
+            Check 'the manifest carries the review note' ($manifest.note -eq $noteText)
+            Check 'the manifest keeps the redaction flags' (($manifest.redaction.serials -eq $true) -and ($manifest.redaction.addresses -eq $true) -and ($manifest.redaction.unreviewedResponses -eq $true))
+            Check 'the archive carries the captured frames' ($manifest.frameCount -gt 0)
+        } finally { $archive.Dispose() }
         Remove-Item -Force $exportPath -ErrorAction SilentlyContinue
     }
-    Save-Screenshot 'diagnostics'
+
+    # The prefilled issue is opened only by its button, and its URL is built from the model and probe statuses only.
+    $null = Scroll-Until-Tree ([regex]::Escape($openIssue))
+    Check 'the done step offers the prefilled GitHub issue' (Invoke-Named "^$([regex]::Escape($openIssue))$")
+    $issueDeadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $issueDeadline -and -not (Test-Path $issuePath)) { Start-Sleep -Milliseconds 250 }
+    Check 'the issue button opened the prefilled URL' (Test-Path $issuePath)
+    if (Test-Path $issuePath) {
+        $issueUrl = (Get-Content -Raw $issuePath).Trim()
+        Check 'the issue URL is prefilled from the model and the probe statuses' (($issueUrl -match 'github\.com/SckraT/OpenSCL4/issues/new') -and ($issueUrl -match 'A3954') -and ($issueUrl -match 'state'))
+        Check 'the issue URL carries no control address, device name, serial or user note' ((-not ($issueUrl -match '00:00:00:00:00:01')) -and (-not ($issueUrl -match 'Liberty 4 Pro')) -and (-not ($issueUrl -match 'A3954DEMO0000000')) -and (-not ($issueUrl -match 'uia')))
+        Remove-Item -Force $issuePath -ErrorAction SilentlyContinue
+    }
+
+    # Copy logs moved from the Settings panel to the diagnostics page; its button is in the page heading.
+    Scroll-Top
+    Check 'the diagnostics page offers Copy logs' (Invoke-Named "^$([regex]::Escape($copyLogs))$")
+    Start-Sleep -Milliseconds 400
+    $copiedTree = Dump-Tree 'the copied diagnostics logs'
+    Check 'the Copy logs action confirms it copied the log entries' ($copiedTree -match [regex]::Escape($copied))
+
+    # The Done button sits beside the issue button at the end of the done step.
+    $null = Scroll-Until-Tree ([regex]::Escape($openIssue))
+    Check 'the Done action returns to the device step' (Invoke-Named "^$([regex]::Escape($doneWord))$")
+    $returnedTree = Scroll-Until-Tree ([regex]::Escape($startCapture))
+    Check 'the diagnostics page starts over from the device step' ($returnedTree -match [regex]::Escape($startCapture))
+
+    # The probes and the capture are read-only: after the run the confirmed device state is the one before it.
+    Check 'the sidebar Overview entry can be focused after the diagnostics run' (Focus-Named "^$overviewName$")
+    Press-Key 0x20
+    $null = Wait-Tree "Slider name='Sound mode|Режим звука'"
+    Check 'the diagnostics run left the confirmed device state unchanged' ((Slider-Value 'Sound mode|Режим звука') -eq 11)
     $myDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
     Check 'the sidebar My devices entry can be focused' (Focus-Named "^$myDevices$")
     Press-Key 0x20
@@ -2598,6 +2725,9 @@ finally {
     Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
     $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
     if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
+    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either.
+    $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
+    if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
     # The Equalizer page's seam files are named without a machine path, the same way as the diagnostics archive.
     foreach ($relative in @($profileImportName, $profileExportName)) {
         $path = Join-Path (Get-Location) $relative

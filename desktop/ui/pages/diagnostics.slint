@@ -1,0 +1,473 @@
+// The diagnostics page: three read-only probes, the captured frames, their review and the local archive. The page
+// belongs to the modular window; the legacy release path keeps the diagnostics panel of its Settings page instead.
+// It never sends anything: the archive is written only after the user chooses a file, and the prefilled GitHub issue
+// is opened only by its own button.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Messages } from "../messages.slint";
+import { AppState, Actions, Page, Connection, DiagnosticStep, ProbeState, DiagnosticFailure, DiagnosticProbe } from "../types.slint";
+import { Icon, Button, ButtonKind, Panel, PanelHeading, Banner, Tag, StatusIcon, StatusKind, ProgressBar, TextField, BodyText, CaptionText, CodeText, Stack } from "../components/basics.slint";
+import { PageHeading } from "../shell.slint";
+
+export global DiagnosticsText {
+    // The step strip's words and the step's position, so the strip can mark the active step without naming steps in
+    // two places.
+    public pure function step-index(step: DiagnosticStep) -> int {
+        if step == DiagnosticStep.device { return 0; }
+        if step == DiagnosticStep.capture { return 1; }
+        if step == DiagnosticStep.review { return 2; }
+        return 3;
+    }
+
+    public pure function step-name(index: int) -> string {
+        if index == 0 { return @tr("Device"); }
+        if index == 1 { return @tr("Capture"); }
+        if index == 2 { return @tr("Review"); }
+        return @tr("Done");
+    }
+
+    // The fixed catalog's probe names, in catalog order.
+    public pure function probe-name(index: int) -> string {
+        if index == 0 { return @tr("State"); }
+        if index == 1 { return @tr("Battery"); }
+        return @tr("Charging");
+    }
+
+    // The accessibility and colour tone of a probe state: only a reviewed reply succeeded, a probe that has not run
+    // is neutral, and every other typed end is a failed reading.
+    public pure function probe-tone(state: ProbeState) -> StatusKind {
+        if state == ProbeState.done { return StatusKind.success; }
+        if state == ProbeState.waiting { return StatusKind.neutral; }
+        return StatusKind.error;
+    }
+
+    // Why the page could not produce or save a report. Each sentence keeps the typed cause; the page never claims a
+    // result it does not have.
+    public pure function failure(failure: DiagnosticFailure) -> string {
+        if failure == DiagnosticFailure.unidentified {
+            return @tr("Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved.");
+        }
+        if failure == DiagnosticFailure.not-ready {
+            return @tr("Diagnostics unavailable: the session is not ready. Connect the device and try again.");
+        }
+        if failure == DiagnosticFailure.connection-changed {
+            return @tr("The connection was lost or changed during the run, so no results were kept.");
+        }
+        if failure == DiagnosticFailure.save-failed { return @tr("The archive could not be saved."); }
+        return "";
+    }
+}
+
+// One label of the step strip.
+component StepBadge inherits Rectangle {
+    in property <int> index;
+    in property <string> text;
+    private property <int> active-index: DiagnosticsText.step-index(AppState.diagnostic-step);
+    private property <bool> active: root.active-index == root.index;
+    private property <bool> passed: root.active-index > root.index;
+    height: Theme.control-height-compact;
+    border-radius: Theme.radius-chip;
+    background: root.active ? Theme.primary-container : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.active ? Theme.on-primary-container : root.passed ? Theme.text : Theme.muted;
+            font-size: Theme.font-small;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component StepStrip inherits HorizontalLayout {
+    spacing: Theme.space-2;
+    alignment: start;
+    for index in [0, 1, 2, 3]: StepBadge {
+        index: index;
+        text: DiagnosticsText.step-name(index);
+    }
+}
+
+// The connected device, its public code and its confirmed firmware, as the page's capture step needs them.
+component DeviceSummary inherits Rectangle {
+    border-radius: Theme.radius-panel;
+    background: Theme.sage;
+    HorizontalLayout {
+        padding: 18px;
+        spacing: 16px;
+        cross-axis-alignment: center;
+        Image {
+            source: AppState.device-art;
+            width: 84px;
+            image-fit: contain;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: "SOUNDCORE · " + AppState.device-code;
+                color: Theme.on-sage;
+                font-size: 10px;
+                font-weight: 600;
+                letter-spacing: 1.4px;
+            }
+            Text {
+                text: AppState.device-name;
+                color: Theme.on-sage;
+                font-size: Theme.font-device;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if AppState.device-firmware != "": Text {
+                text: AppState.device-firmware;
+                color: Theme.on-sage;
+                opacity: 0.8;
+                font-size: Theme.font-caption;
+                wrap: word-wrap;
+            }
+        }
+        // The virtual responder's readings are simulated; the page says so instead of presenting them as hardware.
+        if AppState.diagnostic-demo: Tag {
+            text: @tr("Simulated device data");
+            tint: Theme.on-sage;
+            fill: Theme.on-sage.transparentize(85%);
+        }
+    }
+}
+
+// One row of the probe list: the catalog's name, its typed end as the model's own catalog word, and the tone mark.
+component ProbeRow inherits Rectangle {
+    in property <DiagnosticProbe> probe;
+    min-height: Theme.control-height;
+    HorizontalLayout {
+        padding-top: Theme.space-1;
+        padding-bottom: Theme.space-1;
+        spacing: Theme.space-3;
+        alignment: center;
+        StatusIcon { status: DiagnosticsText.probe-tone(root.probe.state); }
+        Text {
+            text: DiagnosticsText.probe-name(root.probe.name);
+            color: Theme.text;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: Messages.text(root.probe.status);
+            color: root.probe.state == ProbeState.done ? Theme.green
+                : root.probe.state == ProbeState.waiting ? Theme.muted : Theme.error;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ProbeList inherits VerticalLayout {
+    spacing: 0px;
+    for probe in AppState.diagnostic-probes: ProbeRow { probe: probe; }
+}
+
+// The step the user starts in: what runs, what is written, and where the archive goes.
+component DeviceStep inherits VerticalLayout {
+    spacing: Theme.space-4;
+    DeviceSummary { }
+    Panel {
+        PanelHeading {
+            text: @tr("What is collected");
+            icon: Icons.shield;
+        }
+        Stack {
+            gap: Theme.space-3;
+            BodyText {
+                text: @tr("The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device.");
+            }
+            BodyText {
+                secondary: true;
+                text: @tr("No serial number, Bluetooth address or peer name is written to the archive.");
+            }
+            CaptionText {
+                text: @tr("The archive stays on this computer unless you send it yourself.");
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        Button {
+            text: @tr("Start capture");
+            kind: ButtonKind.primary;
+            has-icon: true;
+            icon: Icons.shield;
+            enabled: AppState.connection == Connection.connected && !AppState.diagnostic-busy;
+            clicked => { Actions.diagnostic-start(); }
+        }
+    }
+}
+
+// No usable connection: the page says what to do instead of showing stale rows.
+component NoDeviceStep inherits Panel {
+    PanelHeading {
+        text: @tr("No devices");
+        icon: Icons.shield;
+    }
+    Stack {
+        gap: Theme.space-3;
+        BodyText {
+            text: @tr("Connect a device to run the diagnostics.");
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Open My devices");
+                kind: ButtonKind.primary;
+                has-icon: true;
+                icon: Icons.devices;
+                clicked => { Actions.navigate(Page.devices); }
+            }
+        }
+    }
+}
+
+// The session is open but its connection is not usable for probes yet, most often because the device model is not
+// identified: the page shows the typed cause the window already has and still offers the run, whose own typed answer
+// is the honest result.
+component ReadOnlyStep inherits VerticalLayout {
+    spacing: Theme.space-4;
+    if AppState.failure-message.key != "": Banner {
+        icon: Icons.warning;
+        text: Messages.text(AppState.failure-message);
+    }
+    Panel {
+        PanelHeading {
+            text: @tr("What is collected");
+            icon: Icons.shield;
+        }
+        Stack {
+            gap: Theme.space-3;
+            BodyText {
+                text: @tr("The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device.");
+            }
+            BodyText {
+                secondary: true;
+                text: @tr("No serial number, Bluetooth address or peer name is written to the archive.");
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        Button {
+            text: @tr("Start capture");
+            kind: ButtonKind.primary;
+            has-icon: true;
+            icon: Icons.shield;
+            enabled: AppState.diagnostic-available && !AppState.diagnostic-busy;
+            clicked => { Actions.diagnostic-start(); }
+        }
+    }
+}
+
+// The capture in progress: how many probes have finished, the probe rows as they settle, and Cancel.
+component CaptureStep inherits Panel {
+    PanelHeading {
+        text: @tr("Capture");
+        icon: Icons.shield;
+    }
+    Stack {
+        gap: Theme.space-3;
+        DeviceSummary { }
+        Text {
+            text: @tr("{} of 3 probes", AppState.diagnostic-completed);
+            color: Theme.text;
+            font-weight: 600;
+            accessible-role: text;
+        }
+        ProgressBar { progress: (AppState.diagnostic-completed * 1.0) / 3.0; }
+        CaptionText {
+            text: @tr("Recording frames…");
+        }
+        ProbeList { }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Cancel");
+                kind: ButtonKind.ghost;
+                clicked => { Actions.diagnostic-cancel(); }
+            }
+        }
+    }
+}
+
+// What the run found and what the archive will carry, with the optional note the user owns.
+component ReviewStep inherits VerticalLayout {
+    spacing: Theme.space-4;
+    if AppState.diagnostic-failure != DiagnosticFailure.none: Banner {
+        error: true;
+        icon: Icons.warning;
+        text: DiagnosticsText.failure(AppState.diagnostic-failure);
+    }
+    if AppState.diagnostic-probes.length > 0 && AppState.diagnostic-failure != DiagnosticFailure.unidentified: Panel {
+        PanelHeading {
+            text: @tr("Probes");
+            icon: Icons.shield;
+        }
+        ProbeList { }
+    }
+    if AppState.diagnostic-failure != DiagnosticFailure.connection-changed && AppState.diagnostic-failure != DiagnosticFailure.not-ready: Panel {
+        PanelHeading {
+            text: @tr("Archive");
+            icon: Icons.save;
+        }
+        Stack {
+            gap: Theme.space-3;
+            // The capture-only answer of an unidentified device has no probe results, so the page never promises
+            // them: the archive carries the manifest and whatever frames the page's capture recorded, which can be
+            // none.
+            if AppState.diagnostic-capture-only: BodyText {
+                text: @tr("The archive contains the manifest and any frames captured while this page was open. It may contain no frames.");
+            }
+            if !AppState.diagnostic-capture-only: BodyText {
+                text: @tr("The archive contains the manifest, the probe results and the captured frames.");
+            }
+            CodeText {
+                text: "manifest.json · frames.jsonl · README.txt";
+            }
+            if AppState.diagnostic-frame-count >= 0: CaptionText {
+                text: @tr("{} frames", AppState.diagnostic-frame-count);
+            }
+        }
+    }
+    // The note is free user text. It is not included in the prefilled issue, so the page warns before the user
+    // writes something that must not leave the device.
+    if AppState.diagnostic-failure == DiagnosticFailure.none: Panel {
+        PanelHeading {
+            text: @tr("Note (optional)");
+            icon: Icons.edit;
+        }
+        Stack {
+            gap: Theme.space-2;
+            note := TextField {
+                label: @tr("Note (optional)");
+                placeholder: @tr("Describe what happened");
+                text <=> AppState.diagnostic-note;
+                edited => { Actions.diagnostic-note(note.text); }
+            }
+            CaptionText {
+                text: @tr("Do not enter a serial number, Bluetooth address or personal data.");
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        Button {
+            text: @tr("Back");
+            kind: ButtonKind.ghost;
+            clicked => { Actions.diagnostic-restart(); }
+        }
+        if AppState.diagnostic-capture-only: Button {
+            text: @tr("Save ZIP");
+            kind: ButtonKind.primary;
+            has-icon: true;
+            icon: Icons.save;
+            enabled: !AppState.diagnostic-busy;
+            clicked => { Actions.diagnostic-save-zip(); }
+        }
+        if !AppState.diagnostic-capture-only && (AppState.diagnostic-failure == DiagnosticFailure.none || AppState.diagnostic-failure == DiagnosticFailure.save-failed): Button {
+            text: @tr("Save ZIP");
+            kind: ButtonKind.primary;
+            has-icon: true;
+            icon: Icons.save;
+            enabled: !AppState.diagnostic-busy;
+            clicked => { Actions.diagnostic-save-zip(); }
+        }
+        // The URL is built from the public model code and the typed probe statuses. A capture-only answer has no
+        // report to build it from, so the button is not offered there: only a reviewed run has an issue.
+        if AppState.diagnostic-report: Button {
+            text: @tr("Open GitHub issue");
+            has-icon: true;
+            icon: Icons.external;
+            clicked => { Actions.diagnostic-open-issue(); }
+        }
+    }
+    if AppState.diagnostic-report: CaptionText {
+        text: @tr("The issue names the model and the probe results only. The note stays in the archive.");
+    }
+}
+
+// The archive is written: its name and size are the page's result, and the issue is still only a button.
+component DoneStep inherits VerticalLayout {
+    spacing: Theme.space-4;
+    Panel {
+        PanelHeading {
+            text: @tr("Done");
+            icon: Icons.check;
+        }
+        Stack {
+            gap: Theme.space-3;
+            Text {
+                text: @tr("The archive is saved.");
+                color: Theme.text;
+                font-size: Theme.font-title;
+                font-weight: 600;
+            }
+            CodeText {
+                text: AppState.diagnostic-saved-name;
+                accessible-role: text;
+            }
+            if AppState.diagnostic-saved-bytes >= 0: CaptionText {
+                text: @tr("{} bytes", AppState.diagnostic-saved-bytes);
+            }
+            CaptionText {
+                text: @tr("The archive stays on this computer unless you send it yourself.");
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        // Only a reviewed run has a report to prefill the issue from; a capture-only archive has none.
+        if AppState.diagnostic-report: Button {
+            text: @tr("Open GitHub issue");
+            has-icon: true;
+            icon: Icons.external;
+            clicked => { Actions.diagnostic-open-issue(); }
+        }
+        Button {
+            text: @tr("Done");
+            kind: ButtonKind.primary;
+            clicked => { Actions.diagnostic-restart(); }
+        }
+    }
+}
+
+export component DiagnosticsPage inherits VerticalLayout {
+    spacing: Theme.space-4;
+    PageHeading {
+        page: Page.diagnostics;
+        // The same words the legacy Settings panel used: the logs are the one part of diagnostics that is not in the
+        // archive, so the page keeps a direct way to copy them.
+        Button {
+            text: @tr("Copy logs");
+            has-icon: true;
+            icon: Icons.copy;
+            clicked => { Actions.copy-logs(); }
+        }
+    }
+    StepStrip { }
+    if AppState.diagnostic-step == DiagnosticStep.device && AppState.connection == Connection.connected: DeviceStep { }
+    // A captured session whose model is not identified shows the typed cause and still offers the run: the run's own
+    // answer is "diagnostics unavailable" with the capture export, instead of the page pretending there is no session.
+    if AppState.diagnostic-step == DiagnosticStep.device && AppState.connection != Connection.connected
+        && AppState.diagnostic-available && AppState.connection != Connection.connecting
+        && AppState.connection != Connection.recovering: ReadOnlyStep { }
+    if AppState.diagnostic-step == DiagnosticStep.device && (!AppState.diagnostic-available
+        || AppState.connection == Connection.connecting || AppState.connection == Connection.recovering): NoDeviceStep { }
+    if AppState.diagnostic-step == DiagnosticStep.capture: CaptureStep { }
+    if AppState.diagnostic-step == DiagnosticStep.review: ReviewStep { }
+    if AppState.diagnostic-step == DiagnosticStep.done: DoneStep { }
+}

@@ -14,15 +14,17 @@ import { SectionPage } from "pages/sections.slint";
 import { OverviewPage, LayoutDialog, QuickTogglesDialog } from "pages/overview.slint";
 import { EqualizerPage, SaveProfileDialog, DeleteProfileDialog, ImportDialog } from "pages/equalizer.slint";
 import { SettingsPage } from "pages/settings.slint";
+import { DiagnosticsPage } from "pages/diagnostics.slint";
 import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, DeletePresetDialog } from "pages/presets.slint";
 
 export { Theme, PaletteChoice, AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, DeviceCard, ModelOption, PairedOption, Strings }
 export { Messages, MessageParts }
-export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText } from "types.slint";
+export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText, DiagnosticStep, DiagnosticProbe, ProbeState, DiagnosticFailure } from "types.slint";
 export { LocalizedText } from "components/localized.slint";
 
 export component AppWindow inherits Window {
     title: (AppState.connection == Connection.connected && AppState.page != Page.devices && AppState.page != Page.settings
+        && AppState.page != Page.diagnostics
         ? Strings.title(AppState.page) + " · " + AppState.device-name : Strings.title(AppState.page)) + " — OpenSCL4";
     // the window keeps its size: the content scale makes the text and shapes larger in it, as a zoom does
     preferred-width: 1280px;
@@ -35,9 +37,13 @@ export component AppWindow inherits Window {
     icon: @image-url("icons/app.svg");
 
     private property <bool> compact: root.width <= 1030px;
-    private property <bool> device-page: AppState.page != Page.devices && AppState.page != Page.settings;
+    // The diagnostics page is a page of the whole window, not of the connected device: it has its own steps and no
+    // connection banner, so it is not a device page.
+    private property <bool> device-page: AppState.page != Page.devices && AppState.page != Page.settings
+        && AppState.page != Page.diagnostics;
     // pages with their own layout rather than the settings in panels
-    private property <bool> own-page: AppState.page == Page.overview || AppState.page == Page.equalizer || AppState.page == Page.presets;
+    private property <bool> own-page: AppState.page == Page.overview || AppState.page == Page.equalizer || AppState.page == Page.presets
+        || AppState.page == Page.diagnostics;
 
     // the standard widgets (lists, number fields) follow the app's theme
     private property <bool> dark: Theme.dark;
@@ -108,6 +114,9 @@ export component AppWindow inherits Window {
                     if AppState.page == Page.settings: SettingsPage {
                         wide: root.width - sidebar.width > 900px;
                     }
+                    // The diagnostics page belongs to the modular window alone: the legacy release path never
+                    // publishes the flag, so its navigation and the page stay hidden there (#320).
+                    if AppState.page == Page.diagnostics && AppState.modular: DiagnosticsPage { }
                 }
             }
             StatusBar { }

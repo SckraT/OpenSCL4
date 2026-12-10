@@ -4,16 +4,20 @@ mod build_support;
 
 fn main() {
     // translations are plain msgids, without the component as their context
-    let config = slint_build::CompilerConfiguration::new()
+    let mut config = slint_build::CompilerConfiguration::new()
         .with_style("material".into())
         .with_bundled_translations(concat!(env!("CARGO_MANIFEST_DIR"), "/translations"))
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     // The accessibility tests in src/accessibility.rs read the shared primitives through the element tree Slint also
     // hands to an accessibility adapter. The `slint!` probes there are expanded by the macro during this crate's
     // compilation, so the compiler's element debug info must be enabled for rustc: the tests' tree queries need the
-    // element counts it emits. Release builds ship without it and keep the window's size.
+    // element counts it emits. The window's own compilation units are expanded by this build script, whose compiler
+    // reads `SLINT_EMIT_DEBUG_INFO` from its own environment, so the debug-info option is set here as well: a debug
+    // window keeps element ids, type names and accessible labels the element-tree tests query. Release builds ship
+    // without it and keep the window's size.
     if std::env::var("PROFILE").as_deref() != Ok("release") {
         println!("cargo:rustc-env=SLINT_EMIT_DEBUG_INFO=1");
+        config = config.with_debug_info(true);
     }
     // Slint creates a window adapter for the tray if its compilation unit also exports a window.
     let tray_output =

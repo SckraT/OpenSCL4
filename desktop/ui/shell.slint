@@ -188,6 +188,12 @@ export component Sidebar inherits Rectangle {
             page: Page.devices;
             compact: root.compact;
         }
+        // The diagnostics page exists only in the modular window; the legacy release path keeps its diagnostics
+        // panel on the Settings page instead (#320).
+        if AppState.modular: NavItem {
+            page: Page.diagnostics;
+            compact: root.compact;
+        }
         NavItem {
             page: Page.settings;
             compact: root.compact;

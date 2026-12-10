@@ -1375,3 +1375,105 @@ msgstr "ממתין"
 
 msgid "Not run"
 msgstr "לא הורץ"
+
+msgid "See what the device reports."
+msgstr "ראה מה המכשיר מדווח."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "שלוש בדיקות לקריאה בלבד ומסגרות החיבור שנלכדו. שום דבר לא נשלח אוטומטית."
+
+msgid "Capture"
+msgstr "לכידה"
+
+msgid "Review"
+msgstr "סקירה"
+
+msgid "Charging"
+msgstr "טעינה"
+
+msgid "What is collected"
+msgstr "מה נאסף"
+
+msgid "Start capture"
+msgstr "התחל לכידה"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "חבר מכשיר כדי להפעיל את האבחון."
+
+msgid "Open My devices"
+msgstr "פתח את המכשירים שלי"
+
+msgid "{} of 3 probes"
+msgstr "{} מתוך 3 בדיקות"
+
+msgid "Recording frames…"
+msgstr "מקליט מסגרות…"
+
+msgid "State"
+msgstr "מצב"
+
+msgid "Probes"
+msgstr "בדיקות"
+
+msgid "Archive"
+msgstr "ארכיון"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "הארכיון מכיל את המניפסט, תוצאות הבדיקות והמסגרות שנלכדו."
+
+msgid "{} frames"
+msgstr "{} מסגרות"
+
+msgid "Note (optional)"
+msgstr "הערה (אופציונלי)"
+
+msgid "Describe what happened"
+msgstr "תאר מה קרה"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "אל תזין מספר סידורי, כתובת Bluetooth או נתונים אישיים."
+
+msgid "Save ZIP"
+msgstr "שמור ZIP"
+
+msgid "Open GitHub issue"
+msgstr "פתח גיליון GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "הגיליון מציין רק את הדגם ואת תוצאות הבדיקות. ההערה נשארת בארכיון."
+
+msgid "The archive is saved."
+msgstr "הארכיון נשמר."
+
+msgid "{} bytes"
+msgstr "{} בתים"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "אסוף נתוני חיבור ושמור ארכיון לשליחה לתמיכה."
+
+msgid "Open diagnostics"
+msgstr "פתח אבחון"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "הארכיון נשאר במחשב הזה אלא אם תשלח אותו בעצמך."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "שום מספר סידורי, כתובת Bluetooth או שם מכשיר מזווג לא נכתב לארכיון."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "האפליקציה שואלת את המכשיר שלוש שאלות לקריאה בלבד ומקליטה את המסגרות המוחלפות. הבדיקות לא כותבות דבר למכשיר."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "האבחון אינו זמין: המכשיר אינו מזוהה, ולכן הבדיקות אינן יכולות לרוץ. עדיין אפשר לשמור את המסגרות שנלכדו."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "האבחון אינו זמין: ההפעלה אינה מוכנה. חבר את המכשיר ונסה שוב."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "החיבור אבד או השתנה במהלך הריצה, ולכן לא נשמרו תוצאות."
+
+msgid "The archive could not be saved."
+msgstr "לא ניתן היה לשמור את הארכיון."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "הארכיון מכיל את המניפסט וכל פריימים שנלכדו בזמן שהדף הזה היה פתוח. ייתכן שלא יכיל פריימים."
