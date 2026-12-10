@@ -8,8 +8,9 @@ use std::{
     },
 };
 
+use openscl4_diagnostics::{DiagnosticSession, PROBES};
 use openscl4_models::PeerId;
-use openscl4_protocol::{ChecksumKind, Direction, Frame, encode_frame_with};
+use openscl4_protocol::{ChecksumKind, DecodeError, Direction, Frame, encode_frame_with};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
 };
@@ -20,9 +21,10 @@ use tokio::{
 };
 
 use crate::{
-    CommandError, CommandId, CommandResult, ConnectionState, DeviceState, DiagnosticExportError,
-    DispatchError, DualConnectionsPeer, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand,
-    SessionError, SessionEvent, SessionView,
+    CommandError, CommandId, CommandOutcome, CommandResult, ConnectionState, DeviceState,
+    DiagnosticExportError, DiagnosticRunError, DispatchError, DualConnectionsPeer,
+    EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError, SessionEvent,
+    SessionView,
     diagnostics::{Capture, CaptureDecoder},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
     registry,
@@ -126,12 +128,101 @@ impl SessionHandle {
         self.capture.set_enabled(enabled);
     }
 
-    /// Writes a snapshot of the captured frames to a caller-selected local ZIP.
+    /// The public model code of the confirmed connection, when one exists.
+    ///
+    /// The last confirmed snapshot is retained through a link loss, so a
+    /// capture export after a disconnect still names the model it belongs to.
+    fn confirmed_model(&self) -> Option<openscl4_models::ModelDriver> {
+        let view = self.view.borrow();
+        match view.connection {
+            ConnectionState::Ready(device) => Some(device.model),
+            ConnectionState::Unidentified(state) => state.model,
+            ConnectionState::Reconnecting { last_confirmed, .. } => Some(last_confirmed.model),
+            _ => view.last_confirmed.map(|device| device.model),
+        }
+    }
+
+    /// Writes a report of the captured frames to a caller-selected local ZIP.
+    ///
+    /// The report carries the manifest and the sanitized capture; it runs no
+    /// probe. The archive is built and written on a blocking task, so the
+    /// caller's UI thread is never blocked by the file I/O.
     pub async fn export_diagnostics(
         &self,
         destination: impl Into<PathBuf>,
     ) -> Result<(), DiagnosticExportError> {
-        self.capture.export(destination.into()).await
+        let mut report = match self.confirmed_model() {
+            Some(model) => DiagnosticSession::new(model),
+            None => DiagnosticSession::without_model(),
+        };
+        report.set_frames(self.capture.records());
+        self.capture.export(destination.into(), report).await
+    }
+
+    /// Writes a completed diagnostic report and its sanitized capture to a
+    /// caller-selected local ZIP.
+    ///
+    /// The report was produced by [`Self::run_diagnostics_in_generation`]; this
+    /// method only builds the archive and writes it on a blocking task.
+    pub async fn export_diagnostics_report(
+        &self,
+        destination: impl Into<PathBuf>,
+        report: DiagnosticSession,
+    ) -> Result<(), DiagnosticExportError> {
+        self.capture.export(destination.into(), report).await
+    }
+
+    /// Runs the three read-only diagnostic probes on one connection generation.
+    ///
+    /// Each probe is an ordinary typed [`SessionCommand::DiagnosticProbe`]
+    /// dispatched with [`Self::dispatch_in_generation`], so the generation
+    /// check happens before every frame: a run whose connection was replaced
+    /// returns [`DiagnosticRunError::GenerationChanged`] or a dispatch refusal
+    /// and never mixes results of two connections. The run sends no write
+    /// command; a probe that receives no reply completes as
+    /// [`openscl4_diagnostics::ProbeStatus::Timeout`] instead of failing the
+    /// session. The returned report carries the sanitized capture as its frame
+    /// source, so an export never needs a second capture read.
+    pub async fn run_diagnostics_in_generation(
+        &self,
+        expected_generation: u64,
+    ) -> Result<DiagnosticSession, DiagnosticRunError> {
+        let model = {
+            let view = self.view.borrow();
+            if view.generation != expected_generation {
+                return Err(DiagnosticRunError::GenerationChanged);
+            }
+            match view.connection {
+                ConnectionState::Ready(device) => device.model,
+                ConnectionState::Unidentified(_) => return Err(DispatchError::ReadOnly.into()),
+                state if state.is_terminal() => return Err(DispatchError::Closed.into()),
+                _ => return Err(DispatchError::NotReady.into()),
+            }
+        };
+        let mut report = DiagnosticSession::new(model);
+        for probe in PROBES {
+            if self.view.borrow().generation != expected_generation {
+                return Err(DiagnosticRunError::GenerationChanged);
+            }
+            let outcome = self
+                .dispatch_in_generation(
+                    SessionCommand::DiagnosticProbe(probe.id),
+                    expected_generation,
+                )?
+                .wait()
+                .await?;
+            match outcome {
+                CommandOutcome::Probe(result) => {
+                    report.record_probe(result);
+                }
+                _ => return Err(DiagnosticRunError::UnexpectedOutcome),
+            }
+        }
+        if self.view.borrow().generation != expected_generation {
+            return Err(DiagnosticRunError::GenerationChanged);
+        }
+        report.set_frames(self.capture.records());
+        Ok(report)
     }
 
     /// Waits for the first confirmed device snapshot or read-only identity.
@@ -732,7 +823,7 @@ impl SessionRunner {
 
 struct ActiveLink {
     tx: Box<dyn LinkTx>,
-    received: mpsc::Receiver<Result<ReceivedFrame, TransportError>>,
+    received: mpsc::Receiver<Received>,
     receive_order: Arc<AtomicU64>,
     reader: JoinHandle<()>,
 }
@@ -793,9 +884,20 @@ struct ReceivedFrame {
     first_read: u64,
 }
 
+/// One event of the ordered inbound stream of a link.
+///
+/// Frames, rejected frames and the terminal transport error share one channel
+/// so their order is preserved; a diagnostic probe can attribute a checksum
+/// rejection inside its own reply window.
+enum Received {
+    Frame(ReceivedFrame),
+    Rejected(DecodeError),
+    Failed(TransportError),
+}
+
 async fn read_link(
     mut rx: Box<dyn LinkRx>,
-    frames: mpsc::Sender<Result<ReceivedFrame, TransportError>>,
+    frames: mpsc::Sender<Received>,
     receive_order: Arc<AtomicU64>,
     events: broadcast::Sender<SessionEvent>,
     mut decoder: CaptureDecoder,
@@ -805,7 +907,7 @@ async fn read_link(
         let chunk = match rx.recv().await {
             Ok(chunk) => chunk,
             Err(error) => {
-                let _ = frames.send(Err(error)).await;
+                let _ = frames.send(Received::Failed(error)).await;
                 return;
             }
         };
@@ -816,7 +918,7 @@ async fn read_link(
             match decoder.next_frame() {
                 Ok(Some(frame)) => {
                     if frames
-                        .send(Ok(ReceivedFrame { frame, first_read }))
+                        .send(Received::Frame(ReceivedFrame { frame, first_read }))
                         .await
                         .is_err()
                     {
@@ -830,6 +932,9 @@ async fn read_link(
                 }
                 Err(error) => {
                     let _ = events.send(SessionEvent::FrameRejected(error));
+                    if frames.send(Received::Rejected(error)).await.is_err() {
+                        return;
+                    }
                 }
             }
             first_read = current_read;
@@ -850,16 +955,21 @@ async fn next_live_eq(live_eq: &mut watch::Receiver<Option<LiveEq>>) -> Option<L
 }
 
 async fn receive_input(
-    frames: &mut mpsc::Receiver<Result<ReceivedFrame, TransportError>>,
+    frames: &mut mpsc::Receiver<Received>,
     deadline: Option<Instant>,
 ) -> Result<Input, SessionError> {
     let receive = async {
-        let ReceivedFrame { frame, first_read } = frames
+        let received = frames
             .recv()
             .await
-            .unwrap_or(Err(TransportError::Closed))
-            .map_err(|error| transport_error(IoStage::Receive, error))?;
-        Ok(Input::Frame { frame, first_read })
+            .unwrap_or(Received::Failed(TransportError::Closed));
+        match received {
+            Received::Frame(ReceivedFrame { frame, first_read }) => {
+                Ok(Input::Frame { frame, first_read })
+            }
+            Received::Rejected(error) => Ok(Input::FrameRejected(error)),
+            Received::Failed(error) => Err(transport_error(IoStage::Receive, error)),
+        }
     };
     if let Some(deadline) = deadline {
         match timeout_at(deadline, receive).await {

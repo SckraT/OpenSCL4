@@ -1,5 +1,6 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
+use openscl4_diagnostics::{ProbeId, ProbeResult, probe};
 use openscl4_models::{
     Alarm, AmbientSoundModeCycleState, AutoPowerOff, AutoStopTimer, AutoStopTimerSetting,
     ButtonExpectation, ColorfulLightsWrite, DUAL_CONNECTIONS_CONNECT_COMMAND,
@@ -12,7 +13,7 @@ use openscl4_models::{
     d1301::{self, D1301Setting},
     decode_identity_firmware, decode_ldac_state, registry,
 };
-use openscl4_protocol::{ChecksumKind, Direction, Frame};
+use openscl4_protocol::{ChecksumKind, DecodeError, Direction, Frame};
 use openscl4_transport::TransportError;
 
 use crate::{
@@ -189,6 +190,8 @@ pub enum Input {
         frame: Frame,
         first_read: u64,
     },
+    /// The frame decoder rejected an inbound frame.
+    FrameRejected(DecodeError),
     TimerElapsed,
     Command(QueuedCommand),
     /// A live value replaced the pending equalizer curve.
@@ -590,6 +593,26 @@ struct ActiveAux {
     expected: Option<AuxExpected>,
 }
 
+/// One in-flight read-only diagnostic probe.
+///
+/// The probe command carries no request id, so the session holds one probe at
+/// a time and only the reply inside its own window moves it. The probe is
+/// admitted on the current confirmed connection generation; a replaced
+/// generation completes through the ordinary disconnection path instead.
+#[derive(Clone, Copy, Debug)]
+struct ActiveProbe {
+    /// The accepted command.
+    id: CommandId,
+    /// The probe catalog entry this command runs.
+    probe: ProbeId,
+    /// When the command was accepted, used for its elapsed time.
+    started: Duration,
+    /// The end of the probe's reply window.
+    deadline: Duration,
+    /// Whether the request already reached the transport.
+    sent: bool,
+}
+
 #[derive(Clone, Copy)]
 struct Recovery {
     deadline: Duration,
@@ -617,6 +640,7 @@ pub struct SessionMachine {
     receive_cutoff: u64,
     active: Option<ActiveWrite>,
     active_aux: Option<ActiveAux>,
+    active_probe: Option<ActiveProbe>,
     pending_eq: Option<PendingEq>,
     last_eq_preset: CommandId,
     queue: VecDeque<QueuedCommand>,
@@ -670,6 +694,7 @@ impl SessionMachine {
             receive_cutoff: 0,
             active: None,
             active_aux: None,
+            active_probe: None,
             pending_eq: None,
             last_eq_preset: CommandId(0),
             queue: VecDeque::new(),
@@ -783,6 +808,16 @@ impl SessionMachine {
             Input::RequestSent { receive_cutoff } => {
                 self.mark_write_attempt();
                 self.receive_cutoff = receive_cutoff;
+                // A diagnostic probe owns its own reply window: the catalog
+                // timeout is longer than the ordinary write deadline and a
+                // missing reply is a typed result instead of a session failure.
+                if let Some(probe) = &mut self.active_probe {
+                    probe.sent = true;
+                    let deadline = probe.deadline;
+                    self.reply_deadline = Some(deadline);
+                    let effect = self.next_effect(now);
+                    return self.limit_to_recovery(effect);
+                }
                 // A connect or disconnect frame has no measured response of
                 // its own: the action is confirmed from a fresh peer list, so
                 // the confirmation read starts as soon as the frame reaches
@@ -937,6 +972,7 @@ impl SessionMachine {
                 }
             }
             Input::Frame { frame, first_read } => self.on_frame(now, frame, first_read),
+            Input::FrameRejected(error) => self.on_frame_rejected(now, error),
             Input::Close => {
                 self.recovery = None;
                 self.transition(ConnectionState::Closed);
@@ -968,6 +1004,7 @@ impl SessionMachine {
             && self.peer_sync.is_none()
             && self.peer_action.is_none()
             && self.active_aux.is_none()
+            && self.active_probe.is_none()
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
@@ -1024,6 +1061,17 @@ impl SessionMachine {
                     expected: None,
                 });
                 return Effect::read(now, request.read_command());
+            }
+            if let SessionCommand::DiagnosticProbe(id) = command.command {
+                let catalog = probe(id);
+                self.active_probe = Some(ActiveProbe {
+                    id: command.id,
+                    probe: id,
+                    started: now,
+                    deadline: now + catalog.timeout,
+                    sent: false,
+                });
+                return Effect::read(now, catalog.command);
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
@@ -1278,6 +1326,9 @@ impl SessionMachine {
                 | SessionCommand::DeleteAlarm(_) => {
                     unreachable!("targeted D1301 operations start their own sequence")
                 }
+                SessionCommand::DiagnosticProbe(_) => {
+                    unreachable!("diagnostic probes start their own sequence")
+                }
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
                     None => {
@@ -1327,7 +1378,8 @@ impl SessionMachine {
                 (self.active.is_none()
                     && self.peer_sync.is_none()
                     && self.peer_action.is_none()
-                    && self.active_aux.is_none())
+                    && self.active_aux.is_none()
+                    && self.active_probe.is_none())
                 .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
                 .flatten(),
             )
@@ -1341,6 +1393,7 @@ impl SessionMachine {
                 && self.peer_sync.is_none()
                 && self.peer_action.is_none()
                 && self.active_aux.is_none()
+                && self.active_probe.is_none()
                 && self.queue.is_empty()
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
@@ -1508,6 +1561,17 @@ impl SessionMachine {
             self.peer_read_abandoned |= !complete;
             return self.finish_peer_sync_timeout(now, sync.state, sync.completion);
         }
+        if let Some(probe) = self.active_probe.take() {
+            self.reply_deadline = None;
+            let elapsed = now.saturating_sub(probe.started);
+            return Effect::Complete(
+                probe.id,
+                Ok(CommandOutcome::Probe(ProbeResult::timeout(
+                    probe.probe,
+                    elapsed,
+                ))),
+            );
+        }
         if let Some(aux) = self.active_aux.take() {
             return self.handle_aux_timeout(now, aux);
         }
@@ -1637,6 +1701,22 @@ impl SessionMachine {
             };
         }
 
+        if let Some(probe) = self.active_probe.take() {
+            if first_read <= self.receive_cutoff {
+                self.active_probe = Some(probe);
+                return self.next_effect(now);
+            }
+            // The reply to the outstanding probe ends its window. An unrelated
+            // frame leaves the deadline in place so the expected reply is still
+            // matched and a missing one still times out.
+            if frame.command == probe.probe.command() {
+                self.reply_deadline = None;
+                return self.finish_probe(now, probe, &frame.body);
+            }
+            self.active_probe = Some(probe);
+            return self.next_effect(now);
+        }
+
         match self.view.connection {
             ConnectionState::ProbingIdentity
                 if frame.command == IDENTITY_COMMAND && first_read > self.receive_cutoff =>
@@ -1709,6 +1789,51 @@ impl SessionMachine {
             }
             _ => self.next_effect(now),
         }
+    }
+
+    /// Completes the probe with the reply that arrived inside its window.
+    ///
+    /// The reply is classified and sanitized by the diagnostics crate before it
+    /// can leave the machine, so a state serial never reaches a caller or the
+    /// manifest.
+    fn finish_probe(&mut self, now: Duration, probe: ActiveProbe, body: &[u8]) -> Effect {
+        let ConnectionState::Ready(device) = self.view.connection else {
+            return Effect::Complete(probe.id, Err(SessionError::Closed.into()));
+        };
+        let elapsed = now.saturating_sub(probe.started);
+        let result =
+            ProbeResult::from_reply(probe.probe, device.model, self.checksum_kind, body, elapsed);
+        Effect::Complete(probe.id, Ok(CommandOutcome::Probe(result)))
+    }
+
+    /// Classifies a rejected inbound frame while a probe waits for its reply.
+    ///
+    /// A frame that failed its checksum is the probe's
+    /// [`openscl4_diagnostics::ProbeStatus::ChecksumError`] result; another
+    /// framing failure is [`openscl4_diagnostics::ProbeStatus::Unexpected`]. A
+    /// rejection outside a sent probe's window is not attributable and changes
+    /// nothing.
+    fn on_frame_rejected(&mut self, now: Duration, error: DecodeError) -> Effect {
+        let Some(probe) = self.active_probe.as_ref() else {
+            return self.next_effect(now);
+        };
+        if !probe.sent || self.reply_deadline.is_none() {
+            return self.next_effect(now);
+        }
+        let probe = self
+            .active_probe
+            .take()
+            .expect("the active probe was inspected above");
+        self.reply_deadline = None;
+        let elapsed = now.saturating_sub(probe.started);
+        Effect::Complete(
+            probe.id,
+            Ok(CommandOutcome::Probe(ProbeResult::rejected(
+                probe.probe,
+                error,
+                elapsed,
+            ))),
+        )
     }
 
     /// Starts the model's startup reads after its identity was recognized.
@@ -3108,6 +3233,9 @@ impl SessionMachine {
                 .take()
                 .and_then(|write| Some((write.id?, write.interrupted_preset(error)?)));
             self.active_aux = None;
+            // A probe belongs to the lost connection; its command is completed
+            // as disconnected by the runner and never replayed on the new one.
+            self.active_probe = None;
             self.pending_eq = None;
             self.queue.clear();
             self.receive_cutoff = 0;

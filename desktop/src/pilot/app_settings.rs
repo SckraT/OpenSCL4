@@ -1318,6 +1318,9 @@ impl SettingsBinding {
                     self.readout.alarms_error = None;
                     self.banner.succeed(window, token);
                 }
+                // A diagnostic probe is not a settings command; an unexpected
+                // probe outcome neither changes the page nor the banner.
+                CommandOutcome::Probe(_) => {}
             },
             End::Command(error) => self.banner.fail(
                 window,
@@ -1601,6 +1604,8 @@ fn state_of(outcome: &CommandOutcome) -> Option<&DeviceState> {
         | CommandOutcome::AlreadyInState(state)
         | CommandOutcome::Accepted(state) => Some(state),
         CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) => None,
+        // A diagnostic probe result carries no device snapshot.
+        CommandOutcome::Probe(_) => None,
     }
 }
 

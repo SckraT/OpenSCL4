@@ -4,7 +4,9 @@
 mod tests {
     use std::{fs, io::Read, num::NonZeroUsize, time::Duration};
 
-    use openscl4_diagnostics::{ExportError, UndecodedFrame, WireTap, export_zip};
+    use openscl4_diagnostics::{
+        DiagnosticSession, ExportError, UndecodedFrame, WireTap, export_zip,
+    };
     use openscl4_models::ModelDriver;
     use openscl4_protocol::{ChecksumKind, DecodeError, Direction, Frame, FrameDecoder};
     use serde_json::{Value, json};
@@ -65,7 +67,9 @@ mod tests {
 
         let records: Vec<_> = tap.records().cloned().collect();
         fs::write(&path, b"previous archive contents").unwrap();
-        export_zip(&path, &records).unwrap();
+        let mut session = DiagnosticSession::without_model();
+        session.set_frames(records);
+        export_zip(&path, &session).unwrap();
         let bytes = fs::read(path).unwrap();
         for marker in [
             b"3954SERIALABC123".as_slice(),
@@ -83,15 +87,21 @@ mod tests {
         }
 
         let mut archive = ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
-        assert_eq!(archive.len(), 2);
+        assert_eq!(archive.len(), 3);
         assert_eq!(
             archive.by_index(0).unwrap().name().unwrap(),
             "manifest.json"
         );
         assert_eq!(archive.by_index(1).unwrap().name().unwrap(), "frames.jsonl");
+        assert_eq!(archive.by_index(2).unwrap().name().unwrap(), "README.txt");
         let manifest: Value =
             serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
-        assert_eq!(manifest, json!({"schema_version": 1, "record_count": 5}));
+        assert_eq!(manifest["schema"], 2);
+        assert_eq!(manifest["model"], Value::Null);
+        assert_eq!(manifest["probeCount"], 0);
+        assert_eq!(manifest["frameCount"], 5);
+        assert_eq!(manifest["redaction"]["serials"], true);
+        assert_eq!(manifest["redaction"]["addresses"], true);
         let mut lines = String::new();
         archive
             .by_name("frames.jsonl")
@@ -153,7 +163,9 @@ mod tests {
         );
 
         let records: Vec<_> = tap.records().cloned().collect();
-        export_zip(&path, &records).unwrap();
+        let mut session = DiagnosticSession::without_model();
+        session.set_frames(records);
+        export_zip(&path, &session).unwrap();
         let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
         let mut lines = String::new();
         archive
@@ -196,7 +208,10 @@ mod tests {
         fs::create_dir(&path).unwrap();
         fs::write(path.join("keep"), b"preserved").unwrap();
 
-        assert!(matches!(export_zip(&path, &[]), Err(ExportError::Io(_))));
+        assert!(matches!(
+            export_zip(&path, &DiagnosticSession::without_model()),
+            Err(ExportError::Io(_))
+        ));
         assert_eq!(fs::read(path.join("keep")).unwrap(), b"preserved");
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
     }

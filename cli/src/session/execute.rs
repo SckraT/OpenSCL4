@@ -419,6 +419,15 @@ fn apply_outcome(
                 outcome: WriteOutcome::Applied(observed),
             }
         }
+        // A diagnostic probe is not a device setting, so the CLI's setting
+        // writer never submits one. An unexpected probe outcome names the
+        // setting unsupported instead of guessing a value.
+        CommandOutcome::Probe(_) => WriteReport {
+            setting_id,
+            outcome: WriteOutcome::Unsupported {
+                model: state.model.code(),
+            },
+        },
     }
 }
 
