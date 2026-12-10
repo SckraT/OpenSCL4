@@ -98,6 +98,7 @@ mod tests {
             serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
         assert_eq!(manifest["schema"], 2);
         assert_eq!(manifest["model"], Value::Null);
+        assert_eq!(manifest["note"], "");
         assert_eq!(manifest["probeCount"], 0);
         assert_eq!(manifest["frameCount"], 5);
         assert_eq!(manifest["redaction"]["serials"], true);

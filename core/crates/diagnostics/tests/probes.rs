@@ -179,6 +179,7 @@ mod tests {
         let mut body = body;
         body[7..23].copy_from_slice(A3062_SERIAL);
         let mut session = DiagnosticSession::new(ModelDriver::A3062);
+        session.set_note("user note beside the masked reply");
         let stored = session.record_probe(ProbeResult::from_reply(
             ProbeId::State,
             ModelDriver::A3062,
@@ -245,6 +246,7 @@ mod tests {
         let value = probe_manifest(&session);
         assert_eq!(value["schema"], 2);
         assert_eq!(value["model"], "A3062");
+        assert_eq!(value["note"], "");
         assert_eq!(value["probeCount"], 2);
         assert_eq!(value["frameCount"], 0);
         assert_eq!(value["probes"][0]["id"], "state");
@@ -255,6 +257,34 @@ mod tests {
         assert_eq!(value["redaction"]["serials"], true);
         assert_eq!(value["redaction"]["addresses"], true);
         assert_eq!(value["redaction"]["unreviewedResponses"], true);
+    }
+
+    #[test]
+    fn the_optional_note_is_escaped_in_the_manifest_and_kept_out_of_the_issue_url() {
+        let note = "left earbud \"pops\"\nnext line\ttab \\ slash — ünïcode";
+        let mut session = DiagnosticSession::new(ModelDriver::A3062);
+        assert_eq!(session.note(), "", "a new report has no note");
+        session.set_note(note);
+        assert_eq!(session.note(), note);
+
+        let value = probe_manifest(&session);
+        assert_eq!(
+            value["note"], note,
+            "the manifest round-trips quotes, newlines, tabs and non-ASCII text"
+        );
+        let issue_url = session.issue_url();
+        assert!(
+            !issue_url.contains("pops"),
+            "the prefilled issue URL never carries user text: {issue_url}"
+        );
+
+        let builder_form = DiagnosticSession::without_model().with_note("builder note");
+        assert_eq!(builder_form.note(), "builder note");
+        assert_eq!(probe_manifest(&builder_form)["note"], "builder note");
+        assert_eq!(
+            probe_manifest(&builder_form)["model"],
+            serde_json::Value::Null
+        );
     }
 
     #[test]
@@ -330,6 +360,7 @@ mod tests {
 
         let mut session = DiagnosticSession::new(ModelDriver::A3062);
         session.set_frames(tap.records().cloned());
+        session.set_note("user observed an artefact");
         session.record_probe(ProbeResult::from_reply(
             ProbeId::State,
             ModelDriver::A3062,
@@ -351,9 +382,12 @@ mod tests {
         assert_eq!(archive.by_index(2).unwrap().name().unwrap(), "README.txt");
 
         let manifest = zip_text(&bytes, "manifest.json");
-        assert_eq!(
-            serde_json::from_str::<Value>(&manifest).expect("manifest JSON")["model"],
-            "A3062"
+        let parsed: Value = serde_json::from_str(&manifest).expect("manifest JSON");
+        assert_eq!(parsed["model"], "A3062");
+        assert_eq!(parsed["note"], "user observed an artefact");
+        assert!(
+            !manifest.contains("3062TEST00000000"),
+            "the note must not expose the serial the reply masked"
         );
         let frames = zip_text(&bytes, "frames.jsonl");
         assert!(frames.contains("\"outcome\":\"sanitized\""));
@@ -363,6 +397,7 @@ mod tests {
         assert!(readme.contains("manifest.json"));
         assert!(readme.contains("frames.jsonl"));
         assert!(readme.contains("never uploads"));
+        assert!(readme.contains("optional note"));
     }
 
     #[test]

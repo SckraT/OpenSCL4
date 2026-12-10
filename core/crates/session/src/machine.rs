@@ -87,7 +87,8 @@ pub enum ConnectionState {
     SyncingState(ModelDriver),
     /// A validated state response has been parsed for the current link.
     Ready(DeviceState),
-    /// The identity or state format is not recognized, so only safe reads are available.
+    /// The identity or state format is not recognized: no typed command is
+    /// confirmed, and only the sanitized frame capture is available.
     Unidentified(UnidentifiedState),
     /// Recovery is in progress and the most recent confirmed snapshot is still available.
     Reconnecting {
@@ -2314,7 +2315,10 @@ impl SessionMachine {
         }
     }
 
-    /// Publishes a read-only view and keeps only safe reads available.
+    /// Publishes a read-only view of an unidentified device.
+    ///
+    /// The view carries the safe model code and reason for the page; no typed
+    /// command is accepted and only the sanitized frame capture stays usable.
     fn unidentified(&mut self, now: Duration, state: UnidentifiedState) -> Effect {
         // A read-only connection cannot recover a confirmed snapshot by retrying.
         self.recovery = None;

@@ -37,6 +37,7 @@ impl DiagnosticSession {
     ///
     /// `manifest.json` carries the report metadata, `frames.jsonl` the
     /// sanitized capture records and `README.txt` explains the contents. The
+    /// manifest includes the optional user note when the page set one. The
     /// function performs no I/O, so a caller can run it inside
     /// `spawn_blocking` and write the returned bytes where the user chose.
     pub fn export_zip(&self) -> Result<Vec<u8>, ExportError> {
@@ -96,15 +97,18 @@ pub fn readme() -> String {
         "action.",
         "",
         "Contents:",
-        "- manifest.json: schema version, public model code, typed probe results,",
-        "  frame count and the redaction flags that were applied;",
+        "- manifest.json: schema version, public model code, the optional note the",
+        "  user typed, typed probe results, frame count and the redaction flags",
+        "  that were applied;",
         "- frames.jsonl: the captured exchange; only frames with a reviewed layout",
         "  keep their bytes, every other record is metadata only;",
         "- README.txt: this file.",
         "",
         "Redaction: device and case serial numbers are masked before the manifest or",
         "the frames are written, Bluetooth addresses are removed, and a probe reply",
-        "whose layout has not been reviewed is recorded without its bytes. Review the",
+        "whose layout has not been reviewed is recorded without its bytes. The",
+        "optional note is the user's own text and is kept verbatim: do not type a",
+        "serial number, Bluetooth address or personal data into it. Review the",
         "archive before sharing it publicly, and attach it to the issue by hand.",
     ]
     .join("\n")

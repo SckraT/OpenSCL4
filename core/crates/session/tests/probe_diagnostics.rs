@@ -9,7 +9,10 @@ mod tests {
     use openscl4_diagnostics::{ProbeId, ProbeStatus};
     use openscl4_models::{IDENTITY_COMMAND, ModelDriver, STATE_COMMAND};
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
-    use openscl4_session::{DiagnosticRunError, SessionRunner};
+    use openscl4_session::{
+        CommandError, ConnectionState, DiagnosticRunError, DispatchError, ReconnectPolicy,
+        SessionCommand, SessionRunner,
+    };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
@@ -224,6 +227,109 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_generation_replaced_during_a_probe_run_returns_no_report() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]))
+            .fail_charging_probe_on_first_connection();
+        let sent = device.sent();
+        let connections = device.connections();
+        let handle = SessionRunner::start_with_policy(device, target(), ReconnectPolicy::Internal);
+        let original = handle.confirmed_view().await.expect("confirmed A3027");
+        assert!(matches!(original.connection, ConnectionState::Ready(_)));
+        let generation = original.generation;
+        drop(original);
+
+        let error = handle
+            .run_diagnostics_in_generation(generation)
+            .await
+            .expect_err("a run replaced mid-probe must not return a report");
+        assert!(
+            matches!(
+                error,
+                DiagnosticRunError::GenerationChanged
+                    | DiagnosticRunError::Command(CommandError::Disconnected)
+            ),
+            "the run reports the typed connection change instead of a report: {error:?}"
+        );
+        assert!(
+            sent.lock()
+                .expect("sent frames")
+                .iter()
+                .any(|(command, _)| *command == [0x01, 0x04]),
+            "the replaced run reached the charging probe"
+        );
+
+        let mut view = handle.subscribe();
+        let recovered = view
+            .wait_for(|view| {
+                matches!(view.connection, ConnectionState::Ready(_)) && view.generation > generation
+            })
+            .await
+            .expect("reconnected view");
+        let recovered_generation = recovered.generation;
+        drop(recovered);
+        assert_eq!(*connections.lock().expect("connection count"), 2);
+
+        // The page may not reuse the replaced generation: a command stamped with
+        // it is refused, and only the new generation can produce a report.
+        assert!(matches!(
+            handle.dispatch_in_generation(
+                SessionCommand::DiagnosticProbe(ProbeId::Battery),
+                generation
+            ),
+            Err(DispatchError::NotReady)
+        ));
+        let report = handle
+            .run_diagnostics_in_generation(recovered_generation)
+            .await
+            .expect("new generation run");
+        assert_eq!(report.probes().len(), 3);
+        assert_eq!(report.model(), Some(ModelDriver::A3027));
+        assert_eq!(report.note(), "", "a new run starts with no note");
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unidentified_device_refuses_the_run_without_claiming_reads_are_available() {
+        // The framing is valid, but no registered model identifies this state.
+        let device = ProbeDevice::with_state(
+            vec![0; 12],
+            ProbeReply::body(&[3, 4]),
+            ProbeReply::body(&[1]),
+        );
+        let sent = device.sent();
+        let handle = SessionRunner::start(device, target());
+        let view = handle.confirmed_view().await.expect("unidentified view");
+        assert!(matches!(view.connection, ConnectionState::Unidentified(_)));
+
+        let error = handle
+            .run_diagnostics_in_generation(view.generation)
+            .await
+            .expect_err("an unidentified device has no probe layout");
+        assert!(
+            matches!(error, DiagnosticRunError::Unidentified),
+            "the run reports the typed cause for #320: {error:?}"
+        );
+        let text = error.to_string();
+        assert!(
+            text.contains("unidentified"),
+            "the cause names the unidentified device: {text}"
+        );
+        assert!(
+            !text.contains("read-only"),
+            "the cause must not claim that reads are still available: {text}"
+        );
+        assert!(
+            !sent
+                .lock()
+                .expect("sent frames")
+                .iter()
+                .any(|(command, _)| *command == [0x01, 0x03] || *command == [0x01, 0x04]),
+            "no probe frame is sent to an unidentified device"
+        );
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn the_report_export_writes_the_manifest_probes_and_the_captured_frames() {
         let directory = tempfile::tempdir().expect("local export directory");
         let path = directory.path().join("diagnostics.zip");
@@ -237,6 +343,7 @@ mod tests {
             .await
             .expect("diagnostic run");
         assert!(report.frame_count() > 0, "the capture is the frame source");
+        let report = report.with_note("left earbud \"pops\" during the run");
         handle
             .export_diagnostics_report(&path, report)
             .await
@@ -246,6 +353,7 @@ mod tests {
         let archive = zip_text(&bytes, "manifest.json");
         let manifest: serde_json::Value = serde_json::from_str(&archive).expect("manifest JSON");
         assert_eq!(manifest["model"], "A3027");
+        assert_eq!(manifest["note"], "left earbud \"pops\" during the run");
         assert_eq!(manifest["probeCount"], 3);
         assert_eq!(manifest["probes"][0]["id"], "state");
         assert!(manifest["frameCount"].as_u64().expect("frame count") > 0);
@@ -307,20 +415,39 @@ mod tests {
         battery: ProbeReply,
         charging: ProbeReply,
         sent: SentFrames,
+        connections: Arc<Mutex<usize>>,
+        /// Whether the first connection drops its link when the charging probe
+        /// is sent, so the session reconnects on a replaced generation.
+        fail_charging_on_first_connection: bool,
     }
 
     impl ProbeDevice {
         fn new(battery: ProbeReply, charging: ProbeReply) -> Self {
+            Self::with_state(a3027_state(), battery, charging)
+        }
+
+        fn with_state(state: Vec<u8>, battery: ProbeReply, charging: ProbeReply) -> Self {
             Self {
-                state: a3027_state(),
+                state,
                 battery,
                 charging,
                 sent: Arc::new(Mutex::new(Vec::new())),
+                connections: Arc::new(Mutex::new(0)),
+                fail_charging_on_first_connection: false,
             }
+        }
+
+        fn fail_charging_probe_on_first_connection(mut self) -> Self {
+            self.fail_charging_on_first_connection = true;
+            self
         }
 
         fn sent(&self) -> SentFrames {
             Arc::clone(&self.sent)
+        }
+
+        fn connections(&self) -> Arc<Mutex<usize>> {
+            Arc::clone(&self.connections)
         }
     }
 
@@ -330,6 +457,11 @@ mod tests {
             &self,
             _: &ConnectTarget,
         ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let connection = {
+                let mut connections = self.connections.lock().expect("connection count");
+                *connections += 1;
+                *connections
+            };
             let (replies, incoming) = mpsc::unbounded_channel();
             Ok(Box::new(ProbeLink {
                 tx: ProbeTx {
@@ -339,6 +471,7 @@ mod tests {
                     battery: self.battery.clone(),
                     charging: self.charging.clone(),
                     sent: Arc::clone(&self.sent),
+                    fail_charging: self.fail_charging_on_first_connection && connection == 1,
                 },
                 rx: ProbeRx(incoming),
             }))
@@ -358,11 +491,12 @@ mod tests {
 
     struct ProbeTx {
         decoder: FrameDecoder,
-        replies: mpsc::UnboundedSender<Bytes>,
+        replies: mpsc::UnboundedSender<Result<Bytes, TransportError>>,
         state: Vec<u8>,
         battery: ProbeReply,
         charging: ProbeReply,
         sent: SentFrames,
+        fail_charging: bool,
     }
 
     #[async_trait]
@@ -380,6 +514,15 @@ mod tests {
                 if !frame.body.is_empty() {
                     continue;
                 }
+                // A dropped link while the charging probe waits: the session
+                // must replace the generation instead of returning a report that
+                // also holds the state and battery results of the old link.
+                if self.fail_charging && frame.command == [0x01, 0x04] {
+                    self.replies
+                        .send(Err(TransportError::Disconnected))
+                        .map_err(|_| TransportError::Closed)?;
+                    return Ok(());
+                }
                 let reply = match frame.command {
                     // The A3027 has no recorded identity response: the session
                     // identifies it from the measured state after the identity
@@ -395,7 +538,7 @@ mod tests {
                 };
                 if let Some(reply) = reply {
                     self.replies
-                        .send(reply)
+                        .send(Ok(reply))
                         .map_err(|_| TransportError::Closed)?;
                 }
             }
@@ -421,12 +564,12 @@ mod tests {
         }
     }
 
-    struct ProbeRx(mpsc::UnboundedReceiver<Bytes>);
+    struct ProbeRx(mpsc::UnboundedReceiver<Result<Bytes, TransportError>>);
 
     #[async_trait]
     impl LinkRx for ProbeRx {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
-            self.0.recv().await.ok_or(TransportError::Closed)
+            self.0.recv().await.unwrap_or(Err(TransportError::Closed))
         }
     }
 }

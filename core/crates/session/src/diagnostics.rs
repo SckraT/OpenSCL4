@@ -38,6 +38,15 @@ pub enum DiagnosticRunError {
     /// the replaced connection may be shown.
     #[error("the connection generation was replaced during the diagnostic run")]
     GenerationChanged,
+    /// The device identity or state is not recognized, so no probe reply has a
+    /// reviewable layout and the run is refused before any probe frame.
+    ///
+    /// #320 shows its own "diagnostics unavailable" result for this variant and
+    /// offers only the sanitized capture export; frames captured before the
+    /// page opened are still available through
+    /// [`SessionHandle::export_diagnostics`](crate::SessionHandle::export_diagnostics).
+    #[error("diagnostics require a confirmed device model; the device is unidentified")]
+    Unidentified,
     /// The session returned an outcome that is not a diagnostic probe result.
     #[error("the session returned an unexpected outcome for a diagnostic probe")]
     UnexpectedOutcome,

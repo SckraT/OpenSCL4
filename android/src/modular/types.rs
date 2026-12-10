@@ -318,7 +318,7 @@ pub enum ModularRejection {
     QueueFull,
     /// The session is closing or has ended.
     Closed,
-    /// The device identity or state is not recognized; only safe reads are available.
+    /// The device identity or state is not recognized; no typed command is confirmed.
     ReadOnly,
     /// The connected model does not support the requested setting.
     UnsupportedSetting,

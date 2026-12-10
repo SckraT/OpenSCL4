@@ -2233,8 +2233,15 @@ pub enum DispatchError {
     /// The session is closing or has ended.
     #[error("session closed")]
     Closed,
-    /// The device identity or state is not recognized; only safe reads are available.
-    #[error("device is read-only: its identity or state is not recognized")]
+    /// The device identity or state is not recognized.
+    ///
+    /// No typed command can be confirmed in this state: writes, typed reads and
+    /// read-only diagnostic probes are all refused before any frame, and the
+    /// session keeps only the sanitized frame capture. A diagnostic run reports
+    /// this cause as [`crate::DiagnosticRunError::Unidentified`].
+    #[error(
+        "device is unidentified: its identity or state is not recognized, so no typed command can be confirmed"
+    )]
     ReadOnly,
     /// The connected model does not support equalizer writes.
     #[error("the connected model does not support equalizer writes")]

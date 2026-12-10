@@ -177,12 +177,18 @@ impl SessionHandle {
     /// Each probe is an ordinary typed [`SessionCommand::DiagnosticProbe`]
     /// dispatched with [`Self::dispatch_in_generation`], so the generation
     /// check happens before every frame: a run whose connection was replaced
-    /// returns [`DiagnosticRunError::GenerationChanged`] or a dispatch refusal
-    /// and never mixes results of two connections. The run sends no write
-    /// command; a probe that receives no reply completes as
+    /// returns [`DiagnosticRunError::GenerationChanged`] or the typed command
+    /// error of the lost link and never mixes results of two connections. The
+    /// run sends no write command; a probe that receives no reply completes as
     /// [`openscl4_diagnostics::ProbeStatus::Timeout`] instead of failing the
     /// session. The returned report carries the sanitized capture as its frame
-    /// source, so an export never needs a second capture read.
+    /// source, so an export never needs a second capture read; the page supplies
+    /// its optional note with [`DiagnosticSession::set_note`] before
+    /// [`Self::export_diagnostics_report`].
+    ///
+    /// Probes run only on a confirmed (`Ready`) connection: a device whose
+    /// identity or state is not recognized returns
+    /// [`DiagnosticRunError::Unidentified`] before any probe frame.
     pub async fn run_diagnostics_in_generation(
         &self,
         expected_generation: u64,
@@ -194,7 +200,7 @@ impl SessionHandle {
             }
             match view.connection {
                 ConnectionState::Ready(device) => device.model,
-                ConnectionState::Unidentified(_) => return Err(DispatchError::ReadOnly.into()),
+                ConnectionState::Unidentified(_) => return Err(DiagnosticRunError::Unidentified),
                 state if state.is_terminal() => return Err(DispatchError::Closed.into()),
                 _ => return Err(DispatchError::NotReady.into()),
             }
@@ -204,13 +210,24 @@ impl SessionHandle {
             if self.view.borrow().generation != expected_generation {
                 return Err(DiagnosticRunError::GenerationChanged);
             }
-            let outcome = self
+            // A link lost inside a probe's reply window completes the command
+            // with its typed error. When the replacement is already visible, the
+            // run reports the changed generation itself so it never needs the
+            // results of the two connections to be told apart by the page.
+            let outcome = match self
                 .dispatch_in_generation(
                     SessionCommand::DiagnosticProbe(probe.id),
                     expected_generation,
                 )?
                 .wait()
-                .await?;
+                .await
+            {
+                Ok(outcome) => outcome,
+                Err(_) if self.view.borrow().generation != expected_generation => {
+                    return Err(DiagnosticRunError::GenerationChanged);
+                }
+                Err(error) => return Err(error.into()),
+            };
             match outcome {
                 CommandOutcome::Probe(result) => {
                     report.record_probe(result);

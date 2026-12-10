@@ -9,8 +9,11 @@
 //! is masked with the same reviewed byte layout the capture uses, a battery or
 //! charging reply is kept only in its reviewed short layout, and an answer in
 //! any other shape is reported as [`ProbeStatus::Unexpected`] without its
-//! bytes. No free-form text enters a report, so a manifest carries only the
-//! public model code, the typed probe results and redaction flags.
+//! bytes. The only free-form text a manifest carries is the optional user
+//! note ([`DiagnosticSession::set_note`]): the app never derives it from the
+//! device and never adds it to the prefilled issue URL, so a manifest carries
+//! the public model code, the typed probe results, the redaction flags and that
+//! note.
 
 use std::time::Duration;
 
@@ -29,9 +32,9 @@ pub const BATTERY_CHARGING_COMMAND: [u8; 2] = [0x01, 0x04];
 /// The schema version of the exported diagnostic manifest.
 ///
 /// Version 2 is the report manifest: it carries the public model code, the
-/// typed probe results, the frame count and the redaction flags. Version 1 was
-/// the capture-only manifest (`schema_version` and `record_count`) and is not
-/// written anymore.
+/// optional user note, the typed probe results, the frame count and the
+/// redaction flags. Version 1 was the capture-only manifest (`schema_version`
+/// and `record_count`) and is not written anymore.
 pub const MANIFEST_SCHEMA: u32 = 2;
 
 /// The identity of one read-only diagnostic probe.
@@ -259,6 +262,7 @@ impl ProbeResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticSession {
     model: Option<ModelDriver>,
+    note: String,
     probes: Vec<ProbeResult>,
     frames: Vec<CaptureRecord>,
 }
@@ -268,6 +272,7 @@ impl DiagnosticSession {
     pub fn new(model: ModelDriver) -> Self {
         Self {
             model: Some(model),
+            note: String::new(),
             probes: Vec::new(),
             frames: Vec::new(),
         }
@@ -277,9 +282,40 @@ impl DiagnosticSession {
     pub fn without_model() -> Self {
         Self {
             model: None,
+            note: String::new(),
             probes: Vec::new(),
             frames: Vec::new(),
         }
+    }
+
+    /// The optional free-form note the user entered on the diagnostics page.
+    ///
+    /// It is empty until the page supplies one; the app never fills it from the
+    /// device.
+    pub fn note(&self) -> &str {
+        &self.note
+    }
+
+    /// Sets the optional free-form note shown in the review step of #320.
+    ///
+    /// The note is user text, stored verbatim in the local manifest and escaped
+    /// as JSON there. It is not derived from the device, is not redacted, and
+    /// never enters the prefilled issue URL; the page tells the user not to
+    /// include a serial number, address or personal data. An empty value means
+    /// "no note".
+    pub fn set_note(&mut self, note: impl Into<String>) {
+        self.note = note.into();
+    }
+
+    /// Returns this report with the optional free-form note set.
+    ///
+    /// This is the owning form of [`Self::set_note`] for a report a caller has
+    /// just produced, such as the value returned by
+    /// `SessionHandle::run_diagnostics_in_generation`.
+    #[must_use]
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.set_note(note);
+        self
     }
 
     /// Replaces the captured frames with the sanitized records of the session.
@@ -318,15 +354,18 @@ impl DiagnosticSession {
 
     /// The local diagnostic manifest as JSON.
     ///
-    /// It carries the schema version, the public model code, the typed probe
-    /// results, the frame count and the applied redaction flags. It contains no
-    /// serial number, Bluetooth address or free-form text.
+    /// It carries the schema version, the public model code, the optional user
+    /// note, the typed probe results, the frame count and the applied redaction
+    /// flags. It contains no serial number or Bluetooth address; the only free
+    /// text is the note the user supplied for this report, which is not derived
+    /// from the device.
     pub fn manifest_json(&self) -> Result<String, serde_json::Error> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Manifest<'a> {
             schema: u32,
             model: Option<&'a str>,
+            note: &'a str,
             probes: &'a [ProbeResult],
             probe_count: usize,
             frame_count: usize,
@@ -344,6 +383,7 @@ impl DiagnosticSession {
         serde_json::to_string_pretty(&Manifest {
             schema: MANIFEST_SCHEMA,
             model: self.model.map(ModelDriver::code),
+            note: &self.note,
             probes: &self.probes,
             probe_count: self.probes.len(),
             frame_count: self.frames.len(),
@@ -358,9 +398,9 @@ impl DiagnosticSession {
     /// The prefilled issue URL for this report.
     ///
     /// It is built from the public model code and the typed probe statuses
-    /// only; no serial number, address, reply byte or user text is included.
-    /// Nothing is sent or opened by this function: the caller opens the URL
-    /// only after an explicit user action.
+    /// only; no serial number, address, reply byte or user text — including the
+    /// optional note — is included. Nothing is sent or opened by this function:
+    /// the caller opens the URL only after an explicit user action.
     pub fn issue_url(&self) -> String {
         let model = self.model.map_or("unknown", ModelDriver::code);
         let title = format!("[device-diagnostics] {model}: probe capture");
