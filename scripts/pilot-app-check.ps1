@@ -86,6 +86,13 @@ param(
 #      confirmed settings, change the sound mode by keyboard and the curve by applying the second profile, then apply
 #      the preset from its card and check the confirmed mode, the confirmed curve and the applied marks; the phase
 #      closes the window and the process exits with success;
+#  10f. the overview hero and the quick-toggle panel (#321), three times on a fresh configuration seeded with the
+#      requested language, the application content scale (100/110/125 %, not the system DPI) and the saved
+#      `overviewLayout`/`quickToggles` document: the hero landmark holds no toggle cell and only the identity and
+#      battery row, the quick toggles are their own compact panel under it whose cells keep the bounded width and
+#      the compact control height and whose long label elides instead of widening the strip, no page content is
+#      clipped horizontally, and the seeded document is unchanged after the run; one screenshot and accessibility
+#      tree per content scale;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -100,7 +107,8 @@ param(
 # 304-app-check-<language>-{checks,uia}.txt, so every "saved ..." line in the log names a committed file. Without
 # -EvidenceSet the files keep the language-first names the other branches committed: the integration-1.3 evidence
 # (`integration-1.3-<language>-*.txt` with `docs/images/integration-1.3-*.png`, #272), #299's app settings evidence
-# (`299-app-check-<language>-*.txt` with `docs/images/app-settings-*.png`) and #304's own set. Exits 1 on a failed
+# (`299-app-check-<language>-*.txt` with `docs/images/app-settings-*.png`), #304's own set and #321's overview
+# evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). Exits 1 on a failed
 # check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
 # debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
 # dialog, and `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` name the Equalizer
@@ -109,6 +117,7 @@ param(
 # Example:
 #   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 304 -ExePath D:\OpenSCL4-target\304\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 321 -ExePath D:\OpenSCL4-target\321\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -320,6 +329,18 @@ function Find-Element([string]$namePattern) {
         if ($element.Current.Name -match $namePattern) { return $element }
     }
     return $null
+}
+# Finds one control by its exact name and control type, so the overview hero and panel landmarks are told apart from
+# the page's other groups even when their names repeat in the sidebar or a card.
+function Find-Control([string]$name, $controlType) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -eq $controlType -and $element.Current.Name -eq $name) { return $element }
+    }
+    return $null
+}
+function Find-Group([string]$name) {
+    return (Find-Control $name ([System.Windows.Automation.ControlType]::Group))
 }
 function Focus-Named([string]$namePattern) {
     Ensure-Foreground
@@ -1322,6 +1343,199 @@ try {
     Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed,opened,closed')
     Check 'the session log shows the last session closed before the process exited' ($closed -and $sessionEvents.Count -ge 2 -and $sessionEvents[-1] -eq 'closed')
 
+    # --- the overview hero and the quick-toggle panel at three application content scales (#321) ---
+    # The page-level runs behind the #321 acceptance criteria: each one starts on a fresh configuration seeded with
+    # the language, the application's own content scale (not the system DPI) and the saved overview document, opens
+    # the connected virtual Liberty 4 Pro from My devices through UI Automation, opens the Overview from the card's
+    # Open button with the keyboard, measures the accessibility tree and saves a PrintWindow screenshot. The seeded
+    # document is the storage format the ticket must keep: the ids in the saved order with the hidden marker, and the
+    # quick-toggle choice under the release client's model spelling. The run must not rewrite it.
+    $heroPanelName = if ($Language -eq 'ru') { 'Быстрые переключатели' } else { 'Quick toggles' }
+    $heroAddName = if ($Language -eq 'ru') { 'Добавить переключатели' } else { 'Add quick toggles' }
+    $heroLongName = if ($Language -eq 'ru') { 'Компенсация утечки звука' } else { 'Sound Leak Compensation' }
+    $heroDeviceName = 'Liberty 4 Pro'
+    $heroSavedLayout = 'equalizer,soundMode,!quickPresets'
+    $heroSeededToggles = 'SoundcoreA3954 = ["wearingDetection", "soundLeakCompensation", "ldac"]'
+    foreach ($heroScale in @('100', '110', '125')) {
+        $heroConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-hero-$heroScale-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $heroConfig | Out-Null
+        $heroConfigPath = Join-Path $heroConfig 'openscl4-config.toml'
+        $heroConfigText = @"
+language = "$Language"
+contentScale = "$heroScale"
+tray = false
+closeToTray = false
+overviewLayout = "$heroSavedLayout"
+
+[quickToggles]
+$heroSeededToggles
+"@
+        Set-Content -Path $heroConfigPath -Value $heroConfigText -Encoding utf8
+        $heroSeeded = Get-Content -LiteralPath $heroConfigPath -Raw
+        $env:OPENSCL4_CONFIG_DIR = $heroConfig
+        $heroProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $heroHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($heroProcess.HasExited) { throw "the overview hero pilot at content scale $heroScale % exited before its window opened" }
+            $script:foundWindow = [IntPtr]::Zero
+            $heroTarget = $heroProcess.Id
+            $heroCallback = [PilotApp+EnumWindowsProc]{
+                param($windowHandle, $parameter)
+                $heroWindowProcessId = 0
+                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$heroWindowProcessId) | Out-Null
+                if ($heroWindowProcessId -eq $heroTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
+                    $title = New-Object System.Text.StringBuilder 256
+                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
+                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
+                }
+                return $true
+            }
+            [PilotApp]::EnumWindows($heroCallback, [IntPtr]::Zero) | Out-Null
+            if ($script:foundWindow -ne [IntPtr]::Zero) { $heroHandle = $script:foundWindow; break }
+        }
+        if ($heroHandle -eq [IntPtr]::Zero) { throw "the overview hero pilot at content scale $heroScale % opened no window" }
+        Start-Sleep -Seconds 6
+        $heroDpi = [PilotApp]::GetDpiForWindow($heroHandle) / 96.0
+        [PilotApp]::SetWindowPos($heroHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $heroDpi) + 16, [int][Math]::Round(820 * $heroDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 800
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($heroHandle)
+        Ensure-Foreground
+        Start-Sleep -Milliseconds 500
+        # The application's content scale multiplies the theme's tokens, so the dimension bounds scale with it.
+        $heroContentFactor = [double]$heroScale / 100.0
+        # UIA rectangles are physical pixels; the checks state logical px, divided by the window's DPI factor.
+        $heroRectOf = {
+            param($element)
+            $rect = $element.Current.BoundingRectangle
+            [pscustomobject]@{
+                Left = $rect.Left / $heroDpi
+                Top = $rect.Top / $heroDpi
+                Width = $rect.Width / $heroDpi
+                Height = $rect.Height / $heroDpi
+                Right = $rect.Right / $heroDpi
+                Bottom = $rect.Bottom / $heroDpi
+            }
+        }
+
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$connectedLabel'")
+        } 25
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $null -ne (Find-Element "^$([regex]::Escape($openName))$")
+        } 15
+        Check "the connected Liberty 4 Pro offers Open at content scale $heroScale %" ($null -ne (Find-Element "^$([regex]::Escape($openName))$"))
+        Check "Open can be focused with the keyboard at content scale $heroScale %" (Focus-Named "^$([regex]::Escape($openName))$")
+        Press-Key 0x0D
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape($editName)
+        } 20
+        Start-Sleep -Milliseconds 700
+
+        $null = Dump-Tree "Overview at content scale $heroScale %"
+        Save-Screenshot "overview-$heroScale" $heroHandle
+
+        # 1. the hero is its own landmark carrying only the identity and the batteries: no button inside it
+        $hero = Find-Group $heroDeviceName
+        Check "the device hero at content scale $heroScale % is a landmark named after the device" ($null -ne $hero)
+        if ($null -ne $hero) {
+            $heroRect = & $heroRectOf $hero
+            $heroButtons = @($hero.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Button)))
+            Check "the hero at content scale $heroScale % holds no quick-toggle cell" ($heroButtons.Count -eq 0)
+            $heroRow = "the hero at content scale $heroScale % is a single identity and battery row (height {0:0.0} px, at most {1:0.0} px)" -f $heroRect.Height, (170 * $heroContentFactor)
+            Check $heroRow ($heroRect.Height -le 170 * $heroContentFactor)
+        }
+
+        # 2. the quick toggles are their own panel directly under the hero
+        $heroPanel = Find-Group $heroPanelName
+        Check "the quick toggles at content scale $heroScale % are their own panel" ($null -ne $heroPanel)
+        if ($null -ne $heroPanel) {
+            $heroPanelRect = & $heroRectOf $heroPanel
+            if ($null -ne $hero) {
+                $heroRect = & $heroRectOf $hero
+                $heroGap = "the quick-toggle panel at content scale $heroScale % sits under the hero (gap {0:0.0} px)" -f ($heroPanelRect.Top - $heroRect.Bottom)
+                Check $heroGap ($heroPanelRect.Top -ge $heroRect.Bottom)
+                Check "the panel at content scale $heroScale % follows the hero with a compact gap" (($heroPanelRect.Top - $heroRect.Bottom) -le 24 * $heroContentFactor)
+            }
+            $heroStrip = "the quick-toggle panel at content scale $heroScale % is a compact strip (height {0:0.0} px, at most {1:0.0} px)" -f $heroPanelRect.Height, (100 * $heroContentFactor)
+            Check $heroStrip ($heroPanelRect.Height -le 100 * $heroContentFactor)
+            if ($null -ne $hero) {
+                $heroRect = & $heroRectOf $hero
+                Check "the quick-toggle panel at content scale $heroScale % keeps the hero width" ([Math]::Abs($heroPanelRect.Width - $heroRect.Width) -le 2)
+            }
+
+            # 3. the cells: bounded width and compact height, a long label shortened rather than widening its cell
+            $heroCells = @($heroPanel.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Button)))
+            Check "the panel at content scale $heroScale % draws the chosen toggles and the add cell" ($heroCells.Count -ge 4)
+            $heroCellRects = @($heroCells | ForEach-Object { & $heroRectOf $_ })
+            $heroWidestCell = 0.0
+            $heroTallestCell = 0.0
+            foreach ($heroCellRect in $heroCellRects) {
+                if ($heroCellRect.Width -gt $heroWidestCell) { $heroWidestCell = $heroCellRect.Width }
+                if ($heroCellRect.Height -gt $heroTallestCell) { $heroTallestCell = $heroCellRect.Height }
+            }
+            $heroCellWidth = "every quick-toggle cell at content scale $heroScale % keeps the bounded width (widest {0:0.0} px, at most {1:0.0} px)" -f $heroWidestCell, (172 * $heroContentFactor)
+            Check $heroCellWidth ($heroWidestCell -le 172 * $heroContentFactor)
+            $heroCellHeight = "every quick-toggle cell at content scale $heroScale % keeps the compact control height (tallest {0:0.0} px, at most {1:0.0} px)" -f $heroTallestCell, (34 * $heroContentFactor)
+            Check $heroCellHeight ($heroTallestCell -le 34 * $heroContentFactor)
+            Check "the cells at content scale $heroScale % stay inside the panel" (@($heroCellRects | Where-Object { $_.Top -lt $heroPanelRect.Top -or $_.Bottom -gt $heroPanelRect.Bottom }).Count -eq 0)
+            $heroLongCell = @($heroCells | Where-Object { $_.Current.Name -eq $heroLongName })
+            Check "the long quick-toggle name at content scale $heroScale % is a cell of its own" ($heroLongCell.Count -eq 1)
+            if ($heroLongCell.Count -eq 1) {
+                $heroLongRect = & $heroRectOf $heroLongCell[0]
+                $heroLongText = "the long name at content scale $heroScale % is shortened inside the bounded cell (width {0:0.0} px, at most {1:0.0} px)" -f $heroLongRect.Width, (172 * $heroContentFactor)
+                Check $heroLongText ($heroLongRect.Width -le 172 * $heroContentFactor)
+                $heroShortCell = @($heroCells | Where-Object { $_.Current.Name -eq 'LDAC' })
+                if ($heroShortCell.Count -eq 1) {
+                    $heroShortRect = & $heroRectOf $heroShortCell[0]
+                    Check "the long name at content scale $heroScale % does not widen the cell more than the bound" ($heroLongRect.Width -ge $heroShortRect.Width)
+                }
+            }
+            Check "the add cell is offered at content scale $heroScale %" (@($heroCells | Where-Object { $_.Current.Name -eq $heroAddName }).Count -eq 1)
+        }
+
+        # 4. the page keeps its content inside the window horizontally
+        $heroWindowRect = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($heroHandle, [ref]$heroWindowRect) | Out-Null
+        $heroWindowRight = $heroWindowRect.Right / $heroDpi
+        $heroElements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $heroMaxRight = 0.0
+        $heroOutside = 0
+        foreach ($heroElement in $heroElements) {
+            try { $heroRight = $heroElement.Current.BoundingRectangle.Right / $heroDpi } catch { continue }
+            if ($heroRight -le 0) { continue }
+            if ($heroRight -gt $heroMaxRight) { $heroMaxRight = $heroRight }
+            if ($heroRight -gt $heroWindowRight) { $heroOutside++ }
+        }
+        Check "no Overview content is clipped horizontally at content scale $heroScale % (max right $([Math]::Round($heroMaxRight)) vs window right $([Math]::Round($heroWindowRight)); $heroOutside element(s) outside)" ($heroOutside -eq 0)
+
+        # 5. the storage keeps its own format: the seeded document is unchanged by the start and the Overview
+        $heroAfter = Get-Content -LiteralPath $heroConfigPath -Raw
+        Check "the settings document at content scale $heroScale % keeps its layout and quick-toggle format" ($heroAfter -eq $heroSeeded)
+        Check "the saved layout at content scale $heroScale % keeps the ids in order and the hidden marker" ($heroAfter -match [regex]::Escape("overviewLayout = `"$heroSavedLayout`""))
+        Check "the quick-toggle choice at content scale $heroScale % is stored under the model name" ($heroAfter -match [regex]::Escape('SoundcoreA3954 = ["wearingDetection", "soundLeakCompensation", "ldac"]'))
+
+        [PilotApp]::PostMessage($heroHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if ($heroProcess.HasExited) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        Check "the window at content scale $heroScale % closes and the pilot exits" ($heroProcess.HasExited)
+        if (-not $heroProcess.HasExited) { $heroProcess.Kill(); $heroProcess.WaitForExit(5000) | Out-Null }
+        Remove-Item -Recurse -Force $heroConfig -ErrorAction SilentlyContinue
+    }
+    $window = $null
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+
     # --- a start on a saved 1.x configuration: the window opens in it and the start does not rewrite the file ---
     $savedConfigDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-saved-" + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Force $savedConfigDirectory | Out-Null
@@ -1891,7 +2105,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
