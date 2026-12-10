@@ -14,7 +14,7 @@ a declarative GUI toolkit for desktop, embedded, mobile, and web.
    `package.json`, `pyproject.toml`, or the CMake `find_package`/`FetchContent`
    line). This skill targets Slint **≥ 1.17** and its prose assumes the latest
    release; anything that needs a specific version is flagged inline as
-   `(1.17+)`, `(1.18+)`, … When the project pins an *older* version, or for
+   `(1.17+)`, `(1.18+)`, … When the project pins an _older_ version, or for
    exact element/property/widget signatures, trust that version's docs over
    this file rather than guessing.
 2. After editing, check the compiler diagnostics.
@@ -53,21 +53,21 @@ in [gotchas.md](guidance/reference/gotchas.md) and
 
 ## Reference Files
 
-Skim the matching file *before* building in that area, not only when stuck.
+Skim the matching file _before_ building in that area, not only when stuck.
 
-| File | Read when… |
-|---|---|
-| [setup.md](guidance/setup.md) | Starting a project / wiring the build (Rust/C++/Node/Python). |
-| [language-and-layout.md](guidance/reference/language-and-layout.md) | Writing components; an element won't size/fill as expected. |
-| [gotchas.md](guidance/reference/gotchas.md) | A file won't compile, or colors/units/math/enums behave oddly. |
-| [events-and-overlays.md](guidance/reference/events-and-overlays.md) | Clicks/keys/modifiers, or popovers/menus/context menus. |
-| [icons-and-theming.md](guidance/reference/icons-and-theming.md) | Icons, or light/dark theming. |
-| [interop.md](guidance/reference/interop.md) | Connecting the UI to host-language logic (models, callbacks, globals). |
-| [polish.md](guidance/reference/polish.md) | The UI works but looks rough; reviewing a rendered screenshot. |
-| [debugging-and-mcp.md](guidance/reference/debugging-and-mcp.md) | Runtime debugging, headless/CI rendering, screenshots, the MCP server. |
-| [licensing.md](guidance/reference/licensing.md) | The user asks about the license, or builds a closed-source app. |
-| [web-embedding.md](guidance/reference/web-embedding.md) | Showing a live `.slint` preview in a web page, HTML report, or docs. |
-| [tools-install.md](guidance/tools-install.md) | Installing `slint-lsp` (language server) or `slint-viewer` (preview / screenshots). |
+| File                                                                | Read when…                                                                          |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [setup.md](guidance/setup.md)                                       | Starting a project / wiring the build (Rust/C++/Node/Python).                       |
+| [language-and-layout.md](guidance/reference/language-and-layout.md) | Writing components; an element won't size/fill as expected.                         |
+| [gotchas.md](guidance/reference/gotchas.md)                         | A file won't compile, or colors/units/math/enums behave oddly.                      |
+| [events-and-overlays.md](guidance/reference/events-and-overlays.md) | Clicks/keys/modifiers, or popovers/menus/context menus.                             |
+| [icons-and-theming.md](guidance/reference/icons-and-theming.md)     | Icons, or light/dark theming.                                                       |
+| [interop.md](guidance/reference/interop.md)                         | Connecting the UI to host-language logic (models, callbacks, globals).              |
+| [polish.md](guidance/reference/polish.md)                           | The UI works but looks rough; reviewing a rendered screenshot.                      |
+| [debugging-and-mcp.md](guidance/reference/debugging-and-mcp.md)     | Runtime debugging, headless/CI rendering, screenshots, the MCP server.              |
+| [licensing.md](guidance/reference/licensing.md)                     | The user asks about the license, or builds a closed-source app.                     |
+| [web-embedding.md](guidance/reference/web-embedding.md)             | Showing a live `.slint` preview in a web page, HTML report, or docs.                |
+| [tools-install.md](guidance/tools-install.md)                       | Installing `slint-lsp` (language server) or `slint-viewer` (preview / screenshots). |
 
 ## `.slint` in 30 seconds
 

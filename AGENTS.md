@@ -25,3 +25,7 @@ One `bug`/`enhancement` category label plus one of the five canonical state labe
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` (Russian vocabulary) and `docs/adr/`. Before exploring the codebase, read `docs/agents/domain.md`.
+
+### Desktop UI kit
+
+Before changing the Slint window in `desktop/ui/`, read its contract `desktop/ui/UI_KIT.md` (tokens, components, states, responsive rules, localization sources and the screens that exist), the procedure in `desktop/ui/GUIDE.md` and the donor record in `desktop/ui/SOURCE.md`. `.agents/skills/use-openscl4-ui-kit/SKILL.md` is the order of work and verification for a UI change.
