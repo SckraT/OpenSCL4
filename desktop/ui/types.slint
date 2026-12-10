@@ -423,6 +423,10 @@ export global AppState {
     in property <[Battery]> batteries;
     in property <[QuickToggle]> quick-toggles;
     in property <[QuickToggle]> all-toggles;
+    // Why the quick toggles that cannot be changed right now cannot be changed, one per line; empty while every
+    // shown toggle can be changed. The panel draws this as one note, because a hidden text per toggle would still
+    // take its space in the compact panel.
+    in property <string> quick-toggle-note;
     in property <[OverviewRow]> overview-rows;
     in property <[LayoutBlock]> layout-blocks;
     in property <int> layout-preset: -1;

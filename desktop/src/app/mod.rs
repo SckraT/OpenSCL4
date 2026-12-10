@@ -1105,6 +1105,7 @@ impl App {
                 toggle.enabled = false;
             }
         }
+        state.set_quick_toggle_note(overview::quick_toggle_note(&shown).into());
         state.set_quick_toggles(ModelRc::new(VecModel::from(shown)));
         state.set_all_toggles(ModelRc::new(VecModel::from(all)));
         // the card order and visibility the user saved, rendered by the same mapping the combined AppWindow

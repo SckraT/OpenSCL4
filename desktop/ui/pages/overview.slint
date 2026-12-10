@@ -94,14 +94,19 @@ component BatteryTile inherits Rectangle {
     }
 }
 
-// The connected device: its name, whether only one earbud is in, its batteries and the quick toggles.
+// The connected device: its name, whether only one earbud is in, and its batteries. The quick toggles are the
+// panel below it, so the hero holds only the identification and the batteries.
 component DeviceHero inherits Rectangle {
     in property <bool> wide;
     border-radius: Theme.radius-panel;
     background: Theme.sage;
+    // a landmark for assistive technology and the window's UI Automation tree: the hero is the device's own
+    // section, and the quick toggles are the next one
+    accessible-role: region;
+    accessible-label: AppState.device-name;
     private property <length> battery-width: 92px * Theme.content-scale;
     private property <length> art-size: 96px * Theme.content-scale;
-    // as tall as what it holds, quick toggles included
+    // as tall as the identity and battery row
     height: max(136px * Theme.content-scale, content.preferred-height);
     content := Stack {
         padding: Theme.space-5;
@@ -204,34 +209,104 @@ component DeviceHero inherits Rectangle {
                 }
             }
         }
-        if AppState.all-toggles.length > 0: Stack {
-            gap: Theme.space-1;
-            Row {
-                gap: 6px * Theme.content-scale;
-                alignment: start;
-                for toggle in AppState.quick-toggles: Chip {
-                    text: toggle.label;
-                    selected: toggle.on;
-                    enabled: toggle.enabled;
-                    on-card: true;
-                    clicked => { Actions.set-toggle(toggle.id, !toggle.on); }
-                }
-                Chip {
-                    text: AppState.quick-toggles.length == 0 ? @tr("Add quick toggles") : "";
-                    has-icon: true;
-                    icon: Icons.plus;
-                    on-card: true;
-                    accessible-label: @tr("Quick toggles");
-                    clicked => { AppState.choosing-toggles = true; }
-                }
+    }
+}
+
+// One quick toggle: a compact control whose label shortens inside the cell instead of widening it.
+component ToggleCell inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    // the trailing cell that opens the chooser, with the plus icon
+    in property <bool> add;
+    in property <image> icon;
+    callback clicked();
+    height: Theme.control-height-compact;
+    border-radius: Theme.radius-chip;
+    background: selected ? Theme.primary-container
+        : touch.has-hover && enabled ? Theme.hover : transparent;
+    border-width: selected ? 0px : 1px;
+    border-color: Theme.line;
+    opacity: enabled ? 1 : 0.55;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-checkable: true;
+    accessible-checked: selected;
+    accessible-action-default => { if enabled { clicked(); } }
+    HorizontalLayout {
+        padding-left: 11px * Theme.content-scale;
+        padding-right: 11px * Theme.content-scale;
+        spacing: 6px * Theme.content-scale;
+        alignment: center;
+        if root.selected || root.add: Icon {
+            source: root.selected ? Icons.check : root.icon;
+            tint: root.selected ? Theme.on-primary-container : Theme.primary;
+            width: 14px * Theme.content-scale;
+            height: 14px * Theme.content-scale;
+            y: (parent.height - self.height) / 2;
+        }
+        // The cell is bounded by the panel's largest cell width, so a long name elides here rather than widening
+        // the cell and pushing the other cells out of the strip.
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.on-primary-container : Theme.text;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The quick toggles under the hero: the same switches the hero used to hold, in a compact panel of bounded cells.
+component QuickTogglesPanel inherits Panel {
+    in property <[QuickToggle]> toggles: AppState.quick-toggles;
+    // The largest a cell may become. A longer label is shortened inside its cell and cannot widen the strip.
+    private property <length> max-cell-width: 170px * Theme.content-scale;
+    // its own landmark, so the panel and its cells can be told apart from the device hero
+    accessible-role: region;
+    accessible-label: @tr("Quick toggles");
+    inner-padding: Theme.space-3;
+    Stack {
+        gap: Theme.space-2;
+        Text {
+            text: @tr("Quick toggles");
+            color: Theme.muted;
+            font-size: Theme.font-caption;
+            font-weight: 600;
+        }
+        FlexboxLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            for toggle in root.toggles: ToggleCell {
+                text: toggle.label;
+                selected: toggle.on;
+                enabled: toggle.enabled;
+                max-width: root.max-cell-width;
+                clicked => { Actions.set-toggle(toggle.id, !toggle.on); }
             }
-            // a disabled toggle keeps its current value and says why it cannot be changed
-            for toggle in AppState.quick-toggles: CaptionText {
-                visible: !toggle.enabled;
-                text: toggle.label + ": " + toggle.reason;
-                color: Theme.on-sage;
-                opacity: 0.75;
+            ToggleCell {
+                text: root.toggles.length == 0 ? @tr("Add quick toggles") : "";
+                add: true;
+                icon: Icons.plus;
+                accessible-label: @tr("Add quick toggles");
+                max-width: root.max-cell-width;
+                clicked => { AppState.choosing-toggles = true; }
             }
+        }
+        // a disabled toggle keeps its current value and says why it cannot be changed; the note is one line for
+        // every such toggle, so an empty note leaves no hidden element behind in the panel's layout
+        if AppState.quick-toggle-note != "": Text {
+            text: AppState.quick-toggle-note;
+            color: Theme.muted;
+            font-size: Theme.font-caption;
+            wrap: word-wrap;
         }
     }
 }
@@ -454,6 +529,7 @@ export component OverviewPage inherits VerticalLayout {
         }
     }
     DeviceHero { wide: root.wide; }
+    if AppState.all-toggles.length > 0: QuickTogglesPanel { }
     if AppState.one-earbud: Banner {
         icon: Icons.ear;
         text: @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.");

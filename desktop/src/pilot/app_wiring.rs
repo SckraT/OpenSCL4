@@ -101,7 +101,7 @@ use super::{
 use crate::{
     Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, ControlSide,
     DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page,
-    SettingsPanel,
+    QuickToggle, SettingsPanel,
     app::tray::{TrayBinding, TrayHandlers, TraySession},
     config::Config,
     equalizer::Numbers,
@@ -1081,6 +1081,7 @@ impl Backend {
         };
         let state = window.global::<AppState>();
         let confirmed = self.devices.confirmed;
+        let quick = self.quick_toggles(confirmed.as_ref());
         let layout = self.preferences.layout().clone();
         let supported =
             |block: OverviewBlock| block_supported(block, confirmed.as_ref(), self.library_ready());
@@ -1108,14 +1109,36 @@ impl Backend {
                     .position(|known| *known == preset)
             })
             .map_or(-1, |index| index as i32);
-        let fingerprint = overview_fingerprint(&rows, &blocks, preset, &state);
+        let fingerprint = overview_fingerprint(&rows, &blocks, preset, &state, &quick);
         if fingerprint == self.overview_fingerprint {
             return;
         }
         self.overview_fingerprint = fingerprint;
+        state.set_quick_toggle_note(crate::overview::quick_toggle_note(&quick.0).into());
+        state.set_quick_toggles(ModelRc::new(VecModel::from(quick.0)));
+        state.set_all_toggles(ModelRc::new(VecModel::from(quick.1)));
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
         state.set_layout_blocks(ModelRc::new(VecModel::from(blocks)));
         state.set_layout_preset(preset);
+    }
+
+    /// The overview's quick toggles: the on/off settings the confirmed state reports, with the viewer's saved
+    /// choice for that model.
+    ///
+    /// The chosen ids come from the same `quickToggles` entry of the settings document the release window reads and
+    /// writes, keyed by the storage spelling of the model, so both cores open the same choice.
+    fn quick_toggles(
+        &self,
+        confirmed: Option<&DeviceState>,
+    ) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
+        let Some(confirmed) = confirmed else {
+            return (Vec::new(), Vec::new());
+        };
+        let chosen = storage_model(confirmed.model).and_then(|model| {
+            let key: &'static str = model.into();
+            self.preferences.quick_toggles(key)
+        });
+        self.settings.quick_toggles(chosen.as_deref())
     }
 
     /// Whether the saved library can back the presets block and page.
@@ -1312,6 +1335,30 @@ impl Backend {
         if self.preferences.layout_use(preset) {
             self.publish_overview();
         }
+    }
+
+    /// Chooses whether one on/off setting is a quick toggle of the overview.
+    ///
+    /// The choice is saved in the settings document's own `quickToggles` entry for the confirmed model, in the
+    /// order the viewer picked, so the release window and the pilot share one list. The ids are filtered through
+    /// the shared client rule, so a setting the confirmed device does not report is never saved.
+    fn choose_toggle(&mut self, id: &str, on: bool) {
+        let Some(confirmed) = self.devices.confirmed else {
+            return;
+        };
+        let Some(model) = storage_model(confirmed.model) else {
+            return;
+        };
+        let key: &'static str = model.into();
+        let available = self.settings.quick_toggle_ids();
+        let chosen = self.preferences.quick_toggles(key);
+        let mut ids = crate::model::quick_toggles::quick_toggle_ids(chosen.as_deref(), &available);
+        ids.retain(|other| other != id);
+        if on {
+            ids.push(id.to_string());
+        }
+        self.preferences.set_quick_toggles(key, ids);
+        self.publish_overview();
     }
 
     /// Copies the recent log entries, as the release window's Diagnostics panel does.
@@ -1848,6 +1895,8 @@ fn install_actions(window: &AppWindow) {
     actions.on_pair(|handle, _name| with_backend(|backend| backend.pair(handle.as_str())));
     actions.on_forget(|mac| with_backend(|backend| backend.forget(mac.as_str())));
     actions.on_set_toggle(|id, on| with_backend(|backend| backend.set_toggle(id.as_str(), on)));
+    actions
+        .on_choose_toggle(|id, on| with_backend(|backend| backend.choose_toggle(id.as_str(), on)));
     actions.on_set_option(|id, index| {
         with_backend(|backend| backend.set_option(id.as_str(), index));
     });
@@ -2031,6 +2080,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_layout_blocks(ModelRc::new(VecModel::default()));
     state.set_quick_toggles(ModelRc::new(VecModel::default()));
     state.set_all_toggles(ModelRc::new(VecModel::default()));
+    state.set_quick_toggle_note("".into());
     state.set_panels(ModelRc::new(VecModel::default()));
     state.set_eq_available(false);
     state.set_eq_pending(false);
@@ -2438,13 +2488,14 @@ fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
     out
 }
 
-/// The shape of the overview models plus the preset rows they read, so a snapshot that leaves them unchanged does
-/// not rebuild the scale's slider.
+/// The shape of the overview models plus the preset rows and quick toggles they read, so a snapshot that leaves
+/// them unchanged does not rebuild the scale's slider.
 fn overview_fingerprint(
     rows: &[OverviewRow],
     layout: &[LayoutBlock],
     preset: i32,
     state: &AppState<'_>,
+    quick: &(Vec<QuickToggle>, Vec<QuickToggle>),
 ) -> String {
     let mut out = format!("preset={preset};layout=");
     for block in layout {
@@ -2477,6 +2528,17 @@ fn overview_fingerprint(
             "{}:{}:{},",
             item.name, item.status, item.enabled_count
         ));
+    }
+    out.push_str("quick=");
+    for (shown, all) in [(false, &quick.0), (true, &quick.1)] {
+        out.push_str(&format!("[{shown}:"));
+        for toggle in all {
+            out.push_str(&format!(
+                "{}:{}:{}:{}:{},",
+                toggle.id, toggle.label, toggle.on, toggle.enabled, toggle.reason
+            ));
+        }
+        out.push(']');
     }
     out.push_str(&format!(
         "eq={},{}",
@@ -3803,6 +3865,149 @@ mod tests {
         assert!(
             blocks.iter().any(|block| block.wired),
             "the overview blocks include destinations this backend fills: {blocks:?}"
+        );
+        super::stop();
+    }
+
+    /// The overview publishes the confirmed device's quick toggles: the shared default (LDAC) from the confirmed
+    /// state, and the chooser's list of every on/off setting the device reports.
+    #[test]
+    fn the_overview_publishes_the_confirmed_quick_toggles() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+
+        let shown: Vec<QuickToggle> = state.get_quick_toggles().iter().collect();
+        assert_eq!(
+            vec!["ldac"],
+            shown
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>(),
+            "the shared rule shows LDAC when nothing was chosen"
+        );
+        assert!(
+            shown[0].on && shown[0].enabled,
+            "the confirmed value is shown and changeable"
+        );
+        assert_eq!("LDAC", shown[0].label.to_string());
+
+        let all: Vec<QuickToggle> = state.get_all_toggles().iter().collect();
+        assert!(
+            all.iter().any(|toggle| toggle.id == "ldac" && toggle.on),
+            "the chooser marks the shown toggle: {:?}",
+            all.iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            all.len() > 1,
+            "the chooser lists the device's on/off settings"
+        );
+        assert_eq!(
+            "",
+            state.get_quick_toggle_note().to_string(),
+            "a writable device has no reason note"
+        );
+        super::stop();
+    }
+
+    /// Choosing a quick toggle is saved in the settings document's own `quickToggles` entry, in the pick order,
+    /// while the saved layout keeps its format and value.
+    #[test]
+    fn choosing_a_quick_toggle_saves_the_storage_format_both_cores_read() {
+        let window = headless_window();
+        let path = test_config_path();
+        std::fs::write(
+            &path,
+            "language = \"en\"\noverviewLayout = \"equalizer,soundMode,!quickPresets\"\n",
+        )
+        .expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+
+        actions.invoke_choose_toggle("wearingDetection".into(), true);
+        let ids = || -> Vec<String> {
+            state
+                .get_quick_toggles()
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect()
+        };
+        assert_eq!(
+            vec!["ldac", "wearingDetection"],
+            ids(),
+            "a chosen toggle joins the default one in the pick order"
+        );
+
+        // The storage is the document's own entry, with the layout untouched in its own shape.
+        let saved = Config::load(path.clone()).settings;
+        assert_eq!(
+            Some(&vec!["ldac".to_string(), "wearingDetection".to_string()]),
+            saved.quick_toggles.get("SoundcoreA3954"),
+            "the choice is saved under the release client's model key"
+        );
+        assert_eq!(
+            Some("equalizer,soundMode,!quickPresets"),
+            saved.overview_layout.as_deref(),
+            "choosing a toggle does not change the saved layout"
+        );
+        let document: toml::Value = toml::from_str(
+            &std::fs::read_to_string(&path).expect("the settings document is readable"),
+        )
+        .expect("the settings document is TOML");
+        let toggles = document
+            .get("quickToggles")
+            .and_then(|entry| entry.get("SoundcoreA3954"))
+            .and_then(toml::Value::as_array)
+            .expect("the document keeps the quickToggles table both cores read");
+        assert_eq!(
+            vec!["ldac", "wearingDetection"],
+            toggles
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            Some("equalizer,soundMode,!quickPresets"),
+            document.get("overviewLayout").and_then(toml::Value::as_str),
+            "the saved layout keeps its own stored form"
+        );
+
+        // A setting the confirmed device does not report is not saved, so the chooser cannot put a stale id in the
+        // document.
+        actions.invoke_choose_toggle("notARealQuickToggle".into(), true);
+        assert_eq!(
+            vec!["ldac", "wearingDetection"],
+            ids(),
+            "an unknown setting is not saved"
+        );
+        // Taking the chosen toggle back leaves the default choice, still in the same entry.
+        actions.invoke_choose_toggle("wearingDetection".into(), false);
+        assert_eq!(vec!["ldac"], ids(), "a toggle can be taken back");
+        assert_eq!(
+            Some(&vec!["ldac".to_string()]),
+            Config::load(path)
+                .settings
+                .quick_toggles
+                .get("SoundcoreA3954"),
+            "the document keeps the remaining choice"
         );
         super::stop();
     }
