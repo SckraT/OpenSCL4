@@ -1486,3 +1486,6 @@ msgstr "فُقد الاتصال أو تغيّر أثناء التشغيل، لذ
 
 msgid "The archive could not be saved."
 msgstr "تعذّر حفظ الأرشيف."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "يحتوي الأرشيف على البيان وأي إطارات تم التقاطها أثناء فتح هذه الصفحة. قد لا يحتوي على أي إطارات."

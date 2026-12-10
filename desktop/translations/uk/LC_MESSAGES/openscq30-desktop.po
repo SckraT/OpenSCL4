@@ -1477,3 +1477,6 @@ msgstr "З'єднання втрачено або змінено під час �
 
 msgid "The archive could not be saved."
 msgstr "Не вдалося зберегти архів."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Архів містить маніфест і будь-які кадри, записані, поки ця сторінка була відкрита. Кадрів може не бути."

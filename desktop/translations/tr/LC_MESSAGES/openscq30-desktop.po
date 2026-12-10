@@ -1474,3 +1474,6 @@ msgstr "Çalışma sırasında bağlantı kesildi veya değişti, bu yüzden hi�
 
 msgid "The archive could not be saved."
 msgstr "Arşiv kaydedilemedi."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Arşiv, manifesti ve bu sayfa açıkken yakalanan çerçeveleri içerir. Hiç çerçeve içermeyebilir."

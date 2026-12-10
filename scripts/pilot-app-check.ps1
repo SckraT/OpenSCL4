@@ -1263,6 +1263,9 @@ try {
     Check 'the diagnostics page names itself and starts at the device step' (($pageTree -match [regex]::Escape($diagnostics)) -and ($pageTree -match [regex]::Escape($startCapture)))
     Check 'the diagnostics page says the archive stays on this computer' ($pageTree -match 'этом компьютере|this computer')
     Check 'the device card names the confirmed model' ($pageTree -match '3954')
+    # The diagnostics phase runs on the saved record; the demo marker belongs to the virtual demo entry, so the page
+    # must not claim the saved record's readings are simulated.
+    Check 'the saved record is not claimed as simulated on the diagnostics page' (-not ($pageTree -match 'Пример данных|Simulated device data'))
     Save-Screenshot 'diagnostics-device'
 
     Check 'the Start capture action can be focused with the keyboard' (Focus-Named "^$([regex]::Escape($startCapture))$")
@@ -1334,7 +1337,13 @@ try {
                     if ($entry.FullName -eq 'manifest.json') { $manifestText = $content }
                 } finally { $reader.Dispose() }
             }
-            Check 'the archive carries no control address or serial number' ((-not ($archiveText -match '00:00:00:00:00:01')) -and (-not ($archiveText -match 'Liberty 4 Pro · test')))
+            # The archive is checked for the identifiers the UIA transport carries: the synthetic control address,
+            # the saved record's name and the virtual responder's identity serial. The state-frame serial masking
+            # itself is asserted by the headless A3027 probe test, whose captured state body carries a synthetic
+            # serial; this run's captured frames are the probe reads, not the identity response with the serial.
+            Check 'the archive carries no control address or saved device name' ((-not ($archiveText -match '00:00:00:00:00:01')) -and (-not ($archiveText -match 'Liberty 4 Pro · test')))
+            Check 'the archive carries no serial-shaped identifier' ((-not ($archiveText -match 'A3954DEMO0000000')) -and (-not ($archiveText -match '3027TEST00000000')))
+            $log.Add("archive bytes: " + (Get-Item $exportPath).Length)
             $manifest = $manifestText | ConvertFrom-Json
             Check 'the manifest is the typed probe report' (($manifest.schema -eq 2) -and ($manifest.probeCount -eq 3) -and ($manifest.model -eq 'A3954'))
             Check 'the manifest carries the typed probe statuses instead of invented values' (($manifest.probes[0].status -eq 'ok') -and ($manifest.probes[1].status -eq 'timeout') -and ($manifest.probes[2].status -eq 'timeout'))
@@ -1354,7 +1363,7 @@ try {
     if (Test-Path $issuePath) {
         $issueUrl = (Get-Content -Raw $issuePath).Trim()
         Check 'the issue URL is prefilled from the model and the probe statuses' (($issueUrl -match 'github\.com/SckraT/OpenSCL4/issues/new') -and ($issueUrl -match 'A3954') -and ($issueUrl -match 'state'))
-        Check 'the issue URL carries no address, serial number or user note' ((-not ($issueUrl -match '00:00:00:00:00:01')) -and (-not ($issueUrl -match 'Liberty 4 Pro')) -and (-not ($issueUrl -match 'uia')))
+        Check 'the issue URL carries no control address, device name, serial or user note' ((-not ($issueUrl -match '00:00:00:00:00:01')) -and (-not ($issueUrl -match 'Liberty 4 Pro')) -and (-not ($issueUrl -match 'A3954DEMO0000000')) -and (-not ($issueUrl -match 'uia')))
         Remove-Item -Force $issuePath -ErrorAction SilentlyContinue
     }
 

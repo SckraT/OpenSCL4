@@ -1474,3 +1474,6 @@ msgstr "চালানোর সময় সংযোগটি হারিয
 
 msgid "The archive could not be saved."
 msgstr "আর্কাইভ সংরক্ষণ করা যায়নি।"
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "সংরক্ষণাগারে ম্যানিফেস্ট এবং এই পৃষ্ঠাটি খোলা থাকাকালীন ধারণ করা যেকোনো ফ্রেম থাকে। এতে কোনো ফ্রেম নাও থাকতে পারে।"

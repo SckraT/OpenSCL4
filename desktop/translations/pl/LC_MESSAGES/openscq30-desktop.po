@@ -1477,3 +1477,6 @@ msgstr "Połączenie zostało utracone lub zmienione podczas przebiegu, więc ni
 
 msgid "The archive could not be saved."
 msgstr "Nie udało się zapisać archiwum."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Archiwum zawiera manifest i wszystkie ramki przechwycone, gdy ta strona była otwarta. Może nie zawierać żadnych ramek."

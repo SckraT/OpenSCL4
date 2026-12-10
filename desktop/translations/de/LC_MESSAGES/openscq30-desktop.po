@@ -1474,3 +1474,6 @@ msgstr "Die Verbindung ging während des Laufs verloren oder wechselte, daher wu
 
 msgid "The archive could not be saved."
 msgstr "Das Archiv konnte nicht gespeichert werden."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Das Archiv enthält das Manifest und alle Frames, die aufgezeichnet wurden, während diese Seite geöffnet war. Es kann keine Frames enthalten."

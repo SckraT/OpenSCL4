@@ -1471,3 +1471,6 @@ msgstr "実行中に接続が失われたか変更されたため、結果は保
 
 msgid "The archive could not be saved."
 msgstr "アーカイブを保存できませんでした。"
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "アーカイブにはマニフェストと、このページを開いている間にキャプチャしたフレームが含まれます。フレームが含まれない場合もあります。"

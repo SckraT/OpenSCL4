@@ -1471,3 +1471,6 @@ msgstr "실행 중 연결이 끊기거나 변경되어 결과가 유지되지 �
 
 msgid "The archive could not be saved."
 msgstr "보관 파일을 저장할 수 없습니다."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "보관 파일에는 매니페스트와 이 페이지가 열려 있는 동안 캡처된 프레임이 포함됩니다. 프레임이 없을 수도 있습니다."

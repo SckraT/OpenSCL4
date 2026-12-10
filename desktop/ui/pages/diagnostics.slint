@@ -324,7 +324,13 @@ component ReviewStep inherits VerticalLayout {
         }
         Stack {
             gap: Theme.space-3;
-            BodyText {
+            // The capture-only answer of an unidentified device has no probe results, so the page never promises
+            // them: the archive carries the manifest and whatever frames the page's capture recorded, which can be
+            // none.
+            if AppState.diagnostic-capture-only: BodyText {
+                text: @tr("The archive contains the manifest and any frames captured while this page was open. It may contain no frames.");
+            }
+            if !AppState.diagnostic-capture-only: BodyText {
                 text: @tr("The archive contains the manifest, the probe results and the captured frames.");
             }
             CodeText {
@@ -363,7 +369,7 @@ component ReviewStep inherits VerticalLayout {
             kind: ButtonKind.ghost;
             clicked => { Actions.diagnostic-restart(); }
         }
-        if AppState.diagnostic-failure == DiagnosticFailure.unidentified: Button {
+        if AppState.diagnostic-capture-only: Button {
             text: @tr("Save ZIP");
             kind: ButtonKind.primary;
             has-icon: true;
@@ -371,7 +377,7 @@ component ReviewStep inherits VerticalLayout {
             enabled: !AppState.diagnostic-busy;
             clicked => { Actions.diagnostic-save-zip(); }
         }
-        if AppState.diagnostic-failure == DiagnosticFailure.none || AppState.diagnostic-failure == DiagnosticFailure.save-failed: Button {
+        if !AppState.diagnostic-capture-only && (AppState.diagnostic-failure == DiagnosticFailure.none || AppState.diagnostic-failure == DiagnosticFailure.save-failed): Button {
             text: @tr("Save ZIP");
             kind: ButtonKind.primary;
             has-icon: true;
@@ -379,15 +385,16 @@ component ReviewStep inherits VerticalLayout {
             enabled: !AppState.diagnostic-busy;
             clicked => { Actions.diagnostic-save-zip(); }
         }
-        // The URL is built from the public model code and the typed probe statuses; it is opened only by this button.
-        if AppState.diagnostic-failure == DiagnosticFailure.none || AppState.diagnostic-failure == DiagnosticFailure.save-failed: Button {
+        // The URL is built from the public model code and the typed probe statuses. A capture-only answer has no
+        // report to build it from, so the button is not offered there: only a reviewed run has an issue.
+        if AppState.diagnostic-report: Button {
             text: @tr("Open GitHub issue");
             has-icon: true;
             icon: Icons.external;
             clicked => { Actions.diagnostic-open-issue(); }
         }
     }
-    if AppState.diagnostic-failure == DiagnosticFailure.none: CaptionText {
+    if AppState.diagnostic-report: CaptionText {
         text: @tr("The issue names the model and the probe results only. The note stays in the archive.");
     }
 }
@@ -423,7 +430,8 @@ component DoneStep inherits VerticalLayout {
     HorizontalLayout {
         alignment: start;
         spacing: Theme.space-2;
-        Button {
+        // Only a reviewed run has a report to prefill the issue from; a capture-only archive has none.
+        if AppState.diagnostic-report: Button {
             text: @tr("Open GitHub issue");
             has-icon: true;
             icon: Icons.external;

@@ -1471,3 +1471,6 @@ msgstr "Koneksi terputus atau berubah selama proses, jadi tidak ada hasil yang d
 
 msgid "The archive could not be saved."
 msgstr "Arsip tidak dapat disimpan."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Arsip berisi manifes dan bingkai apa pun yang ditangkap saat halaman ini terbuka. Arsip mungkin tidak berisi bingkai."

@@ -1995,3 +1995,6 @@ msgstr "Соединение прервалось или сменилось во
 
 msgid "The archive could not be saved."
 msgstr "Не удалось сохранить архив."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Архив содержит манифест и любые кадры, записанные, пока эта страница была открыта. Кадров может не быть."

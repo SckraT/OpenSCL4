@@ -1474,3 +1474,6 @@ msgstr "La connessione è stata persa o è cambiata durante l’esecuzione, quin
 
 msgid "The archive could not be saved."
 msgstr "Non è stato possibile salvare l’archivio."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "L’archivio contiene il manifest e i frame catturati mentre questa pagina era aperta. Potrebbe non contenere frame."

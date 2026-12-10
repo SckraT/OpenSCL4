@@ -1474,3 +1474,6 @@ msgstr "החיבור אבד או השתנה במהלך הריצה, ולכן לא
 
 msgid "The archive could not be saved."
 msgstr "לא ניתן היה לשמור את הארכיון."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "הארכיון מכיל את המניפסט וכל פריימים שנלכדו בזמן שהדף הזה היה פתוח. ייתכן שלא יכיל פריימים."

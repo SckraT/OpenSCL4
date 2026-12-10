@@ -1474,3 +1474,6 @@ msgstr "A conexão foi perdida ou alterada durante a execução, então nenhum r
 
 msgid "The archive could not be saved."
 msgstr "Não foi possível salvar o arquivo."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "O arquivo contém o manifesto e os quadros capturados enquanto esta página estava aberta. Pode não conter quadros."

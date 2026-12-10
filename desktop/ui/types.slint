@@ -488,6 +488,12 @@ export global AppState {
     in property <DiagnosticFailure> diagnostic-failure;
     // Whether the open device is the modular demo responder, so the page says its readings are simulated.
     in property <bool> diagnostic-demo;
+    // Whether the last completed run produced a reviewable report. Only then does the page offer the prefilled
+    // issue: the capture-only answer of an unidentified device has no probe results to report.
+    in property <bool> diagnostic-report;
+    // The completed run produced no report, so the review offers the capture export alone. The archive then explains
+    // that it carries the manifest and any frames captured while the page was open, and may carry no frames.
+    in property <bool> diagnostic-capture-only;
     // How many frames the last completed run captured; -1 until a run completes.
     in property <int> diagnostic-frame-count: -1;
     // The optional user note of the review step. It reaches only the local manifest and never the prefilled issue.

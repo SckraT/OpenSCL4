@@ -1791,6 +1791,13 @@ impl Backend {
             return;
         };
         window.global::<AppState>().set_page(page);
+        // The diagnostics page owns the session's opt-in frame capture while it is shown; another page stops it. A
+        // run or save in flight keeps its capture until it publishes, so the export contains what it recorded.
+        if page == Page::Diagnostics {
+            self.diagnostics.enter_page();
+        } else {
+            self.diagnostics.leave_page();
+        }
         self.publish_panels();
     }
 
@@ -2185,6 +2192,8 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_diagnostic_completed(0);
     state.set_diagnostic_failure(crate::DiagnosticFailure::None);
     state.set_diagnostic_demo(false);
+    state.set_diagnostic_report(false);
+    state.set_diagnostic_capture_only(false);
     state.set_diagnostic_frame_count(-1);
     state.set_diagnostic_note("".into());
     state.set_diagnostic_saved_name("".into());
@@ -6079,6 +6088,10 @@ mod tests {
         battery: ProbeAnswer,
         charging: ProbeAnswer,
         sent: ProbeFrames,
+        /// Unrequested state frames the device pushes while the page's capture is on: a real device sends state
+        /// notifications, and the unidentified page's capture export needs an exchange recorded after the page
+        /// opened it.
+        announce: Option<Vec<u8>>,
     }
 
     impl ProbeDevice {
@@ -6090,11 +6103,16 @@ mod tests {
                 // probes have no reviewable layout.
                 ProbeKind::Unidentified => (vec![0; 12], ProbeAnswer::Reply(&[3, 4])),
             };
+            let announce = match kind {
+                ProbeKind::Unidentified => Some(state.clone()),
+                _ => None,
+            };
             Self {
                 state,
                 battery,
                 charging: ProbeAnswer::Reply(&[1]),
                 sent,
+                announce,
             }
         }
     }
@@ -6121,6 +6139,27 @@ mod tests {
             _: &ConnectTarget,
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             let (replies, incoming) = tokio::sync::mpsc::unbounded_channel();
+            // Unrequested state frames the session decodes while the capture is on: the unidentified page's export
+            // has an exchange to carry even though the run itself was refused before any probe frame. They repeat
+            // slowly, so the test does not depend on a single delay racing the page entry or the save.
+            if let Some(body) = self.announce.clone() {
+                let sender = replies.clone();
+                tokio::spawn(async move {
+                    for _ in 0..40 {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        let Ok(frame) = encode_frame(
+                            openscl4_protocol::Direction::Inbound,
+                            openscl4_models::STATE_COMMAND,
+                            &body,
+                        ) else {
+                            return;
+                        };
+                        if sender.send(Ok(frame)).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
             Ok(Box::new(ProbeLink {
                 tx: ProbeTx {
                     decoder: FrameDecoder::default(),
@@ -6400,6 +6439,14 @@ mod tests {
                 state.get_diagnostic_frame_count() > 0,
                 "the capture recorded the probe exchange"
             );
+            assert!(
+                state.get_diagnostic_report(),
+                "a completed run offers its report to the issue button"
+            );
+            assert!(
+                !state.get_diagnostic_capture_only(),
+                "a completed run is not a capture-only answer"
+            );
             let catalog = window.global::<crate::Messages>();
             for index in 0..3 {
                 let probe = state
@@ -6432,6 +6479,14 @@ mod tests {
                 state.get_diagnostic_saved_name().as_str()
             );
             assert!(state.get_diagnostic_saved_bytes() > 0);
+            assert!(
+                state.get_diagnostic_report(),
+                "the done step of a reviewed run keeps the issue available"
+            );
+            assert!(
+                !state.get_diagnostic_capture_only(),
+                "the reviewed archive is not a capture-only one"
+            );
         }
 
         let (names, text) = archive_text(&export);
@@ -6492,7 +6547,12 @@ mod tests {
         let window = headless_window();
         let directory = tempfile::tempdir().expect("temporary export directory");
         let export = directory.path().join("diagnostics.zip");
+        // The first save names a destination under a directory that does not exist, so the export fails while the
+        // capture stays on; the retry writes the same capture to the real file.
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let chooser_attempts = Arc::clone(&attempts);
         let chosen = export.clone();
+        let failing = directory.path().join("missing").join("diagnostics.zip");
         let opener = Arc::new(ProbeOpener::new(ProbeKind::Unidentified));
         let events = start_for_test_with_catalog(
             &window,
@@ -6503,7 +6563,13 @@ mod tests {
                 test_config(),
                 test_library(),
                 app_diagnostics::Setup {
-                    chooser: Arc::new(move || Some(chosen.clone())),
+                    chooser: Arc::new(move || {
+                        if chooser_attempts.fetch_add(1, SeqCst) == 0 {
+                            Some(failing.clone())
+                        } else {
+                            Some(chosen.clone())
+                        }
+                    }),
                 },
             ),
         );
@@ -6536,10 +6602,56 @@ mod tests {
             window.global::<AppState>().get_diagnostic_failure(),
             "the run reports the typed cause instead of invented probe results"
         );
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                state.get_diagnostic_capture_only(),
+                "the page offers the capture export instead of a report"
+            );
+            assert!(
+                !state.get_diagnostic_report(),
+                "an unidentified run has no report to prefill the issue from"
+            );
+        }
+        // The page opened the capture when the user entered it, and the virtual device pushes one unrequested state
+        // frame afterwards; the capture-only export therefore carries that exchange, not an empty archive.
+        std::thread::sleep(Duration::from_secs(2));
+        // The first export fails: the page keeps the capture and the capture-only answer for a retry.
+        actions.invoke_diagnostic_save_zip();
+        wait(&window, &events, "the failed capture save", |window| {
+            window.global::<AppState>().get_diagnostic_failure()
+                == crate::DiagnosticFailure::SaveFailed
+        });
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(
+                crate::DiagnosticStep::Review,
+                state.get_diagnostic_step(),
+                "a failed capture export leaves the review for a retry"
+            );
+            assert!(
+                state.get_diagnostic_capture_only(),
+                "the retry still exports the capture instead of returning without a result"
+            );
+        }
         actions.invoke_diagnostic_save_zip();
         wait(&window, &events, "the saved capture", |window| {
             window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Done
         });
+        assert_eq!(
+            2,
+            attempts.load(SeqCst),
+            "the failing destination was followed by the real one"
+        );
+        let (names, frames) = archive_text(&export);
+        assert!(
+            names.iter().any(|entry| entry == "frames.jsonl"),
+            "the capture-only archive has its frame records"
+        );
+        assert!(
+            !frames.trim().is_empty(),
+            "the capture-only archive carries the frame the page recorded"
+        );
         let manifest: serde_json::Value =
             serde_json::from_str(&archive_entry(&export, "manifest.json")).expect("manifest JSON");
         assert_eq!(2, manifest["schema"]);
@@ -6549,7 +6661,21 @@ mod tests {
         );
         assert_eq!(serde_json::Value::Null, manifest["model"]);
         assert_eq!("", manifest["note"]);
-        assert_eq!(0, manifest["frameCount"]);
+        assert!(
+            manifest["frameCount"].as_u64().expect("frame count") > 0,
+            "the capture export carries the frames captured while the page was open"
+        );
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                state.get_diagnostic_capture_only(),
+                "the done step remembers that the archive has no report"
+            );
+            assert!(
+                !state.get_diagnostic_report(),
+                "a capture-only done step offers no prefilled issue"
+            );
+        }
         super::stop();
     }
 
@@ -6655,62 +6781,94 @@ mod tests {
         super::stop();
     }
 
+    /// Opens the shared window on the Slint test platform with the given modular flag and a seeded state, then shows
+    /// it so the conditional page, row and button items exist in the element tree.
+    fn element_window(modular: bool, setup: impl FnOnce(&AppState)) -> AppWindow {
+        let window = AppWindow::new().expect("the release window opens in tests");
+        // The window's compilation unit registers the bundled translations; only then can the test pin the English
+        // source instead of the machine's locale, which decides the words the element tree carries.
+        slint::select_bundled_translation("en").expect("English is the source language");
+        seed_state(&window, EarbudsColor::Silver);
+        let state = window.global::<AppState>();
+        state.set_modular(modular);
+        setup(&state);
+        window.show().expect("the window shows in tests");
+        window
+    }
+
+    /// Whether the accessibility tree of the shown window carries an element with this label. Buttons and text items
+    /// publish their own words, so this reads the drawn surface the way an accessibility adapter does instead of
+    /// matching the Slint source text.
+    fn has_label(window: &AppWindow, label: &str) -> bool {
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(window, label)
+            .next()
+            .is_some()
+    }
+
+    /// The element-tree platform of the Slint probes: the window gets a size and publishes the tree an accessibility
+    /// adapter reads, without a display, a window manager or an event loop.
+    fn element_platform() {
+        crate::test_window::hold_window();
+        i_slint_backend_testing::init_no_event_loop();
+    }
+
     #[test]
-    fn the_diagnostics_page_and_its_entry_are_gated_by_the_modular_flag() {
-        // The page is drawn by the shared window only behind the flag, and the sidebar entry with it.
-        let app = include_str!("../../ui/app.slint");
+    fn the_diagnostics_surface_is_only_drawn_for_the_modular_window() {
+        element_platform();
+        // The legacy release window leaves the modular flag at its default: it has no sidebar entry, no page and no
+        // way to it from Settings, and it keeps the diagnostics panel its Settings page always had.
+        let unseeded = AppWindow::new().expect("the release window opens in tests");
         assert!(
-            app.contains(
-                "if AppState.page == Page.diagnostics && AppState.modular: DiagnosticsPage"
-            ),
-            "the diagnostics page content is drawn only by the modular window"
+            !unseeded.global::<AppState>().get_modular(),
+            "the modular flag defaults to the legacy window"
         );
-        // The page is a page of its own, not a device page: the connection and error banners stay off it.
+        let legacy_devices = element_window(false, |state| state.set_page(Page::Devices));
         assert!(
-            app.contains("AppState.page != Page.diagnostics"),
-            "the diagnostics page is excluded from the device pages and their banners"
+            !has_label(&legacy_devices, "Diagnostics"),
+            "the legacy sidebar offers no diagnostics entry"
         );
-        let page = include_str!("../../ui/pages/diagnostics.slint");
+        let legacy_settings = element_window(false, |state| state.set_page(Page::Settings));
         assert!(
-            page.contains("text: @tr(\"Open My devices\")"),
-            "the page's empty state offers the way to the device list"
-        );
-        assert!(
-            page.contains("NoDeviceStep"),
-            "the page draws its empty state when no session is available"
-        );
-        for button in [
-            "text: @tr(\"Back\")",
-            "text: @tr(\"Save ZIP\")",
-            "text: @tr(\"Open GitHub issue\")",
-        ] {
-            assert!(
-                page.contains(button),
-                "the review step offers {button}, so every required action is reachable"
-            );
-        }
-        let shell = include_str!("../../ui/shell.slint");
-        assert!(
-            shell.contains("if AppState.modular: NavItem"),
-            "the diagnostics sidebar entry is drawn only by the modular window"
-        );
-        // The Settings page keeps the legacy diagnostics panel and offers the page's row only in the modular window.
-        let settings = include_str!("../../ui/pages/settings.slint");
-        assert!(
-            settings.contains("if AppState.modular: Panel"),
-            "the modular Settings page offers the compact diagnostics row"
+            !has_label(&legacy_settings, "Open diagnostics"),
+            "the legacy Settings page offers no way to the diagnostics page"
         );
         assert!(
-            settings.contains("if !AppState.modular: AsidePanel"),
+            has_label(&legacy_settings, "Copy logs"),
             "the legacy Settings page keeps its own diagnostics panel"
         );
+        let legacy_page = element_window(false, |state| state.set_page(Page::Diagnostics));
         assert!(
-            !include_str!("../../ui/types.slint").contains("in property <bool> modular: true"),
-            "the modular flag must default to the legacy value"
+            !has_label(&legacy_page, "Open My devices"),
+            "the legacy window draws no diagnostics page even when the route is selected"
         );
 
-        // The legacy release path never turns the flag on: neither its window backend nor its controller names it,
-        // so the release window keeps its own surface and cannot show the page or the entry.
+        // The modular window draws the same three surfaces from the same window state.
+        let modular_devices = element_window(true, |state| state.set_page(Page::Devices));
+        assert!(
+            has_label(&modular_devices, "Diagnostics"),
+            "the modular sidebar offers the diagnostics entry"
+        );
+        let modular_settings = element_window(true, |state| state.set_page(Page::Settings));
+        assert!(
+            has_label(&modular_settings, "Open diagnostics"),
+            "the modular Settings page offers the way to the diagnostics page"
+        );
+        assert!(
+            !has_label(&modular_settings, "Copy logs"),
+            "the modular Settings page has no second diagnostics panel"
+        );
+        let modular_page = element_window(true, |state| state.set_page(Page::Diagnostics));
+        assert!(
+            has_label(&modular_page, "Open My devices"),
+            "the modular window draws the diagnostics page with its empty state"
+        );
+    }
+
+    /// The legacy release path never turns the modular flag on: its own window backend and its controller do not
+    /// name it, so the release window keeps its own surface. This is the source-level part of the behavioral gate
+    /// above; the drawn page, entry and Settings row are asserted through the element tree.
+    #[test]
+    fn the_legacy_release_path_never_selects_the_modular_surface() {
         for (path, text) in [
             ("src/app/mod.rs", include_str!("../app/mod.rs")),
             ("src/app/settings.rs", include_str!("../app/settings.rs")),
@@ -6722,6 +6880,131 @@ mod tests {
                 "the legacy release path sets the modular flag in {path}"
             );
         }
+    }
+
+    #[test]
+    fn the_capture_only_review_offers_no_issue_and_no_probe_results() {
+        element_platform();
+        use crate::{DiagnosticFailure, DiagnosticStep};
+        // The unidentified device's review has no probe results: its archive sentence says so and the issue button,
+        // which has no report to prefill, is not drawn.
+        let capture_only = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_diagnostic_step(DiagnosticStep::Review);
+            state.set_diagnostic_failure(DiagnosticFailure::Unidentified);
+            state.set_diagnostic_capture_only(true);
+            state.set_diagnostic_report(false);
+        });
+        assert!(
+            has_label(&capture_only, "Save ZIP"),
+            "the capture-only review still offers its archive"
+        );
+        assert!(
+            !has_label(&capture_only, "Open GitHub issue"),
+            "a capture-only review has no report to prefill the issue from"
+        );
+        assert!(
+            has_label(
+                &capture_only,
+                "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+            ),
+            "the capture-only review promises only what it can carry"
+        );
+        assert!(
+            !has_label(
+                &capture_only,
+                "The archive contains the manifest, the probe results and the captured frames."
+            ),
+            "the capture-only review does not promise probe results"
+        );
+        // The done step of the same archive keeps the issue hidden; the reviewed run shows it.
+        let capture_only_done = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_diagnostic_step(DiagnosticStep::Done);
+            state.set_diagnostic_capture_only(true);
+            state.set_diagnostic_report(false);
+            state.set_diagnostic_saved_name("diagnostics.zip".into());
+            state.set_diagnostic_saved_bytes(1024);
+        });
+        assert!(
+            !has_label(&capture_only_done, "Open GitHub issue"),
+            "the done step of a capture-only archive offers no issue"
+        );
+        let reviewed = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_diagnostic_step(DiagnosticStep::Review);
+            state.set_diagnostic_report(true);
+            state.set_diagnostic_capture_only(false);
+        });
+        assert!(
+            has_label(&reviewed, "Open GitHub issue"),
+            "a reviewed run offers the prefilled issue"
+        );
+        assert!(
+            has_label(
+                &reviewed,
+                "The archive contains the manifest, the probe results and the captured frames."
+            ),
+            "a reviewed run promises the probe results it carries"
+        );
+    }
+
+    #[test]
+    fn the_diagnostics_page_explains_an_empty_state_instead_of_offering_a_run() {
+        element_platform();
+        // No usable session: the page sends the user to the device list and offers no run.
+        let no_session = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_connection(ConnectionView::Connecting);
+            state.set_diagnostic_available(false);
+        });
+        assert!(
+            has_label(&no_session, "Open My devices"),
+            "the empty state offers the way to the device list"
+        );
+        assert!(
+            !has_label(&no_session, "Start capture"),
+            "no run is offered without a session"
+        );
+        // A read-only session whose model is not identified still offers the run, whose typed answer is honest.
+        let read_only = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_connection(ConnectionView::Failed);
+            state.set_diagnostic_available(true);
+        });
+        assert!(
+            has_label(&read_only, "Start capture"),
+            "a read-only session offers the run and reports its typed cause"
+        );
+    }
+
+    #[test]
+    fn the_demo_marker_is_drawn_only_for_the_demo_responder() {
+        element_platform();
+        // Both windows show the same identified model; only the virtual demo responder makes the page say its
+        // readings are simulated, so the marker is bound to the responder, not to the page.
+        let demo = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_connection(ConnectionView::Connected);
+            state.set_device_name("Liberty 4 Pro".into());
+            state.set_device_code("A3954".into());
+            state.set_diagnostic_demo(true);
+        });
+        assert!(
+            has_label(&demo, "Simulated device data"),
+            "the virtual demo responder's readings are marked as simulated"
+        );
+        let saved = element_window(true, |state| {
+            state.set_page(Page::Diagnostics);
+            state.set_connection(ConnectionView::Connected);
+            state.set_device_name("Liberty 4 Pro · test".into());
+            state.set_device_code("A3954".into());
+            state.set_diagnostic_demo(false);
+        });
+        assert!(
+            !has_label(&saved, "Simulated device data"),
+            "a saved record is not claimed as simulated"
+        );
     }
 
     #[test]

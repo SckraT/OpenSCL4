@@ -1,16 +1,19 @@
 //! The modular window's diagnostics page backend: three read-only probes, their review and the local archive.
 //!
-//! The page is a step flow (`device` → `capture` → `review` → `done`). Capture is explicit: the Start action enables
-//! the session's opt-in frame capture and runs the fixed three-probe catalog through
-//! [`SessionHandle::run_diagnostics_in_generation`], so every probe is an ordinary typed command stamped with the
-//! connection generation the page saw. The run's per-probe progress comes from the session's own `CommandCompleted`
-//! events, so the page shows `N of 3 probes` while the remaining probes are still in flight.
+//! The page is a step flow (`device` → `capture` → `review` → `done`). Entering the page enables the session's opt-in
+//! frame capture, so the page owns a capture while it is shown and the review can export the exchange the connection
+//! produced. Start runs the fixed three-probe catalog through [`SessionHandle::run_diagnostics_in_generation`], so
+//! every probe is an ordinary typed command stamped with the connection generation the page saw. The run's per-probe
+//! progress comes from the session's own `CommandCompleted` events, so the page shows `N of 3 probes` while the
+//! remaining probes are still in flight.
 //!
 //! The report is a value: it holds the typed probe results and the sanitized capture from the same connection. The
 //! optional note is user text that reaches the local manifest through [`DiagnosticSession::with_note`] before
 //! [`SessionHandle::export_diagnostics_report`]; it never enters the prefilled issue URL. An unidentified device
 //! returns [`DiagnosticRunError::Unidentified`] before any probe frame, so the page says the probes are unavailable
-//! and offers only the capture export ([`SessionHandle::export_diagnostics`]), whose manifest has no probes.
+//! and offers only the capture export ([`SessionHandle::export_diagnostics`]): the capture stays on from the page
+//! entry, the archive carries the frames captured while the page was open (it may carry none), its manifest has no
+//! probes, and the page offers no issue because there is no report to prefill it from.
 //!
 //! The destination is chosen through an injected seam: the production window opens the platform's save dialog on a
 //! blocking thread, while the headless tests supply the temporary directory they inspect. The issue URL is built by
@@ -84,6 +87,13 @@ pub(super) struct DiagnosticsBinding {
     completed: usize,
     /// The completed run's report, safe to export and to build the issue URL from.
     report: Option<DiagnosticSession>,
+    /// The completed run was refused for an unidentified device, so the page offers the capture export alone. It also
+    /// stays set when that export fails, so the retry exports the capture instead of doing nothing.
+    capture_only: bool,
+    /// The diagnostics page is the shown page; the session's opt-in frame capture stays on while the user is on it,
+    /// so the capture-only export of an unidentified device can carry the frames the connection produced. The capture
+    /// is enabled by the page entry, not by every session start.
+    page_open: bool,
     /// Why the last run or save has no usable result.
     failure: DiagnosticFailure,
     /// The optional user note of the review step; empty when the user wrote none.
@@ -113,6 +123,8 @@ impl DiagnosticsBinding {
             probes: [None, None, None],
             completed: 0,
             report: None,
+            capture_only: false,
+            page_open: false,
             failure: DiagnosticFailure::None,
             note: String::new(),
             saved: None,
@@ -123,9 +135,13 @@ impl DiagnosticsBinding {
         }
     }
 
-    /// Takes the attempt the window now shows: a new session starts at the device step with no result.
+    /// Takes the attempt the window now shows: a new session starts at the device step with no result. While the user
+    /// stays on the diagnostics page, the new session's opt-in capture is enabled with it.
     pub(super) fn attach(&mut self) {
         self.forget_session();
+        if self.page_open {
+            self.hold_capture();
+        }
     }
 
     /// Forgets the session before the worker closes it or a new one is opened.
@@ -138,14 +154,52 @@ impl DiagnosticsBinding {
         self.forget_session();
     }
 
+    /// The page the diagnostics surface belongs to became the shown page: capture the connection's frames from now
+    /// on, so a run refused for an unidentified device still has an exchange to export. The user chose the page and
+    /// the run inside it, so this is the page's own opt-in, not a capture every session start would make.
+    pub(super) fn enter_page(&mut self) {
+        self.page_open = true;
+        self.hold_capture();
+    }
+
+    /// Another page is shown: stop the capture the page enabled. A run or save in flight keeps its capture until it
+    /// publishes its result, because the export must contain the exchange it recorded.
+    pub(super) fn leave_page(&mut self) {
+        self.page_open = false;
+        if !self.busy {
+            self.stop_capture();
+        }
+    }
+
+    /// Enables the session's opt-in capture, if a session exists, without starting a run.
+    fn hold_capture(&mut self) {
+        let Some(handle) = self.session.handle() else {
+            return;
+        };
+        if !self.capturing {
+            handle.set_frame_capture_enabled(true);
+            self.capturing = true;
+        }
+    }
+
+    /// Disables the session's opt-in capture. The frames captured so far stay exportable from the session.
+    fn stop_capture(&mut self) {
+        if self.capturing
+            && let Some(handle) = self.session.handle()
+        {
+            handle.set_frame_capture_enabled(false);
+        }
+        self.capturing = false;
+    }
+
     fn forget_session(&mut self) {
         // The next selection and session invalidate a run or save still in flight: its result must not change the
         // page of what the user selected instead.
+        self.stop_capture();
         self.selection = self.selection.wrapping_add(1);
         if let Some(task) = self.run_task.take() {
             task.abort();
         }
-        self.capturing = false;
         self.busy = false;
         self.step = DiagnosticStep::Device;
         self.note.clear();
@@ -157,6 +211,7 @@ impl DiagnosticsBinding {
         self.probes = [None, None, None];
         self.completed = 0;
         self.report = None;
+        self.capture_only = false;
         self.failure = DiagnosticFailure::None;
         self.saved = None;
     }
@@ -172,6 +227,8 @@ impl DiagnosticsBinding {
             self.probe_views(),
         )));
         state.set_diagnostic_failure(self.failure);
+        state.set_diagnostic_report(self.report.is_some());
+        state.set_diagnostic_capture_only(self.capture_only);
         state.set_diagnostic_frame_count(self.report.as_ref().map_or(-1, |report| {
             i32::try_from(report.frame_count()).unwrap_or(i32::MAX)
         }));
@@ -227,8 +284,8 @@ impl DiagnosticsBinding {
         self.reset_run();
         self.step = DiagnosticStep::Capture;
         self.busy = true;
-        self.capturing = true;
-        handle.set_frame_capture_enabled(true);
+        // The page enabled the capture on entry; this keeps it on for a run started from the same page state.
+        self.hold_capture();
         let mut events = handle.events();
         let dispatch = self.dispatch.clone();
         let task = self.runtime.spawn(async move {
@@ -274,19 +331,15 @@ impl DiagnosticsBinding {
     }
 
     /// Drops the running capture and returns to the device step with no result. The frames the session already
-    /// captured stay available to a later run of the same connection.
+    /// captured stay available to a later run of the same connection; the capture the page enabled is stopped because
+    /// nothing will be exported from it.
     pub(super) fn cancel(&mut self) {
         if let Some(task) = self.run_task.take() {
             task.abort();
         }
         // A run still in flight must not publish its rows or report after the user cancelled it.
         self.selection = self.selection.wrapping_add(1);
-        if self.capturing
-            && let Some(handle) = self.session.handle()
-        {
-            handle.set_frame_capture_enabled(false);
-        }
-        self.capturing = false;
+        self.stop_capture();
         self.busy = false;
         self.reset_run();
         self.step = DiagnosticStep::Device;
@@ -314,13 +367,11 @@ impl DiagnosticsBinding {
         }
         self.run_task = None;
         self.busy = false;
-        self.capturing = false;
-        if let Some(handle) = self.session.handle() {
-            handle.set_frame_capture_enabled(false);
-        }
         self.step = DiagnosticStep::Review;
         match report.result {
             Ok(report) => {
+                // The report carries the capture at the run's end, so a later capture is not needed for its export.
+                self.stop_capture();
                 self.completed = report.probes().len();
                 for result in report.probes() {
                     if let Some(index) = probe_index(result.id()) {
@@ -331,9 +382,17 @@ impl DiagnosticsBinding {
                 self.failure = DiagnosticFailure::None;
             }
             Err(DiagnosticRunError::Unidentified) => {
+                // The run was refused before any probe frame, so no report exists; the page offers only the capture
+                // export. The capture stays on (while the page is open) so frames the connection produces until the
+                // export are part of the archive, and the archive says it may carry none.
+                self.capture_only = true;
                 self.failure = DiagnosticFailure::Unidentified;
+                if !self.page_open {
+                    self.stop_capture();
+                }
             }
             Err(DiagnosticRunError::GenerationChanged | DiagnosticRunError::Command(_)) => {
+                self.stop_capture();
                 // The run may have published rows of the connection that was replaced: no result of it belongs to
                 // the connection the page now shows, so the rows return to waiting instead of presenting it.
                 self.probes = [None, None, None];
@@ -341,6 +400,7 @@ impl DiagnosticsBinding {
                 self.failure = DiagnosticFailure::ConnectionChanged;
             }
             Err(DiagnosticRunError::Dispatch(_) | DiagnosticRunError::UnexpectedOutcome) => {
+                self.stop_capture();
                 self.probes = [None, None, None];
                 self.completed = 0;
                 self.failure = DiagnosticFailure::NotReady;
@@ -358,7 +418,7 @@ impl DiagnosticsBinding {
         if self.busy {
             return;
         }
-        let capture_only = self.failure == DiagnosticFailure::Unidentified;
+        let capture_only = self.capture_only;
         if self.report.is_none() && !capture_only {
             return;
         }
@@ -418,6 +478,8 @@ impl DiagnosticsBinding {
         self.busy = false;
         match report.end {
             SaveEnd::Saved { name, bytes } => {
+                // The archive holds every frame captured up to this export; the page no longer needs the capture.
+                self.stop_capture();
                 self.saved = Some((name, bytes));
                 self.failure = DiagnosticFailure::None;
                 self.step = DiagnosticStep::Done;
@@ -440,12 +502,7 @@ impl DiagnosticsBinding {
         if self.busy {
             return;
         }
-        if self.capturing
-            && let Some(handle) = self.session.handle()
-        {
-            handle.set_frame_capture_enabled(false);
-        }
-        self.capturing = false;
+        self.stop_capture();
         self.reset_run();
         self.note.clear();
         self.step = DiagnosticStep::Device;
@@ -533,4 +590,84 @@ pub(super) fn choose_path() -> Option<PathBuf> {
         .set_file_name(EXPORT_FILE_NAME)
         .add_filter("ZIP", &["zip"])
         .save_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::pilot::app_session::SessionRef;
+
+    /// A binding without a session: the late-completion guards below run before anything reaches a transport.
+    fn detached_binding() -> DiagnosticsBinding {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the test runtime starts");
+        DiagnosticsBinding::new(
+            SessionRef::new(),
+            runtime.handle().clone(),
+            Arc::new(|_| {}),
+            Setup {
+                chooser: Arc::new(|| None),
+            },
+        )
+    }
+
+    #[test]
+    fn a_late_run_or_save_never_changes_the_page_after_cancel() {
+        let mut binding = detached_binding();
+        // A run is in flight; the cancel returns the page to the device step and advances its selection.
+        binding.step = DiagnosticStep::Capture;
+        binding.busy = true;
+        binding.selection = 7;
+        binding.cancel();
+        assert_eq!(DiagnosticStep::Device, binding.step);
+        assert!(!binding.busy);
+        // A completion that already belongs to the new selection is still dropped, because the page is no longer
+        // capturing: it cannot reopen the review or turn the page capture-only.
+        binding.apply_run(RunReport {
+            selection: 8,
+            result: Err(DiagnosticRunError::Unidentified),
+        });
+        assert_eq!(DiagnosticStep::Device, binding.step);
+        assert_eq!(DiagnosticFailure::None, binding.failure);
+        assert!(!binding.capture_only);
+        // A save of a replaced selection cannot move the page to Done or name an archive.
+        binding.selection = 3;
+        binding.apply_save(SaveReport {
+            selection: 2,
+            end: SaveEnd::Saved {
+                name: "diagnostics.zip".into(),
+                bytes: 10,
+            },
+        });
+        assert_eq!(DiagnosticStep::Device, binding.step);
+        assert!(binding.saved.is_none());
+        // Restart clears a capture-only review and the result that made it.
+        binding.step = DiagnosticStep::Review;
+        binding.capture_only = true;
+        binding.failure = DiagnosticFailure::Unidentified;
+        binding.restart();
+        assert_eq!(DiagnosticStep::Device, binding.step);
+        assert!(!binding.capture_only);
+        assert_eq!(DiagnosticFailure::None, binding.failure);
+    }
+
+    #[test]
+    fn the_prefilled_issue_exists_only_after_a_report() {
+        let mut binding = detached_binding();
+        binding.capture_only = true;
+        assert!(
+            binding.issue_url().is_none(),
+            "a capture-only answer has no report for the issue"
+        );
+        binding.capture_only = false;
+        binding.report = Some(DiagnosticSession::without_model());
+        assert!(
+            binding.issue_url().is_some(),
+            "a reviewed run builds the prefilled issue from its report"
+        );
+    }
 }
