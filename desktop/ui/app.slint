@@ -37,6 +37,12 @@ export component AppWindow inherits Window {
     icon: @image-url("icons/app.svg");
 
     private property <bool> compact: root.width <= 1030px;
+    // The two-column breakpoints: Settings, Equalizer, Quick presets and Overview put an aside beside the main
+    // column, and the device section pages do the same with their own thresholds. The room the pages' scaled content
+    // needs grows with the content scale, so the threshold is multiplied by it as well: a raised scale folds a page
+    // into one column instead of squeezing the main column until its controls leave the panel (#341, #312).
+    private property <bool> wide-page: root.width - sidebar.width > 900px * Theme.content-scale;
+    private property <bool> wide-section: root.width - sidebar.width > 860px * Theme.content-scale;
     // The diagnostics page is a page of the whole window, not of the connected device: it has its own steps and no
     // connection banner, so it is not a device page.
     private property <bool> device-page: AppState.page != Page.devices && AppState.page != Page.settings
@@ -99,20 +105,20 @@ export component AppWindow inherits Window {
                         text: Messages.text(AppState.connection-message);
                     }
                     if AppState.page == Page.overview && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): OverviewPage {
-                        wide: root.width - sidebar.width > 900px;
+                        wide: root.wide-page;
                     }
                     if AppState.page == Page.equalizer && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): EqualizerPage {
-                        wide: root.width - sidebar.width > 900px;
+                        wide: root.wide-page;
                     }
                     if AppState.page == Page.presets && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering): PresetsPage {
-                        wide: root.width - sidebar.width > 900px;
+                        wide: root.wide-page;
                     }
                     if root.device-page && (AppState.connection == Connection.connected || AppState.connection == Connection.recovering) && !root.own-page: SectionPage {
                         page: AppState.page;
-                        wide: root.width - sidebar.width > 860px;
+                        wide: root.wide-section;
                     }
                     if AppState.page == Page.settings: SettingsPage {
-                        wide: root.width - sidebar.width > 900px;
+                        wide: root.wide-page;
                     }
                     // The diagnostics page belongs to the modular window alone: the legacy release path never
                     // publishes the flag, so its navigation and the page stay hidden there (#320).
