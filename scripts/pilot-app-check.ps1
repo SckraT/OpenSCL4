@@ -2508,6 +2508,7 @@ closeToTray = false
     Start-Sleep -Seconds 8
     if ($modelsHandle -ne [IntPtr]::Zero) {
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($modelsHandle)
+        $handle = $modelsHandle
         $retryName = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
         $modelsDevices = Dump-Tree 'My devices page of the model records'
         Check 'the catalog offers the saved Space One Pro record' ($modelsDevices -match 'SOUNDCORE · A3062')
@@ -2574,9 +2575,14 @@ closeToTray = false
         $myDevicesName = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         Check 'the sidebar My devices entry opens for the next model record' (Invoke-Named "^$myDevicesName$")
         $null = Wait-Tree "Button name='$connectName$"
+        # The cards are in two grid rows because the cell height follows the content scale (#342); the second row's
+        # action is below the default window's viewport, and the accessibility tree excludes clipped content, so
+        # scroll the page until the P20i card's action is in the tree before invoking it.
+        for ($notch = 0; $notch -lt 4 -and $null -eq (Find-Card-Action 'A3949' $connectName); $notch++) { Scroll-Window 1 }
         # With the Space One Pro live, the P20i record is again found by its code rather than by the remaining
         # positions: the connected card changes which actions the other cards offer.
         Check 'the saved P20i record connects through its own model' (Invoke-Card-Action 'A3949' $connectName)
+        for ($notch = 0; $notch -lt 4 -and $null -eq (Find-Card-Action 'A3949' $openName); $notch++) { Scroll-Window 1 }
         Check 'the saved P20i record is the confirmed open card' (Wait-Card-Action 'A3949' $openName)
         Check 'the P20i equalizer entry opens from the sidebar' (Invoke-Named "^$eqName$")
         $allProfiles = if ($Language -eq 'ru') { 'Все профили (22)' } else { 'All profiles (22)' }
