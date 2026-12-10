@@ -4,7 +4,7 @@ import { Select } from "select.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, RowKind, SettingRow, SettingsPanel, PanelKind } from "../types.slint";
-import { Icon, IconButton, Button, ButtonKind, Toggle, Panel, PanelHeading, Note } from "basics.slint";
+import { Icon, IconButton, Button, ButtonKind, Toggle, Panel, PanelHeading, Note, Divider } from "basics.slint";
 import { RangeSlider } from "range_slider.slint";
 
 // Names, descriptions and units the library has no words for, by setting id.
@@ -81,6 +81,7 @@ export component Segmented inherits Rectangle {
             drop-shadow-color: #30283b18;
             accessible-role: button;
             accessible-label: option;
+            accessible-checkable: true;
             accessible-checked: i == root.index;
             accessible-action-default => { root.chosen(i); }
             forward-focus: option-focus;
@@ -129,171 +130,171 @@ export component SettingRowView inherits Rectangle {
     private property <string> description: SettingText.description(setting.id, AppState.device-is-speaker);
     // the rows of a list; empty for every other kind
     private property <[string]> devices: root.setting.kind == RowKind.list ? root.setting.options : [];
-    min-height: setting.kind == RowKind.list ? 0px : 64px;
-    if !root.first: Rectangle {
-        y: 0px;
-        height: 1px;
-        background: Theme.container;
-    }
-    if root.setting.kind != RowKind.list: HorizontalLayout {
-        padding-top: root.first ? 2px : 15px;
-        padding-bottom: 13px;
-        spacing: 18px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 4px;
-            Text {
-                text: root.label;
-                color: Theme.text;
-                font-size: 14px;
-                font-weight: 500;
-                wrap: word-wrap;
-                opacity: root.setting.enabled ? 1 : 0.55;
+    // The row is a flow: the divider is the first element of the layout and the height comes from the content, so a
+    // wrapped label or a long reason grows the row instead of pushing the control out of it.
+    VerticalLayout {
+        spacing: 0px;
+        if !root.first: Divider { }
+        if root.setting.kind != RowKind.list: HorizontalLayout {
+            padding-top: root.first ? 2px : 15px;
+            padding-bottom: 13px;
+            spacing: 18px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.label;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                    opacity: root.setting.enabled ? 1 : 0.55;
+                }
+                if root.description != "": Text {
+                    text: root.description;
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                    wrap: word-wrap;
+                    opacity: root.setting.enabled ? 1 : 0.55;
+                }
+                if root.setting.reason != "": Text {
+                    text: root.setting.reason;
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                    wrap: word-wrap;
+                }
             }
-            if root.description != "": Text {
-                text: root.description;
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-                opacity: root.setting.enabled ? 1 : 0.55;
-            }
-            if root.setting.reason != "": Text {
-                text: root.setting.reason;
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-            }
-        }
-        if root.setting.kind == RowKind.toggle: Toggle {
-            checked: root.setting.checked;
-            enabled: root.setting.enabled;
-            label: root.label;
-            y: (parent.height - self.height) / 2;
-            toggled(on) => { Actions.set-toggle(root.setting.id, on); }
-        }
-        if root.setting.kind == RowKind.select: Select {
-            width: 250px;
-            height: 40px;
-            model: root.setting.options;
-            current-index: root.setting.index;
-            enabled: root.setting.enabled;
-            label: root.label;
-            y: (parent.height - self.height) / 2;
-            selected(index) => { Actions.set-option(root.setting.id, index); }
-        }
-        if root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue: HorizontalLayout {
-            spacing: 12px;
-            width: 260px;
-            slider := RangeSlider {
-                minimum: root.setting.minimum;
-                maximum: root.setting.maximum;
-                step: root.setting.step;
-                value: root.setting.value;
+            if root.setting.kind == RowKind.toggle: Toggle {
+                checked: root.setting.checked;
                 enabled: root.setting.enabled;
                 label: root.label;
                 y: (parent.height - self.height) / 2;
-                committed(value) => { Actions.set-number(root.setting.id, value); }
+                toggled(on) => { Actions.set-toggle(root.setting.id, on); }
             }
-            Rectangle {
-                width: 64px;
-                height: 26px;
+            if root.setting.kind == RowKind.select: Select {
+                width: 250px;
+                height: 40px;
+                model: root.setting.options;
+                current-index: root.setting.index;
+                enabled: root.setting.enabled;
+                label: root.label;
                 y: (parent.height - self.height) / 2;
-                border-radius: 8px;
-                background: Theme.container;
-                Text {
-                    text: slider.shown + (SettingText.unit(root.setting.id) != "" ? " " + SettingText.unit(root.setting.id) : "");
-                    color: Theme.text;
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                }
+                selected(index) => { Actions.set-option(root.setting.id, index); }
             }
-        }
-        if root.setting.kind == RowKind.info: HorizontalLayout {
-            spacing: 4px;
-            Text {
-                text: root.setting.text;
-                color: Theme.text;
-                font-size: 13px;
-                vertical-alignment: center;
-            }
-            if root.copyable: IconButton {
-                icon: Icons.copy;
-                label: @tr("Copy");
-                tint: Theme.muted;
-                y: (parent.height - self.height) / 2;
-                clicked => { Actions.copy(root.setting.text); }
-            }
-        }
-        if root.setting.kind == RowKind.action: Button {
-            text: root.setting.id == "resetButtonsToDefault" ? @tr("Reset") : root.setting.id == "powerOff" ? @tr("Turn off") : root.label;
-            kind: ButtonKind.danger;
-            has-icon: true;
-            icon: root.setting.id == "powerOff" ? Icons.power : Icons.reset;
-            enabled: root.setting.enabled;
-            y: (parent.height - self.height) / 2;
-            clicked => { Actions.press(root.setting.id); }
-        }
-        if root.setting.kind == RowKind.time: HorizontalLayout {
-            spacing: 6px;
-            SpinBox {
-                width: 90px;
-                minimum: 0;
-                maximum: 23;
-                value: floor(root.setting.value / 60);
-                edited(hour) => { Actions.set-number(root.setting.id, hour * 60 + mod(root.setting.value, 60)); }
-            }
-            SpinBox {
-                width: 90px;
-                minimum: 0;
-                maximum: 59;
-                value: mod(root.setting.value, 60);
-                edited(minute) => { Actions.set-number(root.setting.id, floor(root.setting.value / 60) * 60 + minute); }
-            }
-        }
-    }
-    // the devices paired with the earbuds, each one can be forgotten. This layout is not behind an `if`: a
-    // conditional layout child does not count towards this rectangle's preferred height, so the row would collapse
-    // to nothing and the note below it would be drawn on top of the devices.
-    VerticalLayout {
-        spacing: 10px;
-        if root.devices.length == 0 && root.setting.kind == RowKind.list: Text {
-            text: @tr("No paired devices reported by your earbuds.");
-            color: Theme.muted;
-            font-size: Theme.font-small;
-        }
-        for item[i] in root.devices: Rectangle {
-            border-radius: 18px;
-            border-width: 1px;
-            border-color: Theme.line;
-            min-height: 66px;
-            HorizontalLayout {
-                padding: 14px;
-                spacing: 14px;
-                Rectangle {
-                    width: 40px;
-                    height: 40px;
+            if root.setting.kind == RowKind.range || root.setting.kind == RowKind.hue: HorizontalLayout {
+                spacing: 12px;
+                width: 260px;
+                slider := RangeSlider {
+                    minimum: root.setting.minimum;
+                    maximum: root.setting.maximum;
+                    step: root.setting.step;
+                    value: root.setting.value;
+                    enabled: root.setting.enabled;
+                    label: root.label;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 13px;
+                    committed(value) => { Actions.set-number(root.setting.id, value); }
+                }
+                Rectangle {
+                    width: 64px;
+                    height: 26px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
                     background: Theme.container;
-                    Icon {
-                        source: Icons.devices;
-                        tint: Theme.primary;
+                    Text {
+                        text: slider.shown + (SettingText.unit(root.setting.id) != "" ? " " + SettingText.unit(root.setting.id) : "");
+                        color: Theme.text;
+                        font-size: Theme.font-small;
+                        font-weight: 600;
                     }
                 }
+            }
+            if root.setting.kind == RowKind.info: HorizontalLayout {
+                spacing: 4px;
                 Text {
-                    text: item;
+                    text: root.setting.text;
                     color: Theme.text;
-                    font-size: 14px;
-                    font-weight: 600;
+                    font-size: 13px;
                     vertical-alignment: center;
-                    horizontal-stretch: 1;
                 }
-                Button {
-                    text: @tr("Forget");
-                    kind: ButtonKind.ghost;
+                if root.copyable: IconButton {
+                    icon: Icons.copy;
+                    label: @tr("Copy");
+                    tint: Theme.muted;
                     y: (parent.height - self.height) / 2;
-                    clicked => { Actions.remove-item(root.setting.id, i); }
+                    clicked => { Actions.copy(root.setting.text); }
+                }
+            }
+            if root.setting.kind == RowKind.action: Button {
+                text: root.setting.id == "resetButtonsToDefault" ? @tr("Reset") : root.setting.id == "powerOff" ? @tr("Turn off") : root.label;
+                kind: ButtonKind.danger;
+                has-icon: true;
+                icon: root.setting.id == "powerOff" ? Icons.power : Icons.reset;
+                enabled: root.setting.enabled;
+                y: (parent.height - self.height) / 2;
+                clicked => { Actions.press(root.setting.id); }
+            }
+            if root.setting.kind == RowKind.time: HorizontalLayout {
+                spacing: 6px;
+                SpinBox {
+                    width: 90px;
+                    minimum: 0;
+                    maximum: 23;
+                    value: floor(root.setting.value / 60);
+                    edited(hour) => { Actions.set-number(root.setting.id, hour * 60 + mod(root.setting.value, 60)); }
+                }
+                SpinBox {
+                    width: 90px;
+                    minimum: 0;
+                    maximum: 59;
+                    value: mod(root.setting.value, 60);
+                    edited(minute) => { Actions.set-number(root.setting.id, floor(root.setting.value / 60) * 60 + minute); }
+                }
+            }
+        }
+        // the devices paired with the earbuds, each one can be forgotten. This layout is not behind an `if`: a
+        // conditional layout child does not count towards this rectangle's preferred height, so the row would collapse
+        // to nothing and the note below it would be drawn on top of the devices.
+        VerticalLayout {
+            spacing: 10px;
+            if root.devices.length == 0 && root.setting.kind == RowKind.list: Text {
+                text: @tr("No paired devices reported by your earbuds.");
+                color: Theme.muted;
+                font-size: Theme.font-small;
+            }
+            for item[i] in root.devices: Rectangle {
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: Theme.line;
+                min-height: 66px;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 14px;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 13px;
+                        background: Theme.container;
+                        Icon {
+                            source: Icons.devices;
+                            tint: Theme.primary;
+                        }
+                    }
+                    Text {
+                        text: item;
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: @tr("Forget");
+                        kind: ButtonKind.ghost;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Actions.remove-item(root.setting.id, i); }
+                    }
                 }
             }
         }

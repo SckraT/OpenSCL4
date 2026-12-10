@@ -58,8 +58,33 @@ attribution is kept in this section and in the affected file headers.
   field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
   consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
 
-The donor's `TextField`, `components/localized.slint`, `messages.slint` and diagnostics page are not part of this
+The donor's `components/localized.slint`, `messages.slint` and diagnostics page are not part of this
 wave.
+
+### Shared input and control accessibility states (#316)
+
+The accessibility wave of the transfer adapts the donor's single-line input field and closes the state gaps the
+controls drawn by the window already had. The donor is GPL-3.0-or-later, as recorded above; the adaptation keeps
+the attribution in this section and in the affected file header.
+
+- `desktop/ui/components/basics.slint`: the donor's `TextField` becomes the window's shared single-line field
+  with the app's own surface, focus ring and type roles. It announces a label through `accessible-label` (the
+  page's own label, or its hint when the field draws no separate label) and exposes the hint through
+  `accessible-placeholder-text`, so assistive technology names the field instead of reporting an unnamed edit.
+  The standard `LineEdit` in the Add device dialog and in the equalizer and preset dialogs is replaced by it;
+  the field's own behaviour, focus and editing callbacks stay the window's;
+- `desktop/ui/components/range_slider.slint`: the slider's accessibility actions keep the same bound and step as
+  dragging. `accessible-action-increment`/`decrement` already stepped by one step; the transfer adds
+  `accessible-action-set-value`, which snaps a requested value to the drag grid and bounds it by the same
+  minimum and maximum, so a value set from the accessibility tree changes the setting exactly as a drag would;
+- the selected state the window draws is now declared next to it: the segmented choices
+  (`desktop/ui/components/settings.slint` and the app settings page's swatches), the drop-down list rows
+  (`desktop/ui/components/select.slint`) and the preset editor's checkbox rows declare `accessible-checkable`
+  before `accessible-checked`, because the platform announces a checked state only for a checkable element.
+
+The flow change of the same wave is the window's own: `SettingRowView` lays the divider out as its first element
+and takes its height from the content instead of a fixed minimum and an absolutely positioned divider, so a
+wrapped label or a long unavailability reason grows the row and the row's control stays inside it.
 
 ## Current identity and support
 

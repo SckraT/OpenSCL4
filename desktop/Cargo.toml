@@ -43,6 +43,7 @@ arboard = { workspace = true }
 rfd = { workspace = true, features = ["xdg-portal", "tokio"] }
 
 [dev-dependencies]
+i-slint-backend-testing = "=1.18.1"
 async-trait = { workspace = true }
 bytes = { workspace = true }
 openscl4-protocol = { workspace = true }

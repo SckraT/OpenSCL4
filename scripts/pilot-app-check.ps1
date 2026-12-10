@@ -495,6 +495,121 @@ function Toggle-Named([string]$namePattern) {
     }
     return $false
 }
+# A control's drawn selection state, as the accessibility tree publishes it. The checked state is only published by
+# elements that also declare themselves checkable, so a control that draws a selection yet returns $null here is a
+# state assistive technology cannot read.
+function Toggle-State([string]$namePattern) {
+    $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        return [string]$pattern.Current.ToggleState
+    }
+    return $null
+}
+# The checked state of each named element in the given order, so one choice group is read as one list.
+function Toggle-States([string[]]$namePatterns) {
+    $states = New-Object System.Collections.Generic.List[string]
+    foreach ($pattern in $namePatterns) { $states.Add($(Toggle-State "^$([regex]::Escape($pattern))$")) }
+    return @($states)
+}
+# An edit control by the accessible name the shared input publishes, instead of by its position.
+function Find-Edit-Named([string]$namePattern) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $element.Current.Name -match $namePattern) { return $element }
+    }
+    return $null
+}
+# Sets a slider through UI Automation's range value pattern, the way assistive technology writes one: the window
+# has to accept the number through its accessibility action, not through a synthetic drag or an arrow key.
+function Set-Slider-Value([string]$namePattern, [double]$value) {
+    Ensure-Foreground
+    $element = Find-Slider $namePattern
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) {
+        try {
+            $pattern.SetValue($value)
+            Start-Sleep -Milliseconds 500
+            return $true
+        } catch { return $false }
+    }
+    return $false
+}
+# Opens a drop-down through its expand pattern; its rows are published in the same accessibility tree.
+function Expand-Select([string]$namePattern) {
+    Ensure-Foreground
+    $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+        try { $pattern.Expand(); Start-Sleep -Milliseconds 800; return $element } catch { return $null }
+    }
+    return $null
+}
+function Collapse-Select($element) {
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+        try { $pattern.Collapse(); Start-Sleep -Milliseconds 500; return $true } catch { return $false }
+    }
+    return $false
+}
+# The window rectangle in physical pixels, from the window the scenario drives.
+function Window-Rectangle {
+    Ensure-Window
+    $rectangle = New-Object PilotApp+Rect
+    [PilotApp]::GetWindowRect($handle, [ref]$rectangle) | Out-Null
+    return $rectangle
+}
+# Every element the tree publishes that is laid out beyond the window is a control a long translation or a row that
+# does not flow has pushed out. Offscreen (clipped) elements are skipped: the window does not draw them at all.
+function Outside-Window-Elements {
+    $rectangle = Window-Rectangle
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($element in $all) {
+        if ($element.Current.IsOffscreen) { continue }
+        $bounds = $element.Current.BoundingRectangle
+        if ($bounds.IsEmpty) { continue }
+        if ($bounds.Right -gt $rectangle.Right + 1 -or $bounds.Left -lt $rectangle.Left - 1) {
+            $problems.Add("$($element.Current.ControlType.ProgrammaticName) '$($element.Current.Name)' at $([int]$bounds.Left)..$([int]$bounds.Right)")
+        }
+    }
+    return ($problems -join '; ')
+}
+# A setting row as a flow: its switch keeps its label beside it inside the window instead of being pushed out by a
+# wrapped translation, and the label text does not run over the switch.
+function Row-Flow-Violations {
+    $rectangle = Window-Rectangle
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Switch) { continue }
+        if ($element.Current.IsOffscreen) { continue }
+        $label = $element.Current.Name
+        $action = $element.Current.BoundingRectangle
+        if ($action.IsEmpty) { continue }
+        if ($action.Right -gt $rectangle.Right - 8) {
+            $problems.Add("${label}: the switch is pushed out of the window")
+            continue
+        }
+        $labelText = $null
+        foreach ($candidate in $all) {
+            if ($candidate.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and $candidate.Current.Name -eq $label -and -not $candidate.Current.IsOffscreen) { $labelText = $candidate; break }
+        }
+        if ($null -eq $labelText) {
+            $problems.Add("${label}: the switch's label is not in the tree")
+            continue
+        }
+        $text = $labelText.Current.BoundingRectangle
+        if (-not $text.IsEmpty -and $text.Right -gt $action.Left) {
+            $problems.Add("${label}: the label runs under the switch")
+        }
+    }
+    return ($problems -join '; ')
+}
 function Invoke-Named([string]$namePattern) {
     Ensure-Foreground
     $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.InvokePattern]::Pattern)
@@ -902,6 +1017,25 @@ try {
     $restoredMode = Dump-Tree 'after restoring the noise-canceling position'
     Check 'the confirmed noise-canceling position is named again' ($restoredMode -match [regex]::Escape("Text name='$noiseStrength'"))
 
+    # The same slider sets a value through the accessibility tree, with the same step and bound as dragging: 6.4
+    # snaps to the whole step 6, and a request above the range is bounded by the maximum 11. The values are read
+    # after the pending-settle window, so only a request the device confirmed can pass. The keyboard restore above
+    # has to be confirmed first, or the next write can meet it in the session and be refused.
+    Start-Sleep -Seconds 6
+    Check 'the keyboard restore is confirmed before the accessibility request' ((Slider-Value 'Sound mode|Режим звука') -eq 11)
+    Check 'the scale slider can be set through the accessibility tree' (Set-Slider-Value 'Sound mode|Режим звука' 6.4)
+    $steppedSet = Wait-Slider 'Sound mode|Режим звука' 6
+    Start-Sleep -Seconds 6
+    Check 'the accessibility request sets the value on the dragging step and the device confirms it' ($steppedSet -and ((Slider-Value 'Sound mode|Режим звука') -eq 6))
+    $steppedMode = Dump-Tree 'after setting the sound mode through the accessibility tree'
+    Check 'the confirmed Normal mode follows the accessibility request' (($steppedMode -match [regex]::Escape("Text name='$normalLabel'")) -and -not ($steppedMode -match [regex]::Escape("Text name='$noiseStrength'")))
+    Check 'a request above the range can be sent through the accessibility tree' (Set-Slider-Value 'Sound mode|Режим звука' 99)
+    $boundedSet = Wait-Slider 'Sound mode|Режим звука' 11
+    Start-Sleep -Seconds 6
+    Check 'the maximum bounds the accessibility request and the device confirms it' ($boundedSet -and ((Slider-Value 'Sound mode|Режим звука') -eq 11))
+    $boundedMode = Dump-Tree 'after the bounded accessibility request'
+    Check 'the confirmed noise-canceling mode follows the bounded request' ($boundedMode -match [regex]::Escape("Text name='$noiseStrength'"))
+
     # --- the Equalizer page: the same window's page, keyboard focus and a confirmed read-back ---
     $eqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
     $bandsTitle = if ($Language -eq 'ru') { 'Полосы эквалайзера: 8' } else { 'Equalizer bands: 8' }
@@ -1000,6 +1134,15 @@ try {
             Check 'the Controls page offers the earbud side choice' (($tree -match [regex]::Escape($leftSide)) -and ($tree -match [regex]::Escape($rightSide)))
             Check 'the Controls page lists a gesture action from the shared action table' ($tree -match [regex]::Escape($volumeUp))
             Check 'the Controls page offers the acknowledged button reset' ($tree -match [regex]::Escape($reset))
+            $sideStates = @(Toggle-States @($leftSide, $rightSide))
+            Check 'the earbud-side segmented choice announces the selected side' (($sideStates -join ',') -eq 'On,Off')
+        }
+        if (@('case', 'effects', 'comfort', 'power') -contains $name) {
+            # The row is a flow: its switch stays beside its label inside the window, so a wrapped translation does
+            # not push the action out of the row.
+            $rowFlow = Row-Flow-Violations
+            Check "the $name page settings rows keep their actions beside their labels inside the window" ($rowFlow -eq '')
+            if ($rowFlow -ne '') { $log.Add("row flow problems on the ${name} page: $rowFlow") }
         }
         if ($name -eq 'connections') {
             Check 'the Connections page lists the remembered sources row' ($tree -match $sources)
@@ -1092,6 +1235,8 @@ try {
     $darkName = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
     $scaleTitle = if ($Language -eq 'ru') { 'Масштаб содержимого' } else { 'Content scale' }
     $paletteTitle = if ($Language -eq 'ru') { 'Палитра' } else { 'Palette' }
+    $purpleName = if ($Language -eq 'ru') { 'Фиолетовая' } else { 'Purple' }
+    $sageName = if ($Language -eq 'ru') { 'Шалфей' } else { 'Sage' }
     $roseName = if ($Language -eq 'ru') { 'Розовая' } else { 'Rose' }
     $trayTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
     $editHome = if ($Language -eq 'ru') { 'Изменить главный экран' } else { 'Edit home screen' }
@@ -1121,6 +1266,13 @@ try {
     Save-Screenshot 'settings'
     Check 'the Settings page shows the wired appearance panel' (($settingsTree -match [regex]::Escape($appearance)) -and ($settingsTree -match [regex]::Escape($themeTitle)) -and ($settingsTree -match [regex]::Escape($scaleTitle)) -and ($settingsTree -match [regex]::Escape($paletteTitle)))
     Check 'the theme choices have accessible names' (($settingsTree -match [regex]::Escape("Button name='$followSystem'")) -and ($settingsTree -match [regex]::Escape("Button name='$lightName'")) -and ($settingsTree -match [regex]::Escape("Button name='$darkName'")))
+    # A choice group also declares which option the window draws as chosen: exactly one option of the segmented
+    # choice reports its checked state, and the same holds for the accent swatches. Both start on the fresh
+    # configuration's defaults (the system theme and the purple accent).
+    $themeStates = @(Toggle-States @($followSystem, $lightName, $darkName))
+    Check 'the segmented theme choice announces the selected option' (($themeStates -join ',') -eq 'On,Off,Off')
+    $paletteStates = @(Toggle-States @($purpleName, $sageName, $roseName))
+    Check 'the accent swatches announce the selected palette' (($paletteStates -join ',') -eq 'On,Off,Off')
     Check 'the pilot offers no tray-menu choices it has no menu for' (-not (($settingsTree -match "CheckBox name='$batteryItem'") -or ($settingsTree -match "CheckBox name='$quickPresetItem'")))
     Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
 
@@ -1215,6 +1367,40 @@ try {
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
 
+    # The drop-down list rows also declare the selected row: expand the app language choice through its expand
+    # pattern, read the rows' checked state, and collapse it without choosing another language. The popup shows the
+    # rows around the selected language, so the check reads every row the tree publishes instead of one particular
+    # neighbour: the selected language must be the only checked row and the visible rows must report their state.
+    $languageTitle = if ($Language -eq 'ru') { 'Язык приложения' } else { 'App language' }
+    $currentLanguage = if ($Language -eq 'ru') { 'Русский' } else { 'English' }
+    $languageNames = @('English', 'مصري', 'বাংলা', 'Deutsch', 'Español', 'Français', 'עברית', 'Bahasa Indonesia', 'Italiano', '日本語', '한국어', 'Polski', 'Português (Brasil)', 'Русский', 'Türkçe', 'Українська')
+    $languageCombo = Expand-Select "^$([regex]::Escape($languageTitle))$"
+    $languageRows = @{}
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline) {
+        $languageRows = @{}
+        $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $all) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+            if ($languageNames -notcontains $element.Current.Name) { continue }
+            $pattern = $null
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                $languageRows[$element.Current.Name] = [string]$pattern.Current.ToggleState
+            }
+        }
+        if ($languageRows.Count -ge 2 -and $languageRows.ContainsKey($currentLanguage)) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    $null = Dump-Tree 'after expanding the app language drop-down'
+    $selectedLanguageRows = @($languageRows.Values | Where-Object { $_ -eq 'On' })
+    $otherLanguageRows = @($languageRows.Values | Where-Object { $_ -eq 'Off' })
+    Check 'the app language drop-down expands through the accessibility tree' ($null -ne $languageCombo)
+    Check 'the app language drop-down rows announce the selected language' (
+        ($selectedLanguageRows.Count -eq 1) -and
+        ($languageRows[$currentLanguage] -eq 'On') -and
+        ($otherLanguageRows.Count -ge 1))
+    Check 'the app language drop-down collapses again' (Collapse-Select $languageCombo)
+
     # --- the app's catalog (#301): the existing Add dialog writes through the release client's path; Forget
     # releases the record's session and transport before the record leaves the catalog ---
     Check 'the sidebar My devices entry can be focused for the catalog phase' (Focus-Named "^$myDevices$")
@@ -1230,6 +1416,10 @@ try {
     $addDialog = Wait-Tree ([regex]::Escape($addTitle))
     Save-Screenshot 'add-device'
     Check 'the existing Add dialog opens over the same window' ($addDialog -match [regex]::Escape($addTitle))
+    # The dialog's search field is the shared input: its accessible name is the hint it draws (the dialog draws no
+    # separate label for it), so assistive technology can name the edit instead of reporting an unnamed field.
+    $searchHint = if ($Language -eq 'ru') { 'Название или код модели, например A3954' } else { 'Model name or code, such as A3954' }
+    Check 'the Add dialog search field announces its accessible name' ($null -ne (Find-Edit-Named "^$([regex]::Escape($searchHint))$"))
     Check 'the Add dialog lists the exact models' ($null -ne (Find-Element "^$spaceOnePro$"))
     Check 'the catalog has no demo mode it could not open' (-not ($addDialog -match [regex]::Escape($demoModeName)))
     Check 'the model card can be chosen' (Invoke-Named "^$spaceOnePro$")
