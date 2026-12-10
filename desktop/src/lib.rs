@@ -17,9 +17,12 @@ mod linux_scale;
 #[cfg(any(target_os = "linux", test))]
 mod linux_tray;
 pub mod logs;
+pub mod messages;
 pub mod model;
 mod models;
 mod overview;
+#[cfg(test)]
+mod overview_layout;
 pub mod pilot;
 mod presentation;
 mod presets;

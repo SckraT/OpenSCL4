@@ -100,8 +100,8 @@ use super::{
 };
 use crate::{
     Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, ControlSide,
-    DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page,
-    SettingsPanel,
+    DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, LocalizedText, OverviewBlockData,
+    OverviewRow, Page, QuickToggle, SettingsPanel,
     app::tray::{TrayBinding, TrayHandlers, TraySession},
     config::Config,
     equalizer::Numbers,
@@ -855,8 +855,12 @@ impl Backend {
                 self.devices.publish(&window, self.preferences.color());
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
-                state.set_failure_kind(failure_kind_for_open(error));
+                let kind = failure_kind_for_open(error);
+                state.set_failure_kind(kind);
                 state.set_failure_text("".into());
+                state.set_failure_message(
+                    failure_message(kind).unwrap_or_else(crate::messages::empty),
+                );
                 self.publish_overview();
                 self.publish_panels();
             }
@@ -980,15 +984,17 @@ impl Backend {
                     // The entry was opened on a device of another model: the session is not the selected profile,
                     // so the card cannot present its values as this entry's confirmed state.
                     state.set_connection(ConnectionView::Failed);
+                    state.set_connection_message(crate::messages::empty());
                     state.set_failure_kind(FailureKind::Unidentified);
                     state.set_failure_text("".into());
+                    state.set_failure_message(crate::messages::connect_unidentified());
                 }
                 connection => publish_connection(&state, connection),
             }
             if let Some(confirmed) = view.last_confirmed.as_ref()
                 && Some(confirmed.model) == expected
             {
-                publish_confirmed(&state, confirmed, self.preferences.color());
+                publish_confirmed(&window, confirmed, self.preferences.color());
             }
         }
         self.devices.publish(&window, self.preferences.color());
@@ -1038,8 +1044,10 @@ impl Backend {
         {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Failed);
+            state.set_connection_message(crate::messages::empty());
             state.set_failure_kind(FailureKind::Unidentified);
             state.set_failure_text("".into());
+            state.set_failure_message(crate::messages::connect_unidentified());
         }
         self.devices.publish(&window, self.preferences.color());
         self.publish_overview();
@@ -1080,7 +1088,9 @@ impl Backend {
             return;
         };
         let state = window.global::<AppState>();
+        let localized = window.global::<LocalizedText>();
         let confirmed = self.devices.confirmed;
+        let quick = self.quick_toggles(&localized, confirmed.as_ref());
         let layout = self.preferences.layout().clone();
         let supported =
             |block: OverviewBlock| block_supported(block, confirmed.as_ref(), self.library_ready());
@@ -1108,14 +1118,37 @@ impl Backend {
                     .position(|known| *known == preset)
             })
             .map_or(-1, |index| index as i32);
-        let fingerprint = overview_fingerprint(&rows, &blocks, preset, &state);
+        let fingerprint = overview_fingerprint(&rows, &blocks, preset, &state, &quick);
         if fingerprint == self.overview_fingerprint {
             return;
         }
         self.overview_fingerprint = fingerprint;
+        state.set_quick_toggle_note(crate::overview::quick_toggle_note(&quick.0).into());
+        state.set_quick_toggles(ModelRc::new(VecModel::from(quick.0)));
+        state.set_all_toggles(ModelRc::new(VecModel::from(quick.1)));
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
         state.set_layout_blocks(ModelRc::new(VecModel::from(blocks)));
         state.set_layout_preset(preset);
+    }
+
+    /// The overview's quick toggles: the on/off settings the confirmed state reports, with the viewer's saved
+    /// choice for that model.
+    ///
+    /// The chosen ids come from the same `quickToggles` entry of the settings document the release window reads and
+    /// writes, keyed by the storage spelling of the model, so both cores open the same choice.
+    fn quick_toggles(
+        &self,
+        localized: &LocalizedText,
+        confirmed: Option<&DeviceState>,
+    ) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
+        let Some(confirmed) = confirmed else {
+            return (Vec::new(), Vec::new());
+        };
+        let chosen = storage_model(confirmed.model).and_then(|model| {
+            let key: &'static str = model.into();
+            self.preferences.quick_toggles(key)
+        });
+        self.settings.quick_toggles(localized, chosen.as_deref())
     }
 
     /// Whether the saved library can back the presets block and page.
@@ -1229,7 +1262,7 @@ impl Backend {
         let color = self.preferences.color();
         self.devices.publish(window, color);
         if let Some(confirmed) = self.devices.confirmed {
-            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+            publish_confirmed(window, &confirmed, color);
         }
         self.library.publish(window);
         self.catalog.publish(window, color);
@@ -1314,6 +1347,30 @@ impl Backend {
         }
     }
 
+    /// Chooses whether one on/off setting is a quick toggle of the overview.
+    ///
+    /// The choice is saved in the settings document's own `quickToggles` entry for the confirmed model, in the
+    /// order the viewer picked, so the release window and the pilot share one list. The ids are filtered through
+    /// the shared client rule, so a setting the confirmed device does not report is never saved.
+    fn choose_toggle(&mut self, id: &str, on: bool) {
+        let Some(confirmed) = self.devices.confirmed else {
+            return;
+        };
+        let Some(model) = storage_model(confirmed.model) else {
+            return;
+        };
+        let key: &'static str = model.into();
+        let available = self.settings.quick_toggle_ids();
+        let chosen = self.preferences.quick_toggles(key);
+        let mut ids = crate::model::quick_toggles::quick_toggle_ids(chosen.as_deref(), &available);
+        ids.retain(|other| other != id);
+        if on && available.contains(&id) {
+            ids.push(id.to_string());
+        }
+        self.preferences.set_quick_toggles(key, ids);
+        self.publish_overview();
+    }
+
     /// Copies the recent log entries, as the release window's Diagnostics panel does.
     fn copy_logs(&mut self) {
         let Some(window) = self.window() else {
@@ -1343,7 +1400,7 @@ impl Backend {
         let color = self.preferences.color();
         self.devices.publish(&window, color);
         if let Some(confirmed) = self.devices.confirmed {
-            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+            publish_confirmed(&window, &confirmed, color);
         }
         self.publish_overview();
     }
@@ -1575,6 +1632,7 @@ impl Backend {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Off);
             state.set_connection_reason("".into());
+            state.set_connection_message(crate::messages::empty());
         }
         let color = self.preferences.color();
         self.devices.publish(&window, color);
@@ -1848,6 +1906,8 @@ fn install_actions(window: &AppWindow) {
     actions.on_pair(|handle, _name| with_backend(|backend| backend.pair(handle.as_str())));
     actions.on_forget(|mac| with_backend(|backend| backend.forget(mac.as_str())));
     actions.on_set_toggle(|id, on| with_backend(|backend| backend.set_toggle(id.as_str(), on)));
+    actions
+        .on_choose_toggle(|id, on| with_backend(|backend| backend.choose_toggle(id.as_str(), on)));
     actions.on_set_option(|id, index| {
         with_backend(|backend| backend.set_option(id.as_str(), index));
     });
@@ -2031,6 +2091,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_layout_blocks(ModelRc::new(VecModel::default()));
     state.set_quick_toggles(ModelRc::new(VecModel::default()));
     state.set_all_toggles(ModelRc::new(VecModel::default()));
+    state.set_quick_toggle_note("".into());
     state.set_panels(ModelRc::new(VecModel::default()));
     state.set_eq_available(false);
     state.set_eq_pending(false);
@@ -2048,14 +2109,17 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_import_blocked(false);
     state.set_toast(crate::ToastKind::None);
     state.set_error_label("".into());
+    state.set_error_message(crate::messages::empty());
     state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
     state.set_app_version(env!("CARGO_PKG_VERSION").into());
     state.set_app_language(0);
     state.set_one_earbud(false);
     state.set_connection_reason("".into());
+    state.set_connection_message(crate::messages::empty());
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
+    state.set_failure_message(crate::messages::empty());
     // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
     // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
     // home-screen editor and that page's controls are not gated by it.
@@ -2073,6 +2137,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_paired_options(ModelRc::new(VecModel::default()));
     state.set_add_failure_kind(FailureKind::None);
     state.set_add_error("".into());
+    state.set_add_error_message(crate::messages::empty());
     state.set_add_bluetooth_off(false);
     state.set_confirm_forget_mac("".into());
     state.set_confirm_forget_name("".into());
@@ -2090,6 +2155,7 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_one_earbud_badge_applies(false);
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
+    state.set_failure_message(crate::messages::empty());
 }
 
 /// The typed failure tone of the existing failure banner for a session error.
@@ -2146,13 +2212,19 @@ fn confirmed_scale_position(state: &DeviceState) -> i32 {
         .map_or(-1, |setting| i32::from(setting.position))
 }
 
-/// The window's own words for the sound modes, from the shared catalog the release window translates them with.
-fn publish_mode_labels(state: &AppState<'_>) {
-    let label = |mode: &str| ambient_mode_label(mode).unwrap_or_default();
-    state.set_normal_label(label(ambient_mode::NORMAL).into());
-    state.set_transparency_label(label(ambient_mode::TRANSPARENCY).into());
-    state.set_noise_canceling_label(label(ambient_mode::NOISE_CANCELING).into());
-    state.set_airplane_label(label(ambient_mode::AIRPLANE).into());
+/// The window's own words for the sound modes, from the window's localization catalogue by the mode's protocol
+/// code; the library's own label is the fallback for a code the catalogue does not know.
+fn publish_mode_labels(state: &AppState<'_>, localized: &LocalizedText) {
+    let label = |mode: &str| {
+        localized.invoke_mode_label(
+            mode.into(),
+            ambient_mode_label(mode).unwrap_or_default().into(),
+        )
+    };
+    state.set_normal_label(label(ambient_mode::NORMAL));
+    state.set_transparency_label(label(ambient_mode::TRANSPARENCY));
+    state.set_noise_canceling_label(label(ambient_mode::NOISE_CANCELING));
+    state.set_airplane_label(label(ambient_mode::AIRPLANE));
     // The pilot cannot select airplane mode: the only typed sound-mode command positions the 1-11 scale, whose
     // positions are Normal, Transparency and Noise canceling, and the core has no positioned airplane write. The
     // scale therefore keeps the airplane chip hidden instead of offering a control that would not reach the device.
@@ -2219,8 +2291,13 @@ pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
 }
 
 /// Publishes a session snapshot's connection state into the existing `AppState`.
+///
+/// The message fields carry catalog keys and part keys only; the string fields keep the values the window renders
+/// today, so a phrase belongs to the model as a key instead of a sentence (#317).
 fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     state.set_failure_text("".into());
+    state.set_failure_message(crate::messages::empty());
+    state.set_connection_message(crate::messages::empty());
     match connection {
         ConnectionState::Connecting
         | ConnectionState::ProbingIdentity
@@ -2228,17 +2305,23 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => state.set_connection(ConnectionView::Connecting),
         ConnectionState::Ready(_) => state.set_connection(ConnectionView::Connected),
-        ConnectionState::Reconnecting { .. } => {
+        ConnectionState::Reconnecting { reason, .. } => {
             state.set_connection(ConnectionView::Recovering);
+            state.set_connection_message(crate::messages::connect_recovering(
+                connection_reason_key(reason),
+            ));
         }
         ConnectionState::Unidentified(unidentified) => {
             state.set_connection(ConnectionView::Failed);
             state.set_failure_kind(FailureKind::Unidentified);
+            state.set_failure_message(crate::messages::connect_unidentified());
             tracing::debug!("the pilot session is read-only: {:?}", unidentified.reason);
         }
         ConnectionState::Failed(error) => {
             state.set_connection(ConnectionView::Failed);
-            state.set_failure_kind(failure_kind_for(error));
+            let kind = failure_kind_for(error);
+            state.set_failure_kind(kind);
+            state.set_failure_message(failure_message(kind).unwrap_or_else(crate::messages::empty));
         }
         ConnectionState::PoweringOff | ConnectionState::PoweredOff | ConnectionState::Closed => {
             state.set_connection(ConnectionView::Off);
@@ -2246,7 +2329,39 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     }
 }
 
-fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: EarbudsColor) {
+/// The message for a typed failure the window has its own words for, or `None` for a cause it leaves to the
+/// session's generic failure text.
+fn failure_message(kind: FailureKind) -> Option<crate::UiMessage> {
+    match kind {
+        FailureKind::NotFound => Some(crate::messages::connect_not_found()),
+        FailureKind::TimedOut => Some(crate::messages::connect_timed_out()),
+        FailureKind::Unidentified => Some(crate::messages::connect_unidentified()),
+        FailureKind::None | FailureKind::Other => None,
+    }
+}
+
+/// The catalog key of the typed cause a link started recovering from, so the message quotes the reason as a word.
+fn connection_reason_key(error: &SessionError) -> &'static str {
+    match error {
+        SessionError::Timeout(_) => crate::messages::REASON_NO_ANSWER,
+        SessionError::Transport {
+            error: TransportError::Disconnected | TransportError::Closed,
+            ..
+        } => crate::messages::REASON_CONNECTION_LOST,
+        SessionError::Transport {
+            error: TransportError::DeviceNotFound,
+            ..
+        } => crate::messages::REASON_DEVICE_NOT_FOUND,
+        SessionError::Transport { .. } => crate::messages::REASON_CONNECTION_FAILED,
+        SessionError::Encode(_) | SessionError::Model(_) | SessionError::Closed => {
+            crate::messages::REASON_UNREADABLE_ANSWER
+        }
+    }
+}
+
+fn publish_confirmed(window: &AppWindow, confirmed: &DeviceState, color: EarbudsColor) {
+    let state = window.global::<AppState>();
+    let localized = window.global::<LocalizedText>();
     let Some(model) = storage_model(confirmed.model) else {
         return;
     };
@@ -2256,7 +2371,7 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
     state.set_device_is_speaker(crate::view::is_speaker(model));
     state.set_device_firmware(firmware_text(confirmed).into());
     state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(confirmed))));
-    publish_mode_labels(state);
+    publish_mode_labels(&state, &localized);
     state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
     // Only a pair of earbuds can be down to one of them, so the badge choice is offered for those alone.
@@ -2438,13 +2553,14 @@ fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
     out
 }
 
-/// The shape of the overview models plus the preset rows they read, so a snapshot that leaves them unchanged does
-/// not rebuild the scale's slider.
+/// The shape of the overview models plus the preset rows and quick toggles they read, so a snapshot that leaves
+/// them unchanged does not rebuild the scale's slider.
 fn overview_fingerprint(
     rows: &[OverviewRow],
     layout: &[LayoutBlock],
     preset: i32,
     state: &AppState<'_>,
+    quick: &(Vec<QuickToggle>, Vec<QuickToggle>),
 ) -> String {
     let mut out = format!("preset={preset};layout=");
     for block in layout {
@@ -2478,6 +2594,17 @@ fn overview_fingerprint(
             item.name, item.status, item.enabled_count
         ));
     }
+    out.push_str("quick=");
+    for (shown, all) in [(false, &quick.0), (true, &quick.1)] {
+        out.push_str(&format!("[{shown}:"));
+        for toggle in all {
+            out.push_str(&format!(
+                "{}:{}:{}:{}:{},",
+                toggle.id, toggle.label, toggle.on, toggle.enabled, toggle.reason
+            ));
+        }
+        out.push(']');
+    }
     out.push_str(&format!(
         "eq={},{}",
         state.get_eq_name(),
@@ -2506,6 +2633,7 @@ mod tests {
 
     use super::*;
     use crate::ConnectionActions;
+    use crate::LocalizedText;
     use crate::PilotText;
     use crate::TransferNote;
     use crate::model::overview::OverviewLayout;
@@ -2624,12 +2752,17 @@ mod tests {
 
     /// Publishes the window from a snapshot without opening a session; the equalizer page reads its own state the
     /// same way the live publication does.
+    ///
+    /// A window created without the backend has Slint's system-locale translation selected, while the library still
+    /// speaks its fallback language. The tests that publish through this seam assert the English words, so both
+    /// select English first, as a backend start does for its saved language.
     fn publish_for_test(window: &AppWindow, view: &SessionView) {
+        crate::model::languages::apply(Some("en"));
         {
             let state = window.global::<AppState>();
             publish_connection(&state, &view.connection);
             if let Some(confirmed) = view.last_confirmed.as_ref() {
-                publish_confirmed(&state, confirmed, EarbudsColor::Silver);
+                publish_confirmed(window, confirmed, EarbudsColor::Silver);
             }
         }
         crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
@@ -3171,6 +3304,17 @@ mod tests {
             assert_eq!(ConnectionView::Failed, app.get_connection());
             assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
+            // The model carries the catalog key, not the sentence the window words itself (#317); the old string
+            // field keeps its previous value until #319 renders the message.
+            assert_eq!(
+                crate::messages::CONNECT_UNIDENTIFIED,
+                app.get_failure_message().key.as_str()
+            );
+            assert_eq!(
+                "",
+                app.get_connection_message().key.as_str(),
+                "a failed attempt is no longer recovering"
+            );
         }
 
         // A timeout keeps a typed failure kind and no debug text.
@@ -3185,6 +3329,42 @@ mod tests {
             let app = window.global::<AppState>();
             assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
+            assert_eq!(
+                crate::messages::CONNECT_TIMED_OUT,
+                app.get_failure_message().key.as_str()
+            );
+        }
+
+        // A recovering link names the reason it started as another key, which the catalog resolves to the word the
+        // sentence quotes (#317). The old string field stays empty, as it was before.
+        publish_for_test(
+            &window,
+            &view(
+                ConnectionState::Reconnecting {
+                    last_confirmed: a3954_state(),
+                    reason: SessionError::Timeout(openscl4_session::IoStage::Receive),
+                },
+                Some(a3954_state()),
+            ),
+        );
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Recovering, app.get_connection());
+            assert_eq!("", app.get_connection_reason().as_str());
+            assert_eq!(
+                crate::messages::CONNECT_RECOVERING,
+                app.get_connection_message().key.as_str()
+            );
+            assert_eq!(
+                crate::messages::REASON_NO_ANSWER,
+                app.get_connection_message().arg0.as_str(),
+                "the reason is an argument key, not a sentence"
+            );
+            assert_eq!(
+                "",
+                app.get_failure_message().key.as_str(),
+                "a recovering link has not failed"
+            );
         }
 
         // The live backend starts on the virtual entry; the catalog also publishes the saved records, which the
@@ -3807,6 +3987,157 @@ mod tests {
         super::stop();
     }
 
+    /// The overview publishes the confirmed device's quick toggles: the shared default (LDAC) from the confirmed
+    /// state, and the chooser's list of every on/off setting the device reports.
+    #[test]
+    fn the_overview_publishes_the_confirmed_quick_toggles() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+
+        let shown: Vec<QuickToggle> = state.get_quick_toggles().iter().collect();
+        assert_eq!(
+            vec!["ldac"],
+            shown
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>(),
+            "the shared rule shows LDAC when nothing was chosen"
+        );
+        assert!(
+            shown[0].on && shown[0].enabled,
+            "the confirmed value is shown and changeable"
+        );
+        assert_eq!("LDAC", shown[0].label.to_string());
+
+        let all: Vec<QuickToggle> = state.get_all_toggles().iter().collect();
+        assert!(
+            all.iter().any(|toggle| toggle.id == "ldac" && toggle.on),
+            "the chooser marks the shown toggle: {:?}",
+            all.iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            all.len() > 1,
+            "the chooser lists the device's on/off settings"
+        );
+        assert_eq!(
+            "",
+            state.get_quick_toggle_note().to_string(),
+            "a writable device has no reason note"
+        );
+        super::stop();
+    }
+
+    /// Choosing a quick toggle is saved in the settings document's own `quickToggles` entry, in the pick order,
+    /// while the saved layout keeps its format and value.
+    #[test]
+    fn choosing_a_quick_toggle_saves_the_storage_format_both_cores_read() {
+        let window = headless_window();
+        let path = test_config_path();
+        std::fs::write(
+            &path,
+            "language = \"en\"\noverviewLayout = \"equalizer,soundMode,!quickPresets\"\n",
+        )
+        .expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+
+        actions.invoke_choose_toggle("wearingDetection".into(), true);
+        let ids = || -> Vec<String> {
+            state
+                .get_quick_toggles()
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect()
+        };
+        assert_eq!(
+            vec!["ldac", "wearingDetection"],
+            ids(),
+            "a chosen toggle joins the default one in the pick order"
+        );
+
+        // The storage is the document's own entry, with the layout untouched in its own shape.
+        let saved = Config::load(path.clone()).settings;
+        assert_eq!(
+            Some(&vec!["ldac".to_string(), "wearingDetection".to_string()]),
+            saved.quick_toggles.get("SoundcoreA3954"),
+            "the choice is saved under the release client's model key"
+        );
+        assert_eq!(
+            Some("equalizer,soundMode,!quickPresets"),
+            saved.overview_layout.as_deref(),
+            "choosing a toggle does not change the saved layout"
+        );
+        let document: toml::Value = toml::from_str(
+            &std::fs::read_to_string(&path).expect("the settings document is readable"),
+        )
+        .expect("the settings document is TOML");
+        let toggles = document
+            .get("quickToggles")
+            .and_then(|entry| entry.get("SoundcoreA3954"))
+            .and_then(toml::Value::as_array)
+            .expect("the document keeps the quickToggles table both cores read");
+        assert_eq!(
+            vec!["ldac", "wearingDetection"],
+            toggles
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            Some("equalizer,soundMode,!quickPresets"),
+            document.get("overviewLayout").and_then(toml::Value::as_str),
+            "the saved layout keeps its own stored form"
+        );
+
+        // A setting the confirmed device does not report is not saved, so the chooser cannot put a stale id in the
+        // document.
+        actions.invoke_choose_toggle("notARealQuickToggle".into(), true);
+        assert_eq!(
+            vec!["ldac", "wearingDetection"],
+            ids(),
+            "an unknown setting is not saved"
+        );
+        assert_eq!(
+            Some(&vec!["ldac".to_string(), "wearingDetection".to_string()]),
+            Config::load(path.clone())
+                .settings
+                .quick_toggles
+                .get("SoundcoreA3954"),
+            "an unknown setting does not reach the document"
+        );
+        // Taking the chosen toggle back leaves the default choice, still in the same entry.
+        actions.invoke_choose_toggle("wearingDetection".into(), false);
+        assert_eq!(vec!["ldac"], ids(), "a toggle can be taken back");
+        assert_eq!(
+            Some(&vec!["ldac".to_string()]),
+            Config::load(path)
+                .settings
+                .quick_toggles
+                .get("SoundcoreA3954"),
+            "the document keeps the remaining choice"
+        );
+        super::stop();
+    }
+
     /// A second window on the same headless platform, as the next start opens one after the previous one left.
     fn reopened_window() -> AppWindow {
         hold_window();
@@ -4183,6 +4514,29 @@ mod tests {
                 .expect("the system's language")
                 .as_str()
         );
+        // The Comfort page publishes the displayed values the shared settings catalog reports, not the protocol
+        // codes, and the limiter's refresh rate and the Easy Chat wait time keep their own displayed values.
+        let options = |window: &AppWindow, id: &str| {
+            setting_row(window, Page::Comfort, id)
+                .unwrap_or_else(|| panic!("the {id} row"))
+                .options
+                .iter()
+                .map(|option| option.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            vec!["Every reading", "Every 10 seconds", "Every minute"],
+            options(&window, "limitHighVolumeRefreshRate")
+        );
+        assert_eq!(
+            vec!["5 seconds", "10 seconds", "15 seconds"],
+            options(&window, "easyChatWaitTime")
+        );
+        assert_eq!(
+            "Every 10 seconds",
+            options(&window, "limitHighVolumeRefreshRate")[1],
+            "the limiter's 10s reading is not the Easy Chat wait time"
+        );
         actions.invoke_navigate(Page::About);
         assert_eq!(
             Some("Firmware Version".to_owned()),
@@ -4212,6 +4566,22 @@ mod tests {
                 .as_str()
         );
         assert_eq!(
+            vec!["При каждом измерении", "Каждые 10 секунд", "Каждую минуту"],
+            options(&window, "limitHighVolumeRefreshRate"),
+            "the rows the device pages materialized are filled again in Russian"
+        );
+        assert_eq!(
+            vec!["5 секунд", "10 секунд", "15 секунд"],
+            options(&window, "easyChatWaitTime"),
+            "the Easy Chat wait time keeps its own Russian values"
+        );
+        assert_ne!(
+            options(&window, "limitHighVolumeRefreshRate")[1],
+            options(&window, "easyChatWaitTime")[1],
+            "the two settings that share the 10s code do not collapse into one Russian value"
+        );
+        actions.invoke_navigate(Page::About);
+        assert_eq!(
             Some("Версия прошивки".to_owned()),
             published_label(&window, "firmwareVersion"),
             "the rows the device pages materialized are filled again in Russian"
@@ -4231,6 +4601,12 @@ mod tests {
         assert_eq!("Normal", state.get_normal_label().as_str());
         assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
         assert_eq!(
+            vec!["Every reading", "Every 10 seconds", "Every minute"],
+            options(&window, "limitHighVolumeRefreshRate"),
+            "the displayed values are published again in the source language"
+        );
+        actions.invoke_navigate(Page::About);
+        assert_eq!(
             Some("Firmware Version".to_owned()),
             published_label(&window, "firmwareVersion")
         );
@@ -4244,6 +4620,126 @@ mod tests {
             "the language change reused the one session"
         );
         super::stop();
+    }
+
+    /// The window's localization catalogue resolves the names and values the device model supplies: a setting
+    /// label by its shared id with the model's own label as the fallback, an option value by the displayed English
+    /// value the model publishes, and a sound-mode name by its protocol code. Protocol identifiers and product
+    /// names have no branch and stay as they are. English is the source language, so an English window shows the
+    /// source unchanged; the maintained Russian catalogue translates the same entries.
+    #[test]
+    fn the_localization_global_turns_model_names_and_values_into_window_words() {
+        let window = headless_window();
+        // The window's language is process-wide; the test starts in the source language and restores it, like every
+        // test that selects a bundled translation.
+        crate::model::languages::apply(Some("en"));
+        let texts = window.global::<LocalizedText>();
+
+        // English is the source language: the source itself is shown and a value the catalogue has no branch
+        // for is returned unchanged.
+        assert_eq!(
+            "Firmware Version",
+            texts
+                .invoke_setting_label("firmwareVersion".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "Every 10 seconds",
+            texts.invoke_option("Every 10 seconds".into()).as_str()
+        );
+        assert_eq!(
+            "Noise Canceling",
+            texts
+                .invoke_mode_label("NoiseCanceling".into(), "fallback".into())
+                .as_str()
+        );
+
+        // The fallback keeps a setting whose id the window has no words for, and a code the catalogue does not
+        // know, from disappearing.
+        assert_eq!(
+            "fallback",
+            texts
+                .invoke_setting_label("notASetting".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "fallback",
+            texts
+                .invoke_mode_label("SomeModeNoDeviceUses".into(), "fallback".into())
+                .as_str()
+        );
+
+        // Protocol identifiers and product names are not translations: the option table must not grow a branch
+        // for them.
+        for untranslated in [
+            "RealTime",
+            "VolumeUp",
+            "NoiseCanceling",
+            "Soundcore Liberty 4 Pro",
+        ] {
+            assert_eq!(
+                untranslated,
+                texts.invoke_option(untranslated.into()).as_str(),
+                "an English window shows {untranslated} as it is"
+            );
+        }
+
+        // The maintained Russian catalogue translates the setting names and the displayed English values.
+        crate::model::languages::apply(Some("ru"));
+        let texts = window.global::<LocalizedText>();
+        assert_eq!(
+            "Настройки",
+            window
+                .global::<crate::Strings>()
+                .invoke_title(Page::Settings)
+                .as_str(),
+            "the window's static text is Russian"
+        );
+        assert_eq!(
+            "Версия прошивки",
+            texts
+                .invoke_setting_label("firmwareVersion".into(), "fallback".into())
+                .as_str(),
+            "the catalogue is Russian; it returned {:?}",
+            texts.invoke_setting_label("firmwareVersion".into(), "fallback".into())
+        );
+        assert_eq!(
+            "Частота обновления уровня громкости",
+            texts
+                .invoke_setting_label("limitHighVolumeRefreshRate".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "Каждые 10 секунд",
+            texts.invoke_option("Every 10 seconds".into()).as_str()
+        );
+        assert_eq!(
+            "10 секунд",
+            texts.invoke_option("10 seconds".into()).as_str(),
+            "the Easy Chat wait time has its own displayed English value"
+        );
+        assert_ne!(
+            texts.invoke_option("Every 10 seconds".into()),
+            texts.invoke_option("10 seconds".into()),
+            "the limiter refresh rate and the Easy Chat wait time must not collapse into one value"
+        );
+        assert_eq!(
+            "Шумоподавление",
+            texts
+                .invoke_mode_label("NoiseCanceling".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "Самолёт",
+            texts.invoke_option("Plane".into()).as_str(),
+            "a displayed value the shared catalogue produces is translated"
+        );
+        assert_eq!(
+            "RealTime",
+            texts.invoke_option("RealTime".into()).as_str(),
+            "a protocol identifier stays untranslated in every language"
+        );
+        crate::model::languages::apply(Some("en"));
     }
 
     #[test]
@@ -5126,41 +5622,55 @@ mod tests {
         super::stop();
     }
 
-    /// The gesture action names and the catalog's select options come from the one option table in the window's
-    /// `PilotText`: `action-name` only resolves a legacy action id to its stable option code, and the closed pilot's
-    /// gesture list uses the same function. A code the table does not know would fall back to `Action {n}`, so the
-    /// exact pairs the catalog can publish are asserted here instead of a second wording table.
+    /// The gesture action values the model publishes and the closed pilot's gesture list come from the one table in
+    /// the window's `PilotText`: `action-name` resolves a legacy wire id to the displayed English value, and the
+    /// window's localization catalogue translates that value. The pairs are asserted here instead of a second
+    /// wording table, and an id the table does not know keeps the declared `Action {n}` fallback.
     #[test]
-    fn the_gesture_action_names_come_from_the_shared_option_table() {
+    fn the_gesture_action_values_come_from_the_shared_option_table() {
         let window = headless_window();
+        // A window created without the backend starts on Slint's system-locale translation; the English assertions
+        // below need both the library and the window in the source language.
+        crate::model::languages::apply(Some("en"));
         let texts = window.global::<PilotText>();
-        for (action, code) in [
-            (0, "VolumeUp"),
-            (1, "VolumeDown"),
-            (2, "PreviousSong"),
-            (3, "NextSong"),
-            (4, "AmbientSoundMode"),
-            (5, "VoiceAssistant"),
-            (6, "PlayPause"),
-            (7, "BassUp"),
-            (8, "NoiseCanceling"),
-            (9, "GamingMode"),
-            (13, "ChangeMode"),
+        let localized = window.global::<LocalizedText>();
+        for (action, displayed) in [
+            (0, "Volume up"),
+            (1, "Volume down"),
+            (2, "Previous song"),
+            (3, "Next song"),
+            (4, "Ambient sound mode"),
+            (5, "Voice assistant"),
+            (6, "Play/pause"),
+            (7, "Bass up"),
+            (8, "Noise canceling"),
+            (9, "Gaming mode"),
+            (13, "Change mode"),
         ] {
             assert_eq!(
-                texts.invoke_setting_option("".into(), code.into()),
+                displayed,
+                texts.invoke_action_name(action).as_str(),
+                "action {action} resolves to its displayed English value"
+            );
+            assert_eq!(
+                localized.invoke_option(displayed.into()),
                 texts.invoke_action_name(action),
-                "action {action} must use the one option wording of {code}"
+                "the window's catalogue translates the displayed value of action {action}"
             );
         }
         assert_eq!(
-            texts.invoke_setting_option("".into(), "".into()),
+            "Disabled",
+            texts.invoke_action_name(15).as_str(),
+            "the disabled marker is the optional selects' disabled displayed value"
+        );
+        assert_eq!(
+            localized.invoke_option("Disabled".into()),
             texts.invoke_action_name(15),
-            "the disabled marker uses the optional select's disabled choice"
+            "the disabled choice is translated as the option it is"
         );
         assert!(
             texts.invoke_action_name(42).as_str().contains("42"),
-            "an id with no option code keeps the declared fallback: {}",
+            "an id with no displayed value keeps the declared fallback: {}",
             texts.invoke_action_name(42)
         );
     }

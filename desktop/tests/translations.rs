@@ -9,17 +9,20 @@
 //!   translation; the other languages fall back to the English source until both catalogs reach parity (#317, #318).
 //!   A string that static text uses as well keeps the stricter rule.
 //!
-//! Those two files do not exist yet: while they are missing, no string is a catalog string and every current string
-//! needs every language. A third model-sourced file is added to [`CATALOG_FILES`].
+//! Those two files are model-sourced catalogs: `ui/messages.slint` (introduced with #317) and
+//! `ui/components/localized.slint` (#318). A string only a catalog file uses needs the maintained Russian
+//! translation; a string static window text uses as well keeps the stricter rule. A third model-sourced file is
+//! added to [`CATALOG_FILES`].
 //!
 //! The rules are checked by [`translation_problems`] against a desktop crate root, so the same rules run on a fixture
 //! as well as on this crate. A test copies this crate's own `ui/` sources and `translations/` documents to a
-//! temporary crate, so the catalog rule is also checked against the real language documents without committing a
-//! catalog file that #317 and #318 add. The simulated catalog string is appended to `ui/messages.slint` when the
-//! copied tree already has that file, so its own strings keep their translations used. Every entry a `.po` document
-//! has is still checked as before: it must be a string the window uses, keep the source's placeholders and line
-//! breaks, name the same operating systems, and have as many non-empty plural forms as the document's header
-//! declares.
+//! temporary crate, so the catalog rule is also checked against the real language documents. The simulated catalog
+//! string is appended to `ui/messages.slint` when the copied tree already has that file, so its own strings keep
+//! their translations used. Every entry a `.po` document has is still checked as before: it must be a string the
+//! window uses, keep the source's placeholders and line breaks, name the same operating systems, have as many
+//! non-empty plural forms as the document's header declares, and appear only once. The message keys the model
+//! declares in `src/messages.rs` must each open a branch of the catalog whose source has a non-empty Russian
+//! translation, and the catalog may not declare one identifier twice (#317).
 
 use std::{
     collections::BTreeSet,
@@ -104,6 +107,18 @@ fn slint_files(dir: &Path, found: &mut Vec<PathBuf>) {
             .extension()
             .is_some_and(|extension| extension == "slint")
         {
+            found.push(path);
+        }
+    }
+}
+
+/// Every `.rs` file under `dir`.
+fn rust_sources(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
             found.push(path);
         }
     }
@@ -239,6 +254,67 @@ fn language_documents(desktop: &Path) -> Vec<(String, PathBuf)> {
     documents
 }
 
+/// The message keys the model declares in `desktop/src/messages.rs`: one `pub const NAME: &str = "value";` line per
+/// key. The model field carries such a key instead of an English sentence (#317).
+fn model_message_keys(desktop: &Path) -> Vec<String> {
+    let path = desktop.join("src/messages.rs");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    let mut keys = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("pub const ") else {
+            continue;
+        };
+        let Some((name, value)) = rest.split_once(": &str = ") else {
+            continue;
+        };
+        if !name.chars().all(|character| {
+            character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
+        }) {
+            continue;
+        }
+        if let Some(value) = value
+            .trim()
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix("\";"))
+        {
+            keys.push(value.to_owned());
+        }
+    }
+    keys
+}
+
+/// The first `@tr("…")` source after the catalog's `"key"` comparison, which is the English source the branch of
+/// that key returns.
+fn catalog_source<'a>(catalog: &'a str, key: &str) -> Option<&'a str> {
+    let marker = format!("\"{key}\"");
+    let start = catalog.find(&marker)? + marker.len();
+    let after = &catalog[start..];
+    let call = after.find("@tr(\"")?;
+    let source = &after[call + "@tr(\"".len()..];
+    let end = source.find('"')?;
+    Some(&source[..end])
+}
+
+/// The identifiers the message catalog declares a branch for, such as `if message.key == "connect.timed-out"` or
+/// `if key == "reason.no-answer"`. The empty message's branch has no identifier and is not a word to translate.
+fn catalog_branch_keys(catalog: &str) -> Vec<&str> {
+    let mut keys = Vec::new();
+    let mut rest = catalog;
+    while let Some(index) = rest.find("== \"") {
+        let after = &rest[index + "== \"".len()..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        if end > 0 {
+            keys.push(&after[..end]);
+        }
+        rest = after;
+    }
+    keys
+}
+
 /// The translation problems of a desktop crate root, whose `ui/` holds the `@tr` sources and whose `translations/`
 /// holds the language documents. An empty result means every rule holds.
 fn translation_problems(desktop: &Path) -> Vec<String> {
@@ -260,6 +336,20 @@ fn translation_problems(desktop: &Path) -> Vec<String> {
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let entries = po_entries(&po);
         let forms = plural_forms(&po);
+
+        // One source string is one translation: a document that repeats an identifier cannot be trusted to
+        // translate both occurrences, so the duplicate itself is a problem.
+        let mut seen = BTreeSet::new();
+        let duplicates: Vec<&str> = entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .filter(|id| !seen.insert(*id))
+            .collect();
+        if !duplicates.is_empty() {
+            problems.push(format!(
+                "{language} repeats translation identifiers: {duplicates:?}"
+            ));
+        }
 
         let translated: BTreeSet<_> = entries
             .iter()
@@ -443,6 +533,31 @@ mod tests {
         assert_eq!(scope_of("ui/components/localized.slint"), Scope::Catalog);
         assert_eq!(scope_of("ui/pages/settings.slint"), Scope::Static);
         assert_eq!(scope_of("ui/strings.slint"), Scope::Static);
+    }
+
+    /// The device model publishes the displayed English value of an option and lets the localization global
+    /// translate it; it never translates a protocol code through a two-argument table of its own. The retired
+    /// `PilotText.setting-option(setting, option)` and the Rust calls it generated (#318) must not come back, which
+    /// no `.po` rule can observe.
+    #[test]
+    fn the_model_publishes_displayed_values_instead_of_translating_codes() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let types = fs::read_to_string(manifest.join("ui/types.slint")).unwrap();
+        assert!(
+            !types.contains("setting-option"),
+            "the two-argument protocol-code translator is retired: a displayed English value is the translation key"
+        );
+        let mut sources = Vec::new();
+        rust_sources(&manifest.join("src"), &mut sources);
+        assert!(!sources.is_empty(), "the scanner found the Rust sources");
+        for source in sources {
+            let text = fs::read_to_string(&source).unwrap();
+            assert!(
+                !text.contains("invoke_setting_option"),
+                "{} still calls the retired two-argument option translator",
+                source.display()
+            );
+        }
     }
 
     /// A string only the message catalog and the localization global use needs the maintained Russian translation
@@ -796,6 +911,103 @@ mod tests {
             translation("Reset buttons"),
             "Сбросить настройки кнопок",
             "the accepted-acknowledgement reset has a localized name"
+        );
+    }
+
+    /// One source string is one translation: a document that repeats an identifier is not accepted, because the
+    /// window cannot tell which of the two translations it would show.
+    #[test]
+    fn a_duplicate_translation_identifier_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Used"));
+        desktop.po("de", 2, "msgid \"Used\"\nmsgstr \"Benutzt\"\n");
+        append_po_entry(
+            &desktop
+                .path()
+                .join("translations/de/LC_MESSAGES/openscq30-desktop.po"),
+            "Used",
+            "Noch benutzt",
+        );
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("repeats translation identifiers")),
+            "{problems:#?}"
+        );
+    }
+
+    /// Every message key the model declares opens a catalog branch whose English source has a non-empty Russian
+    /// translation. The model field carries the key alone (#317), so a missing branch or an untranslated source is
+    /// a phrase the window would silently drop from the Russian interface.
+    #[test]
+    fn every_model_message_key_has_a_catalog_branch_and_a_translated_source() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let catalog = fs::read_to_string(manifest.join("ui/messages.slint"))
+            .expect("ui/messages.slint is readable");
+        let russian = fs::read_to_string(
+            manifest
+                .join("translations")
+                .join(CATALOG_LANGUAGE)
+                .join("LC_MESSAGES/openscq30-desktop.po"),
+        )
+        .unwrap();
+        let translated: BTreeSet<String> = po_entries(&russian)
+            .into_iter()
+            .filter(|entry| {
+                !entry.translations.is_empty()
+                    && entry
+                        .translations
+                        .iter()
+                        .all(|translation| !translation.is_empty())
+            })
+            .map(|entry| entry.id)
+            .collect();
+        let keys = model_message_keys(manifest);
+        assert!(
+            keys.len() >= 8,
+            "the model declares only {} message keys; the scan is broken",
+            keys.len()
+        );
+        let mut problems = Vec::new();
+        for key in &keys {
+            assert!(
+                !key.contains(' '),
+                "a message key is an identifier, not UI copy: {key:?}"
+            );
+            let Some(source) = catalog_source(&catalog, key) else {
+                problems.push(format!(
+                    "the model key {key:?} has no branch in ui/messages.slint"
+                ));
+                continue;
+            };
+            if !translated.contains(source) {
+                problems.push(format!(
+                    "{CATALOG_LANGUAGE} has no non-empty translation for {source:?}, the source of model key {key:?}"
+                ));
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// The catalog declares each identifier once: two branches of one key would make the resolved sentence depend
+    /// on their order, and the translation rules could not say which branch a key means.
+    #[test]
+    fn the_message_catalog_has_one_branch_per_identifier() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let catalog = fs::read_to_string(manifest.join("ui/messages.slint"))
+            .expect("ui/messages.slint is readable");
+        let keys = catalog_branch_keys(&catalog);
+        assert!(
+            keys.len() >= 12,
+            "the catalog declares only {} branches; the scan is broken",
+            keys.len()
+        );
+        let mut seen = BTreeSet::new();
+        let duplicates: Vec<&str> = keys.into_iter().filter(|key| !seen.insert(*key)).collect();
+        assert!(
+            duplicates.is_empty(),
+            "ui/messages.slint declares these identifiers twice: {duplicates:?}"
         );
     }
 }

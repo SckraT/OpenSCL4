@@ -93,6 +93,19 @@ pub fn quick_toggles(
     (shown, all)
 }
 
+/// Why the shown quick toggles that cannot be changed right now cannot be changed, one per line.
+///
+/// The panel draws this note under its cells. A text element per disabled toggle would keep taking its space in
+/// the compact panel even when it is hidden, so the page gets the disabled toggles' words as one note instead.
+pub fn quick_toggle_note(toggles: &[QuickToggle]) -> String {
+    toggles
+        .iter()
+        .filter(|toggle| !toggle.enabled && !toggle.reason.is_empty())
+        .map(|toggle| format!("{}: {}", toggle.label, toggle.reason))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn block_kind(block: OverviewBlock) -> BlockKind {
     match block {
         OverviewBlock::SoundMode => BlockKind::SoundMode,
@@ -408,5 +421,29 @@ mod tests {
         let ldac = shown.iter().find(|toggle| toggle.id == "ldac").unwrap();
         assert!(ldac.enabled);
         assert_eq!("", ldac.reason.as_str());
+        assert_eq!("", quick_toggle_note(&shown));
+    }
+
+    #[test]
+    fn the_note_names_a_toggle_that_cannot_be_changed() {
+        let settings = openscq30_lib::client::SettingMap::from([
+            (
+                SettingId::TwsStatus,
+                Setting::Information {
+                    value: "Disconnected".to_string(),
+                    translated_value: "Disconnected".to_string(),
+                },
+            ),
+            (SettingId::Ldac, Setting::Toggle { value: true }),
+        ]);
+        let snapshot = snapshot(settings);
+        let chosen = ["ldac".to_string()];
+        let (shown, _) = quick_toggles(&snapshot, Some(&chosen));
+
+        assert_eq!(
+            "LDAC: Changing is available when both earbuds are connected",
+            quick_toggle_note(&shown),
+            "the note says why the shown toggle cannot be changed"
+        );
     }
 }

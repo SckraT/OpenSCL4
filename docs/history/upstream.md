@@ -58,8 +58,83 @@ attribution is kept in this section and in the affected file headers.
   field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
   consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
 
-The donor's `TextField`, `components/localized.slint`, `messages.slint` and diagnostics page are not part of this
-wave.
+The donor's diagnostics page is not part of this wave; the shared input field is #316, `messages.slint` is
+#317, and the localization global (`components/localized.slint`) is #318.
+
+### Shared input and control accessibility states (#316)
+
+The accessibility wave of the transfer adapts the donor's single-line input field and closes the state gaps the
+controls drawn by the window already had. The donor is GPL-3.0-or-later, as recorded above; the adaptation keeps
+the attribution in this section and in the affected file header.
+
+- `desktop/ui/components/basics.slint`: the donor's `TextField` becomes the window's shared single-line field
+  with the app's own surface, focus ring and type roles. It announces a label through `accessible-label` (the
+  page's own label, or its hint when the field draws no separate label) and exposes the hint through
+  `accessible-placeholder-text`, so assistive technology names the field instead of reporting an unnamed edit.
+  The standard `LineEdit` in the Add device dialog and in the equalizer and preset dialogs is replaced by it;
+  the field's own behaviour, focus and editing callbacks stay the window's;
+- `desktop/ui/components/range_slider.slint`: the slider's accessibility actions keep the same bound and step as
+  dragging. `accessible-action-increment`/`decrement` already stepped by one step; the transfer adds
+  `accessible-action-set-value`, which snaps a requested value to the drag grid and bounds it by the same
+  minimum and maximum, so a value set from the accessibility tree changes the setting exactly as a drag would;
+- the selected state the window draws is now declared next to it: the segmented choices
+  (`desktop/ui/components/settings.slint` and the app settings page's swatches), the drop-down list rows
+  (`desktop/ui/components/select.slint`) and the preset editor's checkbox rows declare `accessible-checkable`
+  before `accessible-checked`, because the platform announces a checked state only for a checkable element.
+
+The flow change of the same wave is the window's own: `SettingRowView` lays the divider out as its first element
+and takes its height from the content instead of a fixed minimum and an absolutely positioned divider, so a
+wrapped label or a long unavailability reason grows the row and the row's control stays inside it.
+
+### Message catalog and typed message keys (#317)
+
+The #317 wave adapts the donor's runtime message catalog (`desktop/ui/messages.slint`), its typed key module
+(`desktop/src/messages.rs`) and the `UiMessage { key, arg0, arg1 }` type at the top of `desktop/ui/types.slint` from
+the same revision (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, `v2.0.0`). The donor is GPL-3.0-or-later (root
+`LICENSE`, `NOTICE`: Copyright (C) 2026 Soundcore research contributors), and the adapted files keep the attribution
+in their headers and this section.
+
+- the catalog shape is the donor's: `Messages.text` resolves a key through `@tr`, and
+  `MessageParts.subject`/`reason`/`value` resolve the words a sentence quotes from argument keys. The branch set is
+  this window's: only the phrases its model supplies — the three connection failures, the recovering link and the
+  two write-error banners — open a branch, with the setting subjects, recovery reasons and missing-value word their
+  arguments resolve. The donor's other branches (quick-toggle and spatial-audio reasons, the saved-profile write,
+  the connection failures this window has no state for, the Add dialog, demo mode and the diagnostics page) are not
+  copied;
+- the English sources come from the window's existing text: the connection-failure and write-error sentences are
+  the static text the window already draws (`ui/pages/devices.slint`, `ui/app.slint`), and two of the connection
+  sources also match the donor's catalog wording, whose write-error sentence quoted a reason the window's banner
+  does not name. The recovering-link sentence is new wording for #319 to render, and the donor has no branch for
+  it. `desktop/src/messages.rs` follows the donor's typed-key and constructor pattern (`with_args`, `empty`, one
+  constant and one constructor per phrase) over that reduced key set, and the failure-kind and session-reason
+  mapping that publishes the keys is this project's own (`desktop/src/pilot/app_wiring.rs`);
+- the donor's later state migration is not part of this wave: `AppState` gains `connection-message`,
+  `failure-message`, `add-error-message` and `error-message` next to the string fields the window renders today, so
+  the visible English and Russian text does not change until #319 switches the readers. The translation rule for
+  the catalog's new strings (#314) and the Russian entries are this project's own.
+
+### Setting names, option values and sound-mode names (#318)
+
+The #318 wave adapts the donor's localization global (`desktop/ui/components/localized.slint`) from the same
+revision (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`). The donor is GPL-3.0-or-later (root `LICENSE`, `NOTICE`:
+Copyright (C) 2026 Soundcore research contributors), and the adapted file keeps the attribution in its header and
+this section.
+
+- `desktop/ui/components/localized.slint` (`LocalizedText`): a setting's name by its shared setting id with the
+  model's label as the fallback, an option value by the displayed English value the model publishes, and a sound
+  mode's name by its protocol code with a fallback. Protocol identifiers and product names have no branch, so they
+  are not translated as words;
+- the model publishes displayed values instead of protocol codes: `desktop/src/pilot/app_settings.rs` and
+  `app_modes.rs` resolve setting names and option values through that catalogue, and the shared settings catalog
+  (`lib/src/client/catalog.rs`) publishes each option's displayed value next to its stable code, so a page shows
+  words while the command and CLI contract keep the codes. The two settings that share a code keep their own
+  displayed values: the high-volume limiter's refresh rate ("Every reading", "Every 10 seconds", "Every minute") and
+  Easy Chat's wait time ("5 seconds", "10 seconds", "15 seconds"). The Russian wording of a setting name matches the
+  library catalog it replaces, so the window keeps its current English and Russian text;
+- the donor's own branch set is not copied: the branches are the OpenSCL4 setting catalog and the option values this
+  client produces. The retired two-argument protocol-code table (`PilotText.setting-option(setting, option)`) is
+  replaced by the catalogue, and the new catalog strings need only the maintained Russian translation under the
+  #314 rule.
 
 ## Current identity and support
 

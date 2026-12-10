@@ -103,6 +103,24 @@ impl Preferences {
         &self.layout
     }
 
+    /// The quick toggles the viewer chose for one model, in the settings document's own storage.
+    ///
+    /// The key is the release client's storage spelling of the model (`SoundcoreA3954`), so both windows read and
+    /// write the same `quickToggles` entry.
+    pub(super) fn quick_toggles(&self, model: &str) -> Option<Vec<String>> {
+        self.config.settings.quick_toggles.get(model).cloned()
+    }
+
+    /// Saves the quick-toggle choice for one model in that same `quickToggles` entry; the document's shape does not
+    /// change.
+    pub(super) fn set_quick_toggles(&mut self, model: &'static str, ids: Vec<String>) {
+        self.config
+            .settings
+            .quick_toggles
+            .insert(model.to_owned(), ids);
+        self.config.save();
+    }
+
     /// The notification area's binding: the close rule, the icon and the menu's session line.
     pub(super) fn tray(&self) -> &TrayBinding {
         &self.tray

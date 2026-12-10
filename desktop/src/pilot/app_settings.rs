@@ -42,8 +42,8 @@ use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as Set
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, ControlSide, Page, PanelKind, PilotText, RowKind, SettingRow,
-    SettingsPanel,
+    AppState, AppWindow, ControlSide, LocalizedText, Page, PanelKind, PilotText, QuickToggle,
+    RowKind, SettingRow, SettingsPanel,
 };
 
 use super::{
@@ -539,7 +539,7 @@ impl SettingsBinding {
             Page::Connections => self.connection_panels(window),
             Page::Case => self.case_panels(window),
             Page::Effects => self.effect_panels(window),
-            Page::About => self.about_panels(),
+            Page::About => self.about_panels(&window.global::<LocalizedText>()),
             _ => Vec::new(),
         }
     }
@@ -559,13 +559,39 @@ impl SettingsBinding {
     /// the saved preset ids) belong to the Equalizer page's own binding, and the shared catalog omits any setting the
     /// confirmed state cannot report, so no other row here needs a state-dependent reason.
     fn ldac_availability(&self) -> SettingAvailability {
-        let (reports_value, write_available) = self.confirmed.map_or((false, false), |state| {
-            (
-                state.model.capabilities().ldac_write && state.ldac_enabled().is_some(),
-                state.ldac_write_available(),
-            )
-        });
-        availability::ldac_availability(reports_value, write_available)
+        ldac_availability(self.confirmed.as_ref())
+    }
+
+    /// The overview's quick toggles: the chosen on/off settings, and every available one for the chooser.
+    ///
+    /// The chosen ids are the viewer's saved choice for the confirmed model; the shared client rule fills in LDAC
+    /// when nothing was chosen, and the shared catalog decides what the confirmed state reports.
+    pub(super) fn quick_toggles(
+        &self,
+        localized: &LocalizedText,
+        chosen: Option<&[String]>,
+    ) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
+        let Some(confirmed) = self.confirmed.as_ref() else {
+            return (Vec::new(), Vec::new());
+        };
+        quick_toggles(
+            localized,
+            confirmed,
+            &self.readout,
+            chosen,
+            self.write_ready(),
+            self.blocked_text(),
+        )
+    }
+
+    /// The ids the quick-toggle chooser lists, in the shared catalog's order.
+    pub(super) fn quick_toggle_ids(&self) -> Vec<&'static str> {
+        self.confirmed.as_ref().map_or_else(Vec::new, |confirmed| {
+            available_quick_toggle_ids(confirmed, &self.readout)
+                .into_iter()
+                .map(setting_id_str)
+                .collect()
+        })
     }
 
     /// Whether the confirmed state reports the LDAC value.
@@ -588,6 +614,7 @@ impl SettingsBinding {
             Side::Left
         };
         let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let (Some(buttons), Some(tws_connected)) =
             (confirmed.family_buttons, confirmed.tws_connected)
@@ -611,10 +638,16 @@ impl SettingsBinding {
                     .unwrap_or(options.len() - 1);
                 let labels: Vec<slint::SharedString> = options
                     .iter()
-                    .map(|action| texts.invoke_action_name(i32::from(*action)))
+                    .map(|action| {
+                        displayed_label(
+                            &localized,
+                            texts.invoke_action_name(i32::from(*action)).as_str(),
+                        )
+                    })
                     .collect();
                 let setting = family_setting_id(button);
                 rows.push(select_row(
+                    &localized,
                     setting,
                     labels,
                     i32::try_from(position).unwrap_or_default(),
@@ -628,10 +661,16 @@ impl SettingsBinding {
         {
             let disabled = matches!(configuration, DoublePressConfiguration::Disabled);
             let labels = vec![
-                texts.invoke_action_name(7),
-                texts.invoke_action_name(i32::from(DISABLED_ACTION)),
+                displayed_label(&localized, texts.invoke_action_name(7).as_str()),
+                displayed_label(
+                    &localized,
+                    texts
+                        .invoke_action_name(i32::from(DISABLED_ACTION))
+                        .as_str(),
+                ),
             ];
             rows.push(select_row(
+                &localized,
                 SettingId::DoublePress,
                 labels,
                 i32::from(disabled),
@@ -649,6 +688,7 @@ impl SettingsBinding {
                 panels.push(SettingsPanel {
                     kind: PanelKind::Plain,
                     rows: ModelRc::new(VecModel::from(vec![action_row(
+                        &localized,
                         SettingId::ResetButtonsToDefault,
                         writable,
                         self.blocked_text(),
@@ -672,9 +712,11 @@ impl SettingsBinding {
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
         let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let Some(enabled) = confirmed.dual_connections_enabled() {
             rows.push(toggle_row(
+                &localized,
                 SettingId::DualConnections,
                 enabled,
                 writable && capabilities.dual_connections_write,
@@ -687,6 +729,7 @@ impl SettingsBinding {
             .map(|slot| texts.invoke_source_label(slot.handle))
             .collect();
         rows.push(list_row(
+            &localized,
             SettingId::DualConnectionsDevices,
             sources,
             writable && self.peers_published && capabilities.dual_connections_peer_forget,
@@ -748,24 +791,25 @@ impl SettingsBinding {
 
     /// One row of the shared catalog's setting, in the control its kind needs.
     ///
-    /// Option labels are the window's own words: the catalog reports the stable codes the command line prints, and
-    /// the window's catalog translates them, so the page has no second translation source. A code without a word of
-    /// its own keeps the catalog's own label when that differs from the code, so a stable identifier never reaches
-    /// the page. An acknowledgement-only action is an action row and an unreadable value is an information row, so
-    /// the page never shows a value the device did not report. LDAC keeps the shared read-only rule and its wording.
+    /// The row's name comes from the window's localization catalogue by the shared setting id, and a select's
+    /// options are the displayed English values the catalog publishes, translated through that same catalogue. A
+    /// value without a catalogue branch keeps its English source, so a stable identifier is never shown and the
+    /// page has no second translation source. An acknowledgement-only action is an action row and an unreadable
+    /// value is an information row, so the page never shows a value the device did not report. LDAC keeps the
+    /// shared read-only rule and its wording.
     fn catalog_setting_row(
         &self,
         window: &AppWindow,
         setting: SettingId,
         reported: &LibrarySetting,
     ) -> Option<SettingRow> {
-        let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let id: &'static str = setting.into();
         let writable = self.write_ready();
         let mut row = SettingRow {
             id: id.into(),
             kind: RowKind::Toggle,
-            label: setting.translate().into(),
+            label: localized.invoke_setting_label(id.into(), setting.translate().into()),
             enabled: writable,
             reason: "".into(),
             checked: false,
@@ -800,11 +844,12 @@ impl SettingsBinding {
                         .iter()
                         .enumerate()
                         .map(|(index, code)| {
-                            option_label(
-                                &texts,
-                                id,
-                                code,
-                                select.localized_options.get(index).map(String::as_str),
+                            displayed_label(
+                                &localized,
+                                select
+                                    .localized_options
+                                    .get(index)
+                                    .map_or(code.as_ref(), String::as_str),
                             )
                         })
                         .collect::<Vec<_>>(),
@@ -822,13 +867,14 @@ impl SettingsBinding {
                 // The first choice is the disabled one, as the release window's optional selects show it.
                 row.kind = RowKind::Select;
                 let mut options = Vec::with_capacity(select.options.len() + 1);
-                options.push(texts.invoke_setting_option(id.into(), "".into()));
+                options.push(displayed_label(&localized, "Disabled"));
                 options.extend(select.options.iter().enumerate().map(|(index, code)| {
-                    option_label(
-                        &texts,
-                        id,
-                        code,
-                        select.localized_options.get(index).map(String::as_str),
+                    displayed_label(
+                        &localized,
+                        select
+                            .localized_options
+                            .get(index)
+                            .map_or(code.as_ref(), String::as_str),
                     )
                 }));
                 row.options = ModelRc::new(VecModel::from(options));
@@ -859,11 +905,12 @@ impl SettingsBinding {
                     .enumerate()
                     .filter(|(_, option)| values.iter().any(|value| value == *option))
                     .map(|(index, code)| {
-                        option_label(
-                            &texts,
-                            id,
-                            code,
-                            select.localized_options.get(index).map(String::as_str),
+                        displayed_label(
+                            &localized,
+                            select
+                                .localized_options
+                                .get(index)
+                                .map_or(code.as_ref(), String::as_str),
                         )
                         .to_string()
                     })
@@ -910,27 +957,32 @@ impl SettingsBinding {
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
         let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let Some(features) = confirmed.case_features {
             rows.push(toggle_row(
+                &localized,
                 SettingId::Atmospheric,
                 features.atmospheric,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
             ));
             rows.push(toggle_row(
+                &localized,
                 SettingId::RemoteCamera,
                 features.remote_camera,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
             ));
             rows.push(toggle_row(
+                &localized,
                 SettingId::FindDevice,
                 features.find_device,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
             ));
             rows.push(toggle_row(
+                &localized,
                 SettingId::CaseSpatialAudio,
                 features.case_spatial_audio,
                 writable && capabilities.case_features_write,
@@ -942,6 +994,7 @@ impl SettingsBinding {
                 .map(|index| texts.invoke_case_language_name(index))
                 .collect();
             rows.push(select_row(
+                &localized,
                 SettingId::CaseLanguage,
                 options,
                 case_language_index(language),
@@ -966,8 +1019,9 @@ impl SettingsBinding {
 
     /// The Sound and effects page: LDAC and the spatial-audio, gaming-mode and prompt flags the catalog exposes.
     fn effect_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
+        let localized = window.global::<LocalizedText>();
         let mut panels = Vec::new();
-        if let Some(panel) = self.ldac_panel() {
+        if let Some(panel) = self.ldac_panel(&localized) {
             panels.push(panel);
         }
         panels.extend(self.catalog_page_panels(window, Page::Effects, &["ldac".to_string()]));
@@ -976,7 +1030,7 @@ impl SettingsBinding {
 
     /// LDAC on the Sound and effects page, with the shared availability reason and its wording when the confirmed
     /// state reports the flag but cannot change it (one earbud connected).
-    fn ldac_panel(&self) -> Option<SettingsPanel> {
+    fn ldac_panel(&self, localized: &LocalizedText) -> Option<SettingsPanel> {
         let confirmed = self.confirmed?;
         let capabilities = confirmed.model.capabilities();
         let reports_value = capabilities.ldac_write && confirmed.ldac_enabled().is_some();
@@ -1003,6 +1057,7 @@ impl SettingsBinding {
         Some(SettingsPanel {
             kind: PanelKind::Plain,
             rows: ModelRc::new(VecModel::from(vec![toggle_row(
+                localized,
                 SettingId::Ldac,
                 value,
                 enabled,
@@ -1012,11 +1067,12 @@ impl SettingsBinding {
     }
 
     /// The confirmed firmware of the About page, as an information row.
-    fn about_panels(&self) -> Vec<SettingsPanel> {
+    fn about_panels(&self, localized: &LocalizedText) -> Vec<SettingsPanel> {
         let Some(confirmed) = self.confirmed else {
             return Vec::new();
         };
         let rows = vec![info_row(
+            localized,
             SettingId::FirmwareVersion,
             super::app_wiring::firmware_text(&confirmed),
         )];
@@ -1647,23 +1703,11 @@ fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<SettingsPanel>
 
 /// One option label of a catalog select.
 ///
-/// The window's own catalogue translates the stable code the shared catalog reports, so a code such as `5m` or the
-/// A3116's legacy `FiveMinutes` spelling never reaches the page. A code the catalogue has no word for keeps the
-/// catalog's own label when it differs from the code, so an identifier cannot surface even for an option the
-/// window's catalogue has not learned yet.
-fn option_label(
-    texts: &PilotText,
-    setting: &str,
-    code: &str,
-    localized: Option<&str>,
-) -> slint::SharedString {
-    let translated = texts.invoke_setting_option(setting.into(), code.into());
-    if translated.as_str() != code {
-        return translated;
-    }
-    localized
-        .filter(|label| *label != code)
-        .map_or(translated, slint::SharedString::from)
+/// The shared catalog publishes the displayed English value of each option; the window's localization catalogue
+/// translates that value, so a stable code such as `5m` or `10s` never reaches the page and the two settings that
+/// share the `10s` code keep their own words. A value the catalogue has no branch for stays as its English source.
+fn displayed_label(localized: &LocalizedText, displayed: &str) -> slint::SharedString {
+    localized.invoke_option(displayed.into())
 }
 
 /// The high-volume limiter settings the Comfort page shows in its own panel.
@@ -1737,11 +1781,23 @@ fn case_language_index(language: CaseLanguage) -> i32 {
     }
 }
 
-fn toggle_row(setting: SettingId, checked: bool, enabled: bool, reason: &str) -> SettingRow {
+/// The label of a row this binding builds itself: the window's localization catalogue by the shared setting id,
+/// with the library's own label as the fallback.
+fn row_label(localized: &LocalizedText, setting: SettingId) -> slint::SharedString {
+    localized.invoke_setting_label(setting_id_str(setting).into(), setting.translate().into())
+}
+
+fn toggle_row(
+    localized: &LocalizedText,
+    setting: SettingId,
+    checked: bool,
+    enabled: bool,
+    reason: &str,
+) -> SettingRow {
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Toggle,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked,
@@ -1756,6 +1812,7 @@ fn toggle_row(setting: SettingId, checked: bool, enabled: bool, reason: &str) ->
 }
 
 fn select_row(
+    localized: &LocalizedText,
     setting: SettingId,
     options: Vec<slint::SharedString>,
     index: i32,
@@ -1765,7 +1822,7 @@ fn select_row(
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Select,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked: false,
@@ -1780,6 +1837,7 @@ fn select_row(
 }
 
 fn list_row(
+    localized: &LocalizedText,
     setting: SettingId,
     options: Vec<slint::SharedString>,
     enabled: bool,
@@ -1788,7 +1846,7 @@ fn list_row(
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::List,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked: false,
@@ -1802,11 +1860,16 @@ fn list_row(
     }
 }
 
-fn action_row(setting: SettingId, enabled: bool, reason: &str) -> SettingRow {
+fn action_row(
+    localized: &LocalizedText,
+    setting: SettingId,
+    enabled: bool,
+    reason: &str,
+) -> SettingRow {
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Action,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked: false,
@@ -1820,11 +1883,11 @@ fn action_row(setting: SettingId, enabled: bool, reason: &str) -> SettingRow {
     }
 }
 
-fn info_row(setting: SettingId, text: String) -> SettingRow {
+fn info_row(localized: &LocalizedText, setting: SettingId, text: String) -> SettingRow {
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Info,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled: true,
         reason: slint::SharedString::default(),
         checked: false,
@@ -1838,8 +1901,120 @@ fn info_row(setting: SettingId, text: String) -> SettingRow {
     }
 }
 
+/// The on/off settings the overview can show as quick toggles: the toggles the shared catalog reports for the
+/// confirmed state, in the catalog's own order.
+pub(super) fn available_quick_toggle_ids(
+    confirmed: &DeviceState,
+    readout: &Readout,
+) -> Vec<SettingId> {
+    let mut ids = Vec::new();
+    for (_, settings) in catalog::categories(confirmed, readout) {
+        for id in settings {
+            let reported = catalog::setting(confirmed, readout, id);
+            if matches!(reported, Some(LibrarySetting::Toggle { .. })) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// The quick toggles of the overview: the chosen ones, and every available one with whether it is chosen, for the
+/// chooser.
+///
+/// The shared client rule picks the shown ids (LDAC is the default when nothing was chosen), and the shared
+/// catalog decides which toggles the confirmed state reports. A toggle keeps its current value while it cannot be
+/// changed; the reason it cannot be changed is the shared availability wording, or the page's own blocked wording
+/// while the session accepts no write at all.
+pub(super) fn quick_toggles(
+    localized: &LocalizedText,
+    confirmed: &DeviceState,
+    readout: &Readout,
+    chosen: Option<&[String]>,
+    write_ready: bool,
+    blocked_text: &str,
+) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
+    let available = available_quick_toggle_ids(confirmed, readout);
+    let names: Vec<&str> = available.iter().map(|id| setting_id_str(*id)).collect();
+    let ids = openscq30_lib::client::quick_toggles::quick_toggle_ids(chosen, &names);
+    let mut quick_toggle = |id: SettingId| {
+        quick_toggle_view(localized, confirmed, readout, id, write_ready, blocked_text)
+    };
+    let shown = ids
+        .iter()
+        .filter_map(|ids_name| {
+            available
+                .iter()
+                .copied()
+                .find(|id| setting_id_str(*id) == ids_name.as_str())
+        })
+        .filter_map(&mut quick_toggle)
+        .collect();
+    let all = available
+        .iter()
+        .filter_map(|id| {
+            let name = setting_id_str(*id);
+            quick_toggle(*id).map(|toggle| QuickToggle {
+                on: ids.iter().any(|chosen| chosen == name),
+                ..toggle
+            })
+        })
+        .collect();
+    (shown, all)
+}
+
+/// The on/off setting the confirmed state reports as a quick toggle, with the shared availability wording.
+fn quick_toggle_view(
+    localized: &LocalizedText,
+    confirmed: &DeviceState,
+    readout: &Readout,
+    id: SettingId,
+    write_ready: bool,
+    blocked_text: &str,
+) -> Option<QuickToggle> {
+    let Some(LibrarySetting::Toggle { value }) = catalog::setting(confirmed, readout, id) else {
+        return None;
+    };
+    let (enabled, reason) = if id == SettingId::Ldac {
+        match ldac_availability(Some(confirmed)) {
+            SettingAvailability::Available if write_ready => (true, String::new()),
+            SettingAvailability::Available => (false, blocked_text.to_string()),
+            SettingAvailability::ReadOnly { reason }
+            | SettingAvailability::Unavailable { reason } => {
+                (false, reason.translate().to_string())
+            }
+        }
+    } else if write_ready {
+        (true, String::new())
+    } else {
+        (false, blocked_text.to_string())
+    };
+    Some(QuickToggle {
+        id: setting_id_str(id).into(),
+        label: row_label(localized, id),
+        on: value,
+        enabled,
+        reason: reason.into(),
+    })
+}
+
+/// The shared client's availability of the LDAC flag, from the confirmed facts.
+///
+/// The modular core reports the same measured facts as the legacy setting map, so the read-only reason and its
+/// wording come from the shared client rule instead of a window-local copy.
+fn ldac_availability(confirmed: Option<&DeviceState>) -> SettingAvailability {
+    let (reports_value, write_available) = confirmed.map_or((false, false), |state| {
+        (
+            state.model.capabilities().ldac_write && state.ldac_enabled().is_some(),
+            state.ldac_write_available(),
+        )
+    });
+    availability::ldac_availability(reports_value, write_available)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
     use std::sync::{Arc, mpsc};
 
     use openscl4_models::ModelDriver;
@@ -1889,6 +2064,187 @@ mod tests {
                     .expect("the virtual session stays open");
             }
         })
+    }
+
+    /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
+    fn a3954_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3954-pilot-state.bin"
+        ));
+        let mut decoder = openscl4_protocol::FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3954
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3954 driver")
+    }
+
+    /// The overview shows the shared client's default quick toggle from the confirmed state: LDAC, marked as the
+    /// chosen one in the chooser's list of the device's on/off settings.
+    #[test]
+    fn the_default_quick_toggle_is_ldac_from_the_confirmed_state() {
+        let window = headless_window();
+        let localized = window.global::<LocalizedText>();
+        let confirmed = a3954_state();
+        let (shown, all) =
+            quick_toggles(&localized, &confirmed, &Readout::default(), None, true, "");
+
+        assert_eq!(
+            vec!["ldac"],
+            shown
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>(),
+            "the shared rule shows LDAC when nothing was chosen"
+        );
+        assert!(shown[0].on, "the confirmed value is shown");
+        assert!(shown[0].enabled, "a confirmed session can change LDAC");
+        assert_eq!("LDAC", shown[0].label.to_string());
+        assert!(
+            all.iter().any(|toggle| toggle.id == "ldac" && toggle.on),
+            "the chooser marks the shown toggle: {:?}",
+            all.iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            all.len() > 1,
+            "the chooser lists every on/off setting the device reports"
+        );
+    }
+
+    /// A quick toggle's label is the window's localized setting name, the same catalogue entry the settings rows
+    /// use (#318), not the library's own translated label (#321). The maintained Russian catalogue names the
+    /// setting; a setting the catalogue has no branch for keeps the model's label as its fallback.
+    #[test]
+    fn a_quick_toggle_label_comes_from_the_localized_setting_name() {
+        let window = headless_window();
+        // The window's language is process-wide; select Russian and restore the source afterwards.
+        crate::model::languages::apply(Some("ru"));
+        let localized = window.global::<LocalizedText>();
+        let confirmed = a3954_state();
+        let (_, all) = quick_toggles(&localized, &confirmed, &Readout::default(), None, true, "");
+
+        for toggle in &all {
+            let setting =
+                SettingId::from_str(toggle.id.as_str()).expect("a quick toggle id is a setting id");
+            assert_eq!(
+                localized.invoke_setting_label(toggle.id.clone(), setting.translate().into()),
+                toggle.label,
+                "the quick toggle {} takes its label from the localization catalogue",
+                toggle.id
+            );
+        }
+
+        // The catalogue's Russian words reach the overview, not only the settings rows.
+        let label = |id: &str| {
+            all.iter()
+                .find(|toggle| toggle.id == id)
+                .map(|toggle| toggle.label.to_string())
+        };
+        assert_eq!(
+            Some("Подключение к двум устройствам".to_string()),
+            label("dualConnections"),
+            "the localized setting name is the quick toggle's label"
+        );
+        assert_eq!(
+            Some("Обнаружение наушника в ухе".to_string()),
+            label("wearingDetection")
+        );
+
+        // Back to the source language for the other window tests.
+        crate::model::languages::apply(Some("en"));
+    }
+
+    /// The chosen toggles keep the viewer's order, and the chooser drops ids the confirmed device does not report.
+    #[test]
+    fn the_chosen_quick_toggles_keep_their_order_and_drop_unknown_ids() {
+        let window = headless_window();
+        let localized = window.global::<LocalizedText>();
+        let confirmed = a3954_state();
+        let available = available_quick_toggle_ids(&confirmed, &Readout::default());
+        assert!(
+            available.len() >= 2,
+            "the test device has several on/off settings"
+        );
+        let first = setting_id_str(available[0]).to_string();
+        let second = setting_id_str(available[1]).to_string();
+        let chosen = vec![
+            second.clone(),
+            "notARealQuickToggle".to_string(),
+            first.clone(),
+        ];
+
+        let (shown, _) = quick_toggles(
+            &localized,
+            &confirmed,
+            &Readout::default(),
+            Some(&chosen),
+            true,
+            "",
+        );
+
+        assert_eq!(
+            vec![second, first],
+            shown
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>(),
+            "the chosen order is kept and the unknown id is left out"
+        );
+    }
+
+    /// A quick toggle of one earbud keeps its confirmed value and says why it cannot be changed, in the shared
+    /// client's own words.
+    #[test]
+    fn a_quick_toggle_with_one_earbud_keeps_its_value_and_says_why() {
+        let window = headless_window();
+        let localized = window.global::<LocalizedText>();
+        let mut confirmed = a3954_state();
+        confirmed.tws_connected = Some(false);
+        let chosen = ["ldac".to_string()];
+        let (shown, _) = quick_toggles(
+            &localized,
+            &confirmed,
+            &Readout::default(),
+            Some(&chosen),
+            true,
+            "",
+        );
+
+        let ldac = shown
+            .iter()
+            .find(|toggle| toggle.id == "ldac")
+            .expect("LDAC is a quick toggle of the device");
+        assert!(ldac.on, "the current value stays visible");
+        assert!(!ldac.enabled, "one earbud makes LDAC read-only");
+        assert_eq!(
+            "Changing is available when both earbuds are connected",
+            ldac.reason.to_string()
+        );
+    }
+
+    /// A link that accepts no write disables the toggles without inventing a second reason: the window's own
+    /// connection banner names the state.
+    #[test]
+    fn a_blocked_link_disables_the_quick_toggles() {
+        let window = headless_window();
+        let localized = window.global::<LocalizedText>();
+        let confirmed = a3954_state();
+        let (shown, _) =
+            quick_toggles(&localized, &confirmed, &Readout::default(), None, false, "");
+        assert!(
+            shown.iter().all(|toggle| !toggle.enabled),
+            "a session that accepts no write disables the toggles"
+        );
+        assert!(
+            shown.iter().all(|toggle| toggle.reason.is_empty()),
+            "the connection banner names the state instead of a second sentence"
+        );
     }
 
     #[test]

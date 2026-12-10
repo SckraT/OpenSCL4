@@ -147,6 +147,19 @@ const DOUBLE_PRESS_ACTIONS: &[&str] = &["BassUp"];
 /// The colorful-light modes in the legacy identifier order.
 const LIGHTS_MODES: &[&str] = &["LightOn", "Breathing", "Flash", "MusicFollows"];
 
+/// The high-volume limiter's refresh-rate options, with the displayed value of each.
+///
+/// The displayed values are not the codes: the Easy Chat wait time uses the same `10s` code with its own displayed
+/// value, so the two settings can only stay apart when each published a value of its own.
+const LIMIT_HIGH_VOLUME_REFRESH_OPTIONS: [&str; 3] = ["RealTime", "10s", "1m"];
+const LIMIT_HIGH_VOLUME_REFRESH_LABELS: [&str; 3] =
+    ["Every reading", "Every 10 seconds", "Every minute"];
+
+/// The Easy Chat wait-time options, with the displayed value of each. The `10s` code is shared with the limiter's
+/// refresh rate, whose displayed value is different.
+const EASY_CHAT_WAIT_OPTIONS: [&str; 3] = ["5s", "10s", "15s"];
+const EASY_CHAT_WAIT_LABELS: [&str; 3] = ["5 seconds", "10 seconds", "15 seconds"];
+
 /// Maximum reported volume; volume is carried in the state by the Motion+ only.
 const VOLUME_MAX: u8 = 16;
 
@@ -735,7 +748,11 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         }
         Id::LimitHighVolumeRefreshRate => {
             let limit = limit_high_volume(state)?;
-            select(&["RealTime", "10s", "1m"], limit.refresh_rate.code())
+            select_with_labels(
+                &LIMIT_HIGH_VOLUME_REFRESH_OPTIONS,
+                &LIMIT_HIGH_VOLUME_REFRESH_LABELS,
+                limit.refresh_rate.code(),
+            )
         }
         Id::DualConnections
             if state.model.capabilities().dual_connections_write
@@ -782,8 +799,9 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::EasyChat if state.model.capabilities().easy_chat_write => {
             toggle(state.easy_chat?.enabled)
         }
-        Id::EasyChatWaitTime if state.model.capabilities().easy_chat_write => select(
-            &["5s", "10s", "15s"],
+        Id::EasyChatWaitTime if state.model.capabilities().easy_chat_write => select_with_labels(
+            &EASY_CHAT_WAIT_OPTIONS,
+            &EASY_CHAT_WAIT_LABELS,
             easy_chat_wait_time_code(state.easy_chat?.wait_time),
         ),
         Id::AutoPowerOff if state.model.capabilities().auto_power_off_write => {
@@ -2151,13 +2169,24 @@ fn color_hue(color: RgbColor) -> f32 {
 }
 
 fn optional_select(options: &[&'static str], value: Option<&'static str>) -> Setting {
+    let labels: Vec<&'static str> = options.iter().map(|code| displayed_option(code)).collect();
+    optional_select_with_labels(options, &labels, value)
+}
+
+/// An optional select whose displayed values are not its codes, such as the one-choice-per-table option sets that
+/// share a code with another setting.
+fn optional_select_with_labels(
+    options: &[&'static str],
+    labels: &[&'static str],
+    value: Option<&'static str>,
+) -> Setting {
     Setting::OptionalSelect {
         setting: Select {
             options: options
                 .iter()
                 .map(|option| Cow::Borrowed(*option))
                 .collect(),
-            localized_options: options.iter().map(|option| (*option).to_owned()).collect(),
+            localized_options: labels.iter().map(|label| (*label).to_owned()).collect(),
         },
         value: value.map(Cow::Borrowed),
     }
@@ -2202,15 +2231,66 @@ fn i32_range(min: i32, max: i32, step: i32, value: i32) -> Setting {
 }
 
 fn select(options: &[&'static str], value: &str) -> Setting {
+    let labels: Vec<&'static str> = options.iter().map(|code| displayed_option(code)).collect();
+    select_with_labels(options, &labels, value)
+}
+
+/// A select whose displayed values are not its codes, such as the two settings that share the `10s` code.
+fn select_with_labels(options: &[&'static str], labels: &[&'static str], value: &str) -> Setting {
     Setting::Select {
         setting: Select {
             options: options
                 .iter()
                 .map(|option| Cow::Borrowed(*option))
                 .collect(),
-            localized_options: options.iter().map(|option| (*option).to_owned()).collect(),
+            localized_options: labels.iter().map(|label| (*label).to_owned()).collect(),
         },
         value: Cow::Owned(value.to_owned()),
+    }
+}
+
+/// The displayed English value of a stable option code: what a page shows instead of the code.
+///
+/// A code that a page already shows as its own word needs no entry and is returned unchanged. The window's
+/// localization catalogue translates the displayed value, so a protocol identifier never becomes a label and an
+/// English source stays the same in every language. Codes whose displayed value can only be told apart by their
+/// setting - the limiter's refresh rate and the Easy Chat wait time share `10s` - are not in this table; each of
+/// those settings has its own label table next to its option list.
+///
+/// The shared catalog and the desktop pilot's Sound modes page read their displayed values from this one table, so
+/// the release clients and the window cannot show different words for the same code.
+pub fn displayed_option(code: &'static str) -> &'static str {
+    match code {
+        // the button-action identifiers
+        "VolumeUp" => "Volume up",
+        "VolumeDown" => "Volume down",
+        "PreviousSong" => "Previous song",
+        "NextSong" => "Next song",
+        "AmbientSoundMode" => "Ambient sound mode",
+        "VoiceAssistant" => "Voice assistant",
+        "PlayPause" => "Play/pause",
+        "BassUp" => "Bass up",
+        "NoiseCanceling" => "Noise canceling",
+        "GamingMode" => "Gaming mode",
+        "ChangeMode" => "Change mode",
+        "DeclineCall" => "Decline call",
+        "AnswerCall" => "Answer call",
+        // the shared ambient and noise-canceling sub-modes
+        "MultiScene" => "Multi-Scene",
+        "FullyTransparent" => "Fully Transparent",
+        "VocalMode" => "Vocal Mode",
+        // how the sound gets to the device, and where it comes from
+        "Local" => "Stored on the earbuds",
+        // the colorful lights
+        "LightOn" => "Steady light",
+        "MusicFollows" => "Follows the music",
+        // spatial audio
+        "HeadTracking" => "Head tracking",
+        // the D1301 sleep behavior
+        "KeepAudio" => "Keep playing",
+        "PauseAudio" => "Pause the audio",
+        "PlayLocalAudio" => "Play the audio stored on the earbuds",
+        _ => code,
     }
 }
 
@@ -2699,5 +2779,113 @@ fn parse_easy_chat_wait_time(code: &str) -> Result<EasyChatWaitTime, CommandTran
         code if code.eq_ignore_ascii_case("10s") => Ok(EasyChatWaitTime::TenSeconds),
         code if code.eq_ignore_ascii_case("15s") => Ok(EasyChatWaitTime::FifteenSeconds),
         _ => Err(CommandTranslationError),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_models::ModelDriver;
+    use openscl4_protocol::FrameDecoder;
+
+    use super::*;
+    use crate::settings::{Setting, SettingId};
+
+    /// A measured virtual state from `core/data`, decoded by its own driver.
+    fn measured_state(model: ModelDriver, bytes: &[u8]) -> DeviceState {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        model
+            .decode_state(&frame.body)
+            .expect("the fixture is valid for its driver")
+    }
+
+    fn a3954_state() -> DeviceState {
+        measured_state(
+            ModelDriver::A3954,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3954-pilot-state.bin"
+            )),
+        )
+    }
+
+    /// The stable codes and the displayed values of a select setting.
+    fn select_options(setting: &Setting) -> (Vec<String>, Vec<String>) {
+        match setting {
+            Setting::Select { setting, .. } => (
+                setting.options.iter().map(ToString::to_string).collect(),
+                setting.localized_options.clone(),
+            ),
+            Setting::OptionalSelect { setting, .. } => (
+                setting.options.iter().map(ToString::to_string).collect(),
+                setting.localized_options.clone(),
+            ),
+            other => panic!("expected a select, got {other:?}"),
+        }
+    }
+
+    /// The limiter's refresh rate and the Easy Chat wait time share the `10s` code, so each publishes a displayed
+    /// value of its own; a page shows the displayed values and never the codes.
+    #[test]
+    fn the_high_volume_limiter_and_easy_chat_publish_their_own_displayed_values() {
+        let state = a3954_state();
+        let readout = Readout::default();
+        let (limiter_codes, limiter_labels) = select_options(
+            &setting(&state, &readout, SettingId::LimitHighVolumeRefreshRate)
+                .expect("the measured Liberty 4 Pro reports the limiter's refresh rate"),
+        );
+        assert_eq!(
+            vec!["RealTime", "10s", "1m"],
+            limiter_codes,
+            "the command contract keeps the stable option codes"
+        );
+        assert_eq!(
+            vec!["Every reading", "Every 10 seconds", "Every minute"],
+            limiter_labels,
+            "the page gets the limiter's displayed values"
+        );
+        let (easy_chat_codes, easy_chat_labels) = select_options(
+            &setting(&state, &readout, SettingId::EasyChatWaitTime)
+                .expect("the measured Liberty 4 Pro reports the Easy Chat wait time"),
+        );
+        assert_eq!(vec!["5s", "10s", "15s"], easy_chat_codes);
+        assert_eq!(
+            vec!["5 seconds", "10 seconds", "15 seconds"],
+            easy_chat_labels,
+            "the wait time has its own displayed values"
+        );
+        assert_ne!(
+            limiter_labels[1], easy_chat_labels[1],
+            "the two settings share a code but must not share a displayed value"
+        );
+    }
+
+    /// A button action's displayed value is the action's name, not the wire identifier the command contract uses.
+    #[test]
+    fn button_actions_publish_displayed_values_not_protocol_codes() {
+        let state = a3954_state();
+        let readout = Readout::default();
+        let (codes, labels) = select_options(
+            &setting(&state, &readout, SettingId::LeftSinglePress)
+                .expect("the measured Liberty 4 Pro reports its gesture actions"),
+        );
+        assert!(
+            codes.iter().any(|code| code == "VolumeUp"),
+            "the stable option codes stay in the command contract: {codes:?}"
+        );
+        assert!(
+            labels.iter().any(|label| label == "Volume up"),
+            "the page gets the displayed value: {labels:?}"
+        );
+        for identifier in ["VolumeUp", "VolumeDown", "NoiseCanceling", "GamingMode"] {
+            assert!(
+                !labels.iter().any(|label| label == identifier),
+                "{identifier} is a protocol identifier, not a displayed value: {labels:?}"
+            );
+        }
     }
 }

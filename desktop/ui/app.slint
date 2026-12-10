@@ -4,6 +4,7 @@ import { Theme, PaletteChoice } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, ToastKind, DeviceCard, ModelOption, PairedOption } from "types.slint";
 import { Strings } from "strings.slint";
+import { Messages, MessageParts } from "messages.slint";
 import { Button, ButtonKind, Banner } from "components/basics.slint";
 import { ScrollArea } from "components/scrollarea.slint";
 import { Sidebar, StatusBar } from "shell.slint";
@@ -16,7 +17,9 @@ import { SettingsPage } from "pages/settings.slint";
 import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, DeletePresetDialog } from "pages/presets.slint";
 
 export { Theme, PaletteChoice, AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, DeviceCard, ModelOption, PairedOption, Strings }
+export { Messages, MessageParts }
 export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText } from "types.slint";
+export { LocalizedText } from "components/localized.slint";
 
 export component AppWindow inherits Window {
     title: (AppState.connection == Connection.connected && AppState.page != Page.devices && AppState.page != Page.settings
