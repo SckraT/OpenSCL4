@@ -1019,13 +1019,16 @@ try {
 
     # The same slider sets a value through the accessibility tree, with the same step and bound as dragging: 6.4
     # snaps to the whole step 6, and a request above the range is bounded by the maximum 11. The values are read
-    # after the pending-settle window, so only a request the device confirmed can pass.
+    # after the pending-settle window, so only a request the device confirmed can pass. The keyboard restore above
+    # has to be confirmed first, or the next write can meet it in the session and be refused.
+    Start-Sleep -Seconds 6
+    Check 'the keyboard restore is confirmed before the accessibility request' ((Slider-Value 'Sound mode|Режим звука') -eq 11)
     Check 'the scale slider can be set through the accessibility tree' (Set-Slider-Value 'Sound mode|Режим звука' 6.4)
     $steppedSet = Wait-Slider 'Sound mode|Режим звука' 6
     Start-Sleep -Seconds 6
     Check 'the accessibility request sets the value on the dragging step and the device confirms it' ($steppedSet -and ((Slider-Value 'Sound mode|Режим звука') -eq 6))
     $steppedMode = Dump-Tree 'after setting the sound mode through the accessibility tree'
-    Check 'the confirmed Normal mode follows the accessibility request' ($steppedMode -match [regex]::Escape("Text name='$normalLabel'"))
+    Check 'the confirmed Normal mode follows the accessibility request' (($steppedMode -match [regex]::Escape("Text name='$normalLabel'")) -and -not ($steppedMode -match [regex]::Escape("Text name='$noiseStrength'")))
     Check 'a request above the range can be sent through the accessibility tree' (Set-Slider-Value 'Sound mode|Режим звука' 99)
     $boundedSet = Wait-Slider 'Sound mode|Режим звука' 11
     Start-Sleep -Seconds 6
