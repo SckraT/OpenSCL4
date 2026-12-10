@@ -64,11 +64,13 @@ param(
 #  10b. the catalog actions (#301): open the existing Add device dialog, choose the exact model, check the dialog
 #      does not offer the demo mode this catalog has no transport for, invoke the discovered paired device and check
 #      the record is written to the isolated database, its card appears and connects through the test opener; open
-#      the dialog again, choose the model whose substituted discovery is refused (`A3005`) and check the dialog shows
-#      the model's translated catalog message instead of English copy (#319), then close it without adding - neither
-#      dialog writes a record it did not pair; then Forget the added record through its card's confirmation dialog -
-#      Cancel keeps it, confirming releases the session and removes the card while the other saved record stays -
-#      and take the dialog/failure/forgotten screenshots;
+#      the dialog again, choose a model whose substituted discovery still succeeds (`Life Q35`), reach its
+#      paired-device step and close the dialog without adding - the cancelled discovery writes nothing; open the
+#      dialog once more, choose the model whose substituted discovery is refused (`Q11i`, `A3005`) and check the
+#      dialog shows the model's translated catalog message instead of English copy (#319), then close it without
+#      adding - neither dialog writes a record it did not pair; then Forget the added record through its card's
+#      confirmation dialog - Cancel keeps it, confirming releases the session and removes the card while the other
+#      saved record stays - and take the dialog/failure/forgotten screenshots;
 #  10c. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
 #      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
 #      file;
@@ -967,6 +969,9 @@ try {
     $forgetDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка' } else { 'The device leaves this list' }
     $forgetConfirmName = if ($Language -eq 'ru') { 'Забыть' } else { 'Forget' }
     $spaceOnePro = 'Space One Pro'
+    # A model the substituted discovery still answers with a synthetic paired device, so the dialog can reach its
+    # paired-device step and have that discovery abandoned; the product name is the same in both languages.
+    $cancelledModel = 'Life Q35'
     $firmware = '04\.29 / 04\.29 / 01\.58'
     # The page is ready when its confirmed connection appears, not after a fixed sleep.
     $null = Wait-Tree-Condition {
@@ -1469,6 +1474,21 @@ try {
     Check 'the added record is a live card with the confirmed state' ($addedDevices -match [regex]::Escape("Text name='$connectedLabel'"))
     $forgetButtonsAdded = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
     Check 'the added saved record offers Forget next to the earlier records' ($forgetButtonsAdded.Count -eq 4)
+
+    # Closing the Add dialog abandons the chosen discovery: the substituted discovery still answers every model but
+    # the refused Q11i with a synthetic paired device, so a chosen discovery has a paired-device step to leave.
+    $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$addName'") } 10
+    $null = Invoke-Named "^$addName$"
+    $null = Wait-Tree ([regex]::Escape($addTitle))
+    $null = Invoke-Named "^$([regex]::Escape($cancelledModel))$"
+    $cancelledStep = Wait-Tree ([regex]::Escape($addReady))
+    Check 'the second dialog reaches its paired-device step for the chosen Life Q35' (($cancelledStep -match [regex]::Escape($addReady)) -and ($cancelledStep -match [regex]::Escape($cancelledModel)))
+    Check 'closing the dialog cancels the chosen discovery' (Invoke-Named "^$closeName$")
+    $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($addTitle) } 10
+    Start-Sleep -Seconds 2
+    $cancelledDevices = Dump-Tree 'My devices page after cancelling the Add dialog'
+    # The cancelled Life Q35 was never written: the added Space One Pro card stays the only change on the page.
+    Check 'a cancelled discovery adds no Life Q35 card' (-not ($cancelledDevices -match [regex]::Escape($cancelledModel)))
 
     # The substituted discovery refuses the Q11i: the dialog shows the model's translated catalog message (#319) and
     # writes no record.
