@@ -14,9 +14,12 @@ pub use command::{
     AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, DispatchError,
     PresetFieldMismatch, QuickPresetValues, SessionCommand,
 };
-pub use diagnostics::DiagnosticExportError;
+pub use diagnostics::{DiagnosticExportError, DiagnosticRunError};
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
+};
+pub use openscl4_diagnostics::{
+    DiagnosticSession, PROBES, Probe, ProbeId, ProbeResult, ProbeStatus,
 };
 pub use openscl4_models::{
     A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AirPressure,

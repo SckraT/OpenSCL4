@@ -318,7 +318,7 @@ pub enum ModularRejection {
     QueueFull,
     /// The session is closing or has ended.
     Closed,
-    /// The device identity or state is not recognized; only safe reads are available.
+    /// The device identity or state is not recognized; no typed command is confirmed.
     ReadOnly,
     /// The connected model does not support the requested setting.
     UnsupportedSetting,
@@ -510,10 +510,11 @@ impl From<CommandOutcome> for ModularWriteResult {
             CommandOutcome::Accepted(state) => Self::Accepted {
                 snapshot: snapshot_from_state(state),
             },
-            // The mode write never produces a targeted read or a preset outcome.
-            CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) => {
-                Self::UnsupportedOutcome
-            }
+            // The mode write never produces a targeted read, a preset outcome
+            // or a diagnostic probe result.
+            CommandOutcome::AutoStopTimer(_)
+            | CommandOutcome::Alarms(_)
+            | CommandOutcome::Probe(_) => Self::UnsupportedOutcome,
         }
     }
 }

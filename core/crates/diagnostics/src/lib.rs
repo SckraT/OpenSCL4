@@ -3,8 +3,13 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+mod session;
 
-pub use archive::{ExportError, export_zip};
+pub use archive::{ExportError, FRAMES_ENTRY, MANIFEST_ENTRY, README_ENTRY, export_zip, readme};
+pub use session::{
+    BATTERY_CHARGING_COMMAND, BATTERY_LEVEL_COMMAND, DiagnosticSession, MANIFEST_SCHEMA, PROBES,
+    Probe, ProbeId, ProbeResult, ProbeStatus, probe,
+};
 
 use std::{collections::VecDeque, num::NonZeroUsize, time::Duration};
 
@@ -183,12 +188,20 @@ fn sanitized_frame(
         // The page layout is derived from the legacy reader rather than measured
         // on a public device, so the export keeps only its metadata.
         (Direction::Inbound, [0x0b, 0x01]) => return None,
-        (Direction::Outbound, STATE_COMMAND | IDENTITY_COMMAND | [0x0b, 0x01])
-        | (Direction::Inbound, SOUND_MODE_COMMAND)
-            if body.is_empty() =>
-        {
-            &[]
-        }
+        // The reviewed battery-level and battery-charging reports are one, two
+        // or four level bytes and one or two charging flags; no identifier can
+        // fit those measured widths. Any other body stays unreviewed.
+        (Direction::Inbound, BATTERY_LEVEL_COMMAND) if matches!(body.len(), 1 | 2 | 4) => &[],
+        (Direction::Inbound, BATTERY_CHARGING_COMMAND) if matches!(body.len(), 1 | 2) => &[],
+        (
+            Direction::Outbound,
+            STATE_COMMAND
+            | IDENTITY_COMMAND
+            | BATTERY_LEVEL_COMMAND
+            | BATTERY_CHARGING_COMMAND
+            | [0x0b, 0x01],
+        ) if body.is_empty() => &[],
+        (Direction::Inbound, SOUND_MODE_COMMAND) if body.is_empty() => &[],
         (Direction::Outbound, SOUND_MODE_COMMAND)
             if model == Some(ModelDriver::A3954) && SoundModeWrite::decode(body).is_ok() =>
         {

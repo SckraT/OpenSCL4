@@ -5565,9 +5565,11 @@ dependencies = [
  "openscl4-protocol",
  "openscl4-transport",
  "openscl4-transport-mock",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "zip",
 ]
 
 [[package]]

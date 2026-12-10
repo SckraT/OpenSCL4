@@ -4,12 +4,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use openscl4_diagnostics::{ExportError, UndecodedFrame, WireTap, export_zip};
+use openscl4_diagnostics::{
+    CaptureRecord, DiagnosticSession, ExportError, UndecodedFrame, WireTap, export_zip,
+};
 use openscl4_models::{STATE_COMMAND, registry};
 use openscl4_protocol::{ChecksumKind, DecodeError, Direction, Frame, FrameDecoder};
 use tokio::{sync::watch, time::Instant};
 
-use crate::{ConnectionState, SessionView};
+use crate::{CommandError, ConnectionState, DispatchError, SessionView};
 
 /// A local diagnostic export could not be produced.
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +22,34 @@ pub enum DiagnosticExportError {
     /// The background export task did not finish.
     #[error("diagnostic export task failed")]
     Task(#[from] tokio::task::JoinError),
+}
+
+/// A read-only diagnostic run could not produce its report.
+#[derive(Debug, thiserror::Error)]
+pub enum DiagnosticRunError {
+    /// The run was refused before any probe frame was transmitted.
+    #[error(transparent)]
+    Dispatch(#[from] DispatchError),
+    /// A probe command failed before it produced a result; the link was lost or
+    /// the session ended.
+    #[error(transparent)]
+    Command(#[from] CommandError),
+    /// The connection generation was replaced during the run, so no result of
+    /// the replaced connection may be shown.
+    #[error("the connection generation was replaced during the diagnostic run")]
+    GenerationChanged,
+    /// The device identity or state is not recognized, so no probe reply has a
+    /// reviewable layout and the run is refused before any probe frame.
+    ///
+    /// #320 shows its own "diagnostics unavailable" result for this variant and
+    /// offers only the sanitized capture export; frames captured before the
+    /// page opened are still available through
+    /// [`SessionHandle::export_diagnostics`](crate::SessionHandle::export_diagnostics).
+    #[error("diagnostics require a confirmed device model; the device is unidentified")]
+    Unidentified,
+    /// The session returned an outcome that is not a diagnostic probe result.
+    #[error("the session returned an unexpected outcome for a diagnostic probe")]
+    UnexpectedOutcome,
 }
 
 #[derive(Clone)]
@@ -79,15 +109,22 @@ impl Capture {
             .record_undecoded(self.started.elapsed(), Direction::Inbound, length, outcome);
     }
 
-    pub(super) async fn export(&self, path: PathBuf) -> Result<(), DiagnosticExportError> {
-        let records = self
-            .tap
+    /// The sanitized capture records in capture order.
+    pub(super) fn records(&self) -> Vec<CaptureRecord> {
+        self.tap
             .lock()
             .expect("diagnostic capture lock")
             .records()
             .cloned()
-            .collect::<Vec<_>>();
-        tokio::task::spawn_blocking(move || export_zip(&path, &records)).await??;
+            .collect()
+    }
+
+    pub(super) async fn export(
+        &self,
+        path: PathBuf,
+        report: DiagnosticSession,
+    ) -> Result<(), DiagnosticExportError> {
+        tokio::task::spawn_blocking(move || export_zip(&path, &report)).await??;
         Ok(())
     }
 }

@@ -1,3 +1,4 @@
+use openscl4_diagnostics::{ProbeId, ProbeResult};
 use openscl4_models::{
     A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
     A3947_SOUND_LEAK_COMPENSATION_COMMAND, A3947_TOUCH_LOCK_COMMAND,
@@ -419,6 +420,14 @@ pub enum SessionCommand {
     ReadAutoStopTimer,
     /// Read the alarm list of a D1301 (`14 01`).
     ReadAlarms,
+    /// Run one read-only diagnostic probe from the fixed catalog (`01 01`,
+    /// `01 03` or `01 04`).
+    ///
+    /// The probe catalog has no write command. The session executes the probe
+    /// on the connection generation that admitted it and reports the typed
+    /// [`CommandOutcome::Probe`]; a missing reply is a `Timeout` status inside
+    /// the result, not a command failure.
+    DiagnosticProbe(ProbeId),
     /// Write the auto-stop timer, confirmed by a fresh `15 03` report.
     SetAutoStopTimer(AutoStopTimerSetting),
     /// Create or replace one alarm, confirmed by a fresh `14 01` list.
@@ -808,6 +817,7 @@ impl SessionCommand {
             | Self::SetAutoPowerOffPrompt(_)
             | Self::ReadAutoStopTimer
             | Self::ReadAlarms
+            | Self::DiagnosticProbe(_)
             | Self::DeleteAlarm(_)
             | Self::ApplyQuickPreset(_) => Ok(()),
         }
@@ -2207,6 +2217,8 @@ pub enum CommandOutcome {
     AutoStopTimer(AutoStopTimer),
     /// The device reported this alarm list from `14 01`.
     Alarms(Vec<Alarm>),
+    /// A read-only diagnostic probe completed with its typed result.
+    Probe(ProbeResult),
 }
 
 /// Failure to accept a command.
@@ -2221,8 +2233,15 @@ pub enum DispatchError {
     /// The session is closing or has ended.
     #[error("session closed")]
     Closed,
-    /// The device identity or state is not recognized; only safe reads are available.
-    #[error("device is read-only: its identity or state is not recognized")]
+    /// The device identity or state is not recognized.
+    ///
+    /// No typed command can be confirmed in this state: writes, typed reads and
+    /// read-only diagnostic probes are all refused before any frame, and the
+    /// session keeps only the sanitized frame capture. A diagnostic run reports
+    /// this cause as [`crate::DiagnosticRunError::Unidentified`].
+    #[error(
+        "device is unidentified: its identity or state is not recognized, so no typed command can be confirmed"
+    )]
     ReadOnly,
     /// The connected model does not support equalizer writes.
     #[error("the connected model does not support equalizer writes")]
