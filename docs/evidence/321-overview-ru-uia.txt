@@ -1,0 +1,381 @@
+# #321 Overview accessibility tree at content scale 100/110/125 % in the real `--desktop-pilot` window (RU), 1280x820 logical.
+# Captured at code commit 65d2e85975d522202c93ecda765ed5176f7e6e4e; the evidence commit only adds these logs and the screenshots under docs/images/.
+# Harness: capture-321.ps1, a local helper outside this tree. The tree is dumped after opening the Overview;
+# the hero and the quick-toggle panel are the two `Group` landmarks, and every quick-toggle cell is a
+# `Button` inside the panel. PrintWindow saves the screenshot each section names.
+
+=== Overview at content scale 100 % ===
+  Button name='Liberty 4 Pro' rect=44,70,265x67
+  Image name='' rect=55,81,42x42
+  Text name='Liberty 4 Pro' rect=109,84,93x20
+  Text name='Подключено' rect=122,108,80x16
+  TabItem name='Обзор' rect=44,155,265x42
+  Image name='' rect=57,164,23x23
+  Text name='Обзор' rect=94,155,51x42
+  Text name='ЗВУК' rect=44,201,265x35
+  TabItem name='Режим звука' rect=44,240,265x42
+  Image name='' rect=57,249,23x23
+  Text name='Режим звука' rect=94,240,101x42
+  TabItem name='Эквалайзер' rect=44,286,265x42
+  Image name='' rect=57,296,23x23
+  Text name='Эквалайзер' rect=94,286,93x42
+  Text name='УСТРОЙСТВО' rect=44,333,265x35
+  TabItem name='Управление' rect=44,371,265x42
+  Image name='' rect=57,381,23x23
+  Text name='Управление' rect=94,371,93x42
+  TabItem name='Комфорт' rect=44,418,265x42
+  Image name='' rect=57,427,23x23
+  Text name='Комфорт' rect=94,418,70x42
+  TabItem name='Питание и подсказки' rect=44,464,265x42
+  Image name='' rect=57,473,23x23
+  Text name='Питание и подсказки' rect=94,464,166x42
+  TabItem name='Подключения' rect=44,510,265x42
+  Image name='' rect=57,519,23x23
+  Text name='Подключения' rect=94,510,107x42
+  TabItem name='Кейс' rect=44,556,265x42
+  Image name='' rect=57,566,23x23
+  Text name='Кейс' rect=94,556,38x42
+  TabItem name='Звук и эффекты' rect=44,603,265x42
+  Image name='' rect=57,612,23x23
+  Text name='Звук и эффекты' rect=94,603,123x42
+  TabItem name='Об устройстве' rect=44,649,265x42
+  Image name='' rect=57,658,23x23
+  Text name='Об устройстве' rect=94,649,116x42
+  TabItem name='Мои устройства' rect=44,962,265x42
+  Image name='' rect=57,971,23x23
+  Text name='Мои устройства' rect=94,962,127x42
+  TabItem name='Настройки' rect=44,1008,265x42
+  Image name='' rect=57,1017,23x23
+  Text name='Настройки' rect=94,1008,85x42
+  Text name='Обзор' rect=366,78,933x25
+  Button name='Изменить главный экран' rect=1322,78,262x46
+  Image name='' rect=1339,91,20x20
+  Text name='Изменить главный экран' rect=1369,78,197x46
+  Group name='Liberty 4 Pro' rect=366,149,1218x186
+  Image name='' rect=396,182,120x120
+  Text name='SOUNDCORE · A3954' rect=531,174,638x18
+  Text name='Liberty 4 Pro' rect=531,203,638x38
+  Text name='04.29 / 04.29 / 01.58' rect=531,251,638x18
+  Text name='Подключено' rect=556,286,83x18
+  Text name='Левый: 96%' rect=1194,199,115x85
+  Text name='Левый' rect=1204,209,95x21
+  Text name='96%' rect=1204,233,95x35
+  Text name='Правый: 98%' rect=1317,199,115x85
+  Text name='Правый' rect=1327,209,95x21
+  Text name='98%' rect=1327,233,95x35
+  Text name='Кейс: 100%' rect=1439,199,115x85
+  Text name='Кейс' rect=1449,209,95x21
+  Text name='100%' rect=1449,233,95x35
+  Group name='Быстрые переключатели' rect=366,355,1218x97
+  Text name='Быстрые переключатели' rect=381,370,1188x18
+  Button name='Обнаружение наушника в ухе' rect=381,399,212x38 toggle=Off
+  Text name='Обнаружение наушника в ухе' rect=395,399,185x38
+  Button name='Компенсация утечки звука' rect=604,399,212x38 toggle=Off
+  Text name='Компенсация утечки звука' rect=617,399,185x38
+  Button name='LDAC' rect=826,399,92x38 toggle=On
+  Image name='' rect=840,409,17x17
+  Text name='LDAC' rect=865,399,40x38
+  Button name='Добавить переключатели' rect=929,399,57x38 toggle=Off
+  Image name='' rect=942,409,17x17
+  Text name='' rect=967,399,5x38
+  Image name='' rect=391,499,23x23
+  Text name='Ваше звучание' rect=426,498,404x27
+  Button name='Настроить' rect=841,501,98x20
+  Text name='Настроить' rect=841,501,76x20
+  Image name='' rect=923,503,17x17
+  Text name='Текущий профиль' rect=391,560,237x20
+  Text name='Свои настройки' rect=391,590,237x27
+  Text name='Полос: 8 · −12,0…+13,4 дБ' rect=391,628,237x18
+  Text name='Низкие частоты' rect=659,643,151x18
+  Text name='Высокие частоты' rect=825,643,115x18
+  Image name='' rect=1010,499,23x23
+  Text name='Режим звука' rect=1045,498,514x27
+  Text name='Шумоподавление, сила 5' rect=1010,544,549x22
+  Slider name='Режим звука от 1 до 11' rect=1010,576,549x30
+  Text name='1' rect=1004,617,30x16
+  Text name='2' rect=1057,617,30x16
+  Text name='3' rect=1110,617,30x16
+  Text name='4' rect=1163,617,30x16
+  Text name='5' rect=1216,617,30x16
+  Text name='6' rect=1270,617,30x16
+  Text name='7' rect=1323,617,30x16
+  Text name='8' rect=1376,617,30x16
+  Text name='9' rect=1429,617,30x16
+  Text name='10' rect=1482,617,30x16
+  Text name='11' rect=1535,617,30x16
+  Text name='Прозрачность' rect=1010,644,186x18
+  Text name='Обычный' rect=1197,644,153x18
+  Text name='Шумоподавление' rect=1350,644,209x18
+  Button name='Управление' rect=366,708,295x107
+  Image name='' rect=386,749,25x25
+  Text name='Управление' rect=421,739,193x21
+  Text name='Нажатия и скольжения' rect=421,765,193x18
+  Image name='' rect=625,753,16x16
+  Button name='Звук и эффекты' rect=674,708,295x107
+  Image name='' rect=694,749,25x25
+  Text name='Звук и эффекты' rect=729,739,193x21
+  Text name='LDAC · вкл.' rect=729,765,193x18
+  Image name='' rect=933,753,16x16
+  Button name='Подключения' rect=981,708,295x107
+  Image name='' rect=1001,749,25x25
+  Text name='Подключения' rect=1036,739,193x21
+  Text name='Два устройства сразу' rect=1036,765,193x18
+  Image name='' rect=1240,753,16x16
+  Button name='Кейс' rect=1289,708,295x107
+  Image name='' rect=1309,749,25x25
+  Text name='Кейс' rect=1344,739,193x21
+  Text name='Заряд кейса 100%' rect=1344,765,193x18
+  Image name='' rect=1548,753,16x16
+  Text name='Подключено к Liberty 4 Pro' rect=361,1029,182x36
+saved 321-overview-ru-100.png
+
+=== Overview at content scale 110 % ===
+  Button name='Liberty 4 Pro' rect=44,70,294x67
+  Image name='' rect=55,81,42x42
+  Text name='Liberty 4 Pro' rect=109,83,103x21
+  Text name='Подключено' rect=122,108,90x16
+  TabItem name='Обзор' rect=44,155,294x42
+  Image name='' rect=57,164,23x23
+  Text name='Обзор' rect=94,155,56x42
+  Text name='ЗВУК' rect=44,201,294x35
+  TabItem name='Режим звука' rect=44,240,294x42
+  Image name='' rect=57,249,23x23
+  Text name='Режим звука' rect=94,240,111x42
+  TabItem name='Эквалайзер' rect=44,286,294x42
+  Image name='' rect=57,296,23x23
+  Text name='Эквалайзер' rect=94,286,102x42
+  Text name='УСТРОЙСТВО' rect=44,333,294x35
+  TabItem name='Управление' rect=44,371,294x42
+  Image name='' rect=57,381,23x23
+  Text name='Управление' rect=94,371,102x42
+  TabItem name='Комфорт' rect=44,418,294x42
+  Image name='' rect=57,427,23x23
+  Text name='Комфорт' rect=94,418,77x42
+  TabItem name='Питание и подсказки' rect=44,464,294x42
+  Image name='' rect=57,473,23x23
+  Text name='Питание и подсказки' rect=94,464,183x42
+  TabItem name='Подключения' rect=44,510,294x42
+  Image name='' rect=57,519,23x23
+  Text name='Подключения' rect=94,510,117x42
+  TabItem name='Кейс' rect=44,556,294x42
+  Image name='' rect=57,566,23x23
+  Text name='Кейс' rect=94,556,42x42
+  TabItem name='Звук и эффекты' rect=44,603,294x42
+  Image name='' rect=57,612,23x23
+  Text name='Звук и эффекты' rect=94,603,136x42
+  TabItem name='Об устройстве' rect=44,649,294x42
+  Image name='' rect=57,658,23x23
+  Text name='Об устройстве' rect=94,649,127x42
+  TabItem name='Мои устройства' rect=44,962,294x42
+  Image name='' rect=57,971,23x23
+  Text name='Мои устройства' rect=94,962,140x42
+  TabItem name='Настройки' rect=44,1008,294x42
+  Image name='' rect=57,1017,23x23
+  Text name='Настройки' rect=94,1008,93x42
+  Text name='Обзор' rect=399,78,874x27
+  Button name='Изменить главный экран' rect=1296,78,284x50
+  Image name='' rect=1314,92,22x22
+  Text name='Изменить главный экран' rect=1346,78,217x50
+  Group name='Liberty 4 Pro' rect=399,156,1181x203
+  Image name='' rect=432,192,132x132
+  Text name='SOUNDCORE · A3954' rect=581,183,543x20
+  Text name='Liberty 4 Pro' rect=581,214,543x42
+  Text name='04.29 / 04.29 / 01.58' rect=581,268,543x20
+  Text name='Подключено' rect=608,305,92x20
+  Text name='Левый: 96%' rect=1152,211,126x93
+  Text name='Левый' rect=1163,222,104x22
+  Text name='96%' rect=1163,247,104x39
+  Text name='Правый: 98%' rect=1286,211,126x93
+  Text name='Правый' rect=1297,222,104x22
+  Text name='98%' rect=1297,247,104x39
+  Text name='Кейс: 100%' rect=1421,211,126x93
+  Text name='Кейс' rect=1432,222,104x22
+  Text name='100%' rect=1432,247,104x39
+  Group name='Быстрые переключатели' rect=399,381,1181x106
+  Text name='Быстрые переключатели' rect=416,398,1148x20
+  Button name='Обнаружение наушника в ухе' rect=416,429,233x42 toggle=Off
+  Text name='Обнаружение наушника в ухе' rect=431,429,203x42
+  Button name='Компенсация утечки звука' rect=661,429,233x42 toggle=Off
+  Text name='Компенсация утечки звука' rect=676,429,203x42
+  Button name='LDAC' rect=906,429,101x42 toggle=On
+  Image name='' rect=921,441,19x19
+  Text name='LDAC' rect=948,429,43x42
+  Button name='Добавить переключатели' rect=1018,429,62x42 toggle=Off
+  Image name='' rect=1033,441,19x19
+  Text name='' rect=1061,429,5x42
+  Image name='' rect=427,541,23x23
+  Text name='Ваше звучание' rect=462,537,372x30
+  Button name='Настроить' rect=845,542,106x21
+  Text name='Настроить' rect=845,542,83x21
+  Image name='' rect=934,544,17x17
+  Text name='Текущий профиль' rect=427,613,261x21
+  Text name='Свои настройки' rect=427,645,261x30
+  Text name='Полос: 8 · −12,0…+13,4 дБ' rect=427,686,261x20
+  Text name='Низкие частоты' rect=721,693,87x38
+  Text name='Высокие частоты' rect=825,693,126x38
+  Image name='' rect=1028,541,23x23
+  Text name='Режим звука' rect=1063,537,489x30
+  Text name='Шумоподавление, сила 5' rect=1028,586,524x36
+  Slider name='Режим звука от 1 до 11' rect=1028,632,524x30
+  Text name='1' rect=1023,673,30x16
+  Text name='2' rect=1073,673,30x16
+  Text name='3' rect=1124,673,30x16
+  Text name='4' rect=1174,673,30x16
+  Text name='5' rect=1225,673,30x16
+  Text name='6' rect=1276,673,30x16
+  Text name='7' rect=1326,673,30x16
+  Text name='8' rect=1377,673,30x16
+  Text name='9' rect=1427,673,30x16
+  Text name='10' rect=1478,673,30x16
+  Text name='11' rect=1529,673,30x16
+  Text name='Прозрачность' rect=1028,700,178x32
+  Text name='Обычный' rect=1207,700,144x32
+  Text name='Шумоподавление' rect=1352,700,201x32
+  Button name='Управление' rect=399,782,285x118
+  Image name='' rect=421,827,27x27
+  Text name='Управление' rect=460,816,173x23
+  Text name='Нажатия и скольжения' rect=460,845,173x20
+  Image name='' rect=644,832,17x17
+  Button name='Звук и эффекты' rect=698,782,285x118
+  Image name='' rect=720,827,27x27
+  Text name='Звук и эффекты' rect=758,816,173x23
+  Text name='LDAC · вкл.' rect=758,845,173x20
+  Image name='' rect=943,832,17x17
+  Button name='Подключения' rect=997,782,285x118
+  Image name='' rect=1019,827,27x27
+  Text name='Подключения' rect=1057,816,173x23
+  Text name='Два устройства сразу' rect=1057,845,173x20
+  Image name='' rect=1242,832,17x17
+  Button name='Кейс' rect=1295,782,285x118
+  Image name='' rect=1317,827,27x27
+  Text name='Кейс' rect=1356,816,173x23
+  Text name='Заряд кейса 100%' rect=1356,845,173x20
+  Image name='' rect=1541,832,17x17
+  Text name='Подключено к Liberty 4 Pro' rect=391,1029,182x36
+saved 321-overview-ru-110.png
+
+=== Overview at content scale 125 % ===
+  Button name='Liberty 4 Pro' rect=44,70,338x67
+  Image name='' rect=55,81,42x42
+  Text name='Liberty 4 Pro' rect=109,81,117x25
+  Text name='Подключено' rect=122,110,103x16
+  TabItem name='Обзор' rect=44,155,338x42
+  Image name='' rect=57,164,23x23
+  Text name='Обзор' rect=94,155,63x42
+  Text name='ЗВУК' rect=44,201,338x35
+  TabItem name='Режим звука' rect=44,240,338x42
+  Image name='' rect=57,249,23x23
+  Text name='Режим звука' rect=94,240,126x42
+  TabItem name='Эквалайзер' rect=44,286,338x42
+  Image name='' rect=57,296,23x23
+  Text name='Эквалайзер' rect=94,286,117x42
+  Text name='УСТРОЙСТВО' rect=44,333,338x35
+  TabItem name='Управление' rect=44,371,338x42
+  Image name='' rect=57,381,23x23
+  Text name='Управление' rect=94,371,117x42
+  TabItem name='Комфорт' rect=44,418,338x42
+  Image name='' rect=57,427,23x23
+  Text name='Комфорт' rect=94,418,87x42
+  TabItem name='Питание и подсказки' rect=44,464,338x42
+  Image name='' rect=57,473,23x23
+  Text name='Питание и подсказки' rect=94,464,207x42
+  TabItem name='Подключения' rect=44,510,338x42
+  Image name='' rect=57,519,23x23
+  Text name='Подключения' rect=94,510,133x42
+  TabItem name='Кейс' rect=44,556,338x42
+  Image name='' rect=57,566,23x23
+  Text name='Кейс' rect=94,556,47x42
+  TabItem name='Звук и эффекты' rect=44,603,338x42
+  Image name='' rect=57,612,23x23
+  Text name='Звук и эффекты' rect=94,603,155x42
+  TabItem name='Об устройстве' rect=44,649,338x42
+  Image name='' rect=57,658,23x23
+  Text name='Об устройстве' rect=94,649,145x42
+  TabItem name='Мои устройства' rect=44,962,338x42
+  Image name='' rect=57,971,23x23
+  Text name='Мои устройства' rect=94,962,158x42
+  TabItem name='Настройки' rect=44,1008,338x42
+  Image name='' rect=57,1017,23x23
+  Text name='Настройки' rect=94,1008,106x42
+  Text name='Обзор' rect=449,78,788x30
+  Button name='Изменить главный экран' rect=1259,78,316x57
+  Image name='' rect=1277,94,25x25
+  Text name='Изменить главный экран' rect=1312,78,246x57
+  Group name='Liberty 4 Pro' rect=449,167,1126x231
+  Image name='' rect=486,207,150x150
+  Text name='SOUNDCORE · A3954' rect=655,198,401x22
+  Text name='Liberty 4 Pro' rect=655,233,401x48
+  Text name='04.29 / 04.29 / 01.58' rect=655,294,401x22
+  Text name='Подключено' rect=686,337,103x22
+  Text name='Левый: 96%' rect=1088,229,143x106
+  Text name='Левый' rect=1100,242,118x26
+  Text name='96%' rect=1100,271,118x43
+  Text name='Правый: 98%' rect=1241,229,143x106
+  Text name='Правый' rect=1253,242,118x26
+  Text name='98%' rect=1253,271,118x43
+  Text name='Кейс: 100%' rect=1394,229,143x106
+  Text name='Кейс' rect=1407,242,118x26
+  Text name='100%' rect=1407,271,118x43
+  Group name='Быстрые переключатели' rect=449,423,1126x121
+  Text name='Быстрые переключатели' rect=467,442,1089x22
+  Button name='Обнаружение наушника в ухе' rect=467,477,266x48 toggle=Off
+  Text name='Обнаружение наушника в ухе' rect=484,477,231x48
+  Button name='Компенсация утечки звука' rect=746,477,265x48 toggle=Off
+  Text name='Компенсация утечки звука' rect=763,477,230x48
+  Button name='LDAC' rect=1024,477,116x48 toggle=On
+  Image name='' rect=1041,490,21x21
+  Text name='LDAC' rect=1072,477,50x48
+  Button name='Добавить переключатели' rect=1152,477,71x48 toggle=Off
+  Image name='' rect=1169,490,21x21
+  Text name='' rect=1201,477,6x48
+  Image name='' rect=480,606,23x23
+  Text name='Ваше звучание' rect=515,600,323x35
+  Button name='Настроить' rect=849,605,118x25
+  Text name='Настроить' rect=849,605,96x25
+  Image name='' rect=951,609,17x17
+  Text name='Текущий профиль' rect=480,684,296x25
+  Text name='Свои настройки' rect=480,721,296x35
+  Text name='Полос: 8 · −12,0…+13,4 дБ' rect=480,769,296x22
+  Text name='Низкие частоты' rect=814,776,66x45
+  Text name='Высокие частоты' rect=899,776,72x45
+  Image name='' rect=1056,606,23x23
+  Text name='Режим звука' rect=1091,600,453x35
+  Text name='Шумоподавление, сила 5' rect=1056,654,488x46
+  Slider name='Режим звука от 1 до 11' rect=1056,711,488x30
+  Text name='1' rect=1050,751,30x16
+  Text name='2' rect=1097,751,30x16
+  Text name='3' rect=1144,751,30x16
+  Text name='4' rect=1191,751,30x16
+  Text name='5' rect=1238,751,30x16
+  Text name='6' rect=1285,751,30x16
+  Text name='7' rect=1332,751,30x16
+  Text name='8' rect=1379,751,30x16
+  Text name='9' rect=1426,751,30x16
+  Text name='10' rect=1473,751,30x16
+  Text name='11' rect=1520,751,30x16
+  Text name='Прозрачность' rect=1056,778,166x42
+  Text name='Обычный' rect=1222,778,132x42
+  Text name='Шумоподавление' rect=1355,778,189x42
+  Button name='Управление' rect=449,877,269x134
+  Image name='' rect=474,929,31x31
+  Text name='Управление' rect=517,906,143x26
+  Text name='Нажатия и скольжения' rect=517,938,143x45
+  Image name='' rect=673,934,20x20
+  Button name='Звук и эффекты' rect=734,877,269x134
+  Image name='' rect=759,929,31x31
+  Text name='Звук и эффекты' rect=803,904,143x52
+  Text name='LDAC · вкл.' rect=803,963,143x22
+  Image name='' rect=959,934,20x20
+  Button name='Подключения' rect=1020,877,269x134
+  Image name='' rect=1045,929,31x31
+  Text name='Подключения' rect=1088,906,143x26
+  Text name='Два устройства сразу' rect=1088,938,143x45
+  Image name='' rect=1244,934,20x20
+  Button name='Кейс' rect=1305,877,269x134
+  Image name='' rect=1330,929,31x31
+  Text name='Кейс' rect=1374,906,143x26
+  Text name='Заряд кейса 100%' rect=1374,938,143x45
+  Image name='' rect=1530,934,20x20
+  Text name='Подключено к Liberty 4 Pro' rect=435,1029,182x36
+saved 321-overview-ru-125.png
+
