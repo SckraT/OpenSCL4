@@ -1,0 +1,77 @@
+#319 Windows gate and UIA evidence
+
+Revision `35d9147085440c308f77ce51cb0744abc3d6f5ff` on `codex/319-backend-messages`, the product commit
+`154ac96b9` (both backends publish catalog messages, old string state and the `FailureText` fallback removed) plus
+the UI Automation script commit `35d914708` on base `cdbabcc66807a254286b6603e42abde6c7e390e3` (master after wave 1,
+PR #332). The commits that follow this run add these evidence files and the screenshots only; the product tree of
+the run is the revision above.
+
+Host: Windows 11 Pro 10.0.26300 build 26300, one 2560x1440 display at 125 % (`HKCU AppliedDPI` = 120).
+Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\319`, `CARGO_PROFILE_DEV_DEBUG=0`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15 (64-bit).
+Binary used by the UI Automation runs: `debug/openscl4.exe`, 102,859,776 bytes, SHA-256
+`89DBDE020E7919A0C41D281C75F62D95F1A284E5CBF7D8C447CEFB1022C5015E`, built from this revision after the last
+product commit.
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized] target(s) in 1m 20s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop: 379 passed (the wave-1 base's 373 plus six: the messages module's structural guard, the two legacy
+         catalog-key tests, the generic connection-failure message, the Add dialog's typed failure and the legacy
+         window-state messages)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed (the base 19 plus the empty-catalog-translation rule and the reader-side guard)
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 2.424s
+OK
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized] target(s) in 31.00s
+exit 0
+```
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet 319 -ExePath
+D:\OpenSCL4-target\319\debug\openscl4.exe`, driving the real `--desktop-pilot` window of one process against the
+virtual Liberty 4 Pro. The checks read the window's accessibility tree (names, roles, toggle state, range value,
+expand state and bounding rectangles), not the screenshots.
+
+The new #319 phase chooses the model whose substituted discovery answers the typed not-found failure
+(`OPENSCL4_PILOT_TEST_DISCOVERY=A3005`): the Add dialog shows the model's catalog message in the window's language
+and writes no record; the English and Russian runs check the translated sentence
+(`319-add-device-failed-en.png` / `319-add-device-failed-ru.png`).
+
+```text
+EN: SUMMARY: PASS=346 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+RU: SUMMARY: PASS=346 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+```
+
+The checked-in screenshots are `docs/images/319-*`, the full check and tree logs `docs/evidence/319-app-check-*`.
+They carry no machine path, control address or serial number; the test configuration names its devices by the
+scenario's own labels.
+
+## What this run does not cover
+
+- The connection/failure/error-banner states are covered by the headless binding tests of both backends; the virtual
+  scenario has no seam that drops a live link, so no screenshot shows those banners.
+- The diagnostics probe statuses are catalog keys only in this wave (`diagnostics.probe.*`); #333 publishes the typed
+  `ProbeStatus` and #320 adds the page that renders them.
+- Evidence must be regenerated on the merged wave-2 tree (#334).

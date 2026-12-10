@@ -1,0 +1,346 @@
+PASS the connected Liberty 4 Pro card offers Open
+PASS the card shows the confirmed firmware
+PASS the saved record from the existing catalog is offered next to the virtual device
+PASS the saved record offers the Connect action the pilot installs
+PASS the Add device action is offered on My devices
+PASS only saved records offer the Forget action, not the virtual demo entry
+PASS the pilot offers no Cancel action while nothing is being opened
+PASS Connect can be focused with the keyboard
+PASS the saved record connects through the existing catalog and the test opener
+PASS the connected saved card shows its confirmed firmware
+PASS the virtual device card now offers Connect again
+PASS the saved-record switch kept the one window and process
+PASS Open can be focused with the keyboard
+PASS the Overview page shows the confirmed model and firmware
+PASS the Overview page shows the confirmed batteries
+PASS the existing 1-11 sound-mode scale is shown with the confirmed position
+PASS the confirmed Noise canceling position is named above the scale
+PASS the scale shows its localized mode labels
+PASS the connected device page offers no Connect action
+PASS the connected device page offers no Connect again action
+PASS the connected device page offers no Cancel action
+PASS the wired Edit device screen action is offered
+PASS the wired Customize shortcuts are offered
+PASS the wired Settings page is offered in the sidebar
+PASS the scale slider can be focused with the keyboard
+PASS the confirmed snapshot reports the Normal position after the keyboard change
+PASS the confirmed Normal mode is named above the scale
+PASS the scale keeps its other mode labels after the change
+PASS the previous noise-canceling position is confirmed again
+PASS the confirmed noise-canceling position is named again
+PASS the keyboard restore is confirmed before the accessibility request
+PASS the scale slider can be set through the accessibility tree
+PASS the accessibility request sets the value on the dragging step and the device confirms it
+PASS the confirmed Normal mode follows the accessibility request
+PASS a request above the range can be sent through the accessibility tree
+PASS the maximum bounds the accessibility request and the device confirms it
+PASS the confirmed noise-canceling mode follows the bounded request
+PASS the sidebar offers the confirmed Equalizer page
+PASS the Equalizer entry can be focused with the keyboard
+PASS the Equalizer page shows the confirmed eight visible bands
+PASS the page shows the core equalizer range, not a hardcoded one
+PASS the page names the edited curve as the user-defined one
+PASS the eight confirmed bands are accessible sliders
+PASS the wired Reset action is offered
+PASS the wired saved-profile panel is offered from the versioned library
+PASS the wired Save profile action is offered
+PASS Tab reaches a band slider from the sidebar
+PASS the focused band 100 Гц shows a confirmed value
+PASS the band 100 Гц reports the requested value 1.6 after the live write
+PASS the value is unchanged after the pending-settle window, so it came from the confirmed snapshot
+PASS the restored band value is confirmed again
+PASS the sidebar offers the wired controls page
+PASS the controls page entry can be focused with the keyboard
+PASS the controls page shows its confirmed rows
+PASS the Controls page offers the earbud side choice
+PASS the Controls page lists a gesture action from the shared action table
+PASS the Controls page offers the acknowledged button reset
+PASS the earbud-side segmented choice announces the selected side
+PASS the sidebar offers the wired connections page
+PASS the connections page entry can be focused with the keyboard
+PASS the connections page shows its confirmed rows
+PASS the Connections page lists the remembered sources row
+PASS the sidebar offers the wired case page
+PASS the case page entry can be focused with the keyboard
+PASS the case page shows its confirmed rows
+PASS the case page settings rows keep their actions beside their labels inside the window
+PASS the Case page shows the Атмосферное давление toggle
+PASS the Case page shows the Дистанционное управление камерой toggle
+PASS the Case page shows the Поиск устройства toggle
+PASS the Case page names the current prompt language
+PASS the Case page shows the case status read back from the device
+PASS the sidebar offers the wired effects page
+PASS the effects page entry can be focused with the keyboard
+PASS the effects page shows its confirmed rows
+PASS the effects page settings rows keep their actions beside their labels inside the window
+PASS the Sound and effects page shows the confirmed spatial-audio controls
+PASS the sidebar offers the wired comfort page
+PASS the comfort page entry can be focused with the keyboard
+PASS the comfort page shows its confirmed rows
+PASS the comfort page settings rows keep their actions beside their labels inside the window
+PASS the Comfort page shows the Обнаружение наушника в ухе row
+PASS the Comfort page shows the Быстрый разговор row
+PASS the Comfort page shows the Компенсация утечки звука row
+PASS the sidebar offers the wired power page
+PASS the power page entry can be focused with the keyboard
+PASS the power page shows its confirmed rows
+PASS the power page settings rows keep their actions beside their labels inside the window
+PASS the Power page shows the low battery prompt row
+PASS the sidebar offers the wired about page
+PASS the about page entry can be focused with the keyboard
+PASS the about page shows its confirmed rows
+PASS the About page shows the confirmed firmware row
+PASS the About page shows the opt-in capture toggle
+PASS the About page shows the diagnostics export and result rows
+PASS the capture toggle can be toggled from the About page
+PASS the sidebar Overview entry can be focused again
+PASS the scale slider can be focused again for a captured write
+PASS the About page entry can be focused for the export
+PASS the export action can be invoked from the About page
+PASS the diagnostics export wrote the chosen archive
+PASS the archive has its manifest and frame records
+PASS the archive carries no control address or serial number
+PASS the export result names the written file
+PASS the sidebar My devices entry can be focused
+PASS Space on the sidebar entry navigates to My devices
+PASS the sidebar Overview entry can be focused
+PASS Enter on the sidebar entry navigates to Overview
+PASS the sidebar offers the wired Settings page
+PASS the Settings entry can be focused with the keyboard
+PASS the Settings page shows the wired appearance panel
+PASS the theme choices have accessible names
+PASS the segmented theme choice announces the selected option
+PASS the accent swatches announce the selected palette
+PASS the pilot offers no tray-menu choices it has no menu for
+PASS the pilot offers no tiles/scale choice it does not answer
+PASS Tab from the sidebar reaches the Theme choice
+PASS Tab reaches the next theme option
+PASS Space on the Theme choice saves the light theme
+PASS the next Theme option saves the dark theme
+PASS Space on the content scale saves 125%
+PASS Space on an accent swatch saves the accent
+PASS Tab reaches the notification area choice
+PASS Space turns the notification area icon on and saves it
+PASS the icon choice is saved off again
+PASS the Settings page offers the wired home-screen editor
+PASS the home-screen editor can be focused with the keyboard
+PASS the home-screen editor opens from the Settings page
+PASS the editor offers the ready-made sets
+PASS moving a card saves the new order
+PASS the editor lists Sound and effects, Connections and Case
+PASS the Connections row hides Connections, not Sound and effects
+PASS the editor shows the Connections card hidden and Sound and effects visible
+PASS the Case row hides Case, not the Power card the saved order keeps hidden
+PASS moving row 4 moves the Sound and effects card in the saved full order
+PASS the Sound and effects card moves past the next listed card, Connections
+PASS the moved card keeps the cards the device does not have where the saved order put them
+PASS the editor closes with Done
+PASS no settings change opened a second session
+PASS the app language drop-down expands through the accessibility tree
+PASS the app language drop-down rows announce the selected language
+PASS the app language drop-down collapses again
+PASS the sidebar My devices entry can be focused for the catalog phase
+PASS the device page offers the wired Add device action
+PASS only saved records offer Forget before adding
+PASS the Add device action can be invoked
+PASS the existing Add dialog opens over the same window
+PASS the Add dialog search field announces its accessible name
+PASS the Add dialog lists the exact models
+PASS the catalog has no demo mode it could not open
+PASS the model card can be chosen
+PASS the dialog asks for the platform paired device
+PASS the dialog lists the discovered paired device
+PASS the discovered device row can be invoked
+PASS adding through the existing dialog writes the record and connects it from the window
+PASS the added record is a live card with the confirmed state
+PASS the added saved record offers Forget next to the earlier records
+PASS the Add device action opens the dialog again
+PASS another model can be chosen
+PASS the refused discovery is shown as the model catalog message
+PASS closing the failed dialog closes it
+PASS the refused discovery adds no Q11i card
+PASS the closed failed dialog kept the added Space One Pro card
+PASS the failed Add dialog left the one session connected
+PASS the added record can be forgotten from its card
+PASS the existing Forget confirmation names the record and keeps its data note
+PASS Cancel keeps the record
+PASS the cancelled Forget keeps the connected record
+PASS the record can be forgotten again
+PASS the Forget confirmation can be confirmed
+PASS forgetting the active record releases its session and removes its card
+PASS the window shows the connection off after the active record was forgotten
+PASS the saved records that were not forgotten stay in the catalog
+PASS the window stayed open through the scenario
+PASS the pilot is still the same single process
+PASS closing the window ends the pilot process
+PASS the pilot exits with success after its window closes
+PASS the session log shows one session opened at a time
+PASS the session log shows the last session closed before the process exited
+PASS the connected Liberty 4 Pro offers Open at content scale 100 %
+PASS Open can be focused with the keyboard at content scale 100 %
+PASS the device hero at content scale 100 % is a landmark named after the device
+PASS the hero at content scale 100 % holds no quick-toggle cell
+PASS the hero at content scale 100 % is a single identity and battery row (height 148,8 px, at most 170,0 px)
+PASS the quick toggles at content scale 100 % are their own panel
+PASS the quick-toggle panel at content scale 100 % sits under the hero (gap 16,0 px)
+PASS the panel at content scale 100 % follows the hero with a compact gap
+PASS the quick-toggle panel at content scale 100 % is a compact strip (height 77,6 px, at most 100,0 px)
+PASS the quick-toggle panel at content scale 100 % keeps the hero width
+PASS the panel at content scale 100 % draws the chosen toggles and the add cell
+PASS every quick-toggle cell at content scale 100 % keeps the bounded width (widest 169,6 px, at most 172,0 px)
+PASS every quick-toggle cell at content scale 100 % keeps the compact control height (tallest 30,4 px, at most 34,0 px)
+PASS the cells at content scale 100 % stay inside the panel
+PASS the long quick-toggle name at content scale 100 % is a cell of its own
+PASS the long name at content scale 100 % is shortened inside the bounded cell (width 169,6 px, at most 172,0 px)
+PASS the long name at content scale 100 % does not widen the cell more than the bound
+PASS the add cell is offered at content scale 100 %
+PASS no Overview content is clipped horizontally at content scale 100 % (max right 1267 vs window right 1309; 0 element(s) outside)
+PASS the settings document at content scale 100 % keeps its layout and quick-toggle format
+PASS the saved layout at content scale 100 % keeps the ids in order and the hidden marker
+PASS the quick-toggle choice at content scale 100 % is stored under the model name
+PASS the window at content scale 100 % closes and the pilot exits
+PASS the connected Liberty 4 Pro offers Open at content scale 110 %
+PASS Open can be focused with the keyboard at content scale 110 %
+PASS the device hero at content scale 110 % is a landmark named after the device
+PASS the hero at content scale 110 % holds no quick-toggle cell
+PASS the hero at content scale 110 % is a single identity and battery row (height 162,4 px, at most 187,0 px)
+PASS the quick toggles at content scale 110 % are their own panel
+PASS the quick-toggle panel at content scale 110 % sits under the hero (gap 17,6 px)
+PASS the panel at content scale 110 % follows the hero with a compact gap
+PASS the quick-toggle panel at content scale 110 % is a compact strip (height 84,8 px, at most 110,0 px)
+PASS the quick-toggle panel at content scale 110 % keeps the hero width
+PASS the panel at content scale 110 % draws the chosen toggles and the add cell
+PASS every quick-toggle cell at content scale 110 % keeps the bounded width (widest 186,4 px, at most 189,2 px)
+PASS every quick-toggle cell at content scale 110 % keeps the compact control height (tallest 33,6 px, at most 37,4 px)
+PASS the cells at content scale 110 % stay inside the panel
+PASS the long quick-toggle name at content scale 110 % is a cell of its own
+PASS the long name at content scale 110 % is shortened inside the bounded cell (width 186,4 px, at most 189,2 px)
+PASS the long name at content scale 110 % does not widen the cell more than the bound
+PASS the add cell is offered at content scale 110 %
+PASS no Overview content is clipped horizontally at content scale 110 % (max right 1264 vs window right 1309; 0 element(s) outside)
+PASS the settings document at content scale 110 % keeps its layout and quick-toggle format
+PASS the saved layout at content scale 110 % keeps the ids in order and the hidden marker
+PASS the quick-toggle choice at content scale 110 % is stored under the model name
+PASS the window at content scale 110 % closes and the pilot exits
+PASS the connected Liberty 4 Pro offers Open at content scale 125 %
+PASS Open can be focused with the keyboard at content scale 125 %
+PASS the device hero at content scale 125 % is a landmark named after the device
+PASS the hero at content scale 125 % holds no quick-toggle cell
+PASS the hero at content scale 125 % is a single identity and battery row (height 184,8 px, at most 212,5 px)
+PASS the quick toggles at content scale 125 % are their own panel
+PASS the quick-toggle panel at content scale 125 % sits under the hero (gap 20,0 px)
+PASS the panel at content scale 125 % follows the hero with a compact gap
+PASS the quick-toggle panel at content scale 125 % is a compact strip (height 96,8 px, at most 125,0 px)
+PASS the quick-toggle panel at content scale 125 % keeps the hero width
+PASS the panel at content scale 125 % draws the chosen toggles and the add cell
+PASS every quick-toggle cell at content scale 125 % keeps the bounded width (widest 212,8 px, at most 215,0 px)
+PASS every quick-toggle cell at content scale 125 % keeps the compact control height (tallest 38,4 px, at most 42,5 px)
+PASS the cells at content scale 125 % stay inside the panel
+PASS the long quick-toggle name at content scale 125 % is a cell of its own
+PASS the long name at content scale 125 % is shortened inside the bounded cell (width 212,0 px, at most 215,0 px)
+PASS the long name at content scale 125 % does not widen the cell more than the bound
+PASS the add cell is offered at content scale 125 %
+PASS no Overview content is clipped horizontally at content scale 125 % (max right 1260 vs window right 1309; 0 element(s) outside)
+PASS the settings document at content scale 125 % keeps its layout and quick-toggle format
+PASS the saved layout at content scale 125 % keeps the ids in order and the hidden marker
+PASS the quick-toggle choice at content scale 125 % is stored under the model name
+PASS the window at content scale 125 % closes and the pilot exits
+PASS a start on a saved 1.x configuration opens its window
+PASS the saved language reaches the window at start
+PASS the saved configuration opens the Overview entry
+PASS the saved Overview carries the equalizer and sound mode blocks
+PASS the saved card order puts the equalizer before the sound mode
+PASS the start on a saved configuration does not rewrite the file
+PASS the model pages phase opened its window
+PASS the catalog offers the saved Space One Pro record
+PASS the catalog offers the saved P20i record
+PASS the saved Space One Pro record connects through its own model
+PASS the saved Space One Pro record is the confirmed open card
+PASS the sidebar offers the Sound mode page for the confirmed ambient model
+PASS the Sound mode entry opens from the sidebar
+PASS the Sound mode page draws the ambient modes as tiles
+PASS the confirmed Normal mode is the checked tile
+PASS the confirmed ambient mode selects its tile
+PASS the confirmed mode change needed no error banner
+PASS the sidebar My devices entry opens for the next model record
+PASS the saved P20i record connects through its own model
+PASS the saved P20i record is the confirmed open card
+PASS the P20i equalizer entry opens from the sidebar
+PASS the P20i equalizer page lists the whole factory preset table
+PASS the confirmed factory preset is the selected chip
+PASS the P20i page shows the user curve is unavailable with the page's own words
+PASS the P20i page offers no editable band sliders
+PASS the factory preset table can be expanded from the page
+PASS the expanded page lists a preset below the collapsed cut
+PASS a factory preset chip can be invoked
+PASS the confirmed factory preset selects its chip after the apply
+PASS the applied factory preset needed no error banner
+PASS the sidebar Overview entry opens after the preset applies
+PASS the confirmed factory preset is named on the overview after the chip applies
+PASS the model pages phase kept the one window and process
+PASS the model pages phase closes the pilot with success
+PASS the library phase opened its window
+PASS the library phase starts from the saved Liberty 4 Pro catalog
+PASS the library phase connects the saved Liberty 4 Pro record
+PASS the library phase shows the saved record as the connected card
+PASS the library phase opens the saved record
+PASS the library phase shows the confirmed sound-mode scale
+PASS the library phase opens the Equalizer page
+PASS the Equalizer page offers the wired import and export panels
+PASS the import file action can be invoked from the Equalizer page
+PASS the import preview opens on the chosen profiles file
+PASS the import preview lists both profiles
+PASS the import preview names the new profiles
+PASS the import preview can be confirmed
+PASS the import is confirmed with its own note
+PASS the Equalizer page offers the wired export action after the import
+PASS the imported profiles are listed in the saved-profile panel
+PASS the import needed no error banner
+PASS the saved profile can be applied from its row
+PASS the confirmed curve matches the applied profile after the settle window
+PASS the applied profile is marked in the confirmed snapshot
+PASS the profile application needed no error banner
+PASS the sidebar Overview entry opens the sound page
+PASS the Overview offers the quick-presets block from the saved library
+PASS the All presets shortcut opens the Quick presets page
+PASS the Quick presets page opens from the Overview shortcut
+PASS the Quick presets page offers the create action
+PASS the create-preset dialog opens with its own words
+PASS the preset name can be written into the dialog
+PASS the create-preset dialog can be confirmed
+PASS the created preset is listed on the Quick presets page
+PASS the created preset names the Apply action
+PASS the created preset matches the confirmed settings
+PASS the sidebar Equalizer entry returns for the second profile
+PASS the second saved profile can be applied from its row
+PASS the confirmed curve follows the second applied profile
+PASS the second applied profile is the marked one
+PASS the sidebar Overview entry returns for the preset phase
+PASS the sound-mode scale can be focused for the preset change
+PASS the confirmed sound mode moves before the preset is applied
+PASS the sidebar Overview entry opens the preset page again
+PASS the All presets shortcut opens the preset card again
+PASS the saved preset can be applied from its card
+PASS the applied preset is marked in the confirmed snapshot
+PASS the applied preset matches the confirmed settings
+PASS the preset application needed no error banner
+PASS the sidebar Overview entry opens after the preset applies
+PASS the confirmed sound mode is restored by the applied preset
+PASS the sidebar Equalizer entry opens after the preset applies
+PASS the confirmed curve is restored by the applied preset
+PASS the applied preset keeps the saved profile in effect
+PASS the saved profiles can be exported from the Equalizer page
+PASS the export is confirmed with its own note
+PASS the export wrote the chosen profiles file
+PASS the exported file carries both saved profiles
+PASS the exported file carries the imported gains
+PASS the library phase kept the one window and process
+PASS the library phase closes the pilot with success
+PASS the library phase opened one session at a time
+PASS the library phase released its session before the process exited
+PASS the tray phase opened its window
+PASS closing with a hosted tray keeps the app running
+PASS closing with a hosted tray hides the window
+PASS a second start restores the hidden window
+PASS the restore kept the one process and window
+PASS the restore opened no second session
