@@ -5699,6 +5699,7 @@ dependencies = [
  "dirs 7.0.0",
  "embed-resource",
  "futures",
+ "i-slint-backend-testing",
  "i18n-embed",
  "macaddr",
  "open",

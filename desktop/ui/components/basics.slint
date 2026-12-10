@@ -1,4 +1,4 @@
-// Small building blocks in the mockup's style, on the Android color tokens. The composition, text, operation
+// Small building blocks in the mockup's style, on the Android color tokens. The composition, text, input, operation
 // status, progress and metric primitives are adapted from the SoundcoreNext UI kit (GPL-3.0-or-later); see
 // docs/history/upstream.md.
 import { Theme } from "../theme.slint";
@@ -47,6 +47,51 @@ export component CodeText inherits Text {
     font-family: "Consolas";
     font-size: Theme.font-caption;
     overflow: elide;
+}
+
+// A single-line field with the app's own surface, focus and type roles, and a label assistive technology can
+// announce. Adapted from the SoundcoreNext UI kit (GPL-3.0-or-later); see docs/history/upstream.md.
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    // The accessible name; a field that draws its own label can leave this empty to announce the hint instead.
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback edited();
+    callback accepted();
+    height: Theme.control-height;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.line;
+    background: root.enabled ? Theme.low : Theme.container;
+    opacity: root.enabled ? 1 : 0.5;
+    clip: true;
+    forward-focus: input;
+    if root.text == "": Text {
+        x: Theme.space-3;
+        width: parent.width - 2 * Theme.space-3;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: Theme.font-body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: Theme.space-3;
+        width: parent.width - 2 * Theme.space-3;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        single-line: true;
+        color: Theme.text;
+        font-size: Theme.font-body;
+        vertical-alignment: center;
+        accessible-label: root.label != "" ? root.label : root.placeholder;
+        accessible-placeholder-text: root.placeholder;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
 }
 
 // A tinted line icon.

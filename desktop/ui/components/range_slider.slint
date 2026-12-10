@@ -31,7 +31,20 @@ export component RangeSlider inherits Rectangle {
     accessible-value-step: step;
     accessible-action-increment => { send(min(maximum, shown + step)); }
     accessible-action-decrement => { send(max(minimum, shown - step)); }
+    // Assistive technology sets a value directly; it takes the same bound and step as dragging, and a request that
+    // is not a number is not a value.
+    accessible-action-set-value(requested) => {
+        if requested.is-float() {
+            send(root.restrict(round(requested.to-float())));
+        }
+    }
     forward-focus: keys;
+
+    // The drag grid: a value on a step from the minimum, inside the range. Dragging and an assistive-technology
+    // request share this bound and step.
+    pure function restrict(requested: int) -> int {
+        return max(minimum, min(maximum, minimum + round((requested - minimum) * 1.0 / max(1, step)) * step));
+    }
 
     function send(new-value: int) {
         if new-value == root.shown && !root.dragging { return; }
