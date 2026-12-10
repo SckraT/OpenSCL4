@@ -934,10 +934,6 @@ impl App {
             _ => crate::messages::empty(),
         });
         let speaker = model.is_some_and(view::is_speaker);
-        state.set_failure_kind(match &self.connection {
-            Connection::Failed(failure) => failure_kind(failure),
-            _ => FailureKind::None,
-        });
         state.set_failure_message(match &self.connection {
             Connection::Failed(failure) => failure_message(failure, speaker),
             _ => crate::messages::empty(),
@@ -1250,15 +1246,19 @@ fn command_subject(command: &Command) -> &'static str {
             crate::messages::SUBJECT_QUICK_PRESET
         }
         Command::TogglePresetField { setting_id, .. } => (*setting_id).into(),
-        Command::MigrateLegacyProfiles(_) => crate::messages::SUBJECT_EQUALIZER_PROFILE,
+        Command::MigrateLegacyProfiles(_) => SettingId::CustomEqualizerProfile.into(),
         _ => "",
     }
 }
 
 /// The error banner's message for a failed command; the key says whether the device kept its previous value or the
-/// outcome is unknown.
+/// outcome is unknown. A command that names no setting or noun has no subject to quote: it publishes the empty
+/// message, so the banner stays hidden exactly as the retired empty label hid it (#319).
 fn error_message(command: &Command, unconfirmed: bool) -> crate::UiMessage {
     let subject = command_subject(command);
+    if subject.is_empty() {
+        return crate::messages::empty();
+    }
     if unconfirmed {
         crate::messages::setting_write_unconfirmed(subject)
     } else {
@@ -1879,15 +1879,96 @@ mod tests {
             crate::messages::SUBJECT_QUICK_PRESET,
             command_subject(&Command::SavePreset("Preset".to_owned()))
         );
+        let migration_subject: &'static str = SettingId::CustomEqualizerProfile.into();
         assert_eq!(
-            crate::messages::SUBJECT_EQUALIZER_PROFILE,
-            command_subject(&Command::MigrateLegacyProfiles(Vec::new()))
+            migration_subject,
+            command_subject(&Command::MigrateLegacyProfiles(Vec::new())),
+            "the migration quotes the shared custom-profile setting id the old translated label named"
         );
         assert_eq!(
             "",
             command_subject(&Command::Disconnect),
-            "a command with no subject quotes the catalog's generic noun"
+            "a command with no subject quotes nothing at all"
         );
+        assert!(
+            error_message(&Command::Unpair(MacAddr6::nil()), false)
+                .key
+                .is_empty(),
+            "a command without a subject publishes the empty message, so the banner stays hidden"
+        );
+    }
+
+    /// A failed storage action names no setting or noun to quote: its failure publishes the empty message and the
+    /// window draws no banner, exactly as the retired empty label hid it (#319 review).
+    #[test]
+    fn a_refusal_without_a_subject_keeps_the_banner_hidden() {
+        with_headless_window(|window, _events| {
+            let state = window.global::<AppState>();
+            for command in [
+                Command::Unpair(MacAddr6::nil()),
+                Command::Connect(MacAddr6::nil()),
+                Command::Disconnect,
+            ] {
+                with_app(|app| {
+                    app.on_event(Event::CommandFailed {
+                        command: command.clone(),
+                        failure: Failure::Other("the storage refused the change".to_owned()),
+                    });
+                });
+                assert!(
+                    state.get_error_message().key.is_empty(),
+                    "{command:?} has no subject, so the banner must stay hidden"
+                );
+                assert_eq!(crate::messages::empty(), state.get_error_message());
+            }
+            // A command that names its subject still explains the failure above the page.
+            with_app(|app| {
+                app.on_event(Event::CommandFailed {
+                    command: Command::SetSettings(vec![(SettingId::Ldac, Value::Bool(true))]),
+                    failure: Failure::Other("the device refused the change".to_owned()),
+                });
+            });
+            assert_eq!(
+                crate::messages::ERROR_SETTING_WRITE,
+                state.get_error_message().key.as_str(),
+                "a setting write's refusal still gets the banner"
+            );
+        });
+    }
+
+    /// Every subject a failed command quotes is a shared setting id that the localization global resolves to a
+    /// translated name: the banner never falls back to an identifier or the generic noun (#318, #319 review).
+    #[test]
+    fn the_banner_subjects_resolve_through_the_localization_global() {
+        with_headless_window(|window, _events| {
+            let localized = window.global::<crate::LocalizedText>();
+            for command in [
+                Command::SetSettings(vec![(SettingId::Ldac, Value::Bool(true))]),
+                Command::SetSettings(vec![(SettingId::Volume, Value::Bool(true))]),
+                Command::TogglePresetField {
+                    name: "Preset".to_owned(),
+                    setting_id: SettingId::AmbientSoundMode,
+                    enabled: true,
+                },
+                Command::MigrateLegacyProfiles(Vec::new()),
+            ] {
+                let subject = command_subject(&command);
+                assert!(!subject.is_empty(), "{command:?} has no subject");
+                let label = localized.invoke_setting_label(subject.into(), "".into());
+                assert!(
+                    !label.is_empty(),
+                    "{command:?} quotes {subject:?}, which the localization global does not translate"
+                );
+            }
+            let migration_subject: &'static str = SettingId::CustomEqualizerProfile.into();
+            assert_eq!(
+                localized
+                    .invoke_setting_label(migration_subject.into(), "".into())
+                    .as_str(),
+                "Custom Profile",
+                "the migrated profiles are quoted with the custom-profile setting's translated name"
+            );
+        });
     }
 
     #[test]

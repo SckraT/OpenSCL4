@@ -857,7 +857,6 @@ impl Backend {
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
                 let kind = failure_kind_for_open(error);
-                state.set_failure_kind(kind);
                 state.set_failure_message(failure_message(kind, speaker));
                 self.publish_overview();
                 self.publish_panels();
@@ -986,7 +985,6 @@ impl Backend {
                     // so the card cannot present its values as this entry's confirmed state.
                     state.set_connection(ConnectionView::Failed);
                     state.set_connection_message(crate::messages::empty());
-                    state.set_failure_kind(FailureKind::Unidentified);
                     state.set_failure_message(crate::messages::connect_unidentified());
                 }
                 connection => publish_connection(&state, connection, speaker),
@@ -1045,7 +1043,6 @@ impl Backend {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Failed);
             state.set_connection_message(crate::messages::empty());
-            state.set_failure_kind(FailureKind::Unidentified);
             state.set_failure_message(crate::messages::connect_unidentified());
         }
         self.devices.publish(&window, self.preferences.color());
@@ -2112,7 +2109,6 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_app_language(0);
     state.set_one_earbud(false);
     state.set_connection_message(crate::messages::empty());
-    state.set_failure_kind(FailureKind::None);
     state.set_failure_message(crate::messages::empty());
     // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
     // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
@@ -2146,7 +2142,6 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_scale_position(-1);
     state.set_one_earbud(false);
     state.set_one_earbud_badge_applies(false);
-    state.set_failure_kind(FailureKind::None);
     state.set_failure_message(crate::messages::empty());
 }
 
@@ -2305,14 +2300,12 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState, speake
         }
         ConnectionState::Unidentified(unidentified) => {
             state.set_connection(ConnectionView::Failed);
-            state.set_failure_kind(FailureKind::Unidentified);
             state.set_failure_message(crate::messages::connect_unidentified());
             tracing::debug!("the pilot session is read-only: {:?}", unidentified.reason);
         }
         ConnectionState::Failed(error) => {
             state.set_connection(ConnectionView::Failed);
             let kind = failure_kind_for(error);
-            state.set_failure_kind(kind);
             state.set_failure_message(failure_message(kind, speaker));
         }
         ConnectionState::PoweringOff | ConnectionState::PoweredOff | ConnectionState::Closed => {
@@ -3287,7 +3280,7 @@ mod tests {
             assert_eq!(0, app.get_eq_profiles().row_count());
         }
 
-        // An unidentified device is a typed cause, without a debug dump of the internal state.
+        // An unidentified device is a typed cause, carried as a catalog phrase without a debug dump of the internals.
         let unidentified = openscl4_session::UnidentifiedState {
             model: None,
             reason: openscl4_session::UnidentifiedReason::UnknownIdentity,
@@ -3299,7 +3292,6 @@ mod tests {
         {
             let app = window.global::<AppState>();
             assert_eq!(ConnectionView::Failed, app.get_connection());
-            assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
             // The model carries the catalog key, not the sentence the window words itself (#317, #319).
             assert_eq!(
                 crate::messages::CONNECT_UNIDENTIFIED,
@@ -3312,7 +3304,7 @@ mod tests {
             );
         }
 
-        // A timeout keeps a typed failure kind and no debug text.
+        // A timeout keeps its typed cause as a catalog phrase and no debug text.
         publish_for_test(
             &window,
             &view(
@@ -3322,7 +3314,6 @@ mod tests {
         );
         {
             let app = window.global::<AppState>();
-            assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
             assert_eq!(
                 crate::messages::CONNECT_TIMED_OUT,
                 app.get_failure_message().key.as_str()
@@ -6879,7 +6870,11 @@ mod tests {
         {
             let app = window.global::<AppState>();
             assert_eq!(ConnectionView::Failed, app.get_connection());
-            assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
+            assert_eq!(
+                crate::messages::CONNECT_UNIDENTIFIED,
+                app.get_failure_message().key.as_str(),
+                "the blocked record's typed cause is the unidentified catalog phrase"
+            );
             assert_eq!("", app.get_device_name().as_str());
             assert_eq!("", app.get_device_code().as_str());
             assert_eq!(0, app.get_batteries().row_count());

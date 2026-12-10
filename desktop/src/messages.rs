@@ -331,6 +331,15 @@ mod tests {
                     .as_str()
             );
             assert_eq!(
+                "Не удалось изменить «Пользовательский профиль». На устройстве осталось прежнее значение.",
+                catalog
+                    .invoke_text(setting_write_failure(
+                        openscq30_lib::settings::SettingId::CustomEqualizerProfile.into()
+                    ))
+                    .as_str(),
+                "the legacy migration quotes the custom-profile setting id through the localization global"
+            );
+            assert_eq!(
                 "Соединение завершено: Bluetooth недоступен.",
                 catalog
                     .invoke_text(connect_lost(REASON_BLUETOOTH_UNAVAILABLE))
@@ -507,6 +516,9 @@ mod tests {
             "in property <string> add-error;",
             "in property <string> error-label;",
             "in property <bool> error-unconfirmed;",
+            // The FailureText fallback's failure-kind had no reader left once the phrases became messages; the
+            // banner's tone is the message key now, so the classification state must not return (#319 review).
+            "in property <FailureKind> failure-kind;",
         ] {
             assert!(
                 !types.contains(retired),

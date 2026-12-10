@@ -1041,6 +1041,9 @@ mod tests {
             "in property <string> add-error;",
             "in property <string> error-label;",
             "in property <bool> error-unconfirmed;",
+            // The old failure-kind fallback lost its reader with the phrases; the banner and failure rows read the
+            // typed message instead (#319 review).
+            "in property <FailureKind> failure-kind;",
         ] {
             assert!(
                 !types.contains(retired),
