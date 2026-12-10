@@ -36,7 +36,8 @@ integration. The pilot's bindings, session rules and protocol behavior remain th
 The first wave of the larger UI-kit transfer adapts the donor's own size tokens and reusable components from the
 same revision. The donor is GPL-3.0-or-later (root `LICENSE`, `NOTICE`: Copyright (C) 2026 Soundcore research
 contributors); OpenSCL4 is GPL-3.0-or-later as well, so the adapted parts stay under the same license and the
-attribution is kept in this section and in the affected file headers.
+attribution is kept in this section and in the donor comments in `desktop/ui/theme.slint` and
+`desktop/ui/components/basics.slint`.
 
 - `desktop/ui/theme.slint`: the semantic size tokens — `space-1` … `space-8`, `radius-small`,
   `control-height`, `control-height-compact`, `icon-small`, `icon-medium`, `icon-large`, `font-device` and
@@ -66,7 +67,7 @@ input field is #316, `messages.slint` is #317, and the localization global (`com
 
 The accessibility wave of the transfer adapts the donor's single-line input field and closes the state gaps the
 controls drawn by the window already had. The donor is GPL-3.0-or-later, as recorded above; the adaptation keeps
-the attribution in this section and in the affected file header.
+the attribution in this section.
 
 - `desktop/ui/components/basics.slint`: the donor's `TextField` becomes the window's shared single-line field
   with the app's own surface, focus ring and type roles. It announces a label through `accessible-label` (the
@@ -92,8 +93,9 @@ wrapped label or a long unavailability reason grows the row and the row's contro
 The #317 wave adapts the donor's runtime message catalog (`desktop/ui/messages.slint`), its typed key module
 (`desktop/src/messages.rs`) and the `UiMessage { key, arg0, arg1 }` type at the top of `desktop/ui/types.slint` from
 the same revision (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, `v2.0.0`). The donor is GPL-3.0-or-later (root
-`LICENSE`, `NOTICE`: Copyright (C) 2026 Soundcore research contributors), and the adapted files keep the attribution
-in their headers and this section.
+`LICENSE`, `NOTICE`: Copyright (C) 2026 Soundcore research contributors), and `desktop/ui/messages.slint` and
+`desktop/src/messages.rs` keep the attribution in their headers and this section; `desktop/ui/types.slint` carries
+only the adapted `UiMessage` type, recorded here.
 
 - the catalog shape is the donor's: `Messages.text` resolves a key through `@tr`, and
   `MessageParts.subject`/`reason`/`value` resolve the words a sentence quotes from argument keys. The branch set is
