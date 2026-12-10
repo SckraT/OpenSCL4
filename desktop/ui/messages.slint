@@ -1,0 +1,71 @@
+// The phrases the device model supplies. A model field of type `UiMessage` names a branch below by key and carries
+// up to two arguments for it; each branch returns its English source through `@tr`, so the `.po` documents translate
+// a runtime phrase exactly like the window's own static text. Keys are internal identifiers, never UI copy: the
+// model carries no English sentence itself. A key without a branch resolves to no text.
+//
+// A phrase that quotes a word inside its sentence takes that word as another key: `MessageParts.subject` names the
+// setting a failed write was about, `MessageParts.reason` says why a connection is recovering, and
+// `MessageParts.value` words a missing value while passing a technical value through unchanged.
+import { UiMessage } from "types.slint";
+
+// The words a message quotes inside its sentence, resolved from the argument keys the model passes.
+export global MessageParts {
+    public pure function subject(key: string) -> string {
+        if key == "subject.sound-mode" { return @tr("Sound mode"); }
+        if key == "subject.equalizer-profile" { return @tr("Equalizer profile"); }
+        if key == "subject.equalizer-bands" { return @tr("Equalizer bands"); }
+        if key == "subject.ldac" { return @tr("LDAC"); }
+        return "";
+    }
+
+    // Why a link is recovering: a short clause the sentence quotes, not a ready-made sentence of its own.
+    public pure function reason(key: string) -> string {
+        if key == "reason.no-answer" { return @tr("no answer"); }
+        if key == "reason.connection-lost" { return @tr("connection lost"); }
+        if key == "reason.unreadable-answer" { return @tr("unreadable answer"); }
+        if key == "reason.device-not-found" { return @tr("device not found"); }
+        if key == "reason.connection-failed" { return @tr("connection failed"); }
+        return "";
+    }
+
+    // A value a sentence quotes: `part.unknown` is worded here, any other argument is a technical value (a firmware
+    // version, an operating-system detail) and passes through unchanged.
+    public pure function value(text: string) -> string {
+        if text == "part.unknown" { return @tr("unknown"); }
+        return text;
+    }
+}
+
+export global Messages {
+    public pure function text(message: UiMessage) -> string {
+        // The empty message: the model has nothing to explain.
+        if message.key == "" { return ""; }
+
+        // Why a connection attempt failed, from the session's typed cause. These are the window's own sentences, so
+        // the message and the static failure text share the same English source.
+        if message.key == "connect.not-found" {
+            return @tr("The device was not found. Make sure it is turned on and nearby.");
+        }
+        if message.key == "connect.timed-out" {
+            return @tr("The device did not answer in time. Try again.");
+        }
+        if message.key == "connect.unidentified" {
+            return @tr("This device could not be identified. It may not be supported by this release.");
+        }
+        // A link that is being recovered: the reason it started is a word of its own, so the sentence quotes it
+        // through `MessageParts.reason`.
+        if message.key == "connect.recovering" {
+            return @tr("Reconnecting: {}. Settings will return when the device reconnects.", MessageParts.reason(message.arg0));
+        }
+
+        // A change the device did not take above the page. The sentence quotes the setting it was about; the second
+        // key says whether a frame may have reached the device.
+        if message.key == "error.setting-write" {
+            return @tr("Could not change “{}”. The device kept its previous value.", MessageParts.subject(message.arg0));
+        }
+        if message.key == "error.setting-write-unconfirmed" {
+            return @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", MessageParts.subject(message.arg0));
+        }
+        return "";
+    }
+}
