@@ -855,8 +855,12 @@ impl Backend {
                 self.devices.publish(&window, self.preferences.color());
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
-                state.set_failure_kind(failure_kind_for_open(error));
+                let kind = failure_kind_for_open(error);
+                state.set_failure_kind(kind);
                 state.set_failure_text("".into());
+                state.set_failure_message(
+                    failure_message(kind).unwrap_or_else(crate::messages::empty),
+                );
                 self.publish_overview();
                 self.publish_panels();
             }
@@ -980,8 +984,10 @@ impl Backend {
                     // The entry was opened on a device of another model: the session is not the selected profile,
                     // so the card cannot present its values as this entry's confirmed state.
                     state.set_connection(ConnectionView::Failed);
+                    state.set_connection_message(crate::messages::empty());
                     state.set_failure_kind(FailureKind::Unidentified);
                     state.set_failure_text("".into());
+                    state.set_failure_message(crate::messages::connect_unidentified());
                 }
                 connection => publish_connection(&state, connection),
             }
@@ -1038,8 +1044,10 @@ impl Backend {
         {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Failed);
+            state.set_connection_message(crate::messages::empty());
             state.set_failure_kind(FailureKind::Unidentified);
             state.set_failure_text("".into());
+            state.set_failure_message(crate::messages::connect_unidentified());
         }
         self.devices.publish(&window, self.preferences.color());
         self.publish_overview();
@@ -1575,6 +1583,7 @@ impl Backend {
             let state = window.global::<AppState>();
             state.set_connection(ConnectionView::Off);
             state.set_connection_reason("".into());
+            state.set_connection_message(crate::messages::empty());
         }
         let color = self.preferences.color();
         self.devices.publish(&window, color);
@@ -2048,14 +2057,17 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_import_blocked(false);
     state.set_toast(crate::ToastKind::None);
     state.set_error_label("".into());
+    state.set_error_message(crate::messages::empty());
     state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
     state.set_app_version(env!("CARGO_PKG_VERSION").into());
     state.set_app_language(0);
     state.set_one_earbud(false);
     state.set_connection_reason("".into());
+    state.set_connection_message(crate::messages::empty());
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
+    state.set_failure_message(crate::messages::empty());
     // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
     // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
     // home-screen editor and that page's controls are not gated by it.
@@ -2073,6 +2085,7 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_paired_options(ModelRc::new(VecModel::default()));
     state.set_add_failure_kind(FailureKind::None);
     state.set_add_error("".into());
+    state.set_add_error_message(crate::messages::empty());
     state.set_add_bluetooth_off(false);
     state.set_confirm_forget_mac("".into());
     state.set_confirm_forget_name("".into());
@@ -2090,6 +2103,7 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_one_earbud_badge_applies(false);
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
+    state.set_failure_message(crate::messages::empty());
 }
 
 /// The typed failure tone of the existing failure banner for a session error.
@@ -2219,8 +2233,13 @@ pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
 }
 
 /// Publishes a session snapshot's connection state into the existing `AppState`.
+///
+/// The message fields carry catalog keys and part keys only; the string fields keep the values the window renders
+/// today, so a phrase belongs to the model as a key instead of a sentence (#317).
 fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     state.set_failure_text("".into());
+    state.set_failure_message(crate::messages::empty());
+    state.set_connection_message(crate::messages::empty());
     match connection {
         ConnectionState::Connecting
         | ConnectionState::ProbingIdentity
@@ -2228,20 +2247,56 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => state.set_connection(ConnectionView::Connecting),
         ConnectionState::Ready(_) => state.set_connection(ConnectionView::Connected),
-        ConnectionState::Reconnecting { .. } => {
+        ConnectionState::Reconnecting { reason, .. } => {
             state.set_connection(ConnectionView::Recovering);
+            state.set_connection_message(crate::messages::connect_recovering(
+                connection_reason_key(reason),
+            ));
         }
         ConnectionState::Unidentified(unidentified) => {
             state.set_connection(ConnectionView::Failed);
             state.set_failure_kind(FailureKind::Unidentified);
+            state.set_failure_message(crate::messages::connect_unidentified());
             tracing::debug!("the pilot session is read-only: {:?}", unidentified.reason);
         }
         ConnectionState::Failed(error) => {
             state.set_connection(ConnectionView::Failed);
-            state.set_failure_kind(failure_kind_for(error));
+            let kind = failure_kind_for(error);
+            state.set_failure_kind(kind);
+            state.set_failure_message(failure_message(kind).unwrap_or_else(crate::messages::empty));
         }
         ConnectionState::PoweringOff | ConnectionState::PoweredOff | ConnectionState::Closed => {
             state.set_connection(ConnectionView::Off);
+        }
+    }
+}
+
+/// The message for a typed failure the window has its own words for, or `None` for a cause it leaves to the
+/// session's generic failure text.
+fn failure_message(kind: FailureKind) -> Option<crate::UiMessage> {
+    match kind {
+        FailureKind::NotFound => Some(crate::messages::connect_not_found()),
+        FailureKind::TimedOut => Some(crate::messages::connect_timed_out()),
+        FailureKind::Unidentified => Some(crate::messages::connect_unidentified()),
+        FailureKind::None | FailureKind::Other => None,
+    }
+}
+
+/// The catalog key of the typed cause a link started recovering from, so the message quotes the reason as a word.
+fn connection_reason_key(error: &SessionError) -> &'static str {
+    match error {
+        SessionError::Timeout(_) => crate::messages::REASON_NO_ANSWER,
+        SessionError::Transport {
+            error: TransportError::Disconnected | TransportError::Closed,
+            ..
+        } => crate::messages::REASON_CONNECTION_LOST,
+        SessionError::Transport {
+            error: TransportError::DeviceNotFound,
+            ..
+        } => crate::messages::REASON_DEVICE_NOT_FOUND,
+        SessionError::Transport { .. } => crate::messages::REASON_CONNECTION_FAILED,
+        SessionError::Encode(_) | SessionError::Model(_) | SessionError::Closed => {
+            crate::messages::REASON_UNREADABLE_ANSWER
         }
     }
 }
@@ -3171,6 +3226,17 @@ mod tests {
             assert_eq!(ConnectionView::Failed, app.get_connection());
             assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
+            // The model carries the catalog key, not the sentence the window words itself (#317); the old string
+            // field keeps its previous value until #319 renders the message.
+            assert_eq!(
+                crate::messages::CONNECT_UNIDENTIFIED,
+                app.get_failure_message().key.as_str()
+            );
+            assert_eq!(
+                "",
+                app.get_connection_message().key.as_str(),
+                "a failed attempt is no longer recovering"
+            );
         }
 
         // A timeout keeps a typed failure kind and no debug text.
@@ -3185,6 +3251,42 @@ mod tests {
             let app = window.global::<AppState>();
             assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
+            assert_eq!(
+                crate::messages::CONNECT_TIMED_OUT,
+                app.get_failure_message().key.as_str()
+            );
+        }
+
+        // A recovering link names the reason it started as another key, which the catalog resolves to the word the
+        // sentence quotes (#317). The old string field stays empty, as it was before.
+        publish_for_test(
+            &window,
+            &view(
+                ConnectionState::Reconnecting {
+                    last_confirmed: a3954_state(),
+                    reason: SessionError::Timeout(openscl4_session::IoStage::Receive),
+                },
+                Some(a3954_state()),
+            ),
+        );
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Recovering, app.get_connection());
+            assert_eq!("", app.get_connection_reason().as_str());
+            assert_eq!(
+                crate::messages::CONNECT_RECOVERING,
+                app.get_connection_message().key.as_str()
+            );
+            assert_eq!(
+                crate::messages::REASON_NO_ANSWER,
+                app.get_connection_message().arg0.as_str(),
+                "the reason is an argument key, not a sentence"
+            );
+            assert_eq!(
+                "",
+                app.get_failure_message().key.as_str(),
+                "a recovering link has not failed"
+            );
         }
 
         // The live backend starts on the virtual entry; the catalog also publishes the saved records, which the
