@@ -1381,3 +1381,32 @@ msgstr "Ожидание"
 
 msgid "Not run"
 msgstr "Не запускалось"
+
+# Runtime messages from the device model (desktop/ui/messages.slint). These are
+# phrases the model supplies as UiMessage keys, not static page copy.
+msgid "Equalizer profile"
+msgstr "Профиль эквалайзера"
+
+msgid "Equalizer bands"
+msgstr "Полосы эквалайзера"
+
+msgid "Reconnecting: {}. Settings will return when the device reconnects."
+msgstr "Переподключение: {}. Настройки вернутся, когда устройство снова подключится."
+
+msgid "no answer"
+msgstr "нет ответа"
+
+msgid "connection lost"
+msgstr "связь потеряна"
+
+msgid "unreadable answer"
+msgstr "нечитаемый ответ"
+
+msgid "device not found"
+msgstr "устройство не найдено"
+
+msgid "connection failed"
+msgstr "не удалось подключиться"
+
+msgid "unknown"
+msgstr "неизвестно"

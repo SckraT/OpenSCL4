@@ -1,5 +1,16 @@
 // What the window shows and what it can ask for. Rust (src/lib.rs, src/view.rs) fills AppState and answers Actions.
 
+// A sentence the device model supplies: `key` names a branch of the `Messages` catalog in `messages.slint` and
+// `arg0`/`arg1` are the values that branch puts into the sentence. Keys and arguments are internal identifiers,
+// never UI copy: the English source lives in the catalog and the `.po` documents translate it like static window
+// text. `arg0` may itself be a key of the `MessageParts` global when the sentence quotes a word, such as a setting
+// name or a reason.
+export struct UiMessage {
+    key: string,
+    arg0: string,
+    arg1: string,
+}
+
 export enum Page {
     overview,
     sound-modes,
@@ -366,6 +377,8 @@ export global AppState {
     in property <Connection> connection: Connection.no-device;
     // why the connection is recovering or was lost, empty otherwise
     in property <string> connection-reason;
+    // the same cause as a catalog message: keys instead of the sentence the window currently shows (#317)
+    in property <UiMessage> connection-message;
     in property <string> device-name;
     in property <string> device-code;
     // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
@@ -378,6 +391,8 @@ export global AppState {
     in property <FailureKind> failure-kind;
     // the library's own words, for failures the window has no name for
     in property <string> failure-text;
+    // the typed failure as a catalog message, next to the library's own words above (#317)
+    in property <UiMessage> failure-message;
 
     in property <[DeviceCard]> devices;
 
@@ -400,6 +415,8 @@ export global AppState {
     in property <[PairedOption]> paired-options;
     in property <FailureKind> add-failure-kind;
     in property <string> add-error;
+    // the Add dialog's failure as a catalog message, next to the library's own words above (#317)
+    in property <UiMessage> add-error-message;
     in property <bool> add-bluetooth-off;
 
     // the current page's settings
@@ -529,6 +546,8 @@ export global AppState {
     // must not claim the device kept its previous value
     in property <string> error-label;
     in property <bool> error-unconfirmed;
+    // the same failed change as a catalog message, next to the banner's label above (#317)
+    in property <UiMessage> error-message;
     in property <ToastKind> toast;
     in property <int> toast-count;
     in property <string> toast-name;
