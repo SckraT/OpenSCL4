@@ -2256,7 +2256,10 @@ fn select_with_labels(options: &[&'static str], labels: &[&'static str], value: 
 /// English source stays the same in every language. Codes whose displayed value can only be told apart by their
 /// setting - the limiter's refresh rate and the Easy Chat wait time share `10s` - are not in this table; each of
 /// those settings has its own label table next to its option list.
-fn displayed_option(code: &'static str) -> &'static str {
+///
+/// The shared catalog and the desktop pilot's Sound modes page read their displayed values from this one table, so
+/// the release clients and the window cannot show different words for the same code.
+pub fn displayed_option(code: &'static str) -> &'static str {
     match code {
         // the button-action identifiers
         "VolumeUp" => "Volume up",

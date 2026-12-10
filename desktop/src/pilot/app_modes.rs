@@ -42,7 +42,10 @@ use openscl4_models::{
 use openscl4_session::{SessionCommand, SessionView};
 use openscq30_i18n::Translate;
 use openscq30_lib::{
-    client::sound_mode::{ambient_mode_choices, ambient_mode_label},
+    client::{
+        catalog::displayed_option,
+        sound_mode::{ambient_mode_choices, ambient_mode_label},
+    },
     settings::SettingId,
 };
 use slint::{ComponentHandle, Model, ModelRc};
@@ -136,6 +139,8 @@ impl ModesState {
     ///
     /// A row appears only while the confirmed state reports its value, so the page never draws a control without a
     /// confirmed value to show. The row's select sends the family's typed command and the fresh snapshot confirms it.
+    /// Its options are the shared catalog's displayed English values (`catalog::displayed_option`), which the
+    /// window's localization catalogue translates; this page keeps no displayed-value table of its own.
     fn rows(&self) -> Vec<SettingRow> {
         let Some(state) = self.confirmed else {
             return Vec::new();
@@ -153,7 +158,7 @@ impl ModesState {
                 SettingId::NoiseCancelingMode,
                 options
                     .iter()
-                    .map(|mode| sub_mode_display(mode.code()).into())
+                    .map(|mode| displayed_option(mode.code()).into())
                     .collect(),
                 options
                     .iter()
@@ -170,7 +175,7 @@ impl ModesState {
                 SettingId::TransparencyMode,
                 options
                     .iter()
-                    .map(|mode| sub_mode_display(mode.code()).into())
+                    .map(|mode| displayed_option(mode.code()).into())
                     .collect(),
                 options
                     .iter()
@@ -179,16 +184,6 @@ impl ModesState {
             ));
         }
         rows
-    }
-}
-
-/// The displayed English value of a shared ambient sub-mode code, which the window's localization catalogue
-/// translates. A code whose displayed value is the code itself keeps it.
-fn sub_mode_display(code: &str) -> &str {
-    match code {
-        "FullyTransparent" => "Fully Transparent",
-        "VocalMode" => "Vocal Mode",
-        _ => code,
     }
 }
 
@@ -931,6 +926,16 @@ mod tests {
                 .map(|option| option.to_string())
                 .collect::<Vec<_>>(),
             "{model:?}"
+        );
+        // The #318 AC for this page: the row carries the displayed English values, not the protocol codes, so the
+        // window's localization catalogue can resolve them; a code would reach the page untranslated.
+        assert!(
+            rows[0]
+                .options
+                .iter()
+                .zip(options.iter())
+                .all(|(option, mode)| option.as_str() != mode.code()),
+            "{model:?} publishes displayed values instead of the sub-mode codes"
         );
         let current = state
             .ambient_transparency_mode()
