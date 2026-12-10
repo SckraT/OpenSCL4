@@ -1106,6 +1106,7 @@ saved 320-diagnostics-capture-en.png
   Text name='The issue names the model and the probe results only. The note stays in the archive.'
   Text name='Connected to Liberty 4 Pro'
 saved 320-diagnostics-done-en.png
+archive bytes: 3152
 === the copied diagnostics logs ===
   Button name='Liberty 4 Pro'
   Image name=''

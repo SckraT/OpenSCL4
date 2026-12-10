@@ -98,6 +98,7 @@ PASS the Settings row opens the diagnostics page
 PASS the diagnostics page names itself and starts at the device step
 PASS the diagnostics page says the archive stays on this computer
 PASS the device card names the confirmed model
+PASS the saved record is not claimed as simulated on the diagnostics page
 PASS the Start capture action can be focused with the keyboard
 PASS the capture step reports progress through the three fixed probes
 PASS the capture step offers Cancel
@@ -117,7 +118,8 @@ PASS the diagnostics page wrote the chosen archive
 PASS the done step names the saved archive
 PASS the done step names the archive size
 PASS the archive has the report manifest, the frame records and the readme
-PASS the archive carries no control address or serial number
+PASS the archive carries no control address or saved device name
+PASS the archive carries no serial-shaped identifier
 PASS the manifest is the typed probe report
 PASS the manifest carries the typed probe statuses instead of invented values
 PASS the manifest carries the review note
@@ -126,7 +128,7 @@ PASS the archive carries the captured frames
 PASS the done step offers the prefilled GitHub issue
 PASS the issue button opened the prefilled URL
 PASS the issue URL is prefilled from the model and the probe statuses
-PASS the issue URL carries no address, serial number or user note
+PASS the issue URL carries no control address, device name, serial or user note
 PASS the diagnostics page offers Copy logs
 PASS the Copy logs action confirms it copied the log entries
 PASS the Done action returns to the device step

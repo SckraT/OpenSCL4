@@ -1106,6 +1106,7 @@ saved 320-diagnostics-capture-ru.png
   Text name='В issue попадают только модель и результаты проб. Заметка остаётся в архиве.'
   Text name='Подключено к Liberty 4 Pro'
 saved 320-diagnostics-done-ru.png
+archive bytes: 3152
 === the copied diagnostics logs ===
   Button name='Liberty 4 Pro'
   Image name=''
