@@ -285,6 +285,7 @@ mod range_slider {
             in-out property <int> value;
             out property <int> committed;
             out property <int> commits;
+
             slider := RangeSlider {
                 minimum: 0;
                 maximum: 10;
@@ -360,6 +361,39 @@ mod range_slider {
         assert_eq!(2, probe.get_committed());
         slider.invoke_accessible_decrement_action();
         assert_eq!(0, probe.get_committed());
+    }
+
+    #[test]
+    fn the_range_slider_sets_its_value_in_a_comma_decimal_language() {
+        install_platform();
+        // The bundled translations are registered by the window's compilation unit, and the language selects the
+        // decimal separator it formats and parses with.
+        let _app =
+            crate::AppWindow::new().expect("the app window registers the bundled translations");
+        slint::select_bundled_translation("ru").expect("the Russian translation is bundled");
+        // Most translated windows parse decimals with a comma, while the accessibility request always carries an
+        // unlocalized number: the request must be converted to the language's form, not silently dropped.
+        let probe = SliderProbe::new().expect("the probe window opens in tests");
+        probe.show().expect("the probe window shows");
+        probe.set_value(4);
+        let slider = slider(&probe);
+
+        slider.set_accessible_value("7.4");
+        assert_eq!(
+            8,
+            probe.get_committed(),
+            "7.4 is set to the nearest drag step in a comma language"
+        );
+        assert_eq!(probe.get_value(), 8, "the page received the allowed value");
+
+        slider.set_accessible_value("14.6");
+        assert_eq!(
+            10,
+            probe.get_committed(),
+            "the maximum bounds the requested value in a comma language"
+        );
+
+        slint::select_bundled_translation("en").expect("the English source is selectable again");
     }
 }
 

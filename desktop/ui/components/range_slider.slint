@@ -34,11 +34,27 @@ export component RangeSlider inherits Rectangle {
     // Assistive technology sets a value directly; it takes the same bound and step as dragging, and a request that
     // is not a number is not a value.
     accessible-action-set-value(requested) => {
-        if requested.is-float() {
-            send(root.restrict(round(requested.to-float())));
+        let value = root.localized-request(requested);
+        if value != "" {
+            send(root.restrict(round(value.to-float())));
         }
     }
     forward-focus: keys;
+
+    // The accessibility request carries an unlocalized number, while the window's translation parses decimals with
+    // its own mark: the translated languages here use a dot or a comma. Try the request as it arrives and with the
+    // other mark; the form this language parses is the one to set. An empty result means the request is not a number.
+    pure function localized-request(requested: string) -> string {
+        let unlocalized = requested.replace-all(",", ".");
+        if unlocalized.is-float() {
+            return unlocalized;
+        }
+        let comma = unlocalized.replace-all(".", ",");
+        if comma.is-float() {
+            return comma;
+        }
+        return "";
+    }
 
     // The drag grid: a value on a step from the minimum, inside the range. Dragging and an assistive-technology
     // request share this bound and step.
@@ -137,3 +153,4 @@ export component RangeSlider inherits Rectangle {
         }
     }
 }
+
