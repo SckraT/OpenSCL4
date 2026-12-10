@@ -706,7 +706,7 @@ impl App {
         let available = overview::toggle_ids(snapshot);
         let mut ids = crate::model::quick_toggles::quick_toggle_ids(chosen.as_deref(), &available);
         ids.retain(|other| other != id);
-        if on {
+        if on && available.contains(&id) {
             ids.push(id.to_string());
         }
         self.config

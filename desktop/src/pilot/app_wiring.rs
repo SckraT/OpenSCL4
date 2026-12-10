@@ -1354,7 +1354,7 @@ impl Backend {
         let chosen = self.preferences.quick_toggles(key);
         let mut ids = crate::model::quick_toggles::quick_toggle_ids(chosen.as_deref(), &available);
         ids.retain(|other| other != id);
-        if on {
+        if on && available.contains(&id) {
             ids.push(id.to_string());
         }
         self.preferences.set_quick_toggles(key, ids);
@@ -3997,6 +3997,14 @@ mod tests {
             vec!["ldac", "wearingDetection"],
             ids(),
             "an unknown setting is not saved"
+        );
+        assert_eq!(
+            Some(&vec!["ldac".to_string(), "wearingDetection".to_string()]),
+            Config::load(path.clone())
+                .settings
+                .quick_toggles
+                .get("SoundcoreA3954"),
+            "an unknown setting does not reach the document"
         );
         // Taking the chosen toggle back leaves the default choice, still in the same entry.
         actions.invoke_choose_toggle("wearingDetection".into(), false);

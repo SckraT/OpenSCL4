@@ -217,6 +217,8 @@ component ToggleCell inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     in property <bool> enabled: true;
+    // A cell that opens a chooser must not be announced as an Off switch: only a real quick toggle is checkable.
+    in property <bool> checkable: true;
     // the trailing cell that opens the chooser, with the plus icon
     in property <bool> add;
     in property <image> icon;
@@ -231,8 +233,8 @@ component ToggleCell inherits Rectangle {
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled;
-    accessible-checkable: true;
-    accessible-checked: selected;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checkable && selected;
     accessible-action-default => { if enabled { clicked(); } }
     HorizontalLayout {
         padding-left: 11px * Theme.content-scale;
@@ -294,6 +296,8 @@ component QuickTogglesPanel inherits Panel {
             ToggleCell {
                 text: root.toggles.length == 0 ? @tr("Add quick toggles") : "";
                 add: true;
+                // the cell opens the chooser; it is not a switch and has no on/off state to announce
+                checkable: false;
                 icon: Icons.plus;
                 accessible-label: @tr("Add quick toggles");
                 max-width: root.max-cell-width;

@@ -415,6 +415,10 @@ mod tests {
             cell.contains("overflow: elide"),
             "a quick-toggle cell shortens a long label"
         );
+        assert!(
+            cell.contains("accessible-checkable: root.checkable"),
+            "only a real quick toggle is announced as a checkable control"
+        );
 
         let panel = component(overview, "QuickTogglesPanel");
         assert!(
@@ -424,6 +428,13 @@ mod tests {
         assert!(
             panel.contains("accessible-role: region"),
             "the quick-toggle panel is its own landmark in the accessibility tree"
+        );
+        let add_cell = panel
+            .find("add: true")
+            .expect("the panel draws the trailing add cell");
+        assert!(
+            panel[add_cell..].contains("checkable: false"),
+            "the add cell is a plain button, not an Off switch"
         );
         assert!(
             hero.contains("accessible-role: region"),
