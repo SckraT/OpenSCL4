@@ -1,17 +1,140 @@
-// Small building blocks in the mockup's style, on the Android color tokens.
+// Small building blocks in the mockup's style, on the Android color tokens. The composition, text, operation
+// status, progress and metric primitives are adapted from the SoundcoreNext UI kit (GPL-3.0-or-later); see
+// docs/history/upstream.md.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState } from "../types.slint";
 
 export enum ButtonKind { normal, primary, soft, ghost, danger }
+export enum StatusKind { neutral, pending, success, error }
+
+// Composition primitives. Their defaults are the UI-kit rhythm; page-specific values are still possible
+// through gap without introducing another scale. Ported from the SoundcoreNext UI kit (GPL-3.0-or-later);
+// see docs/history/upstream.md.
+export component Stack inherits VerticalLayout {
+    in property <length> gap: Theme.space-3;
+    spacing: root.gap;
+}
+
+export component Row inherits HorizontalLayout {
+    in property <length> gap: Theme.space-3;
+    spacing: root.gap;
+}
+
+export component Spacer inherits Rectangle {
+    in property <length> size: Theme.space-3;
+    height: root.size;
+}
+
+// Type roles. Consolas is deliberately reserved for commands and file names.
+export component BodyText inherits Text {
+    in property <bool> secondary: false;
+    color: root.secondary ? Theme.muted : Theme.text;
+    font-size: Theme.font-body;
+    wrap: word-wrap;
+}
+
+export component CaptionText inherits Text {
+    in property <bool> secondary: true;
+    color: root.secondary ? Theme.muted : Theme.text;
+    font-size: Theme.font-caption;
+    wrap: word-wrap;
+}
+
+export component CodeText inherits Text {
+    in property <bool> secondary: false;
+    color: root.secondary ? Theme.muted : Theme.primary;
+    font-family: "Consolas";
+    font-size: Theme.font-caption;
+    overflow: elide;
+}
 
 // A tinted line icon.
 export component Icon inherits Image {
     in property <color> tint: Theme.text;
-    width: 20px;
-    height: 20px;
+    width: Theme.icon-medium;
+    height: Theme.icon-medium;
     colorize: tint;
     image-fit: contain;
+}
+
+// A non-interactive operation state: a pending, succeeded, failed or not-run mark with its accessible word.
+export component StatusIcon inherits Rectangle {
+    in property <StatusKind> status: StatusKind.neutral;
+    in property <string> pending-text: "…";
+    width: Theme.icon-medium;
+    height: Theme.icon-medium;
+    accessible-role: text;
+    accessible-label: root.status == StatusKind.success ? @tr("Succeeded")
+        : root.status == StatusKind.error ? @tr("Failed")
+        : root.status == StatusKind.pending ? @tr("Pending") : @tr("Not run");
+    Text {
+        text: root.status == StatusKind.success ? "✓"
+            : root.status == StatusKind.error ? "!"
+            : root.status == StatusKind.pending ? root.pending-text : "–";
+        color: root.status == StatusKind.success ? Theme.green
+            : root.status == StatusKind.error ? Theme.error : Theme.muted;
+        font-size: Theme.font-body;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Determinate progress, clamped to 0…1 and announced through the accessibility value with the same range.
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    // The fraction the bar draws and assistive technology announces. A page that hands over a device percentage
+    // or an out-of-range request must not make the tree report a value outside the declared range: the
+    // progress-indicator role carries no range of its own, so the minimum and maximum below are what the platform
+    // reports and this value stays inside them.
+    out property <float> announced-progress: max(0, min(1, root.progress));
+    in property <length> thickness: 7px * Theme.content-scale;
+    height: root.thickness;
+    border-radius: root.height / 2;
+    background: Theme.container;
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-value: root.announced-progress;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    Rectangle {
+        x: 0px;
+        width: parent.width * root.announced-progress;
+        height: parent.height;
+        border-radius: parent.height / 2;
+        background: Theme.primary;
+        animate width { duration: 160ms; }
+    }
+}
+
+// One prominent value with a short label. Metrics live inside a panel, so the tile draws no second card.
+export component MetricTile inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    in property <bool> compact: false;
+    background: transparent;
+    VerticalLayout {
+        padding-left: 0px;
+        padding-right: Theme.space-2;
+        padding-top: Theme.space-1;
+        padding-bottom: Theme.space-1;
+        spacing: Theme.space-1;
+        alignment: center;
+        Text {
+            text: root.value;
+            color: Theme.primary;
+            font-size: root.compact ? Theme.font-title : Theme.font-metric;
+            font-weight: 600;
+            overflow: elide;
+        }
+        CaptionText {
+            text: root.label;
+            font-size: Theme.font-small;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
 }
 
 export component Button inherits Rectangle {
@@ -26,7 +149,7 @@ export component Button inherits Rectangle {
         : kind == ButtonKind.soft ? Theme.on-primary-container
         : kind == ButtonKind.ghost ? Theme.primary
         : kind == ButtonKind.danger ? Theme.error : Theme.text;
-    min-height: 37px;
+    min-height: Theme.control-height;
     border-radius: Theme.radius-control;
     background: kind == ButtonKind.primary ? Theme.primary
         : kind == ButtonKind.soft ? Theme.primary-container
@@ -67,8 +190,8 @@ export component Button inherits Rectangle {
         if root.has-icon: Icon {
             source: root.icon;
             tint: root.foreground;
-            width: 16px;
-            height: 16px;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
             y: (parent.height - self.height) / 2;
         }
         Text {
@@ -150,7 +273,7 @@ export component Chip inherits Rectangle {
     callback clicked();
     private property <color> foreground: selected ? (on-card ? Theme.on-primary : Theme.on-primary-container)
         : (on-card ? Theme.on-sage : Theme.text);
-    min-height: 31px;
+    min-height: Theme.control-height-compact;
     border-radius: Theme.radius-chip;
     background: selected ? (on-card ? Theme.primary : Theme.primary-container) : touch.has-hover && enabled ? Theme.hover : transparent;
     border-width: selected ? 0px : 1px;
@@ -241,7 +364,7 @@ export component Toggle inherits Rectangle {
 }
 
 export component Panel inherits Rectangle {
-    in property <length> inner-padding: 20px;
+    in property <length> inner-padding: Theme.space-5;
     background: Theme.surface;
     border-radius: Theme.radius-panel;
     VerticalLayout {

@@ -1,6 +1,8 @@
 //! OpenSCL4 desktop client. The window is described in ui/*.slint; `model` works out what it shows from the device,
 //! `controller` talks to the device, and `app` keeps the window up to date.
 
+#[cfg(test)]
+mod accessibility;
 mod app;
 mod art;
 mod config;

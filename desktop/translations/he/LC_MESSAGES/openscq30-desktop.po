@@ -1366,3 +1366,15 @@ msgstr "90 minutes"
 msgid "120 minutes"
 msgstr "120 minutes"
 
+# Operation state
+msgid "Succeeded"
+msgstr "הצליח"
+
+msgid "Failed"
+msgstr "נכשל"
+
+msgid "Pending"
+msgstr "ממתין"
+
+msgid "Not run"
+msgstr "לא הורץ"

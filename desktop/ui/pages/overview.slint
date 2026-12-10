@@ -1,8 +1,10 @@
-// The overview: the device card, then the blocks in the order the user chose, as on Android.
+// The overview: the device card, then the blocks in the order the user chose, as on Android. The page draws with
+// the theme's size tokens and the shared components; the SoundcoreNext source of those primitives is recorded in
+// docs/history/upstream.md.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, Battery, BlockKind, OverviewBlockData, LayoutBlock, PresetItem, QuickToggle } from "../types.slint";
-import { Icon, Button, ButtonKind, Chip, IconButton, TextLink, Toggle, Panel, PanelHeading, Banner } from "../components/basics.slint";
+import { Icon, Button, ButtonKind, Chip, IconButton, TextLink, Toggle, Panel, PanelHeading, Banner, Stack, Row, BodyText, CaptionText } from "../components/basics.slint";
 import { ModeTiles, ModeScale, ModeRow } from "../components/modes.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame } from "add_device.slint";
@@ -60,33 +62,32 @@ export global BlockText {
 
 component BatteryTile inherits Rectangle {
     in property <Battery> battery;
-    border-radius: 14px;
+    border-radius: Theme.radius-control;
     background: Theme.surface.transparentize(32%);
     accessible-role: text;
     accessible-label: BlockText.battery(battery.label) + ": " + battery.value;
-    VerticalLayout {
-        padding: 10px;
-        spacing: 2px;
-        Text {
+    Stack {
+        padding: Theme.space-2;
+        gap: 2px * Theme.content-scale;
+        CaptionText {
             text: BlockText.battery(root.battery.label);
             color: Theme.on-sage;
-            font-size: 11px;
             opacity: 0.85;
         }
         Text {
             text: root.battery.value;
             color: Theme.on-sage;
-            font-size: 16px;
+            font-size: Theme.font-metric;
             font-weight: 600;
         }
         Rectangle {
-            height: 3px;
-            border-radius: 2px;
+            height: 3px * Theme.content-scale;
+            border-radius: 2px * Theme.content-scale;
             background: Theme.on-sage.transparentize(86%);
             Rectangle {
                 x: 0px;
                 width: parent.width * root.battery.progress;
-                border-radius: 2px;
+                border-radius: 2px * Theme.content-scale;
                 background: Theme.on-sage;
             }
         }
@@ -98,88 +99,93 @@ component DeviceHero inherits Rectangle {
     in property <bool> wide;
     border-radius: Theme.radius-panel;
     background: Theme.sage;
-    private property <length> battery-width: 92px;
+    private property <length> battery-width: 92px * Theme.content-scale;
+    private property <length> art-size: 96px * Theme.content-scale;
     // as tall as what it holds, quick toggles included
-    height: max(136px, content.preferred-height);
-    content := VerticalLayout {
-        padding: 18px;
-        padding-left: 22px;
-        padding-right: 22px;
-        spacing: 12px;
-        HorizontalLayout {
-            spacing: 20px;
-            HorizontalLayout {
-                spacing: 11px;
+    height: max(136px * Theme.content-scale, content.preferred-height);
+    content := Stack {
+        padding: Theme.space-5;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        gap: Theme.space-3;
+        Row {
+            gap: Theme.space-5;
+            cross-axis-alignment: center;
+            Row {
+                gap: Theme.space-3;
                 horizontal-stretch: 1;
+                cross-axis-alignment: center;
                 Image {
                     source: AppState.device-art;
-                    width: 96px;
-                    height: 96px;
+                    width: root.art-size;
+                    height: root.art-size;
                     image-fit: contain;
                 }
-                VerticalLayout {
+                Stack {
                     alignment: center;
-                    spacing: 6px;
+                    gap: Theme.space-2;
                     Text {
                         text: "SOUNDCORE · " + AppState.device-code;
                         color: Theme.on-sage;
                         opacity: 0.65;
-                        font-size: 10px;
+                        font-size: Theme.font-caption;
                         font-weight: 600;
-                        letter-spacing: 1px;
+                        letter-spacing: 1px * Theme.content-scale;
+                        overflow: elide;
                     }
                     Text {
                         text: AppState.device-name;
                         color: Theme.on-sage;
-                        font-size: 24px;
+                        font-size: Theme.font-device;
                         font-weight: 650;
                         wrap: word-wrap;
                     }
                     // the confirmed firmware of the connected device, when the opened session reported one
-                    if AppState.device-firmware != "": Text {
+                    if AppState.device-firmware != "": CaptionText {
                         text: AppState.device-firmware;
                         color: Theme.on-sage;
                         opacity: 0.8;
-                        font-size: Theme.font-caption;
                     }
                     // the one earbud badge is on the status line, as on Android
-                    HorizontalLayout {
-                        spacing: 8px;
+                    Row {
+                        gap: Theme.space-2;
                         alignment: start;
+                        cross-axis-alignment: center;
                         Rectangle {
-                            border-radius: 12px;
+                            border-radius: Theme.radius-control;
                             background: Theme.on-sage.transparentize(91%);
-                            height: 24px;
-                            HorizontalLayout {
-                                padding-left: 9px;
-                                padding-right: 9px;
-                                spacing: 6px;
+                            height: Theme.space-6;
+                            Row {
+                                padding-left: Theme.space-2;
+                                padding-right: Theme.space-2;
+                                gap: Theme.space-1;
+                                cross-axis-alignment: center;
                                 Rectangle {
-                                    width: 6px;
-                                    height: 6px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 3px;
+                                    width: Theme.space-2;
+                                    height: Theme.space-2;
+                                    border-radius: self.width / 2;
                                     background: Theme.green;
                                 }
                                 Text {
                                     text: @tr("Connected");
                                     color: Theme.on-sage;
-                                    font-size: 10px;
+                                    font-size: Theme.font-caption;
                                     vertical-alignment: center;
                                 }
                             }
                         }
                         if AppState.one-earbud && AppState.show-one-earbud-badge: Rectangle {
-                            border-radius: 12px;
+                            border-radius: Theme.radius-control;
                             background: Theme.pink;
-                            height: 24px;
-                            HorizontalLayout {
-                                padding-left: 9px;
-                                padding-right: 9px;
+                            height: Theme.space-6;
+                            Row {
+                                padding-left: Theme.space-2;
+                                padding-right: Theme.space-2;
+                                cross-axis-alignment: center;
                                 Text {
                                     text: @tr("1 earbud");
                                     color: Theme.on-pink;
-                                    font-size: 10px;
+                                    font-size: Theme.font-caption;
                                     vertical-alignment: center;
                                 }
                             }
@@ -187,21 +193,21 @@ component DeviceHero inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
-                spacing: 6px;
+            Row {
+                gap: 6px * Theme.content-scale;
                 alignment: end;
+                cross-axis-alignment: center;
                 for battery in AppState.batteries: BatteryTile {
                     battery: battery;
                     width: root.battery-width;
-                    height: 68px;
-                    y: (parent.height - self.height) / 2;
+                    height: 68px * Theme.content-scale;
                 }
             }
         }
-        if AppState.all-toggles.length > 0: VerticalLayout {
-            spacing: 4px;
-            HorizontalLayout {
-                spacing: 6px;
+        if AppState.all-toggles.length > 0: Stack {
+            gap: Theme.space-1;
+            Row {
+                gap: 6px * Theme.content-scale;
                 alignment: start;
                 for toggle in AppState.quick-toggles: Chip {
                     text: toggle.label;
@@ -220,13 +226,11 @@ component DeviceHero inherits Rectangle {
                 }
             }
             // a disabled toggle keeps its current value and says why it cannot be changed
-            for toggle in AppState.quick-toggles: Text {
+            for toggle in AppState.quick-toggles: CaptionText {
                 visible: !toggle.enabled;
                 text: toggle.label + ": " + toggle.reason;
                 color: Theme.on-sage;
                 opacity: 0.75;
-                font-size: Theme.font-caption;
-                wrap: word-wrap;
             }
         }
     }
@@ -234,7 +238,7 @@ component DeviceHero inherits Rectangle {
 
 component EqualizerCurve inherits Rectangle {
     in property <string> commands;
-    height: 70px;
+    height: 70px * Theme.content-scale;
     Path {
         width: parent.width;
         height: parent.height;
@@ -264,17 +268,16 @@ component BlockPanel inherits Panel {
     if root.data.kind == BlockKind.sound-mode: VerticalLayout {
         for row in AppState.mode-rows: ModeRow { setting: row; }
     }
-    if root.data.kind == BlockKind.equalizer && AppState.one-earbud: Text {
+    if root.data.kind == BlockKind.equalizer && AppState.one-earbud: CaptionText {
         text: @tr("Available when both earbuds are connected");
-        color: Theme.muted;
         font-size: Theme.font-small;
     }
-    if root.data.kind == BlockKind.equalizer && !AppState.one-earbud: HorizontalLayout {
-        spacing: 24px;
-        VerticalLayout {
+    if root.data.kind == BlockKind.equalizer && !AppState.one-earbud: Row {
+        gap: Theme.space-6;
+        Stack {
             alignment: center;
-            spacing: 6px;
-            width: 190px;
+            gap: Theme.space-2;
+            width: 190px * Theme.content-scale;
             Text {
                 text: @tr("Current profile");
                 color: Theme.muted;
@@ -283,91 +286,82 @@ component BlockPanel inherits Panel {
             Text {
                 text: AppState.eq-name != "" ? AppState.eq-name : @tr("Your own settings");
                 color: Theme.text;
-                font-size: 16px;
+                font-size: Theme.font-title;
                 font-weight: 600;
                 wrap: word-wrap;
             }
-            Text {
+            CaptionText {
                 text: @tr("{} bands · {}…{} dB", AppState.eq-band-count, AppState.eq-min-text, AppState.eq-max-text);
-                color: Theme.muted;
-                font-size: Theme.font-caption;
-                wrap: word-wrap;
             }
         }
-        VerticalLayout {
+        Stack {
             horizontal-stretch: 1;
             alignment: center;
-            spacing: 6px;
+            gap: Theme.space-2;
             EqualizerCurve { commands: AppState.eq-curve; }
-            HorizontalLayout {
-                Text {
+            Row {
+                CaptionText {
                     text: @tr("Low frequencies");
-                    color: Theme.muted;
-                    font-size: 10px;
                     horizontal-stretch: 1;
                 }
-                Text {
+                CaptionText {
                     text: @tr("High frequencies");
-                    color: Theme.muted;
-                    font-size: 10px;
                 }
             }
         }
     }
-    if root.data.kind == BlockKind.quick-presets: VerticalLayout {
-        spacing: 8px;
-        if AppState.presets.length == 0: Text {
+    if root.data.kind == BlockKind.quick-presets: Stack {
+        gap: Theme.space-2;
+        if AppState.presets.length == 0: BodyText {
             text: @tr("Save your favourite combinations of settings.");
-            color: Theme.muted;
-            font-size: Theme.font-small;
+            secondary: true;
         }
         for preset in AppState.presets: Rectangle {
-            border-radius: 14px;
+            border-radius: Theme.radius-control;
             background: preset.status == 2 ? Theme.sage : touch.has-hover ? Theme.hover : Theme.low;
-            height: 59px;
+            height: 59px * Theme.content-scale;
             accessible-role: button;
             accessible-label: preset.name;
             accessible-action-default => { Actions.apply-preset(preset.name); }
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 11px;
+            Row {
+                padding-left: Theme.space-3;
+                padding-right: Theme.space-3;
+                gap: Theme.space-3;
+                cross-axis-alignment: center;
                 Rectangle {
-                    width: 33px;
-                    height: 33px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 11px;
+                    width: 33px * Theme.content-scale;
+                    height: 33px * Theme.content-scale;
+                    border-radius: Theme.radius-control;
                     background: preset.status == 2 ? Theme.surface.transparentize(50%) : Theme.container;
                     Icon {
                         source: Icons.bolt;
                         tint: preset.status == 2 ? Theme.on-sage : Theme.primary;
-                        width: 16px;
-                        height: 16px;
+                        width: Theme.icon-small;
+                        height: Theme.icon-small;
                     }
                 }
-                VerticalLayout {
+                Stack {
                     alignment: center;
                     horizontal-stretch: 1;
-                    spacing: 3px;
+                    gap: Theme.space-1;
                     Text {
                         text: preset.name;
                         color: preset.status == 2 ? Theme.on-sage : Theme.text;
                         font-weight: 600;
                         overflow: elide;
                     }
-                    Text {
+                    CaptionText {
                         text: preset.enabled-count == 0 ? @tr("No settings chosen yet") : preset.detail;
                         color: preset.status == 2 ? Theme.on-sage : Theme.muted;
-                        font-size: Theme.font-caption;
+                        wrap: no-wrap;
                         overflow: elide;
                     }
                 }
                 Icon {
                     source: preset.status == 0 ? Icons.chevron : Icons.check;
                     tint: preset.status == 2 ? Theme.on-sage : Theme.primary;
-                    width: 16px;
-                    height: 16px;
-                    y: (parent.height - self.height) / 2;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
                 }
             }
             touch := TouchArea {
@@ -384,47 +378,44 @@ component Shortcut inherits Rectangle {
     private property <bool> sage: data.kind == BlockKind.comfort;
     private property <bool> pink: data.kind == BlockKind.spatial;
     private property <color> foreground: sage ? Theme.on-sage : pink ? Theme.on-pink : Theme.text;
-    border-radius: 21px;
+    border-radius: 21px * Theme.content-scale;
     background: sage ? Theme.sage : pink ? Theme.pink
         : data.kind == BlockKind.connections || data.kind == BlockKind.case ? Theme.surface : Theme.container;
-    min-height: 83px;
+    min-height: 83px * Theme.content-scale;
     accessible-role: button;
     accessible-label: BlockText.title(data.kind);
     accessible-action-default => { Actions.navigate(data.page); }
-    HorizontalLayout {
-        padding: 15px;
-        spacing: 9px;
+    Row {
+        padding: Theme.space-4;
+        gap: Theme.space-2;
+        cross-axis-alignment: center;
         Icon {
             source: BlockText.icon(root.data.kind);
             tint: root.sage || root.pink ? root.foreground : Theme.primary;
-            y: (parent.height - self.height) / 2;
         }
-        VerticalLayout {
+        Stack {
             alignment: center;
-            spacing: 4px;
+            gap: Theme.space-1;
             horizontal-stretch: 1;
             Text {
                 text: BlockText.title(root.data.kind);
                 color: root.foreground;
-                font-size: 13px;
+                font-size: Theme.font-body;
                 font-weight: 600;
                 wrap: word-wrap;
             }
-            Text {
+            CaptionText {
                 text: BlockText.summary(root.data);
                 color: root.foreground;
                 opacity: 0.7;
-                font-size: Theme.font-caption;
-                wrap: word-wrap;
             }
         }
         Icon {
             source: Icons.chevron;
             tint: root.foreground;
             opacity: 0.5;
-            width: 13px;
-            height: 13px;
-            y: (parent.height - self.height) / 2;
+            width: 13px * Theme.content-scale;
+            height: 13px * Theme.content-scale;
         }
     }
     TouchArea {
@@ -435,10 +426,10 @@ component Shortcut inherits Rectangle {
 
 component Shortcuts inherits Rectangle {
     in property <[OverviewBlockData]> blocks;
-    private property <length> gap: 10px;
+    private property <length> gap: 10px * Theme.content-scale;
     private property <int> columns: max(1, min(blocks.length, floor((self.width + gap) / 170px)));
     private property <length> cell-width: (self.width - (columns - 1) * gap) / columns;
-    private property <length> cell-height: 86px;
+    private property <length> cell-height: 86px * Theme.content-scale;
     height: ceil(blocks.length / columns) * (cell-height + gap) - gap;
     for block[i] in root.blocks: Shortcut {
         data: block;
@@ -451,10 +442,10 @@ component Shortcuts inherits Rectangle {
 
 export component OverviewPage inherits VerticalLayout {
     in property <bool> wide;
-    spacing: 16px;
+    spacing: Theme.space-4;
     PageHeading {
         page: Page.overview;
-        padding-bottom: 4px;
+        padding-bottom: Theme.space-1;
         Button {
             text: @tr("Edit device screen");
             has-icon: true;
@@ -467,17 +458,18 @@ export component OverviewPage inherits VerticalLayout {
         icon: Icons.ear;
         text: @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.");
     }
-    for row in AppState.overview-rows: VerticalLayout {
-        if !row.shortcuts && root.wide: HorizontalLayout {
-            spacing: 16px;
+    for row in AppState.overview-rows: Stack {
+        gap: Theme.space-4;
+        if !row.shortcuts && root.wide: Row {
+            gap: Theme.space-4;
             // equal and set widths, so that what a block says does not move the edge between them
             for block in row.blocks: BlockPanel {
                 data: block;
                 width: (parent.width - parent.spacing * (row.blocks.length - 1)) / row.blocks.length;
             }
         }
-        if !row.shortcuts && !root.wide: VerticalLayout {
-            spacing: 16px;
+        if !row.shortcuts && !root.wide: Stack {
+            gap: Theme.space-4;
             for block in row.blocks: BlockPanel { data: block; }
         }
         if row.shortcuts: Shortcuts { blocks: row.blocks; }
@@ -488,20 +480,20 @@ component LayoutRow inherits Rectangle {
     in property <LayoutBlock> block;
     in property <int> index;
     in property <bool> last;
-    border-radius: 12px;
+    border-radius: Theme.radius-control;
     border-width: 1px;
     border-color: Theme.line;
-    height: 48px;
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 8px;
-        spacing: 10px;
+    height: 48px * Theme.content-scale;
+    Row {
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-2;
+        gap: Theme.space-2;
+        cross-axis-alignment: center;
         Icon {
             source: BlockText.icon(root.block.kind);
             tint: Theme.primary;
-            width: 17px;
-            height: 17px;
-            y: (parent.height - self.height) / 2;
+            width: 17px * Theme.content-scale;
+            height: 17px * Theme.content-scale;
         }
         Text {
             text: BlockText.title(root.block.kind);
@@ -512,21 +504,18 @@ component LayoutRow inherits Rectangle {
         IconButton {
             icon: Icons.arrowup;
             label: @tr("Move up");
-            y: (parent.height - self.height) / 2;
             opacity: root.index == 0 ? 0.3 : 1;
             clicked => { if root.index > 0 { Actions.layout-move(root.index, -1); } }
         }
         IconButton {
             icon: Icons.arrowdown;
             label: @tr("Move down");
-            y: (parent.height - self.height) / 2;
             opacity: root.last ? 0.3 : 1;
             clicked => { if !root.last { Actions.layout-move(root.index, 1); } }
         }
         Toggle {
             checked: root.block.visible;
             label: BlockText.title(root.block.kind);
-            y: (parent.height - self.height) / 2;
             toggled(on) => { Actions.layout-visible(root.index, on); }
         }
     }
@@ -542,7 +531,7 @@ export component LayoutDialog inherits DialogFrame {
         font-size: Theme.font-small;
     }
     HorizontalLayout {
-        spacing: 7px;
+        spacing: Theme.space-2;
         alignment: start;
         for name[i] in [@tr("Minimal"), @tr("Standard"), @tr("Full")]: Chip {
             text: name;
@@ -550,18 +539,18 @@ export component LayoutDialog inherits DialogFrame {
             clicked => { Actions.layout-use(i); }
         }
     }
-    VerticalLayout {
-        spacing: 8px;
-        padding-top: 8px;
+    Stack {
+        gap: Theme.space-2;
+        padding-top: Theme.space-2;
         for block[i] in AppState.layout-blocks: LayoutRow {
             block: block;
             index: i;
             last: i == AppState.layout-blocks.length - 1;
         }
     }
-    HorizontalLayout {
+    Row {
         alignment: end;
-        padding-top: 8px;
+        padding-top: Theme.space-2;
         Button {
             text: @tr("Done");
             kind: ButtonKind.primary;
@@ -575,18 +564,16 @@ export component QuickTogglesDialog inherits DialogFrame {
     description: @tr("Choose the switches on the device card. The settings themselves do not change.");
     dialog-width: 520px;
     close => { AppState.choosing-toggles = false; }
-    VerticalLayout {
-        spacing: 4px;
-        for toggle in AppState.all-toggles: HorizontalLayout {
-            spacing: 12px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            Text {
+    Stack {
+        gap: Theme.space-1;
+        for toggle in AppState.all-toggles: Row {
+            gap: Theme.space-3;
+            padding-top: 6px * Theme.content-scale;
+            padding-bottom: 6px * Theme.content-scale;
+            BodyText {
                 text: toggle.label;
-                color: Theme.text;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
-                wrap: word-wrap;
             }
             Toggle {
                 checked: toggle.on;
@@ -595,9 +582,9 @@ export component QuickTogglesDialog inherits DialogFrame {
             }
         }
     }
-    HorizontalLayout {
+    Row {
         alignment: end;
-        padding-top: 8px;
+        padding-top: Theme.space-2;
         Button {
             text: @tr("Done");
             kind: ButtonKind.primary;
