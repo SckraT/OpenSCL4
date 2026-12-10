@@ -1375,3 +1375,102 @@ msgstr "Beklemede"
 
 msgid "Not run"
 msgstr "Çalıştırılmadı"
+
+msgid "See what the device reports."
+msgstr "Cihazın neler bildirdiğini görün."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Üç salt okunur yoklama ve yakalanan bağlantı çerçeveleri. Hiçbir şey otomatik gönderilmez."
+
+msgid "Capture"
+msgstr "Yakalama"
+
+msgid "Review"
+msgstr "İnceleme"
+
+msgid "Charging"
+msgstr "Şarj"
+
+msgid "What is collected"
+msgstr "Neler toplanır"
+
+msgid "Start capture"
+msgstr "Yakalamayı başlat"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Tanılamayı çalıştırmak için bir cihaz bağlayın."
+
+msgid "Open My devices"
+msgstr "Cihazlarım'ı aç"
+
+msgid "{} of 3 probes"
+msgstr "3 yoklamadan {}"
+
+msgid "Recording frames…"
+msgstr "Çerçeveler kaydediliyor…"
+
+msgid "State"
+msgstr "Durum"
+
+msgid "Probes"
+msgstr "Yoklamalar"
+
+msgid "Archive"
+msgstr "Arşiv"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Arşiv manifesti, yoklama sonuçlarını ve yakalanan çerçeveleri içerir."
+
+msgid "{} frames"
+msgstr "{} çerçeve"
+
+msgid "Note (optional)"
+msgstr "Not (isteğe bağlı)"
+
+msgid "Describe what happened"
+msgstr "Ne olduğunu açıklayın"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Seri numarası, Bluetooth adresi veya kişisel veri girmeyin."
+
+msgid "Save ZIP"
+msgstr "ZIP kaydet"
+
+msgid "Open GitHub issue"
+msgstr "GitHub sorunu aç"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "Sorun yalnızca modeli ve yoklama sonuçlarını belirtir. Not arşivde kalır."
+
+msgid "The archive is saved."
+msgstr "Arşiv kaydedildi."
+
+msgid "{} bytes"
+msgstr "{} bayt"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Bağlantı verilerini toplayın ve desteğe göndermek için bir arşiv kaydedin."
+
+msgid "Open diagnostics"
+msgstr "Tanılamayı aç"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Arşiv, kendiniz göndermediğiniz sürece bu bilgisayarda kalır."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "Arşive seri numarası, Bluetooth adresi veya eşleştirilmiş cihaz adı yazılmaz."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Uygulama cihaza üç salt okunur soru sorar ve alışverişi yapılan çerçeveleri kaydeder. Yoklamalar cihaza hiçbir şey yazmaz."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Tanılama kullanılamıyor: cihaz tanımlanmadı, bu yüzden yoklamalar çalıştırılamıyor. Yakalanan çerçeveler yine de kaydedilebilir."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Tanılama kullanılamıyor: oturum hazır değil. Cihazı bağlayın ve tekrar deneyin."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "Çalışma sırasında bağlantı kesildi veya değişti, bu yüzden hiçbir sonuç saklanmadı."
+
+msgid "The archive could not be saved."
+msgstr "Arşiv kaydedilemedi."

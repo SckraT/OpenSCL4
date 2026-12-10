@@ -1378,3 +1378,102 @@ msgstr "Очікування"
 
 msgid "Not run"
 msgstr "Не запускалося"
+
+msgid "See what the device reports."
+msgstr "Подивіться, що повідомляє пристрій."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Три проби лише для читання та записані кадри з'єднання. Нічого не надсилається автоматично."
+
+msgid "Capture"
+msgstr "Запис"
+
+msgid "Review"
+msgstr "Перегляд"
+
+msgid "Charging"
+msgstr "Заряджання"
+
+msgid "What is collected"
+msgstr "Що збирається"
+
+msgid "Start capture"
+msgstr "Почати запис"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Підключіть пристрій, щоб запустити діагностику."
+
+msgid "Open My devices"
+msgstr "Відкрити «Мої пристрої»"
+
+msgid "{} of 3 probes"
+msgstr "{} з 3 проб"
+
+msgid "Recording frames…"
+msgstr "Запис кадрів…"
+
+msgid "State"
+msgstr "Стан"
+
+msgid "Probes"
+msgstr "Проби"
+
+msgid "Archive"
+msgstr "Архів"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Архів містить маніфест, результати проб і записані кадри."
+
+msgid "{} frames"
+msgstr "{} кадрів"
+
+msgid "Note (optional)"
+msgstr "Нотатка (необов'язково)"
+
+msgid "Describe what happened"
+msgstr "Опишіть, що сталося"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Не вводьте серійний номер, адресу Bluetooth або особисті дані."
+
+msgid "Save ZIP"
+msgstr "Зберегти ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Відкрити issue на GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "В issue потрапляють лише модель і результати проб. Нотатка залишається в архіві."
+
+msgid "The archive is saved."
+msgstr "Архів збережено."
+
+msgid "{} bytes"
+msgstr "{} байт"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Зберіть дані про підключення та збережіть архів, щоб надіслати його до підтримки."
+
+msgid "Open diagnostics"
+msgstr "Відкрити діагностику"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Архів залишається на цьому комп'ютері, якщо ви не надішлете його самі."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "До архіву не потрапляють серійний номер, Bluetooth-адреса або ім'я спареного пристрою."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Застосунок ставить пристрою три запитання лише для читання та записує кадри обміну. Проби нічого не записують на пристрій."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Діагностика недоступна: пристрій не ідентифіковано, тому проби запустити неможливо. Записані кадри все одно можна зберегти."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Діагностика недоступна: сеанс не готовий. Підключіть пристрій і повторіть спробу."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "З'єднання втрачено або змінено під час виконання, тому результати не збережено."
+
+msgid "The archive could not be saved."
+msgstr "Не вдалося зберегти архів."

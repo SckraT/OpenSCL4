@@ -1375,3 +1375,102 @@ msgstr "অপেক্ষমাণ"
 
 msgid "Not run"
 msgstr "চালানো হয়নি"
+
+msgid "See what the device reports."
+msgstr "ডিভাইসটি কী রিপোর্ট করে দেখুন।"
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "তিনটি শুধুমাত্র-পঠনযোগ্য প্রোব এবং ক্যাপচার করা সংযোগ ফ্রেম। কিছুই স্বয়ংক্রিয়ভাবে পাঠানো হয় না।"
+
+msgid "Capture"
+msgstr "ক্যাপচার"
+
+msgid "Review"
+msgstr "পর্যালোচনা"
+
+msgid "Charging"
+msgstr "চার্জিং"
+
+msgid "What is collected"
+msgstr "কী সংগ্রহ করা হয়"
+
+msgid "Start capture"
+msgstr "ক্যাপচার শুরু করুন"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "ডায়াগনস্টিক চালাতে একটি ডিভাইস সংযুক্ত করুন।"
+
+msgid "Open My devices"
+msgstr "আমার ডিভাইস খুলুন"
+
+msgid "{} of 3 probes"
+msgstr "3টির মধ্যে {}টি প্রোব"
+
+msgid "Recording frames…"
+msgstr "ফ্রেম রেকর্ড করা হচ্ছে…"
+
+msgid "State"
+msgstr "অবস্থা"
+
+msgid "Probes"
+msgstr "প্রোব"
+
+msgid "Archive"
+msgstr "আর্কাইভ"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "আর্কাইভে ম্যানিফেস্ট, প্রোবের ফলাফল এবং ক্যাপচার করা ফ্রেম রয়েছে।"
+
+msgid "{} frames"
+msgstr "{}টি ফ্রেম"
+
+msgid "Note (optional)"
+msgstr "নোট (ঐচ্ছিক)"
+
+msgid "Describe what happened"
+msgstr "কী ঘটেছে বর্ণনা করুন"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "সিরিয়াল নম্বর, Bluetooth ঠিকানা বা ব্যক্তিগত তথ্য লিখবেন না।"
+
+msgid "Save ZIP"
+msgstr "ZIP সংরক্ষণ করুন"
+
+msgid "Open GitHub issue"
+msgstr "GitHub ইস্যু খুলুন"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "ইস্যুতে শুধু মডেল ও প্রোবের ফলাফল থাকে। নোট আর্কাইভেই থাকে।"
+
+msgid "The archive is saved."
+msgstr "আর্কাইভ সংরক্ষিত হয়েছে।"
+
+msgid "{} bytes"
+msgstr "{} বাইট"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "সংযোগের ডেটা সংগ্রহ করুন এবং সহায়তার কাছে পাঠাতে একটি আর্কাইভ সংরক্ষণ করুন।"
+
+msgid "Open diagnostics"
+msgstr "ডায়াগনস্টিক খুলুন"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "আপনি নিজে না পাঠালে আর্কাইভটি এই কম্পিউটারেই থাকে।"
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "আর্কাইভে কোনো সিরিয়াল নম্বর, Bluetooth ঠিকানা বা পিয়ার নাম লেখা হয় না।"
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "অ্যাপটি ডিভাইসকে তিনটি শুধুমাত্র-পঠনযোগ্য প্রশ্ন করে এবং বিনিময় করা ফ্রেম রেকর্ড করে। প্রোবগুলো ডিভাইসে কিছু লেখে না।"
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "ডায়াগনস্টিক উপলব্ধ নয়: ডিভাইসটি শনাক্ত হয়নি, তাই প্রোব চালানো যাবে না। ক্যাপচার করা ফ্রেম এখনও সংরক্ষণ করা যায়।"
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "ডায়াগনস্টিক উপলব্ধ নয়: সেশনটি প্রস্তুত নয়। ডিভাইস সংযুক্ত করে আবার চেষ্টা করুন।"
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "চালানোর সময় সংযোগটি হারিয়ে যায় বা পরিবর্তিত হয়, তাই কোনো ফলাফল রাখা হয়নি।"
+
+msgid "The archive could not be saved."
+msgstr "আর্কাইভ সংরক্ষণ করা যায়নি।"

@@ -58,8 +58,9 @@ attribution is kept in this section and in the affected file headers.
   field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
   consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
 
-The donor's diagnostics page is not part of this wave; the shared input field is #316, `messages.slint` is
-#317, and the localization global (`components/localized.slint`) is #318.
+The donor's diagnostics page is the reference for the step flow, not a copied file: the OpenSCL4 page (#320) is its
+own markup, copy and backend over the attributed primitives and the message catalog's probe-status seam. The shared
+input field is #316, `messages.slint` is #317, and the localization global (`components/localized.slint`) is #318.
 
 ### Shared input and control accessibility states (#316)
 
@@ -161,13 +162,28 @@ project's own.
   key (the typed causes are finer grained than the window's words, so related causes share a clause), so no library
   error text reaches the window;
 - the probe-status keys (`diagnostics.probe.done/no-answer/empty-reply/unexpected/bad-checksum/waiting`) are the
-  catalog seam this wave adds for #333's typed probe result and #320's page; no core API and no diagnostics state
-  field is added here. The About page's local diagnostics panel stays as it is until #320 moves it to a page;
+  catalog seam #319 added for #333's typed probe result and #320's page; #320 consumes them, so a probe's state is a
+  model-sourced catalog phrase rather than page copy. The About page's local diagnostics panel is gone: the page and
+  its sidebar entry exist only in the modular window, and the legacy release path keeps the diagnostics panel of its
+  Settings page;
 - the translation rule is unchanged in shape: the catalog's new sources need the maintained Russian translation
   only, the retired fallback entries are removed from every language document, the model keys keep a catalog branch
   and a non-empty Russian translation, and an empty translation is now rejected like a missing one. The visible
   English and Russian text is the same as before for the states it covers, except that the release window no longer
   shows the library's untranslated error text in a generic failure: it shows the translated advice instead.
+
+### Diagnostics page (#320)
+
+The #320 wave moves diagnostics from the About page's settings panel to a page of the shared window. The donor's page
+is the reference for the step flow (device, capture, review, done), the probe rows with their typed statuses and the
+archive review; no donor file is copied. The page is this project's own markup (`desktop/ui/pages/diagnostics.slint`),
+copy and backend (`desktop/src/pilot/app_diagnostics.rs`), built on the primitives and type roles adapted in the
+earlier waves (`StatusIcon`, `ProgressBar`, `TextField`, `Stack`/`Row`, `BodyText`/`CaptionText`/`CodeText`) and on the
+message catalog's probe-status branches. Its device flow is the OpenSCL4 core's own: the three read-only probes
+(`01 01`, `01 03`, `01 04`), the generation guard, the redaction and the report/issue URL are the core API from #333
+(ADR-0005), and the session capture is the same sanitized `WireTap` the About panel used. The page and its sidebar
+entry are gated by `AppState.modular`, so the legacy release path keeps its own Settings panel; the compact Settings
+row and the page's own Copy logs action are likewise this project's copy.
 
 ## Current identity and support
 

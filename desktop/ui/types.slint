@@ -29,6 +29,7 @@ export enum Page {
     other,
     devices,
     settings,
+    diagnostics,
 }
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
@@ -93,14 +94,6 @@ export global PilotText {
     public pure function source-label(ordinal: int) -> string {
         return @tr("Device {}", ordinal + 1);
     }
-
-    // The local diagnostics panel's words, used where the setting rows carry no translated setting id.
-    public pure function text(key: string) -> string {
-        if key == "capture-frames" { return @tr("Capture frames"); }
-        if key == "export" { return @tr("Export"); }
-        if key == "diagnostics" { return @tr("Diagnostics"); }
-        return "";
-    }
 }
 
 export enum FailureKind { none, not-found, timed-out, other, unidentified }
@@ -110,6 +103,26 @@ export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid, unco
 
 // short messages at the bottom of the window; some say how many with AppState.toast-count
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
+
+// The diagnostics page's steps: the device, the read-only capture, the review of what was collected, and the saved
+// archive. The page only exists in the modular window; the legacy release path keeps its own diagnostics panel.
+export enum DiagnosticStep { device, capture, review, done }
+
+// The typed state of one read-only diagnostic probe, as the session reports it. The words the page shows are the
+// diagnostic catalog branches, so a probe state is named exactly like the model reports it.
+export enum ProbeState { waiting, done, no-answer, empty-reply, unexpected, bad-checksum }
+
+// Why the diagnostics page has no report to review or could not save one.
+export enum DiagnosticFailure { none, unidentified, not-ready, connection-changed, save-failed }
+
+// One probe of the fixed catalog: 0 the device state, 1 the battery level, 2 the charging flag. Its name is worded by
+// the page; its status comes from the device-model catalog as a message, like every other model-sourced phrase. The
+// typed state is kept beside the words so the page can draw it without comparing translated strings.
+export struct DiagnosticProbe {
+    name: int,
+    state: ProbeState,
+    status: UiMessage,
+}
 
 // a page of the system's own settings
 export enum SystemPage { bluetooth, sound }
@@ -459,6 +472,30 @@ export global AppState {
     in property <bool> linux;
     in property <bool> system-settings-available;
 
+    // Whether this is the modular window (`--desktop-pilot`). The diagnostics page and its sidebar entry belong to
+    // that backend; the legacy release path keeps the diagnostics panel of its Settings page and never shows them.
+    in property <bool> modular;
+    // The diagnostics page: its step, whether a run or a save is in progress, and the typed end of the last one.
+    in property <DiagnosticStep> diagnostic-step;
+    in property <bool> diagnostic-busy;
+    // Whether the backend holds a session the page can run on. A session that is not `connected` may still be a
+    // read-only one whose model is not identified; its run reports that typed cause instead of hiding the action.
+    in property <bool> diagnostic-available;
+    // The three probes of the fixed catalog in catalog order; one that has not run yet reports the waiting word.
+    in property <[DiagnosticProbe]> diagnostic-probes;
+    // How many of the three probes have completed in the running capture.
+    in property <int> diagnostic-completed;
+    in property <DiagnosticFailure> diagnostic-failure;
+    // Whether the open device is the modular demo responder, so the page says its readings are simulated.
+    in property <bool> diagnostic-demo;
+    // How many frames the last completed run captured; -1 until a run completes.
+    in property <int> diagnostic-frame-count: -1;
+    // The optional user note of the review step. It reaches only the local manifest and never the prefilled issue.
+    in-out property <string> diagnostic-note;
+    // The name and size of the archive the save action wrote, shown by the done step.
+    in property <string> diagnostic-saved-name;
+    in property <int> diagnostic-saved-bytes: -1;
+
     // what the asides of the section pages show
     in property <bool> has-ldac;
     in property <bool> has-spatial;
@@ -548,5 +585,14 @@ export global Actions {
     callback set-close-to-tray(bool);
     callback set-tray-item(int, bool);
     callback quit-app();
+    // The diagnostics page: start the read-only run, cancel it, save the finished archive through the platform's
+    // save dialog, open the prefilled issue for the reviewed run, start over from the device step and write the
+    // optional note. The issue is only opened by `diagnostic-open-issue`; nothing is sent automatically.
+    callback diagnostic-start();
+    callback diagnostic-cancel();
+    callback diagnostic-save-zip();
+    callback diagnostic-open-issue();
+    callback diagnostic-restart();
+    callback diagnostic-note(string);
 }
 

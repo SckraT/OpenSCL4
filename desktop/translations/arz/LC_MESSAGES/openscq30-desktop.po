@@ -1387,3 +1387,102 @@ msgstr "قيد الانتظار"
 
 msgid "Not run"
 msgstr "لم يتم التشغيل"
+
+msgid "See what the device reports."
+msgstr "شاهد ما يبلغ عنه الجهاز."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "ثلاث فحوصات للقراءة فقط وإطارات الاتصال التي تم التقاطها. لا يتم إرسال أي شيء تلقائيًا."
+
+msgid "Capture"
+msgstr "التقاط"
+
+msgid "Review"
+msgstr "مراجعة"
+
+msgid "Charging"
+msgstr "الشحن"
+
+msgid "What is collected"
+msgstr "ما الذي يتم جمعه"
+
+msgid "Start capture"
+msgstr "بدء الالتقاط"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "قم بتوصيل جهاز لتشغيل التشخيص."
+
+msgid "Open My devices"
+msgstr "فتح أجهزتي"
+
+msgid "{} of 3 probes"
+msgstr "{} من 3 فحوصات"
+
+msgid "Recording frames…"
+msgstr "جارٍ تسجيل الإطارات…"
+
+msgid "State"
+msgstr "الحالة"
+
+msgid "Probes"
+msgstr "الفحوصات"
+
+msgid "Archive"
+msgstr "الأرشيف"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "يحتوي الأرشيف على البيان ونتائج الفحوصات والإطارات الملتقطة."
+
+msgid "{} frames"
+msgstr "{} إطار"
+
+msgid "Note (optional)"
+msgstr "ملاحظة (اختيارية)"
+
+msgid "Describe what happened"
+msgstr "صف ما حدث"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "لا تُدخل رقمًا تسلسليًا أو عنوان Bluetooth أو بيانات شخصية."
+
+msgid "Save ZIP"
+msgstr "حفظ ZIP"
+
+msgid "Open GitHub issue"
+msgstr "فتح مشكلة على GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "تذكر المشكلة الطراز ونتائج الفحوصات فقط. تبقى الملاحظة في الأرشيف."
+
+msgid "The archive is saved."
+msgstr "تم حفظ الأرشيف."
+
+msgid "{} bytes"
+msgstr "{} بايت"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "اجمع بيانات الاتصال واحفظ أرشيفًا لإرساله إلى الدعم."
+
+msgid "Open diagnostics"
+msgstr "فتح التشخيص"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "يبقى الأرشيف على هذا الكمبيوتر ما لم ترسله بنفسك."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "لا يُكتب الرقم التسلسلي أو عنوان Bluetooth أو اسم الجهاز النظير في الأرشيف."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "يطرح التطبيق على الجهاز ثلاثة أسئلة للقراءة فقط ويسجل الإطارات المتبادلة. لا تكتب الفحوصات أي شيء على الجهاز."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "التشخيص غير متاح: لم يتم التعرف على الجهاز، لذا لا يمكن تشغيل الفحوصات. لا يزال بالإمكان حفظ الإطارات الملتقطة."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "التشخيص غير متاح: الجلسة غير جاهزة. وصّل الجهاز وحاول مرة أخرى."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "فُقد الاتصال أو تغيّر أثناء التشغيل، لذلك لم تُحفظ أي نتائج."
+
+msgid "The archive could not be saved."
+msgstr "تعذّر حفظ الأرشيف."

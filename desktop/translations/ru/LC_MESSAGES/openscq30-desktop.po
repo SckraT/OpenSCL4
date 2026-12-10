@@ -1896,3 +1896,102 @@ msgstr "Dolby Audio"
 
 msgid "Real Time Adaptive Noise Canceling"
 msgstr "Адаптивное шумоподавление в реальном времени"
+
+msgid "See what the device reports."
+msgstr "Посмотрите, что сообщает устройство."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Три пробы только на чтение и записанные кадры соединения. Ничего не отправляется автоматически."
+
+msgid "Capture"
+msgstr "Запись"
+
+msgid "Review"
+msgstr "Проверка"
+
+msgid "Charging"
+msgstr "Зарядка"
+
+msgid "What is collected"
+msgstr "Что собирается"
+
+msgid "Start capture"
+msgstr "Начать запись"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Подключите устройство, чтобы запустить диагностику."
+
+msgid "Open My devices"
+msgstr "Открыть «Мои устройства»"
+
+msgid "{} of 3 probes"
+msgstr "{} из 3 проб"
+
+msgid "Recording frames…"
+msgstr "Запись кадров…"
+
+msgid "State"
+msgstr "Состояние"
+
+msgid "Probes"
+msgstr "Пробы"
+
+msgid "Archive"
+msgstr "Архив"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Архив содержит манифест, результаты проб и записанные кадры."
+
+msgid "{} frames"
+msgstr "{} кадров"
+
+msgid "Note (optional)"
+msgstr "Заметка (необязательно)"
+
+msgid "Describe what happened"
+msgstr "Опишите, что произошло"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Не вводите серийный номер, адрес Bluetooth или личные данные."
+
+msgid "Save ZIP"
+msgstr "Сохранить ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Открыть issue на GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "В issue попадают только модель и результаты проб. Заметка остаётся в архиве."
+
+msgid "The archive is saved."
+msgstr "Архив сохранён."
+
+msgid "{} bytes"
+msgstr "{} байт"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Соберите данные о подключении и сохраните архив, чтобы отправить его в поддержку."
+
+msgid "Open diagnostics"
+msgstr "Открыть диагностику"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Архив остаётся на этом компьютере, если вы не отправите его сами."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "В архив не попадают серийный номер, Bluetooth-адрес или имя сопряжённого устройства."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Приложение задаёт устройству три вопроса только на чтение и записывает кадры обмена. Пробы ничего не записывают на устройство."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Диагностика недоступна: устройство не определено, поэтому пробы запустить нельзя. Записанные кадры всё равно можно сохранить."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Диагностика недоступна: сеанс не готов. Подключите устройство и повторите попытку."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "Соединение прервалось или сменилось во время прогона, поэтому результаты не сохранены."
+
+msgid "The archive could not be saved."
+msgstr "Не удалось сохранить архив."

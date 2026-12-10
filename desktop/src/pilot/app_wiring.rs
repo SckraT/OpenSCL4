@@ -42,8 +42,9 @@
 //!   the button reset, LDAC with the shared read-only reason, the charging case's features, prompt language and
 //!   status, multipoint and the remembered sources, the About page's firmware), and from the shared settings
 //!   catalog where the pages carry settings beyond those handlers: Comfort, Power, Sleep, Lights, Alarms and Other,
-//!   including the D1301 alarm list and auto-stop timer read through their own reports. [`app_diagnostics`] adds
-//!   the local diagnostics panel with its opt-in capture and sanitized ZIP export.
+//!   including the D1301 alarm list and auto-stop timer read through their own reports. [`app_diagnostics`] owns the
+//!   diagnostics page: the three read-only probes with their progress, the review with the optional note, the local
+//!   archive save and the prefilled issue that only its own button opens.
 //! - [`app_library`] fills the existing Equalizer page's saved profiles and the Quick presets page and overview block
 //!   from the versioned `ProfileStore` the first-start 1.x import wrote, applying an entry through the same
 //!   `ApplyQuickPreset` command as the rest of the window.
@@ -310,7 +311,7 @@ struct Setup {
     transfer: app_transfer::Setup,
     /// The release client's catalog path: the Add dialog's discovery and the saved-record writes.
     catalog: Arc<dyn CatalogPath>,
-    /// The local diagnostics panel's save-dialog seam.
+    /// The diagnostics page's save-dialog seam.
     diagnostics: app_diagnostics::Setup,
     /// Ends the Slint event loop when the app quits.
     end_event_loop: Box<dyn Fn()>,
@@ -894,8 +895,21 @@ impl Backend {
                     self.publish_panels();
                 }
             }
-            Event::DiagnosticsFinished { report } => {
-                self.diagnostics.apply_report(report);
+            // The comparison stand's panel export reached its end; this window's diagnostics page has its own run
+            // and save events below, so this result belongs to the stand and changes nothing here.
+            Event::DiagnosticsFinished { .. } => {}
+            // The modular diagnostics page: a probe of the running capture, the run's end and the save's end. All
+            // three belong to the selection they were submitted for, so one of a replaced selection changes nothing.
+            Event::DiagnosticsProbe { report: probe } => {
+                self.diagnostics.apply_probe(probe);
+                self.publish_panels();
+            }
+            Event::DiagnosticsRun { report } => {
+                self.diagnostics.apply_run(report);
+                self.publish_panels();
+            }
+            Event::DiagnosticsSaved { report } => {
+                self.diagnostics.apply_save(report);
                 self.publish_panels();
             }
             // A profile import or export the local transfer panels submitted. A result of a superseded open
@@ -1063,15 +1077,21 @@ impl Backend {
         };
         let state = window.global::<AppState>();
         let page = state.get_page();
-        let mut panels = self.settings.panels(&window, page);
-        if page == Page::About {
-            panels.push(self.diagnostics.panel(&window));
-        }
+        let panels = self.settings.panels(&window, page);
         let fingerprint = panels_fingerprint(&panels);
         if fingerprint != self.panels_fingerprint {
             self.panels_fingerprint = fingerprint;
             state.set_panels(ModelRc::new(VecModel::from(panels)));
         }
+        self.publish_diagnostics(&window);
+    }
+
+    /// Publishes the diagnostics page's step, probe rows and result words, and whether the device the page shows is
+    /// the modular demo responder.
+    fn publish_diagnostics(&self, window: &AppWindow) {
+        self.diagnostics.publish(window);
+        let demo = self.devices.active_entry().is_some_and(|entry| entry.demo);
+        window.global::<AppState>().set_diagnostic_demo(demo);
     }
 
     /// Publishes the overview's blocks in the saved order, keeping only the blocks this backend fills.
@@ -1636,7 +1656,7 @@ impl Backend {
         self.render_tray();
     }
 
-    /// A device page's toggle: the local capture flag or a typed device setting.
+    /// A device page's toggle, or a typed device setting.
     ///
     /// The settings this binding builds itself keep their own handlers; every other row id is a shared-catalog
     /// setting, and the catalog entry that published the row translates the toggle into its typed command.
@@ -1645,7 +1665,6 @@ impl Backend {
             return;
         };
         match id {
-            "pilotCaptureFrames" => self.diagnostics.set_capturing(on),
             "ldac" => self.settings.set_ldac(&window, on),
             "atmospheric" => {
                 self.settings
@@ -1704,11 +1723,44 @@ impl Backend {
             return;
         };
         match id {
-            "pilotExportDiagnostics" => self.diagnostics.export(),
             "resetButtonsToDefault" => self.settings.reset_buttons(&window),
             _ => self.settings.set_value(&window, id, RowEdit::Press),
         }
         self.publish_panels();
+    }
+
+    /// Starts the diagnostics page's read-only run.
+    fn start_diagnostics(&mut self) {
+        self.diagnostics.start();
+        self.publish_panels();
+    }
+
+    /// Drops the diagnostics page's running capture and returns to its device step.
+    fn cancel_diagnostics(&mut self) {
+        self.diagnostics.cancel();
+        self.publish_panels();
+    }
+
+    /// Writes the diagnostics page's reviewed archive to the file the user chooses.
+    fn save_diagnostics(&mut self) {
+        self.diagnostics.save();
+        self.publish_panels();
+    }
+
+    /// Opens the prefilled issue of the reviewed diagnostics run; nothing is sent or opened without this action.
+    fn open_diagnostics_issue(&mut self) {
+        self.diagnostics.open_issue();
+    }
+
+    /// Returns the diagnostics page to its device step with no result.
+    fn restart_diagnostics(&mut self) {
+        self.diagnostics.restart();
+        self.publish_panels();
+    }
+
+    /// Writes the review step's optional note for the next archive.
+    fn set_diagnostics_note(&mut self, note: &str) {
+        self.diagnostics.set_note(note);
     }
 
     /// The Forget button of one remembered source, by its position in the published list.
@@ -1986,6 +2038,16 @@ fn install_actions(window: &AppWindow) {
     });
     actions.on_layout_use(|preset| with_backend(|backend| backend.layout_use(preset)));
     actions.on_copy_logs(|| with_backend(Backend::copy_logs));
+    // The diagnostics page: the run, its cancel, the archive save, the prefilled issue and the review's note. The
+    // issue is opened here alone; no other handler builds or opens that URL.
+    actions.on_diagnostic_start(|| with_backend(Backend::start_diagnostics));
+    actions.on_diagnostic_cancel(|| with_backend(Backend::cancel_diagnostics));
+    actions.on_diagnostic_save_zip(|| with_backend(Backend::save_diagnostics));
+    actions.on_diagnostic_open_issue(|| with_backend(Backend::open_diagnostics_issue));
+    actions.on_diagnostic_restart(|| with_backend(Backend::restart_diagnostics));
+    actions.on_diagnostic_note(|note| {
+        with_backend(|backend| backend.set_diagnostics_note(note.as_str()));
+    });
     actions.on_open_uri(|uri| with_backend(|backend| backend.open_uri(uri.as_str())));
     actions.on_quit_app(|| with_backend(Backend::quit));
     actions.on_eq_import_file(|| {
@@ -2114,6 +2176,19 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
     // home-screen editor and that page's controls are not gated by it.
     state.set_pilot_limited(true);
+    // This is the modular window: its diagnostics page and the page's sidebar entry belong to this backend (#320).
+    state.set_modular(true);
+    state.set_diagnostic_step(crate::DiagnosticStep::Device);
+    state.set_diagnostic_busy(false);
+    state.set_diagnostic_available(false);
+    state.set_diagnostic_probes(ModelRc::new(VecModel::default()));
+    state.set_diagnostic_completed(0);
+    state.set_diagnostic_failure(crate::DiagnosticFailure::None);
+    state.set_diagnostic_demo(false);
+    state.set_diagnostic_frame_count(-1);
+    state.set_diagnostic_note("".into());
+    state.set_diagnostic_saved_name("".into());
+    state.set_diagnostic_saved_bytes(-1);
     // The Add dialog is the release window's own; its demo mode is the one part this catalog path cannot offer
     // (#298, #301), and its fields start as the release window starts them.
     state.set_add_demo_unavailable(true);
@@ -2603,13 +2678,15 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
+    use async_trait::async_trait;
+    use bytes::Bytes;
     use openscl4_models::ModelDriver;
-    use openscl4_protocol::FrameDecoder;
+    use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
         SessionHandle, SessionRunner, SessionView,
     };
-    use openscl4_transport::ConnectTarget;
+    use openscl4_transport::{ConnectTarget, LinkRx, LinkTx, TransportLink, TransportProvider};
     use openscl4_transport_mock::VirtualSoundcoreDevice;
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
@@ -5191,6 +5268,11 @@ mod tests {
 
         actions.invoke_navigate(Page::About);
         let panels = window.global::<AppState>().get_panels();
+        assert_eq!(
+            1,
+            panels.row_count(),
+            "the About page no longer carries the diagnostics panel: the page is its only place (#320)"
+        );
         let info = panels.row_data(0).expect("the identity panel");
         let firmware = info
             .rows
@@ -5200,20 +5282,6 @@ mod tests {
         assert!(
             !firmware.text.is_empty(),
             "the confirmed firmware is published"
-        );
-        let diagnostics = panels.row_data(1).expect("the diagnostics panel");
-        let ids: Vec<String> = diagnostics
-            .rows
-            .iter()
-            .map(|row| row.id.to_string())
-            .collect();
-        assert_eq!(
-            vec![
-                "pilotCaptureFrames".to_string(),
-                "pilotExportDiagnostics".to_string(),
-                "pilotDiagnosticsResult".to_string()
-            ],
-            ids
         );
         super::stop();
     }
@@ -5973,16 +6041,312 @@ mod tests {
         super::stop();
     }
 
+    /// The A3027 state the probe device answers with: the model has no recorded identity response, so the session
+    /// identifies it from the measured state after the identity read times out.
+    fn probe_state_body() -> Vec<u8> {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3027-state.bin"
+        )));
+        decoder
+            .next_frame()
+            .expect("the A3027 fixture decodes")
+            .expect("one state frame")
+            .body
+            .to_vec()
+    }
+
+    /// The fixture's device serial, in the two forms the archive must never carry.
+    const PROBE_SERIAL: &str = "3027TEST00000000";
+
+    /// Every outbound frame a probe device received, with its command and body.
+    type ProbeFrames = Arc<Mutex<Vec<([u8; 2], Vec<u8>)>>>;
+
+    /// What the probe device answers to one read-only probe.
+    #[derive(Clone, Copy)]
+    enum ProbeAnswer {
+        /// An encoded reply with this body.
+        Reply(&'static [u8]),
+        /// The body after a delay, so a test can cancel while the probe is in flight.
+        Slow(&'static [u8], u64),
+    }
+
+    /// A virtual A3027 that answers state reads and the two probe commands, and records every outbound frame. This
+    /// is the core probe test's device: the desktop page tests use it so the three probes complete in milliseconds.
+    struct ProbeDevice {
+        state: Vec<u8>,
+        battery: ProbeAnswer,
+        charging: ProbeAnswer,
+        sent: ProbeFrames,
+    }
+
+    impl ProbeDevice {
+        fn new(kind: ProbeKind, sent: ProbeFrames) -> Self {
+            let (state, battery) = match kind {
+                ProbeKind::Responding => (probe_state_body(), ProbeAnswer::Reply(&[3, 4])),
+                ProbeKind::Slow => (probe_state_body(), ProbeAnswer::Slow(&[3, 4], 600)),
+                // A valid state frame that names no registered model, so the session stays read-only and the
+                // probes have no reviewable layout.
+                ProbeKind::Unidentified => (vec![0; 12], ProbeAnswer::Reply(&[3, 4])),
+            };
+            Self {
+                state,
+                battery,
+                charging: ProbeAnswer::Reply(&[1]),
+                sent,
+            }
+        }
+    }
+
+    /// The device a [`ProbeOpener`] answers with.
+    #[derive(Clone, Copy)]
+    enum ProbeKind {
+        Responding,
+        Slow,
+        Unidentified,
+    }
+
+    fn probe_target() -> ConnectTarget {
+        ConnectTarget {
+            mac: RedactedMac::from_octets(*b"PRB001"),
+            service: None,
+        }
+    }
+
+    #[async_trait]
+    impl TransportProvider for ProbeDevice {
+        async fn connect(
+            &self,
+            _: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let (replies, incoming) = tokio::sync::mpsc::unbounded_channel();
+            Ok(Box::new(ProbeLink {
+                tx: ProbeTx {
+                    decoder: FrameDecoder::default(),
+                    replies,
+                    state: self.state.clone(),
+                    battery: self.battery,
+                    charging: self.charging,
+                    sent: Arc::clone(&self.sent),
+                },
+                rx: ProbeRx(incoming),
+            }))
+        }
+    }
+
+    struct ProbeLink {
+        tx: ProbeTx,
+        rx: ProbeRx,
+    }
+
+    impl TransportLink for ProbeLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            (Box::new(self.tx), Box::new(self.rx))
+        }
+    }
+
+    struct ProbeTx {
+        decoder: FrameDecoder,
+        replies: tokio::sync::mpsc::UnboundedSender<Result<Bytes, TransportError>>,
+        state: Vec<u8>,
+        battery: ProbeAnswer,
+        charging: ProbeAnswer,
+        sent: ProbeFrames,
+    }
+
+    #[async_trait]
+    impl LinkTx for ProbeTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
+            self.decoder.push(&request);
+            while let Some(frame) = self.decoder.next_frame().map_err(|_| TransportError::Io)? {
+                if frame.direction != openscl4_protocol::Direction::Outbound {
+                    continue;
+                }
+                self.sent
+                    .lock()
+                    .expect("sent frames")
+                    .push((frame.command, frame.body.to_vec()));
+                if !frame.body.is_empty() {
+                    continue;
+                }
+                let reply = match frame.command {
+                    // The A3027 has no recorded identity response; the session identifies it from the state read.
+                    openscl4_models::STATE_COMMAND => Some(
+                        encode_frame(
+                            openscl4_protocol::Direction::Inbound,
+                            frame.command,
+                            &self.state,
+                        )
+                        .map_err(|_| TransportError::Io)?,
+                    ),
+                    [0x01, 0x03] => self.answer(self.battery, frame.command).await?,
+                    [0x01, 0x04] => self.answer(self.charging, frame.command).await?,
+                    _ => None,
+                };
+                if let Some(reply) = reply {
+                    self.replies
+                        .send(Ok(reply))
+                        .map_err(|_| TransportError::Closed)?;
+                }
+            }
+            Ok(())
+        }
+
+        async fn close(&mut self) {}
+    }
+
+    impl ProbeTx {
+        async fn answer(
+            &self,
+            answer: ProbeAnswer,
+            command: [u8; 2],
+        ) -> Result<Option<Bytes>, TransportError> {
+            match answer {
+                ProbeAnswer::Reply(body) => Ok(Some(
+                    encode_frame(openscl4_protocol::Direction::Inbound, command, body)
+                        .map_err(|_| TransportError::Io)?,
+                )),
+                ProbeAnswer::Slow(body, millis) => {
+                    tokio::time::sleep(Duration::from_millis(millis)).await;
+                    Ok(Some(
+                        encode_frame(openscl4_protocol::Direction::Inbound, command, body)
+                            .map_err(|_| TransportError::Io)?,
+                    ))
+                }
+            }
+        }
+    }
+
+    struct ProbeRx(tokio::sync::mpsc::UnboundedReceiver<Result<Bytes, TransportError>>);
+
+    #[async_trait]
+    impl LinkRx for ProbeRx {
+        async fn recv(&mut self) -> Result<Bytes, TransportError> {
+            self.0.recv().await.unwrap_or(Err(TransportError::Closed))
+        }
+    }
+
+    /// An opener that answers every entry with one #[probe device]; the page tests need the A3027's state layout
+    /// because only that reference state is identified without a recorded identity response.
+    struct ProbeOpener {
+        opens: AtomicUsize,
+        sent: ProbeFrames,
+        kind: ProbeKind,
+    }
+
+    impl ProbeOpener {
+        fn new(kind: ProbeKind) -> Self {
+            Self {
+                opens: AtomicUsize::new(0),
+                sent: Arc::new(Mutex::new(Vec::new())),
+                kind,
+            }
+        }
+
+        fn opens(&self) -> usize {
+            self.opens.load(SeqCst)
+        }
+
+        fn sent(&self) -> Vec<([u8; 2], Vec<u8>)> {
+            self.sent.lock().expect("sent frames").clone()
+        }
+    }
+
+    impl SessionOpener for ProbeOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.opens.fetch_add(1, SeqCst);
+            // The catalog's first entry is the virtual Liberty 4 Pro; it opens through the same responder the
+            // scenario uses, so the page tests can start on it and switch to a saved probe device.
+            if entry.demo {
+                let model = entry.model;
+                return Box::pin(async move { lifecycle::start_virtual_session(model) });
+            }
+            let device = ProbeDevice::new(self.kind, Arc::clone(&self.sent));
+            Box::pin(async move {
+                Ok(SessionRunner::start_with_policy(
+                    device,
+                    probe_target(),
+                    ReconnectPolicy::External,
+                ))
+            })
+        }
+    }
+
+    /// The entries the probe page tests open: an A3027 first, and a second record of the same model for a device
+    /// switch that must drop the previous selection's save.
+    fn probe_catalog() -> Catalog {
+        Catalog::new(
+            vec![
+                saved_entry(ModelDriver::A3027, "Life Q35 · probe", 4),
+                saved_entry(ModelDriver::A3027, "Life Q35 · second", 5),
+            ],
+            None,
+        )
+    }
+
+    /// Switches the window to the saved probe record at `index` (the virtual entry is 0) and waits for the session.
+    fn connect_probe_card(
+        window: &AppWindow,
+        events: &std::sync::mpsc::Receiver<Event>,
+        index: usize,
+    ) {
+        let mac = card(window, index).mac.to_string();
+        window.global::<Actions>().invoke_connect(mac.into());
+        wait_for_connected(window, events);
+    }
+
+    /// The entry names of a written archive and its readable text, so the checks can assert what the file carries.
+    fn archive_text(path: &Path) -> (Vec<String>, String) {
+        let file = std::fs::File::open(path).expect("the exported archive exists");
+        let mut archive = zip::ZipArchive::new(file).expect("the export is a ZIP archive");
+        let mut names = Vec::new();
+        let mut text = String::new();
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).expect("the archive entry reads");
+            names.push(
+                entry
+                    .name()
+                    .expect("the archive entry has a name")
+                    .into_owned(),
+            );
+            let mut content = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut content).expect("the entry content reads");
+            text.push_str(&String::from_utf8_lossy(&content));
+            text.push('\n');
+        }
+        (names, text)
+    }
+
+    /// One archive entry as text.
+    fn archive_entry(path: &Path, name: &str) -> String {
+        let file = std::fs::File::open(path).expect("the exported archive exists");
+        let mut archive = zip::ZipArchive::new(file).expect("the export is a ZIP archive");
+        let mut text = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name(name).expect("the archive entry exists"),
+            &mut text,
+        )
+        .expect("the entry is text");
+        text
+    }
+
+    /// The hexadecimal form of a byte string, as the manifest would print a reply.
+    fn hex_text(text: &str) -> String {
+        text.bytes().map(|byte| format!("{byte:02X}")).collect()
+    }
+
     #[test]
-    fn the_about_page_exports_a_sanitized_archive_with_the_test_chooser() {
+    fn the_diagnostics_page_runs_the_three_probes_and_saves_the_reviewed_archive() {
         let window = headless_window();
         let directory = tempfile::tempdir().expect("temporary export directory");
         let export = directory.path().join("diagnostics.zip");
         let chosen = export.clone();
-        let opener = Arc::new(VirtualTestOpener::new());
-        let events = start_for_test_with(
+        let opener = Arc::new(ProbeOpener::new(ProbeKind::Responding));
+        let events = start_for_test_with_catalog(
             &window,
-            opener,
+            opener.clone(),
+            probe_catalog(),
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
                 test_config(),
@@ -5993,50 +6357,386 @@ mod tests {
             ),
         );
         wait_for_connected(&window, &events);
-        let actions = window.global::<Actions>();
-        actions.invoke_navigate(Page::About);
-        actions.invoke_set_toggle("pilotCaptureFrames".into(), true);
-        // a write with its read-back gives the capture something to record
-        actions.invoke_set_scale(SCALE_NORMAL);
-        wait(&window, &events, "the confirmed scale position", |window| {
-            window.global::<AppState>().get_scale_position() == SCALE_NORMAL
-        });
-        actions.invoke_press("pilotExportDiagnostics".into());
-        wait(&window, &events, "the exported archive", |window| {
-            window
-                .global::<AppState>()
-                .get_panels()
-                .row_data(1)
-                .and_then(|panel| panel.rows.row_data(2))
-                .is_some_and(|row| row.text.as_str() == export.to_string_lossy())
-        });
+        // The catalog starts on the virtual Liberty 4 Pro; the probe run needs the saved Life Q35 record.
+        connect_probe_card(&window, &events, 1);
 
-        let bytes = std::fs::read(&export).expect("the export wrote the archive");
-        let mut archive =
-            zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).expect("the archive reads");
-        let mut names = Vec::new();
-        for index in 0..archive.len() {
-            let mut entry = archive.by_index(index).expect("the archive entry");
-            let mut content = Vec::new();
-            std::io::Read::read_to_end(&mut entry, &mut content).expect("the entry reads");
-            names.push(
-                entry
-                    .name()
-                    .expect("the archive entry has a name")
-                    .into_owned(),
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Diagnostics);
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                state.get_modular(),
+                "the diagnostics page belongs to the modular window"
             );
-            if entry.name().expect("the archive entry has a name") == "frames.jsonl" {
-                assert!(
-                    !content.is_empty(),
-                    "the captured frames are in the archive"
+            assert_eq!(Page::Diagnostics, state.get_page());
+            assert_eq!(crate::DiagnosticStep::Device, state.get_diagnostic_step());
+            assert_eq!(
+                3,
+                state.get_diagnostic_probes().row_count(),
+                "the page shows the three catalog probes"
+            );
+            assert!(
+                !state.get_diagnostic_demo(),
+                "the saved Life Q35 is not the demo responder"
+            );
+        }
+
+        actions.invoke_diagnostic_start();
+        wait(&window, &events, "the reviewed diagnostics run", |window| {
+            window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Review
+        });
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(
+                crate::DiagnosticFailure::None,
+                state.get_diagnostic_failure()
+            );
+            assert_eq!(
+                3,
+                state.get_diagnostic_completed(),
+                "all three probes finished"
+            );
+            assert!(
+                state.get_diagnostic_frame_count() > 0,
+                "the capture recorded the probe exchange"
+            );
+            let catalog = window.global::<crate::Messages>();
+            for index in 0..3 {
+                let probe = state
+                    .get_diagnostic_probes()
+                    .row_data(index)
+                    .expect("the probe row exists");
+                assert_eq!(
+                    crate::ProbeState::Done,
+                    probe.state,
+                    "probe {index} answered"
+                );
+                assert_eq!(
+                    "Done",
+                    catalog.invoke_text(probe.status).as_str(),
+                    "probe {index} is named by the device-model catalog"
                 );
             }
         }
-        assert!(names.iter().any(|name| name == "manifest.json"));
-        assert!(names.iter().any(|name| name == "frames.jsonl"));
-        let haystack = String::from_utf8_lossy(&bytes);
-        assert!(!haystack.contains("Liberty 4 Pro \u{b7} test"));
-        assert!(!haystack.contains("00:00:00:00:00:01"));
+
+        // The note is user text: it reaches the local manifest and is never derived from the device.
+        actions.invoke_diagnostic_note("left earbud pops".into());
+        actions.invoke_diagnostic_save_zip();
+        wait(&window, &events, "the saved archive", |window| {
+            window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Done
+        });
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(
+                "diagnostics.zip",
+                state.get_diagnostic_saved_name().as_str()
+            );
+            assert!(state.get_diagnostic_saved_bytes() > 0);
+        }
+
+        let (names, text) = archive_text(&export);
+        for name in ["manifest.json", "frames.jsonl", "README.txt"] {
+            assert!(
+                names.iter().any(|entry| entry == name),
+                "{name} is in the archive"
+            );
+        }
+        let manifest: serde_json::Value =
+            serde_json::from_str(&archive_entry(&export, "manifest.json")).expect("manifest JSON");
+        assert_eq!(2, manifest["schema"], "the report manifest's schema");
+        assert_eq!("A3027", manifest["model"]);
+        assert_eq!("left earbud pops", manifest["note"]);
+        assert_eq!(3, manifest["probeCount"]);
+        assert_eq!("state", manifest["probes"][0]["id"]);
+        assert_eq!("ok", manifest["probes"][0]["status"]);
+        assert_eq!(true, manifest["redaction"]["serials"]);
+        assert!(
+            manifest["frameCount"].as_u64().expect("frame count") > 0,
+            "the archive carries the captured frames"
+        );
+        assert!(
+            !text.contains(PROBE_SERIAL),
+            "the serial never reaches the archive"
+        );
+        assert!(
+            !text.contains(&hex_text(PROBE_SERIAL)),
+            "the serial's hexadecimal form never reaches the archive"
+        );
+        // The run writes nothing to the device: every frame the probe device received is a read command.
+        let sent = opener.sent();
+        assert!(
+            sent.iter().any(|(command, _)| *command == [0x01, 0x03]),
+            "the battery probe reached the device"
+        );
+        assert!(
+            sent.iter().any(|(command, _)| *command == [0x01, 0x04]),
+            "the charging probe reached the device"
+        );
+        for (command, _) in &sent {
+            assert_eq!(
+                0,
+                command[1] & 0x80,
+                "the diagnostics run sent a write-looking command {command:02X?}"
+            );
+        }
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the virtual entry and the saved probe record each opened once"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn an_unidentified_device_offers_the_capture_without_probes() {
+        let window = headless_window();
+        let directory = tempfile::tempdir().expect("temporary export directory");
+        let export = directory.path().join("diagnostics.zip");
+        let chosen = export.clone();
+        let opener = Arc::new(ProbeOpener::new(ProbeKind::Unidentified));
+        let events = start_for_test_with_catalog(
+            &window,
+            opener,
+            probe_catalog(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(move || Some(chosen.clone())),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        // The saved record answers with a valid state that names no model, so the session stays read-only.
+        let mac = card(&window, 1).mac.to_string();
+        window.global::<Actions>().invoke_connect(mac.into());
+        wait(&window, &events, "the read-only session", |window| {
+            let state = window.global::<AppState>();
+            state.get_diagnostic_available() && state.get_connection() == ConnectionView::Failed
+        });
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Diagnostics);
+        assert_eq!(
+            crate::DiagnosticStep::Device,
+            window.global::<AppState>().get_diagnostic_step(),
+            "a read-only session still starts at the device step"
+        );
+        actions.invoke_diagnostic_start();
+        wait(
+            &window,
+            &events,
+            "the unavailable diagnostics answer",
+            |window| {
+                window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Review
+            },
+        );
+        assert_eq!(
+            crate::DiagnosticFailure::Unidentified,
+            window.global::<AppState>().get_diagnostic_failure(),
+            "the run reports the typed cause instead of invented probe results"
+        );
+        actions.invoke_diagnostic_save_zip();
+        wait(&window, &events, "the saved capture", |window| {
+            window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Done
+        });
+        let manifest: serde_json::Value =
+            serde_json::from_str(&archive_entry(&export, "manifest.json")).expect("manifest JSON");
+        assert_eq!(2, manifest["schema"]);
+        assert_eq!(
+            0, manifest["probeCount"],
+            "the capture export carries no probes"
+        );
+        assert_eq!(serde_json::Value::Null, manifest["model"]);
+        assert_eq!("", manifest["note"]);
+        assert_eq!(0, manifest["frameCount"]);
+        super::stop();
+    }
+
+    #[test]
+    fn cancelling_the_capture_leaves_no_review_or_result() {
+        let window = headless_window();
+        let opener = Arc::new(ProbeOpener::new(ProbeKind::Slow));
+        let events = start_for_test_with_catalog(&window, opener, probe_catalog(), test_setup());
+        wait_for_connected(&window, &events);
+        connect_probe_card(&window, &events, 1);
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Diagnostics);
+        actions.invoke_diagnostic_start();
+        assert_eq!(
+            crate::DiagnosticStep::Capture,
+            window.global::<AppState>().get_diagnostic_step()
+        );
+        assert!(window.global::<AppState>().get_diagnostic_busy());
+        // The battery probe is still in flight, so the cancel drops a live run.
+        std::thread::sleep(Duration::from_millis(150));
+        actions.invoke_diagnostic_cancel();
+        assert_eq!(
+            crate::DiagnosticStep::Device,
+            window.global::<AppState>().get_diagnostic_step()
+        );
+        assert!(!window.global::<AppState>().get_diagnostic_busy());
+        // A late event of the aborted run cannot turn the page back into a review.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if let Ok(event) = events.recv_timeout(Duration::from_millis(100)) {
+                dispatch(event);
+            }
+        }
+        let state = window.global::<AppState>();
+        assert_eq!(crate::DiagnosticStep::Device, state.get_diagnostic_step());
+        assert_eq!(
+            crate::DiagnosticFailure::None,
+            state.get_diagnostic_failure()
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_save_of_a_replaced_selection_never_changes_the_new_page() {
+        let window = headless_window();
+        let directory = tempfile::tempdir().expect("temporary export directory");
+        let export = directory.path().join("diagnostics.zip");
+        let chosen = export.clone();
+        let (release, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let chooser = Arc::new(move || {
+            release_rx
+                .lock()
+                .expect("the chooser is not poisoned")
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the test releases the chooser");
+            Some(chosen.clone())
+        });
+        let opener = Arc::new(ProbeOpener::new(ProbeKind::Responding));
+        let events = start_for_test_with_catalog(
+            &window,
+            opener,
+            probe_catalog(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                test_library(),
+                app_diagnostics::Setup { chooser },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        connect_probe_card(&window, &events, 1);
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Diagnostics);
+        actions.invoke_diagnostic_start();
+        wait(&window, &events, "the reviewed run", |window| {
+            window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Review
+        });
+        // The save is held in its dialog; the window moves to the second record meanwhile.
+        actions.invoke_diagnostic_save_zip();
+        assert!(window.global::<AppState>().get_diagnostic_busy());
+        let second = card(&window, 2).mac.to_string();
+        actions.invoke_connect(second.into());
+        wait_for_connected(&window, &events);
+        release.send(()).expect("the chooser waits for the release");
+        let stale = loop {
+            let event = events
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the stale save result arrives");
+            if matches!(event, Event::DiagnosticsSaved { .. }) {
+                break event;
+            }
+            dispatch(event);
+        };
+        dispatch(stale);
+        let state = window.global::<AppState>();
+        assert_eq!(
+            crate::DiagnosticStep::Device,
+            state.get_diagnostic_step(),
+            "the replaced selection's save publishes nothing"
+        );
+        assert_eq!("", state.get_diagnostic_saved_name().as_str());
+        super::stop();
+    }
+
+    #[test]
+    fn the_diagnostics_page_and_its_entry_are_gated_by_the_modular_flag() {
+        // The page is drawn by the shared window only behind the flag, and the sidebar entry with it.
+        let app = include_str!("../../ui/app.slint");
+        assert!(
+            app.contains(
+                "if AppState.page == Page.diagnostics && AppState.modular: DiagnosticsPage"
+            ),
+            "the diagnostics page content is drawn only by the modular window"
+        );
+        // The page is a page of its own, not a device page: the connection and error banners stay off it.
+        assert!(
+            app.contains("AppState.page != Page.diagnostics"),
+            "the diagnostics page is excluded from the device pages and their banners"
+        );
+        let page = include_str!("../../ui/pages/diagnostics.slint");
+        assert!(
+            page.contains("text: @tr(\"Open My devices\")"),
+            "the page's empty state offers the way to the device list"
+        );
+        assert!(
+            page.contains("NoDeviceStep"),
+            "the page draws its empty state when no session is available"
+        );
+        for button in [
+            "text: @tr(\"Back\")",
+            "text: @tr(\"Save ZIP\")",
+            "text: @tr(\"Open GitHub issue\")",
+        ] {
+            assert!(
+                page.contains(button),
+                "the review step offers {button}, so every required action is reachable"
+            );
+        }
+        let shell = include_str!("../../ui/shell.slint");
+        assert!(
+            shell.contains("if AppState.modular: NavItem"),
+            "the diagnostics sidebar entry is drawn only by the modular window"
+        );
+        // The Settings page keeps the legacy diagnostics panel and offers the page's row only in the modular window.
+        let settings = include_str!("../../ui/pages/settings.slint");
+        assert!(
+            settings.contains("if AppState.modular: Panel"),
+            "the modular Settings page offers the compact diagnostics row"
+        );
+        assert!(
+            settings.contains("if !AppState.modular: AsidePanel"),
+            "the legacy Settings page keeps its own diagnostics panel"
+        );
+        assert!(
+            !include_str!("../../ui/types.slint").contains("in property <bool> modular: true"),
+            "the modular flag must default to the legacy value"
+        );
+
+        // The legacy release path never turns the flag on: neither its window backend nor its controller names it,
+        // so the release window keeps its own surface and cannot show the page or the entry.
+        for (path, text) in [
+            ("src/app/mod.rs", include_str!("../app/mod.rs")),
+            ("src/app/settings.rs", include_str!("../app/settings.rs")),
+            ("src/view.rs", include_str!("../view.rs")),
+            ("src/controller.rs", include_str!("../controller.rs")),
+        ] {
+            assert!(
+                !text.contains("set_modular"),
+                "the legacy release path sets the modular flag in {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_demo_device_is_named_as_simulated_on_the_diagnostics_page() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_navigate(Page::Diagnostics);
+        assert!(
+            window.global::<AppState>().get_diagnostic_demo(),
+            "the virtual Liberty 4 Pro's readings are marked as simulated"
+        );
         super::stop();
     }
 

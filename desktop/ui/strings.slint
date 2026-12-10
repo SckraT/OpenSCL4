@@ -31,6 +31,7 @@ export global Strings {
         if page == Page.alarms { return @tr("Alarms"); }
         if page == Page.other { return @tr("Other"); }
         if page == Page.devices { return @tr("My devices"); }
+        if page == Page.diagnostics { return @tr("Diagnostics"); }
         return @tr("Settings");
     }
 
@@ -47,6 +48,7 @@ export global Strings {
         if page == Page.about { return @tr("All about your device."); }
         if page == Page.devices { return @tr("Your devices."); }
         if page == Page.settings { return @tr("Make it yours."); }
+        if page == Page.diagnostics { return @tr("See what the device reports."); }
         return "";
     }
 
@@ -65,6 +67,7 @@ export global Strings {
         if page == Page.about { return @tr("Battery, firmware and serial numbers."); }
         if page == Page.devices { return @tr("All your familiar headphones in one place."); }
         if page == Page.settings { return @tr("An app that feels comfortable to use."); }
+        if page == Page.diagnostics { return @tr("Three read-only probes and the captured connection frames. Nothing is sent automatically."); }
         return "";
     }
 
@@ -73,7 +76,7 @@ export global Strings {
         if page == Page.sound-modes || page == Page.equalizer || page == Page.effects || page == Page.presets {
             return @tr("Sound");
         }
-        if page == Page.overview || page == Page.devices || page == Page.settings { return ""; }
+        if page == Page.overview || page == Page.devices || page == Page.settings || page == Page.diagnostics { return ""; }
         return @tr("Device");
     }
 
@@ -93,6 +96,7 @@ export global Strings {
         if page == Page.lights { return Icons.sun; }
         if page == Page.alarms { return Icons.bolt; }
         if page == Page.devices { return Icons.devices; }
+        if page == Page.diagnostics { return Icons.shield; }
         return Icons.settings;
     }
 }
