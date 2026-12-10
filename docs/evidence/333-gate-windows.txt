@@ -1,8 +1,8 @@
-#333 read-only diagnostics probes: Windows gate
+# #333 read-only diagnostics probes: Windows gate
 
-Revision `51c8e4c0cf101f9ed163e41b16dc9d1dd99bb635` on `codex/333-diagnostics-core` (base
-`cdbabcc66807a254286b6603e42abde6c7e390e3`, the wave-1 master). The commit that follows this run adds this
-evidence file only; the product tree of the run is the revision above.
+Revision `2b17d1b7d883e1a0651f5582ea404f021b0cc2b6` on `codex/333-diagnostics-core` (the review fixes for pull
+request `#335`; the previous run of this gate was at `51c8e4c0`). The commit that follows this run adds the evidence
+files only; the product tree of the run is the revision above.
 
 Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 %. Toolchain: rustc 1.99.1, cargo 1.99.1 (pinned by
 `rust-toolchain.toml`); Python 3.11.15 (64-bit). All device results are virtual-transport results; no physical
@@ -15,17 +15,18 @@ $ cargo fmt --all -- --check
 exit 0
 
 $ cargo clippy --locked -p openscl4-diagnostics -p openscl4-session -p openscl4-transport-mock --all-targets -- -D warnings
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.18s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.82s
 exit 0
 
 $ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 02s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.61s
 exit 0
 
 $ cargo test --locked -p openscl4-diagnostics -p openscl4-session -p openscl4-transport-mock
-diagnostics: tests/export_zip.rs 3 passed, tests/probes.rs 14 passed, tests/wire_tap.rs 19 passed
-session: the full suite passed, including tests/probe_diagnostics.rs 7 passed (the three probes, every status,
-  the generation guard, the report export) and tests/diagnostics.rs 5 passed
+diagnostics: tests/export_zip.rs 3 passed, tests/probes.rs 15 passed, tests/wire_tap.rs 19 passed
+session: the full suite passed, including tests/probe_diagnostics.rs 9 passed (the three probes, every status,
+  the stale-generation refusal, the generation replaced during a run, the unidentified refusal, the report export
+  with the optional note) and tests/diagnostics.rs 5 passed
 transport-mock: the full suite passed
 exit 0
 
@@ -43,11 +44,11 @@ doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 igno
 exit 0
 
 $ cargo test --locked -p openscq30-cli --test device
-test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.61s
 exit 0
 
-$ python -m unittest discover -s scripts/tests -v
-Ran 64 tests in 7.596s
+$ python -m unittest discover -s scripts/tests
+Ran 64 tests in 1.899s
 OK
 exit 0
 ```
@@ -55,13 +56,22 @@ exit 0
 ## What the gate covers
 
 - `core/crates/diagnostics/tests/probes.rs` — the three-command read-only catalog, every probe status, the manifest
-  fields, the three ZIP entries, the issue URL, and the A3062/A3954 serial masking before the manifest.
+  fields including the optional empty-by-default `note`, the note JSON escaping and its absence from the issue URL,
+  the three ZIP entries, and the A3062/A3954 serial masking before the manifest (with a note set on the A3062
+  report). The masked offsets are stated against the body lengths the code requires: `7..23` of the 95-byte A3062
+  body (105-byte frame), and `16..32`/`38..44` of the 165-byte A3954 body (175-byte frame).
 - `core/crates/session/tests/probe_diagnostics.rs` — one virtual A3027 session runs all three probes through
   `run_diagnostics_in_generation`; a silent battery probe reports `Timeout` while the other probes answer; an empty
   reply is `Empty`; a serial-shaped battery reply is `Unexpected` without published bytes; a bad checksum is
-  `ChecksumError`; a stale generation is refused before any probe frame; `export_diagnostics_report` writes the
-  manifest with the probe results and the capture as its frame source, without the serial in text or hex.
+  `ChecksumError`; a stale generation is refused before any probe frame; a connection replaced while the charging
+  probe is in flight returns `Command(Disconnected)`/`GenerationChanged` and no report, refuses the old generation
+  and only runs again on the new one; an unidentified device returns `DiagnosticRunError::Unidentified` before any
+  probe frame; `export_diagnostics_report` writes the manifest with the probe results, the optional note and the
+  capture as its frame source, without the serial in text or hex.
 - `core/crates/session/tests/diagnostics.rs` and `core/crates/diagnostics/tests/wire_tap.rs` — the existing capture
   and redaction suites still pass, including the peer-page metadata-only records and the case-serial masking.
 - The release-client and CLI runs prove the new `CommandOutcome` variant compiles against its three exhaustive
-  in-workspace consumers without a behaviour change.
+  in-workspace consumers without a behaviour change, and the #320-facing note API is additive.
+- `docs/adr/0005-diagnostics-probes.md` records the probe reply window (admission plus the catalog timeout, the
+  request must have started before a frame counts as the reply), the device-initiated frames that can complete a
+  probe because the commands carry no request id, the mid-run generation rule and the user-note privacy boundary.
