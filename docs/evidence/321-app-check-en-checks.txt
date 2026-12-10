@@ -158,6 +158,75 @@ PASS closing the window ends the pilot process
 PASS the pilot exits with success after its window closes
 PASS the session log shows one session opened at a time
 PASS the session log shows the last session closed before the process exited
+PASS the connected Liberty 4 Pro offers Open at content scale 100 %
+PASS Open can be focused with the keyboard at content scale 100 %
+PASS the device hero at content scale 100 % is a landmark named after the device
+PASS the hero at content scale 100 % holds no quick-toggle cell
+PASS the hero at content scale 100 % is a single identity and battery row (height 148,8 px, at most 170,0 px)
+PASS the quick toggles at content scale 100 % are their own panel
+PASS the quick-toggle panel at content scale 100 % sits under the hero (gap 16,0 px)
+PASS the panel at content scale 100 % follows the hero with a compact gap
+PASS the quick-toggle panel at content scale 100 % is a compact strip (height 77,6 px, at most 100,0 px)
+PASS the quick-toggle panel at content scale 100 % keeps the hero width
+PASS the panel at content scale 100 % draws the chosen toggles and the add cell
+PASS every quick-toggle cell at content scale 100 % keeps the bounded width (widest 169,6 px, at most 172,0 px)
+PASS every quick-toggle cell at content scale 100 % keeps the compact control height (tallest 30,4 px, at most 34,0 px)
+PASS the cells at content scale 100 % stay inside the panel
+PASS the long quick-toggle name at content scale 100 % is a cell of its own
+PASS the long name at content scale 100 % is shortened inside the bounded cell (width 169,6 px, at most 172,0 px)
+PASS the long name at content scale 100 % does not widen the cell more than the bound
+PASS the add cell is offered at content scale 100 %
+PASS no Overview content is clipped horizontally at content scale 100 % (max right 1267 vs window right 1309; 0 element(s) outside)
+PASS the settings document at content scale 100 % keeps its layout and quick-toggle format
+PASS the saved layout at content scale 100 % keeps the ids in order and the hidden marker
+PASS the quick-toggle choice at content scale 100 % is stored under the model name
+PASS the window at content scale 100 % closes and the pilot exits
+PASS the connected Liberty 4 Pro offers Open at content scale 110 %
+PASS Open can be focused with the keyboard at content scale 110 %
+PASS the device hero at content scale 110 % is a landmark named after the device
+PASS the hero at content scale 110 % holds no quick-toggle cell
+PASS the hero at content scale 110 % is a single identity and battery row (height 162,4 px, at most 187,0 px)
+PASS the quick toggles at content scale 110 % are their own panel
+PASS the quick-toggle panel at content scale 110 % sits under the hero (gap 17,6 px)
+PASS the panel at content scale 110 % follows the hero with a compact gap
+PASS the quick-toggle panel at content scale 110 % is a compact strip (height 84,8 px, at most 110,0 px)
+PASS the quick-toggle panel at content scale 110 % keeps the hero width
+PASS the panel at content scale 110 % draws the chosen toggles and the add cell
+PASS every quick-toggle cell at content scale 110 % keeps the bounded width (widest 186,4 px, at most 189,2 px)
+PASS every quick-toggle cell at content scale 110 % keeps the compact control height (tallest 33,6 px, at most 37,4 px)
+PASS the cells at content scale 110 % stay inside the panel
+PASS the long quick-toggle name at content scale 110 % is a cell of its own
+PASS the long name at content scale 110 % is shortened inside the bounded cell (width 186,4 px, at most 189,2 px)
+PASS the long name at content scale 110 % does not widen the cell more than the bound
+PASS the add cell is offered at content scale 110 %
+PASS no Overview content is clipped horizontally at content scale 110 % (max right 1264 vs window right 1309; 0 element(s) outside)
+PASS the settings document at content scale 110 % keeps its layout and quick-toggle format
+PASS the saved layout at content scale 110 % keeps the ids in order and the hidden marker
+PASS the quick-toggle choice at content scale 110 % is stored under the model name
+PASS the window at content scale 110 % closes and the pilot exits
+PASS the connected Liberty 4 Pro offers Open at content scale 125 %
+PASS Open can be focused with the keyboard at content scale 125 %
+PASS the device hero at content scale 125 % is a landmark named after the device
+PASS the hero at content scale 125 % holds no quick-toggle cell
+PASS the hero at content scale 125 % is a single identity and battery row (height 184,8 px, at most 212,5 px)
+PASS the quick toggles at content scale 125 % are their own panel
+PASS the quick-toggle panel at content scale 125 % sits under the hero (gap 20,0 px)
+PASS the panel at content scale 125 % follows the hero with a compact gap
+PASS the quick-toggle panel at content scale 125 % is a compact strip (height 96,8 px, at most 125,0 px)
+PASS the quick-toggle panel at content scale 125 % keeps the hero width
+PASS the panel at content scale 125 % draws the chosen toggles and the add cell
+PASS every quick-toggle cell at content scale 125 % keeps the bounded width (widest 212,0 px, at most 215,0 px)
+PASS every quick-toggle cell at content scale 125 % keeps the compact control height (tallest 38,4 px, at most 42,5 px)
+PASS the cells at content scale 125 % stay inside the panel
+PASS the long quick-toggle name at content scale 125 % is a cell of its own
+PASS the long name at content scale 125 % is shortened inside the bounded cell (width 212,0 px, at most 215,0 px)
+PASS the long name at content scale 125 % does not widen the cell more than the bound
+PASS the add cell is offered at content scale 125 %
+PASS no Overview content is clipped horizontally at content scale 125 % (max right 1260 vs window right 1309; 0 element(s) outside)
+PASS the settings document at content scale 125 % keeps its layout and quick-toggle format
+PASS the saved layout at content scale 125 % keeps the ids in order and the hidden marker
+PASS the quick-toggle choice at content scale 125 % is stored under the model name
+PASS the window at content scale 125 % closes and the pilot exits
 PASS a start on a saved 1.x configuration opens its window
 PASS the saved language reaches the window at start
 PASS the saved configuration opens the Overview entry
