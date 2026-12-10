@@ -42,8 +42,8 @@ use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as Set
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, ControlSide, Page, PanelKind, PilotText, RowKind, SettingRow,
-    SettingsPanel,
+    AppState, AppWindow, ControlSide, LocalizedText, Page, PanelKind, PilotText, RowKind,
+    SettingRow, SettingsPanel,
 };
 
 use super::{
@@ -539,7 +539,7 @@ impl SettingsBinding {
             Page::Connections => self.connection_panels(window),
             Page::Case => self.case_panels(window),
             Page::Effects => self.effect_panels(window),
-            Page::About => self.about_panels(),
+            Page::About => self.about_panels(&window.global::<LocalizedText>()),
             _ => Vec::new(),
         }
     }
@@ -588,6 +588,7 @@ impl SettingsBinding {
             Side::Left
         };
         let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let (Some(buttons), Some(tws_connected)) =
             (confirmed.family_buttons, confirmed.tws_connected)
@@ -611,10 +612,16 @@ impl SettingsBinding {
                     .unwrap_or(options.len() - 1);
                 let labels: Vec<slint::SharedString> = options
                     .iter()
-                    .map(|action| texts.invoke_action_name(i32::from(*action)))
+                    .map(|action| {
+                        displayed_label(
+                            &localized,
+                            texts.invoke_action_name(i32::from(*action)).as_str(),
+                        )
+                    })
                     .collect();
                 let setting = family_setting_id(button);
                 rows.push(select_row(
+                    &localized,
                     setting,
                     labels,
                     i32::try_from(position).unwrap_or_default(),
@@ -628,10 +635,16 @@ impl SettingsBinding {
         {
             let disabled = matches!(configuration, DoublePressConfiguration::Disabled);
             let labels = vec![
-                texts.invoke_action_name(7),
-                texts.invoke_action_name(i32::from(DISABLED_ACTION)),
+                displayed_label(&localized, texts.invoke_action_name(7).as_str()),
+                displayed_label(
+                    &localized,
+                    texts
+                        .invoke_action_name(i32::from(DISABLED_ACTION))
+                        .as_str(),
+                ),
             ];
             rows.push(select_row(
+                &localized,
                 SettingId::DoublePress,
                 labels,
                 i32::from(disabled),
@@ -649,6 +662,7 @@ impl SettingsBinding {
                 panels.push(SettingsPanel {
                     kind: PanelKind::Plain,
                     rows: ModelRc::new(VecModel::from(vec![action_row(
+                        &localized,
                         SettingId::ResetButtonsToDefault,
                         writable,
                         self.blocked_text(),
@@ -672,9 +686,11 @@ impl SettingsBinding {
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
         let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let Some(enabled) = confirmed.dual_connections_enabled() {
             rows.push(toggle_row(
+                &localized,
                 SettingId::DualConnections,
                 enabled,
                 writable && capabilities.dual_connections_write,
@@ -687,6 +703,7 @@ impl SettingsBinding {
             .map(|slot| texts.invoke_source_label(slot.handle))
             .collect();
         rows.push(list_row(
+            &localized,
             SettingId::DualConnectionsDevices,
             sources,
             writable && self.peers_published && capabilities.dual_connections_peer_forget,
@@ -748,24 +765,25 @@ impl SettingsBinding {
 
     /// One row of the shared catalog's setting, in the control its kind needs.
     ///
-    /// Option labels are the window's own words: the catalog reports the stable codes the command line prints, and
-    /// the window's catalog translates them, so the page has no second translation source. A code without a word of
-    /// its own keeps the catalog's own label when that differs from the code, so a stable identifier never reaches
-    /// the page. An acknowledgement-only action is an action row and an unreadable value is an information row, so
-    /// the page never shows a value the device did not report. LDAC keeps the shared read-only rule and its wording.
+    /// The row's name comes from the window's localization catalogue by the shared setting id, and a select's
+    /// options are the displayed English values the catalog publishes, translated through that same catalogue. A
+    /// value without a catalogue branch keeps its English source, so a stable identifier is never shown and the
+    /// page has no second translation source. An acknowledgement-only action is an action row and an unreadable
+    /// value is an information row, so the page never shows a value the device did not report. LDAC keeps the
+    /// shared read-only rule and its wording.
     fn catalog_setting_row(
         &self,
         window: &AppWindow,
         setting: SettingId,
         reported: &LibrarySetting,
     ) -> Option<SettingRow> {
-        let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let id: &'static str = setting.into();
         let writable = self.write_ready();
         let mut row = SettingRow {
             id: id.into(),
             kind: RowKind::Toggle,
-            label: setting.translate().into(),
+            label: localized.invoke_setting_label(id.into(), setting.translate().into()),
             enabled: writable,
             reason: "".into(),
             checked: false,
@@ -800,11 +818,12 @@ impl SettingsBinding {
                         .iter()
                         .enumerate()
                         .map(|(index, code)| {
-                            option_label(
-                                &texts,
-                                id,
-                                code,
-                                select.localized_options.get(index).map(String::as_str),
+                            displayed_label(
+                                &localized,
+                                select
+                                    .localized_options
+                                    .get(index)
+                                    .map_or(code.as_ref(), String::as_str),
                             )
                         })
                         .collect::<Vec<_>>(),
@@ -822,13 +841,14 @@ impl SettingsBinding {
                 // The first choice is the disabled one, as the release window's optional selects show it.
                 row.kind = RowKind::Select;
                 let mut options = Vec::with_capacity(select.options.len() + 1);
-                options.push(texts.invoke_setting_option(id.into(), "".into()));
+                options.push(displayed_label(&localized, "Disabled"));
                 options.extend(select.options.iter().enumerate().map(|(index, code)| {
-                    option_label(
-                        &texts,
-                        id,
-                        code,
-                        select.localized_options.get(index).map(String::as_str),
+                    displayed_label(
+                        &localized,
+                        select
+                            .localized_options
+                            .get(index)
+                            .map_or(code.as_ref(), String::as_str),
                     )
                 }));
                 row.options = ModelRc::new(VecModel::from(options));
@@ -859,11 +879,12 @@ impl SettingsBinding {
                     .enumerate()
                     .filter(|(_, option)| values.iter().any(|value| value == *option))
                     .map(|(index, code)| {
-                        option_label(
-                            &texts,
-                            id,
-                            code,
-                            select.localized_options.get(index).map(String::as_str),
+                        displayed_label(
+                            &localized,
+                            select
+                                .localized_options
+                                .get(index)
+                                .map_or(code.as_ref(), String::as_str),
                         )
                         .to_string()
                     })
@@ -910,27 +931,32 @@ impl SettingsBinding {
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
         let texts = window.global::<PilotText>();
+        let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let Some(features) = confirmed.case_features {
             rows.push(toggle_row(
+                &localized,
                 SettingId::Atmospheric,
                 features.atmospheric,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
             ));
             rows.push(toggle_row(
+                &localized,
                 SettingId::RemoteCamera,
                 features.remote_camera,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
             ));
             rows.push(toggle_row(
+                &localized,
                 SettingId::FindDevice,
                 features.find_device,
                 writable && capabilities.case_features_write,
                 self.blocked_text(),
             ));
             rows.push(toggle_row(
+                &localized,
                 SettingId::CaseSpatialAudio,
                 features.case_spatial_audio,
                 writable && capabilities.case_features_write,
@@ -942,6 +968,7 @@ impl SettingsBinding {
                 .map(|index| texts.invoke_case_language_name(index))
                 .collect();
             rows.push(select_row(
+                &localized,
                 SettingId::CaseLanguage,
                 options,
                 case_language_index(language),
@@ -966,8 +993,9 @@ impl SettingsBinding {
 
     /// The Sound and effects page: LDAC and the spatial-audio, gaming-mode and prompt flags the catalog exposes.
     fn effect_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
+        let localized = window.global::<LocalizedText>();
         let mut panels = Vec::new();
-        if let Some(panel) = self.ldac_panel() {
+        if let Some(panel) = self.ldac_panel(&localized) {
             panels.push(panel);
         }
         panels.extend(self.catalog_page_panels(window, Page::Effects, &["ldac".to_string()]));
@@ -976,7 +1004,7 @@ impl SettingsBinding {
 
     /// LDAC on the Sound and effects page, with the shared availability reason and its wording when the confirmed
     /// state reports the flag but cannot change it (one earbud connected).
-    fn ldac_panel(&self) -> Option<SettingsPanel> {
+    fn ldac_panel(&self, localized: &LocalizedText) -> Option<SettingsPanel> {
         let confirmed = self.confirmed?;
         let capabilities = confirmed.model.capabilities();
         let reports_value = capabilities.ldac_write && confirmed.ldac_enabled().is_some();
@@ -1003,6 +1031,7 @@ impl SettingsBinding {
         Some(SettingsPanel {
             kind: PanelKind::Plain,
             rows: ModelRc::new(VecModel::from(vec![toggle_row(
+                localized,
                 SettingId::Ldac,
                 value,
                 enabled,
@@ -1012,11 +1041,12 @@ impl SettingsBinding {
     }
 
     /// The confirmed firmware of the About page, as an information row.
-    fn about_panels(&self) -> Vec<SettingsPanel> {
+    fn about_panels(&self, localized: &LocalizedText) -> Vec<SettingsPanel> {
         let Some(confirmed) = self.confirmed else {
             return Vec::new();
         };
         let rows = vec![info_row(
+            localized,
             SettingId::FirmwareVersion,
             super::app_wiring::firmware_text(&confirmed),
         )];
@@ -1647,23 +1677,11 @@ fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<SettingsPanel>
 
 /// One option label of a catalog select.
 ///
-/// The window's own catalogue translates the stable code the shared catalog reports, so a code such as `5m` or the
-/// A3116's legacy `FiveMinutes` spelling never reaches the page. A code the catalogue has no word for keeps the
-/// catalog's own label when it differs from the code, so an identifier cannot surface even for an option the
-/// window's catalogue has not learned yet.
-fn option_label(
-    texts: &PilotText,
-    setting: &str,
-    code: &str,
-    localized: Option<&str>,
-) -> slint::SharedString {
-    let translated = texts.invoke_setting_option(setting.into(), code.into());
-    if translated.as_str() != code {
-        return translated;
-    }
-    localized
-        .filter(|label| *label != code)
-        .map_or(translated, slint::SharedString::from)
+/// The shared catalog publishes the displayed English value of each option; the window's localization catalogue
+/// translates that value, so a stable code such as `5m` or `10s` never reaches the page and the two settings that
+/// share the `10s` code keep their own words. A value the catalogue has no branch for stays as its English source.
+fn displayed_label(localized: &LocalizedText, displayed: &str) -> slint::SharedString {
+    localized.invoke_option(displayed.into())
 }
 
 /// The high-volume limiter settings the Comfort page shows in its own panel.
@@ -1737,11 +1755,23 @@ fn case_language_index(language: CaseLanguage) -> i32 {
     }
 }
 
-fn toggle_row(setting: SettingId, checked: bool, enabled: bool, reason: &str) -> SettingRow {
+/// The label of a row this binding builds itself: the window's localization catalogue by the shared setting id,
+/// with the library's own label as the fallback.
+fn row_label(localized: &LocalizedText, setting: SettingId) -> slint::SharedString {
+    localized.invoke_setting_label(setting_id_str(setting).into(), setting.translate().into())
+}
+
+fn toggle_row(
+    localized: &LocalizedText,
+    setting: SettingId,
+    checked: bool,
+    enabled: bool,
+    reason: &str,
+) -> SettingRow {
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Toggle,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked,
@@ -1756,6 +1786,7 @@ fn toggle_row(setting: SettingId, checked: bool, enabled: bool, reason: &str) ->
 }
 
 fn select_row(
+    localized: &LocalizedText,
     setting: SettingId,
     options: Vec<slint::SharedString>,
     index: i32,
@@ -1765,7 +1796,7 @@ fn select_row(
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Select,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked: false,
@@ -1780,6 +1811,7 @@ fn select_row(
 }
 
 fn list_row(
+    localized: &LocalizedText,
     setting: SettingId,
     options: Vec<slint::SharedString>,
     enabled: bool,
@@ -1788,7 +1820,7 @@ fn list_row(
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::List,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked: false,
@@ -1802,11 +1834,16 @@ fn list_row(
     }
 }
 
-fn action_row(setting: SettingId, enabled: bool, reason: &str) -> SettingRow {
+fn action_row(
+    localized: &LocalizedText,
+    setting: SettingId,
+    enabled: bool,
+    reason: &str,
+) -> SettingRow {
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Action,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled,
         reason: reason.into(),
         checked: false,
@@ -1820,11 +1857,11 @@ fn action_row(setting: SettingId, enabled: bool, reason: &str) -> SettingRow {
     }
 }
 
-fn info_row(setting: SettingId, text: String) -> SettingRow {
+fn info_row(localized: &LocalizedText, setting: SettingId, text: String) -> SettingRow {
     SettingRow {
         id: setting_id_str(setting).into(),
         kind: RowKind::Info,
-        label: setting.translate().into(),
+        label: row_label(localized, setting),
         enabled: true,
         reason: slint::SharedString::default(),
         checked: false,

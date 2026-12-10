@@ -100,8 +100,8 @@ use super::{
 };
 use crate::{
     Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, ControlSide,
-    DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page,
-    SettingsPanel,
+    DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, LocalizedText, OverviewBlockData,
+    OverviewRow, Page, SettingsPanel,
     app::tray::{TrayBinding, TrayHandlers, TraySession},
     config::Config,
     equalizer::Numbers,
@@ -988,7 +988,7 @@ impl Backend {
             if let Some(confirmed) = view.last_confirmed.as_ref()
                 && Some(confirmed.model) == expected
             {
-                publish_confirmed(&state, confirmed, self.preferences.color());
+                publish_confirmed(&window, confirmed, self.preferences.color());
             }
         }
         self.devices.publish(&window, self.preferences.color());
@@ -1229,7 +1229,7 @@ impl Backend {
         let color = self.preferences.color();
         self.devices.publish(window, color);
         if let Some(confirmed) = self.devices.confirmed {
-            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+            publish_confirmed(window, &confirmed, color);
         }
         self.library.publish(window);
         self.catalog.publish(window, color);
@@ -1343,7 +1343,7 @@ impl Backend {
         let color = self.preferences.color();
         self.devices.publish(&window, color);
         if let Some(confirmed) = self.devices.confirmed {
-            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+            publish_confirmed(&window, &confirmed, color);
         }
         self.publish_overview();
     }
@@ -2146,13 +2146,19 @@ fn confirmed_scale_position(state: &DeviceState) -> i32 {
         .map_or(-1, |setting| i32::from(setting.position))
 }
 
-/// The window's own words for the sound modes, from the shared catalog the release window translates them with.
-fn publish_mode_labels(state: &AppState<'_>) {
-    let label = |mode: &str| ambient_mode_label(mode).unwrap_or_default();
-    state.set_normal_label(label(ambient_mode::NORMAL).into());
-    state.set_transparency_label(label(ambient_mode::TRANSPARENCY).into());
-    state.set_noise_canceling_label(label(ambient_mode::NOISE_CANCELING).into());
-    state.set_airplane_label(label(ambient_mode::AIRPLANE).into());
+/// The window's own words for the sound modes, from the window's localization catalogue by the mode's protocol
+/// code; the library's own label is the fallback for a code the catalogue does not know.
+fn publish_mode_labels(state: &AppState<'_>, localized: &LocalizedText) {
+    let label = |mode: &str| {
+        localized.invoke_mode_label(
+            mode.into(),
+            ambient_mode_label(mode).unwrap_or_default().into(),
+        )
+    };
+    state.set_normal_label(label(ambient_mode::NORMAL));
+    state.set_transparency_label(label(ambient_mode::TRANSPARENCY));
+    state.set_noise_canceling_label(label(ambient_mode::NOISE_CANCELING));
+    state.set_airplane_label(label(ambient_mode::AIRPLANE));
     // The pilot cannot select airplane mode: the only typed sound-mode command positions the 1-11 scale, whose
     // positions are Normal, Transparency and Noise canceling, and the core has no positioned airplane write. The
     // scale therefore keeps the airplane chip hidden instead of offering a control that would not reach the device.
@@ -2246,7 +2252,9 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     }
 }
 
-fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: EarbudsColor) {
+fn publish_confirmed(window: &AppWindow, confirmed: &DeviceState, color: EarbudsColor) {
+    let state = window.global::<AppState>();
+    let localized = window.global::<LocalizedText>();
     let Some(model) = storage_model(confirmed.model) else {
         return;
     };
@@ -2256,7 +2264,7 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
     state.set_device_is_speaker(crate::view::is_speaker(model));
     state.set_device_firmware(firmware_text(confirmed).into());
     state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(confirmed))));
-    publish_mode_labels(state);
+    publish_mode_labels(&state, &localized);
     state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
     // Only a pair of earbuds can be down to one of them, so the badge choice is offered for those alone.
@@ -2506,6 +2514,7 @@ mod tests {
 
     use super::*;
     use crate::ConnectionActions;
+    use crate::LocalizedText;
     use crate::PilotText;
     use crate::TransferNote;
     use crate::model::overview::OverviewLayout;
@@ -2624,12 +2633,17 @@ mod tests {
 
     /// Publishes the window from a snapshot without opening a session; the equalizer page reads its own state the
     /// same way the live publication does.
+    ///
+    /// A window created without the backend has Slint's system-locale translation selected, while the library still
+    /// speaks its fallback language. The tests that publish through this seam assert the English words, so both
+    /// select English first, as a backend start does for its saved language.
     fn publish_for_test(window: &AppWindow, view: &SessionView) {
+        crate::model::languages::apply(Some("en"));
         {
             let state = window.global::<AppState>();
             publish_connection(&state, &view.connection);
             if let Some(confirmed) = view.last_confirmed.as_ref() {
-                publish_confirmed(&state, confirmed, EarbudsColor::Silver);
+                publish_confirmed(window, confirmed, EarbudsColor::Silver);
             }
         }
         crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
@@ -4183,6 +4197,29 @@ mod tests {
                 .expect("the system's language")
                 .as_str()
         );
+        // The Comfort page publishes the displayed values the shared settings catalog reports, not the protocol
+        // codes, and the limiter's refresh rate and the Easy Chat wait time keep their own displayed values.
+        let options = |window: &AppWindow, id: &str| {
+            setting_row(window, Page::Comfort, id)
+                .unwrap_or_else(|| panic!("the {id} row"))
+                .options
+                .iter()
+                .map(|option| option.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            vec!["Every reading", "Every 10 seconds", "Every minute"],
+            options(&window, "limitHighVolumeRefreshRate")
+        );
+        assert_eq!(
+            vec!["5 seconds", "10 seconds", "15 seconds"],
+            options(&window, "easyChatWaitTime")
+        );
+        assert_eq!(
+            "Every 10 seconds",
+            options(&window, "limitHighVolumeRefreshRate")[1],
+            "the limiter's 10s reading is not the Easy Chat wait time"
+        );
         actions.invoke_navigate(Page::About);
         assert_eq!(
             Some("Firmware Version".to_owned()),
@@ -4212,6 +4249,22 @@ mod tests {
                 .as_str()
         );
         assert_eq!(
+            vec!["При каждом измерении", "Каждые 10 секунд", "Каждую минуту"],
+            options(&window, "limitHighVolumeRefreshRate"),
+            "the rows the device pages materialized are filled again in Russian"
+        );
+        assert_eq!(
+            vec!["5 секунд", "10 секунд", "15 секунд"],
+            options(&window, "easyChatWaitTime"),
+            "the Easy Chat wait time keeps its own Russian values"
+        );
+        assert_ne!(
+            options(&window, "limitHighVolumeRefreshRate")[1],
+            options(&window, "easyChatWaitTime")[1],
+            "the two settings that share the 10s code do not collapse into one Russian value"
+        );
+        actions.invoke_navigate(Page::About);
+        assert_eq!(
             Some("Версия прошивки".to_owned()),
             published_label(&window, "firmwareVersion"),
             "the rows the device pages materialized are filled again in Russian"
@@ -4231,6 +4284,12 @@ mod tests {
         assert_eq!("Normal", state.get_normal_label().as_str());
         assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
         assert_eq!(
+            vec!["Every reading", "Every 10 seconds", "Every minute"],
+            options(&window, "limitHighVolumeRefreshRate"),
+            "the displayed values are published again in the source language"
+        );
+        actions.invoke_navigate(Page::About);
+        assert_eq!(
             Some("Firmware Version".to_owned()),
             published_label(&window, "firmwareVersion")
         );
@@ -4244,6 +4303,126 @@ mod tests {
             "the language change reused the one session"
         );
         super::stop();
+    }
+
+    /// The window's localization catalogue resolves the names and values the device model supplies: a setting
+    /// label by its shared id with the model's own label as the fallback, an option value by the displayed English
+    /// value the model publishes, and a sound-mode name by its protocol code. Protocol identifiers and product
+    /// names have no branch and stay as they are. English is the source language, so an English window shows the
+    /// source unchanged; the maintained Russian catalogue translates the same entries.
+    #[test]
+    fn the_localization_global_turns_model_names_and_values_into_window_words() {
+        let window = headless_window();
+        // The window's language is process-wide; the test starts in the source language and restores it, like every
+        // test that selects a bundled translation.
+        crate::model::languages::apply(Some("en"));
+        let texts = window.global::<LocalizedText>();
+
+        // English is the source language: the source itself is shown and a value the catalogue has no branch
+        // for is returned unchanged.
+        assert_eq!(
+            "Firmware Version",
+            texts
+                .invoke_setting_label("firmwareVersion".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "Every 10 seconds",
+            texts.invoke_option("Every 10 seconds".into()).as_str()
+        );
+        assert_eq!(
+            "Noise Canceling",
+            texts
+                .invoke_mode_label("NoiseCanceling".into(), "fallback".into())
+                .as_str()
+        );
+
+        // The fallback keeps a setting whose id the window has no words for, and a code the catalogue does not
+        // know, from disappearing.
+        assert_eq!(
+            "fallback",
+            texts
+                .invoke_setting_label("notASetting".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "fallback",
+            texts
+                .invoke_mode_label("SomeModeNoDeviceUses".into(), "fallback".into())
+                .as_str()
+        );
+
+        // Protocol identifiers and product names are not translations: the option table must not grow a branch
+        // for them.
+        for untranslated in [
+            "RealTime",
+            "VolumeUp",
+            "NoiseCanceling",
+            "Soundcore Liberty 4 Pro",
+        ] {
+            assert_eq!(
+                untranslated,
+                texts.invoke_option(untranslated.into()).as_str(),
+                "an English window shows {untranslated} as it is"
+            );
+        }
+
+        // The maintained Russian catalogue translates the setting names and the displayed English values.
+        crate::model::languages::apply(Some("ru"));
+        let texts = window.global::<LocalizedText>();
+        assert_eq!(
+            "Настройки",
+            window
+                .global::<crate::Strings>()
+                .invoke_title(Page::Settings)
+                .as_str(),
+            "the window's static text is Russian"
+        );
+        assert_eq!(
+            "Версия прошивки",
+            texts
+                .invoke_setting_label("firmwareVersion".into(), "fallback".into())
+                .as_str(),
+            "the catalogue is Russian; it returned {:?}",
+            texts.invoke_setting_label("firmwareVersion".into(), "fallback".into())
+        );
+        assert_eq!(
+            "Частота обновления уровня громкости",
+            texts
+                .invoke_setting_label("limitHighVolumeRefreshRate".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "Каждые 10 секунд",
+            texts.invoke_option("Every 10 seconds".into()).as_str()
+        );
+        assert_eq!(
+            "10 секунд",
+            texts.invoke_option("10 seconds".into()).as_str(),
+            "the Easy Chat wait time has its own displayed English value"
+        );
+        assert_ne!(
+            texts.invoke_option("Every 10 seconds".into()),
+            texts.invoke_option("10 seconds".into()),
+            "the limiter refresh rate and the Easy Chat wait time must not collapse into one value"
+        );
+        assert_eq!(
+            "Шумоподавление",
+            texts
+                .invoke_mode_label("NoiseCanceling".into(), "fallback".into())
+                .as_str()
+        );
+        assert_eq!(
+            "Самолёт",
+            texts.invoke_option("Plane".into()).as_str(),
+            "a displayed value the shared catalogue produces is translated"
+        );
+        assert_eq!(
+            "RealTime",
+            texts.invoke_option("RealTime".into()).as_str(),
+            "a protocol identifier stays untranslated in every language"
+        );
+        crate::model::languages::apply(Some("en"));
     }
 
     #[test]
@@ -5126,41 +5305,55 @@ mod tests {
         super::stop();
     }
 
-    /// The gesture action names and the catalog's select options come from the one option table in the window's
-    /// `PilotText`: `action-name` only resolves a legacy action id to its stable option code, and the closed pilot's
-    /// gesture list uses the same function. A code the table does not know would fall back to `Action {n}`, so the
-    /// exact pairs the catalog can publish are asserted here instead of a second wording table.
+    /// The gesture action values the model publishes and the closed pilot's gesture list come from the one table in
+    /// the window's `PilotText`: `action-name` resolves a legacy wire id to the displayed English value, and the
+    /// window's localization catalogue translates that value. The pairs are asserted here instead of a second
+    /// wording table, and an id the table does not know keeps the declared `Action {n}` fallback.
     #[test]
-    fn the_gesture_action_names_come_from_the_shared_option_table() {
+    fn the_gesture_action_values_come_from_the_shared_option_table() {
         let window = headless_window();
+        // A window created without the backend starts on Slint's system-locale translation; the English assertions
+        // below need both the library and the window in the source language.
+        crate::model::languages::apply(Some("en"));
         let texts = window.global::<PilotText>();
-        for (action, code) in [
-            (0, "VolumeUp"),
-            (1, "VolumeDown"),
-            (2, "PreviousSong"),
-            (3, "NextSong"),
-            (4, "AmbientSoundMode"),
-            (5, "VoiceAssistant"),
-            (6, "PlayPause"),
-            (7, "BassUp"),
-            (8, "NoiseCanceling"),
-            (9, "GamingMode"),
-            (13, "ChangeMode"),
+        let localized = window.global::<LocalizedText>();
+        for (action, displayed) in [
+            (0, "Volume up"),
+            (1, "Volume down"),
+            (2, "Previous song"),
+            (3, "Next song"),
+            (4, "Ambient sound mode"),
+            (5, "Voice assistant"),
+            (6, "Play/pause"),
+            (7, "Bass up"),
+            (8, "Noise canceling"),
+            (9, "Gaming mode"),
+            (13, "Change mode"),
         ] {
             assert_eq!(
-                texts.invoke_setting_option("".into(), code.into()),
+                displayed,
+                texts.invoke_action_name(action).as_str(),
+                "action {action} resolves to its displayed English value"
+            );
+            assert_eq!(
+                localized.invoke_option(displayed.into()),
                 texts.invoke_action_name(action),
-                "action {action} must use the one option wording of {code}"
+                "the window's catalogue translates the displayed value of action {action}"
             );
         }
         assert_eq!(
-            texts.invoke_setting_option("".into(), "".into()),
+            "Disabled",
+            texts.invoke_action_name(15).as_str(),
+            "the disabled marker is the optional selects' disabled displayed value"
+        );
+        assert_eq!(
+            localized.invoke_option("Disabled".into()),
             texts.invoke_action_name(15),
-            "the disabled marker uses the optional select's disabled choice"
+            "the disabled choice is translated as the option it is"
         );
         assert!(
             texts.invoke_action_name(42).as_str().contains("42"),
-            "an id with no option code keeps the declared fallback: {}",
+            "an id with no displayed value keeps the declared fallback: {}",
             texts.invoke_action_name(42)
         );
     }

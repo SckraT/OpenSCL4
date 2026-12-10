@@ -1,0 +1,262 @@
+// Translations for the names and values the device model supplies: setting labels, option values and
+// sound-mode names. The model publishes identifiers, protocol codes and displayed English values; this
+// catalogue turns them into the window's words, so a page never shows a protocol code or an identifier.
+//
+// Ported from SoundcoreNext `v2.0.0` (`desktop/ui/components/localized.slint`,
+// c1bf3e6881d2806972bf1fbe7f52fd5589997462), GPL-3.0-or-later, Copyright (C) 2026 Soundcore research
+// contributors. The branch set is the OpenSCL4 setting catalog (#318); see docs/history/upstream.md.
+export global LocalizedText {
+    // A setting's name by its shared setting id. A model label is the fallback for an id the window has no
+    // words for, so a new setting can never disappear from its page. The branches are split into helpers
+    // because one long chain would exceed the compiler's stack.
+    public pure function setting-label(id: string, fallback: string) -> string {
+        if setting-label-1(id) != "" { return setting-label-1(id); }
+        if setting-label-2(id) != "" { return setting-label-2(id); }
+        if setting-label-3(id) != "" { return setting-label-3(id); }
+        if setting-label-4(id) != "" { return setting-label-4(id); }
+        return fallback;
+    }
+
+    pure function setting-label-1(id: string) -> string {
+        if id == "ambientSoundMode" { return @tr("Ambient Sound Mode"); }
+        if id == "transparencyMode" { return @tr("Transparency Mode"); }
+        if id == "noiseCancelingMode" { return @tr("Noise Canceling Mode"); }
+        if id == "doublePress" { return @tr("Double Press"); }
+        if id == "leftSinglePress" { return @tr("Left Single Press"); }
+        if id == "leftDoublePress" { return @tr("Left Double Press"); }
+        if id == "leftTriplePress" { return @tr("Left Triple Press"); }
+        if id == "leftLongPress" { return @tr("Left Long Press"); }
+        if id == "leftSlideUp" { return @tr("Left Slide Up"); }
+        if id == "leftSlideDown" { return @tr("Left Slide Down"); }
+        if id == "rightSinglePress" { return @tr("Right Single Press"); }
+        if id == "rightDoublePress" { return @tr("Right Double Press"); }
+        if id == "rightTriplePress" { return @tr("Right Triple Press"); }
+        if id == "rightLongPress" { return @tr("Right Long Press"); }
+        if id == "rightSlideUp" { return @tr("Right Slide Up"); }
+        if id == "rightSlideDown" { return @tr("Right Slide Down"); }
+        if id == "leftDoublePressDuringCall" { return @tr("Left Double Press (During Call)"); }
+        if id == "rightDoublePressDuringCall" { return @tr("Right Double Press (During Call)"); }
+        if id == "leftLongPressDuringCall" { return @tr("Left Long Press (During Call)"); }
+        if id == "rightLongPressDuringCall" { return @tr("Right Long Press (During Call)"); }
+        if id == "normalModeInCycle" { return @tr("Normal Mode in Cycle"); }
+        if id == "transparencyModeInCycle" { return @tr("Transparency Mode in Cycle"); }
+        if id == "noiseCancelingModeInCycle" { return @tr("Noise Canceling Mode in Cycle"); }
+        if id == "adaptiveNoiseCanceling" { return @tr("Adaptive Noise Canceling"); }
+        if id == "manualNoiseCanceling" { return @tr("Manual Noise Canceling"); }
+        if id == "manualTransparency" { return @tr("Manual Transparency"); }
+        if id == "windNoiseSuppression" { return @tr("Wind Noise Suppression"); }
+        if id == "windNoiseDetected" { return @tr("Wind Noise Detected"); }
+        if id == "adaptiveNoiseCancelingSensitivityLevel" { return @tr("Adaptive Noise Canceling Sensitivity Level"); }
+        if id == "isCharging" { return @tr("Is Charging"); }
+        if id == "batteryLevel" { return @tr("Battery Level"); }
+        if id == "batteryLevelLeft" { return @tr("Battery Level (Left)"); }
+        return "";
+    }
+
+    pure function setting-label-2(id: string) -> string {
+        if id == "batteryLevelRight" { return @tr("Battery Level (Right)"); }
+        if id == "firmwareVersion" { return @tr("Firmware Version"); }
+        if id == "firmwareVersionLeft" { return @tr("Firmware Version (Left)"); }
+        if id == "firmwareVersionRight" { return @tr("Firmware Version (Right)"); }
+        if id == "twsStatus" { return @tr("True Wireless (TWS) Status"); }
+        if id == "hostDevice" { return @tr("Host Device"); }
+        if id == "multiSceneNoiseCanceling" { return @tr("Multi-Scene Noise Canceling"); }
+        if id == "autoPowerOff" { return @tr("Auto Power Off"); }
+        if id == "touchTone" { return @tr("Touch Tone"); }
+        if id == "resetButtonsToDefault" { return @tr("Reset Buttons to Default"); }
+        if id == "transportationMode" { return @tr("Transportation Mode"); }
+        if id == "environmentDetection" { return @tr("Environment Detection"); }
+        if id == "limitHighVolume" { return @tr("Limit High Volume"); }
+        if id == "limitHighVolumeDbLimit" { return @tr("DB Limit"); }
+        if id == "limitHighVolumeRefreshRate" { return @tr("DB Refresh Rate"); }
+        if id == "caseBatteryLevel" { return @tr("Case Battery Level"); }
+        if id == "gamingMode" { return @tr("Gaming Mode"); }
+        if id == "soundLeakCompensation" { return @tr("Sound Leak Compensation"); }
+        if id == "surroundSound" { return @tr("Surround Sound"); }
+        if id == "wearingTone" { return @tr("Wearing Tone"); }
+        if id == "touchLock" { return @tr("Touch Lock"); }
+        if id == "lowBatteryPrompt" { return @tr("Low Battery Prompt"); }
+        if id == "powerOnBatteryNotice" { return @tr("Power-On Battery Notice"); }
+        if id == "wearingDetection" { return @tr("Wearing Detection"); }
+        if id == "volume" { return @tr("Volume"); }
+        if id == "voicePrompt" { return @tr("Voice Prompt"); }
+        if id == "ancPersonalizedToEarCanal" { return @tr("ANC Personalized to Ear Canal"); }
+        if id == "powerOff" { return @tr("Power Off"); }
+        if id == "ldac" { return @tr("LDAC"); }
+        if id == "dualConnections" { return @tr("Dual Connections"); }
+        if id == "dualConnectionsDevices" { return @tr("Dual Connections Devices"); }
+        if id == "atmospheric" { return @tr("Atmospheric"); }
+        return "";
+    }
+
+    pure function setting-label-3(id: string) -> string {
+        if id == "remoteCamera" { return @tr("Remote Camera"); }
+        if id == "findDevice" { return @tr("Find Device"); }
+        if id == "spatialAudio" { return @tr("Spatial Audio"); }
+        if id == "spatialAudioMode" { return @tr("Spatial Audio Mode"); }
+        if id == "spatialAudioMusicMode" { return @tr("Spatial Audio Music Mode"); }
+        if id == "caseLanguage" { return @tr("Case Language"); }
+        if id == "caseFirmwareVersion" { return @tr("Case Firmware Version"); }
+        if id == "airPressure" { return @tr("Air Pressure"); }
+        if id == "easyChat" { return @tr("Easy Chat"); }
+        if id == "easyChatWaitTime" { return @tr("Easy Chat Wait Time"); }
+        if id == "volumeBalance" { return @tr("Volume Balance"); }
+        if id == "lightsEnabled" { return @tr("Colorful Lights Enabled"); }
+        if id == "lightsBrightness" { return @tr("Colorful Lights Brightness"); }
+        if id == "lightsColor" { return @tr("Colorful Lights Color"); }
+        if id == "lightsMode" { return @tr("Colorful Lights Mode"); }
+        if id == "autoLightsOffMinutes" { return @tr("Auto Lights Off (minutes)"); }
+        if id == "buttonsEnabled" { return @tr("Buttons Enabled"); }
+        if id == "autoPowerOffPrompt" { return @tr("Auto Power Off Prompt"); }
+        if id == "listeningModePrompt" { return @tr("Listening Mode Prompt"); }
+        if id == "noiseCanceling" { return @tr("Noise Canceling"); }
+        if id == "incomingCallsDuringBluetoothMode" { return @tr("Incoming Calls During Bluetooth Mode"); }
+        if id == "noiseCancelingPrompt" { return @tr("Noise Canceling Prompt"); }
+        if id == "autoStopTimer" { return @tr("Auto Stop Timer"); }
+        if id == "autoStopTimerDuration" { return @tr("Auto Stop Timer Duration"); }
+        if id == "autoSwitchOnceAsleep" { return @tr("Auto-Switch Once Asleep"); }
+        if id == "listeningMode" { return @tr("Listening Mode"); }
+        if id == "defaultListeningMode" { return @tr("Default Listening Mode"); }
+        if id == "createAlarm" { return @tr("Create Alarm"); }
+        if id == "deleteAlarm1" { return @tr("Delete Alarm 1"); }
+        if id == "alarm1Enabled" { return @tr("Alarm 1 Enabled"); }
+        if id == "alarm1Time" { return @tr("Alarm 1 Time"); }
+        if id == "alarm1Repeat" { return @tr("Alarm 1 Repeat"); }
+        return "";
+    }
+
+    pure function setting-label-4(id: string) -> string {
+        if id == "alarm1WakeUpTune" { return @tr("Alarm 1 Wake Up Tune"); }
+        if id == "alarm1Volume" { return @tr("Alarm 1 Volume"); }
+        if id == "alarm1SnoozeDuration" { return @tr("Alarm 1 Snooze Duration (minutes)"); }
+        if id == "deleteAlarm2" { return @tr("Delete Alarm 2"); }
+        if id == "alarm2Enabled" { return @tr("Alarm 2 Enabled"); }
+        if id == "alarm2Time" { return @tr("Alarm 2 Time"); }
+        if id == "alarm2Repeat" { return @tr("Alarm 2 Repeat"); }
+        if id == "alarm2WakeUpTune" { return @tr("Alarm 2 Wake Up Tune"); }
+        if id == "alarm2Volume" { return @tr("Alarm 2 Volume"); }
+        if id == "alarm2SnoozeDuration" { return @tr("Alarm 2 Snooze Duration (minutes)"); }
+        if id == "deleteAlarm3" { return @tr("Delete Alarm 3"); }
+        if id == "alarm3Enabled" { return @tr("Alarm 3 Enabled"); }
+        if id == "alarm3Time" { return @tr("Alarm 3 Time"); }
+        if id == "alarm3Repeat" { return @tr("Alarm 3 Repeat"); }
+        if id == "alarm3WakeUpTune" { return @tr("Alarm 3 Wake Up Tune"); }
+        if id == "alarm3Volume" { return @tr("Alarm 3 Volume"); }
+        if id == "alarm3SnoozeDuration" { return @tr("Alarm 3 Snooze Duration (minutes)"); }
+        if id == "deleteAlarm4" { return @tr("Delete Alarm 4"); }
+        if id == "alarm4Enabled" { return @tr("Alarm 4 Enabled"); }
+        if id == "alarm4Time" { return @tr("Alarm 4 Time"); }
+        if id == "alarm4Repeat" { return @tr("Alarm 4 Repeat"); }
+        if id == "alarm4WakeUpTune" { return @tr("Alarm 4 Wake Up Tune"); }
+        if id == "alarm4Volume" { return @tr("Alarm 4 Volume"); }
+        if id == "alarm4SnoozeDuration" { return @tr("Alarm 4 Snooze Duration (minutes)"); }
+        if id == "deleteAlarm5" { return @tr("Delete Alarm 5"); }
+        if id == "alarm5Enabled" { return @tr("Alarm 5 Enabled"); }
+        if id == "alarm5Time" { return @tr("Alarm 5 Time"); }
+        if id == "alarm5Repeat" { return @tr("Alarm 5 Repeat"); }
+        if id == "alarm5WakeUpTune" { return @tr("Alarm 5 Wake Up Tune"); }
+        if id == "alarm5Volume" { return @tr("Alarm 5 Volume"); }
+        if id == "alarm5SnoozeDuration" { return @tr("Alarm 5 Snooze Duration (minutes)"); }
+        if id == "caseSpatialAudio" { return @tr("Spatial Audio on Case"); }
+        return "";
+    }
+
+    // An option value by the displayed English value the model publishes. Protocol identifiers and product
+    // names have no branch: they are not translated, so an option the window has no words for stays as it is.
+    public pure function option(value: string) -> string {
+        if option-1(value) != "" { return option-1(value); }
+        if option-2(value) != "" { return option-2(value); }
+        if option-3(value) != "" { return option-3(value); }
+        return value;
+    }
+
+    pure function option-1(value: string) -> string {
+        if value == "Disabled" { return @tr("Disabled"); }
+        if value == "Volume up" { return @tr("Volume up"); }
+        if value == "Volume down" { return @tr("Volume down"); }
+        if value == "Previous song" { return @tr("Previous song"); }
+        if value == "Next song" { return @tr("Next song"); }
+        if value == "Ambient sound mode" { return @tr("Ambient sound mode"); }
+        if value == "Voice assistant" { return @tr("Voice assistant"); }
+        if value == "Play/pause" { return @tr("Play/pause"); }
+        if value == "Bass up" { return @tr("Bass up"); }
+        if value == "Noise canceling" { return @tr("Noise canceling"); }
+        if value == "Gaming mode" { return @tr("Gaming mode"); }
+        if value == "Change mode" { return @tr("Change mode"); }
+        if value == "Decline call" { return @tr("Decline call"); }
+        if value == "Answer call" { return @tr("Answer call"); }
+        if value == "Music" { return @tr("Music"); }
+        if value == "Podcast" { return @tr("Podcast"); }
+        if value == "Movie" { return @tr("Movie"); }
+        if value == "Gaming" { return @tr("Gaming"); }
+        if value == "Fixed" { return @tr("Fixed"); }
+        if value == "Head tracking" { return @tr("Head tracking"); }
+        if value == "Keep playing" { return @tr("Keep playing"); }
+        if value == "Pause the audio" { return @tr("Pause the audio"); }
+        if value == "Play the audio stored on the earbuds" { return @tr("Play the audio stored on the earbuds"); }
+        if value == "Bluetooth" { return @tr("Bluetooth"); }
+        return "";
+    }
+
+    pure function option-2(value: string) -> string {
+        if value == "Stored on the earbuds" { return @tr("Stored on the earbuds"); }
+        if value == "Steady light" { return @tr("Steady light"); }
+        if value == "Breathing" { return @tr("Breathing"); }
+        if value == "Flash" { return @tr("Flash"); }
+        if value == "Follows the music" { return @tr("Follows the music"); }
+        if value == "Every reading" { return @tr("Every reading"); }
+        if value == "Every 10 seconds" { return @tr("Every 10 seconds"); }
+        if value == "Every minute" { return @tr("Every minute"); }
+        if value == "5 seconds" { return @tr("5 seconds"); }
+        if value == "10 seconds" { return @tr("10 seconds"); }
+        if value == "15 seconds" { return @tr("15 seconds"); }
+        if value == "5 minutes" { return @tr("5 minutes"); }
+        if value == "10 minutes" { return @tr("10 minutes"); }
+        if value == "20 minutes" { return @tr("20 minutes"); }
+        if value == "30 minutes" { return @tr("30 minutes"); }
+        if value == "60 minutes" { return @tr("60 minutes"); }
+        if value == "90 minutes" { return @tr("90 minutes"); }
+        if value == "120 minutes" { return @tr("120 minutes"); }
+        if value == "Sunday" { return @tr("Sunday"); }
+        if value == "Monday" { return @tr("Monday"); }
+        if value == "Tuesday" { return @tr("Tuesday"); }
+        if value == "Wednesday" { return @tr("Wednesday"); }
+        if value == "Thursday" { return @tr("Thursday"); }
+        if value == "Friday" { return @tr("Friday"); }
+        return "";
+    }
+
+    pure function option-3(value: string) -> string {
+        if value == "Saturday" { return @tr("Saturday"); }
+        if value == "Nature" { return @tr("Nature"); }
+        if value == "Glow" { return @tr("Glow"); }
+        if value == "Rhythm" { return @tr("Rhythm"); }
+        if value == "Bloom" { return @tr("Bloom"); }
+        if value == "Transparency" { return @tr("Transparency"); }
+        if value == "Normal" { return @tr("Normal"); }
+        if value == "Manual" { return @tr("Manual"); }
+        if value == "Adaptive" { return @tr("Adaptive"); }
+        if value == "Multi-Scene" { return @tr("Multi-Scene"); }
+        if value == "Transportation" { return @tr("Transportation"); }
+        if value == "Fully Transparent" { return @tr("Fully Transparent"); }
+        if value == "Vocal Mode" { return @tr("Vocal Mode"); }
+        if value == "Transport" { return @tr("Transport"); }
+        if value == "Outdoor" { return @tr("Outdoor"); }
+        if value == "Indoor" { return @tr("Indoor"); }
+        if value == "Plane" { return @tr("Plane"); }
+        if value == "Train" { return @tr("Train"); }
+        if value == "Bus" { return @tr("Bus"); }
+        if value == "Car" { return @tr("Car"); }
+        return "";
+    }
+
+    // A sound mode's name by its protocol code. The fallback is the model's own label for a code this
+    // window does not know.
+    public pure function mode-label(value: string, fallback: string) -> string {
+        if value == "NoiseCanceling" { return @tr("Noise Canceling"); }
+        if value == "Transparency" { return @tr("Transparency"); }
+        if value == "Normal" { return @tr("Normal"); }
+        if value == "AirplaneMode" { return @tr("Airplane Mode"); }
+        return fallback;
+    }
+}

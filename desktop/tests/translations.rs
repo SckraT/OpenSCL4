@@ -9,17 +9,18 @@
 //!   translation; the other languages fall back to the English source until both catalogs reach parity (#317, #318).
 //!   A string that static text uses as well keeps the stricter rule.
 //!
-//! Those two files do not exist yet: while they are missing, no string is a catalog string and every current string
-//! needs every language. A third model-sourced file is added to [`CATALOG_FILES`].
+//! Those two files are model-sourced catalogs: `ui/messages.slint` (introduced with #317) and
+//! `ui/components/localized.slint` (#318). A string only a catalog file uses needs the maintained Russian
+//! translation; a string static window text uses as well keeps the stricter rule. A third model-sourced file is
+//! added to [`CATALOG_FILES`].
 //!
 //! The rules are checked by [`translation_problems`] against a desktop crate root, so the same rules run on a fixture
 //! as well as on this crate. A test copies this crate's own `ui/` sources and `translations/` documents to a
 //! temporary crate, so the catalog rule is also checked against the real language documents without committing a
-//! catalog file that #317 and #318 add. The simulated catalog string is appended to `ui/messages.slint` when the
-//! copied tree already has that file, so its own strings keep their translations used. Every entry a `.po` document
-//! has is still checked as before: it must be a string the window uses, keep the source's placeholders and line
-//! breaks, name the same operating systems, and have as many non-empty plural forms as the document's header
-//! declares.
+//! catalog file the tickets add. The simulated catalog string is appended to `ui/messages.slint` when the copied
+//! tree already has that file, so its own strings keep their translations used. Every entry a `.po` document has is
+//! still checked as before: it must be a string the window uses, keep the source's placeholders and line breaks, name
+//! the same operating systems, and have as many non-empty plural forms as the document's header declares.
 
 use std::{
     collections::BTreeSet,
@@ -104,6 +105,18 @@ fn slint_files(dir: &Path, found: &mut Vec<PathBuf>) {
             .extension()
             .is_some_and(|extension| extension == "slint")
         {
+            found.push(path);
+        }
+    }
+}
+
+/// Every `.rs` file under `dir`.
+fn rust_sources(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
             found.push(path);
         }
     }
@@ -443,6 +456,31 @@ mod tests {
         assert_eq!(scope_of("ui/components/localized.slint"), Scope::Catalog);
         assert_eq!(scope_of("ui/pages/settings.slint"), Scope::Static);
         assert_eq!(scope_of("ui/strings.slint"), Scope::Static);
+    }
+
+    /// The device model publishes the displayed English value of an option and lets the localization global
+    /// translate it; it never translates a protocol code through a two-argument table of its own. The retired
+    /// `PilotText.setting-option(setting, option)` and the Rust calls it generated (#318) must not come back, which
+    /// no `.po` rule can observe.
+    #[test]
+    fn the_model_publishes_displayed_values_instead_of_translating_codes() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let types = fs::read_to_string(manifest.join("ui/types.slint")).unwrap();
+        assert!(
+            !types.contains("setting-option"),
+            "the two-argument protocol-code translator is retired: a displayed English value is the translation key"
+        );
+        let mut sources = Vec::new();
+        rust_sources(&manifest.join("src"), &mut sources);
+        assert!(!sources.is_empty(), "the scanner found the Rust sources");
+        for source in sources {
+            let text = fs::read_to_string(&source).unwrap();
+            assert!(
+                !text.contains("invoke_setting_option"),
+                "{} still calls the retired two-argument option translator",
+                source.display()
+            );
+        }
     }
 
     /// A string only the message catalog and the localization global use needs the maintained Russian translation

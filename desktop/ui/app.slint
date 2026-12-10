@@ -17,6 +17,7 @@ import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, 
 
 export { Theme, PaletteChoice, AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, DeviceCard, ModelOption, PairedOption, Strings }
 export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText } from "types.slint";
+export { LocalizedText } from "components/localized.slint";
 
 export component AppWindow inherits Window {
     title: (AppState.connection == Connection.connected && AppState.page != Page.devices && AppState.page != Page.settings

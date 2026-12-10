@@ -50,22 +50,23 @@ export enum ControlSide { left, right }
 // prompt language, a remembered source and the local diagnostics panel. Reading them through the generated global
 // keeps every label in this window's own catalogue, so the backend has no second translation source.
 export global PilotText {
-    // A button gesture's action by its wire id, or 15 for the disabled marker. The words live in the one option
-    // table below: this function only resolves the legacy wire id to its stable option code, so an action name is
-    // declared once and the release window's gesture rows and the closed pilot's gesture list cannot drift.
+    // A button gesture's action by its wire id, as the displayed English value the model publishes. The words
+    // live in the localization catalogue's option table: this function only resolves the legacy wire id to that
+    // stable displayed value, so an action name is declared once and the release window's gesture rows and the
+    // closed pilot's gesture list cannot drift.
     public pure function action-name(action: int) -> string {
-        if action == 0 { return setting-option("", "VolumeUp"); }
-        if action == 1 { return setting-option("", "VolumeDown"); }
-        if action == 2 { return setting-option("", "PreviousSong"); }
-        if action == 3 { return setting-option("", "NextSong"); }
-        if action == 4 { return setting-option("", "AmbientSoundMode"); }
-        if action == 5 { return setting-option("", "VoiceAssistant"); }
-        if action == 6 { return setting-option("", "PlayPause"); }
-        if action == 7 { return setting-option("", "BassUp"); }
-        if action == 8 { return setting-option("", "NoiseCanceling"); }
-        if action == 9 { return setting-option("", "GamingMode"); }
-        if action == 13 { return setting-option("", "ChangeMode"); }
-        if action == 15 { return setting-option("", ""); }
+        if action == 0 { return "Volume up"; }
+        if action == 1 { return "Volume down"; }
+        if action == 2 { return "Previous song"; }
+        if action == 3 { return "Next song"; }
+        if action == 4 { return "Ambient sound mode"; }
+        if action == 5 { return "Voice assistant"; }
+        if action == 6 { return "Play/pause"; }
+        if action == 7 { return "Bass up"; }
+        if action == 8 { return "Noise canceling"; }
+        if action == 9 { return "Gaming mode"; }
+        if action == 13 { return "Change mode"; }
+        if action == 15 { return "Disabled"; }
         return @tr("Action {}", action);
     }
 
@@ -80,84 +81,6 @@ export global PilotText {
     // A remembered multipoint source, by the session-local ordinal the window shows. It never names an address.
     public pure function source-label(ordinal: int) -> string {
         return @tr("Device {}", ordinal + 1);
-    }
-
-    // A setting option's stable code, as the shared catalog reports it, in this window's own words. The device
-    // pages publish the same codes the command line prints and translate them here, so both clients share the
-    // option contract and an option never reaches the page as an English identifier.
-    public pure function setting-option(setting: string, option: string) -> string {
-        // the disabled choice of an optional select, which the backend passes as an empty code
-        if option == "" { return @tr("Disabled"); }
-        // button actions, the same table the gesture rows name
-        if option == "VolumeUp" { return @tr("Volume up"); }
-        if option == "VolumeDown" { return @tr("Volume down"); }
-        if option == "PreviousSong" { return @tr("Previous song"); }
-        if option == "NextSong" { return @tr("Next song"); }
-        if option == "AmbientSoundMode" { return @tr("Ambient sound mode"); }
-        if option == "VoiceAssistant" { return @tr("Voice assistant"); }
-        if option == "PlayPause" { return @tr("Play/pause"); }
-        if option == "BassUp" { return @tr("Bass up"); }
-        if option == "NoiseCanceling" { return @tr("Noise canceling"); }
-        if option == "GamingMode" { return @tr("Gaming mode"); }
-        if option == "ChangeMode" { return @tr("Change mode"); }
-        if option == "DeclineCall" { return @tr("Decline call"); }
-        if option == "AnswerCall" { return @tr("Answer call"); }
-        // the spatial-audio playback profile and its stage variant
-        if option == "Music" { return @tr("Music"); }
-        if option == "Podcast" { return @tr("Podcast"); }
-        if option == "Movie" { return @tr("Movie"); }
-        if option == "Gaming" { return @tr("Gaming"); }
-        if option == "Fixed" { return @tr("Fixed"); }
-        if option == "HeadTracking" { return @tr("Head tracking"); }
-        // the D1301 sleep choices
-        if option == "KeepAudio" { return @tr("Keep playing"); }
-        if option == "PauseAudio" { return @tr("Pause the audio"); }
-        if option == "PlayLocalAudio" { return @tr("Play the audio stored on the earbuds"); }
-        if option == "Bluetooth" { return @tr("Bluetooth"); }
-        if option == "Local" { return @tr("Stored on the earbuds"); }
-        // the colorful lights
-        if option == "LightOn" { return @tr("Steady light"); }
-        if option == "Breathing" { return @tr("Breathing"); }
-        if option == "Flash" { return @tr("Flash"); }
-        if option == "MusicFollows" { return @tr("Follows the music"); }
-        // auto power off's disabled choice, which shares the code with an alarm field's no-reminder value
-        if option == "disabled" { return @tr("Disabled"); }
-        // the high-volume limiter's refresh rate; Easy Chat's wait time uses the same 10s code with its own text
-        if setting == "limitHighVolumeRefreshRate" {
-            if option == "RealTime" { return @tr("Every reading"); }
-            if option == "10s" { return @tr("Every 10 seconds"); }
-            if option == "1m" { return @tr("Every minute"); }
-        }
-        if setting == "easyChatWaitTime" {
-            if option == "5s" { return @tr("5 seconds"); }
-            if option == "10s" { return @tr("10 seconds"); }
-            if option == "15s" { return @tr("15 seconds"); }
-        }
-        // auto power off's durations: each model table's legacy codes, including the A3116's old spellings
-        if option == "5m" { return @tr("5 minutes"); }
-        if option == "FiveMinutes" { return @tr("5 minutes"); }
-        if option == "10m" { return @tr("10 minutes"); }
-        if option == "TenMinutes" { return @tr("10 minutes"); }
-        if option == "20m" { return @tr("20 minutes"); }
-        if option == "30m" { return @tr("30 minutes"); }
-        if option == "ThirtyMintes" { return @tr("30 minutes"); }
-        if option == "60m" { return @tr("60 minutes"); }
-        if option == "SixtyMinutes" { return @tr("60 minutes"); }
-        if option == "90m" { return @tr("90 minutes"); }
-        if option == "120m" { return @tr("120 minutes"); }
-        // the D1301 alarm's repeat days and wake-up tunes
-        if option == "Sunday" { return @tr("Sunday"); }
-        if option == "Monday" { return @tr("Monday"); }
-        if option == "Tuesday" { return @tr("Tuesday"); }
-        if option == "Wednesday" { return @tr("Wednesday"); }
-        if option == "Thursday" { return @tr("Thursday"); }
-        if option == "Friday" { return @tr("Friday"); }
-        if option == "Saturday" { return @tr("Saturday"); }
-        if option == "Nature" { return @tr("Nature"); }
-        if option == "Glow" { return @tr("Glow"); }
-        if option == "Rhythm" { return @tr("Rhythm"); }
-        if option == "Bloom" { return @tr("Bloom"); }
-        return option;
     }
 
     // The local diagnostics panel's words, used where the setting rows carry no translated setting id.

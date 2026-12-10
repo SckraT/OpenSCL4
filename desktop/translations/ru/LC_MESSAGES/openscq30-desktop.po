@@ -1381,3 +1381,425 @@ msgstr "Ожидание"
 
 msgid "Not run"
 msgstr "Не запускалось"
+
+# The names and values of the device model (#318)
+
+msgid "Ambient Sound Mode"
+msgstr "Режим окружающего звука"
+
+msgid "Transparency Mode"
+msgstr "Режим прозрачности"
+
+msgid "Noise Canceling Mode"
+msgstr "Режим шумоподавления"
+
+msgid "Double Press"
+msgstr "Двойное нажатие"
+
+msgid "Left Single Press"
+msgstr "Однократное нажатие слева"
+
+msgid "Left Double Press"
+msgstr "Двойное нажатие слева"
+
+msgid "Left Triple Press"
+msgstr "Тройное нажатие слева"
+
+msgid "Left Long Press"
+msgstr "Долгое нажатие слева"
+
+msgid "Left Slide Up"
+msgstr "Скольжение вверх слева"
+
+msgid "Left Slide Down"
+msgstr "Скольжение вниз слева"
+
+msgid "Right Single Press"
+msgstr "Однократное нажатие справа"
+
+msgid "Right Double Press"
+msgstr "Двойное нажатие справа"
+
+msgid "Right Triple Press"
+msgstr "Тройное нажатие справа"
+
+msgid "Right Long Press"
+msgstr "Долгое нажатие справа"
+
+msgid "Right Slide Up"
+msgstr "Скольжение вверх справа"
+
+msgid "Right Slide Down"
+msgstr "Скольжение вниз справа"
+
+msgid "Left Double Press (During Call)"
+msgstr "Двойное нажатие слева во время вызова"
+
+msgid "Right Double Press (During Call)"
+msgstr "Двойное нажатие справа во время вызова"
+
+msgid "Left Long Press (During Call)"
+msgstr "Долгое нажатие слева во время вызова"
+
+msgid "Right Long Press (During Call)"
+msgstr "Долгое нажатие справа во время вызова"
+
+msgid "Normal Mode in Cycle"
+msgstr "Обычный режим при переключении режимов"
+
+msgid "Transparency Mode in Cycle"
+msgstr "Режим прозрачности при переключении режимов"
+
+msgid "Noise Canceling Mode in Cycle"
+msgstr "Шумоподавление при переключении режимов"
+
+msgid "Adaptive Noise Canceling"
+msgstr "Адаптивное шумоподавление"
+
+msgid "Manual Noise Canceling"
+msgstr "Ручное шумоподавление"
+
+msgid "Manual Transparency"
+msgstr "Ручная настройка прозрачности"
+
+msgid "Wind Noise Suppression"
+msgstr "Подавление шума ветра"
+
+msgid "Wind Noise Detected"
+msgstr "Обнаружен шум ветра"
+
+msgid "Adaptive Noise Canceling Sensitivity Level"
+msgstr "Уровень чувствительности адаптивного шумоподавления"
+
+msgid "Is Charging"
+msgstr "Заряжается"
+
+msgid "Battery Level"
+msgstr "Уровень заряда"
+
+msgid "Battery Level (Left)"
+msgstr "Уровень заряда (левый)"
+
+msgid "Battery Level (Right)"
+msgstr "Уровень заряда (правый)"
+
+msgid "Firmware Version"
+msgstr "Версия прошивки"
+
+msgid "Firmware Version (Left)"
+msgstr "Версия прошивки (левый)"
+
+msgid "Firmware Version (Right)"
+msgstr "Версия прошивки (правый)"
+
+msgid "True Wireless (TWS) Status"
+msgstr "Состояние соединения TWS"
+
+msgid "Host Device"
+msgstr "Ведущий наушник"
+
+msgid "Multi-Scene Noise Canceling"
+msgstr "Шумоподавление для разных условий"
+
+msgid "Auto Power Off"
+msgstr "Автовыключение"
+
+msgid "Touch Tone"
+msgstr "Звук касания"
+
+msgid "Reset Buttons to Default"
+msgstr "Сбросить настройки кнопок"
+
+msgid "Transportation Mode"
+msgstr "Режим транспорта"
+
+msgid "Environment Detection"
+msgstr "Определение окружающих условий"
+
+msgid "Limit High Volume"
+msgstr "Безопасный уровень громкости"
+
+msgid "DB Limit"
+msgstr "Предел громкости (дБ)"
+
+msgid "DB Refresh Rate"
+msgstr "Частота обновления уровня громкости"
+
+msgid "Case Battery Level"
+msgstr "Уровень заряда кейса"
+
+msgid "Gaming Mode"
+msgstr "Игровой режим"
+
+msgid "Sound Leak Compensation"
+msgstr "Компенсация утечки звука"
+
+msgid "Surround Sound"
+msgstr "Объёмный звук"
+
+msgid "Wearing Tone"
+msgstr "Звук при надевании"
+
+msgid "Touch Lock"
+msgstr "Блокировка сенсорного управления"
+
+msgid "Low Battery Prompt"
+msgstr "Уведомление о низком заряде"
+
+msgid "Power-On Battery Notice"
+msgstr "Сообщение о заряде при включении"
+
+msgid "Wearing Detection"
+msgstr "Обнаружение наушника в ухе"
+
+msgid "Voice Prompt"
+msgstr "Голосовые подсказки"
+
+msgid "ANC Personalized to Ear Canal"
+msgstr "Индивидуальная настройка шумоподавления для ушного канала"
+
+msgid "Power Off"
+msgstr "Выключить"
+
+msgid "Dual Connections"
+msgstr "Подключение к двум устройствам"
+
+msgid "Dual Connections Devices"
+msgstr "Подключённые устройства"
+
+msgid "Atmospheric"
+msgstr "Атмосферное давление"
+
+msgid "Remote Camera"
+msgstr "Дистанционное управление камерой"
+
+msgid "Find Device"
+msgstr "Поиск устройства"
+
+msgid "Spatial Audio"
+msgstr "Пространственный звук"
+
+msgid "Spatial Audio Mode"
+msgstr "Режим пространственного звука"
+
+msgid "Spatial Audio Music Mode"
+msgstr "Режим пространственного звука для музыки"
+
+msgid "Case Language"
+msgstr "Язык кейса"
+
+msgid "Case Firmware Version"
+msgstr "Версия прошивки кейса"
+
+msgid "Air Pressure"
+msgstr "Атмосферное давление"
+
+msgid "Easy Chat"
+msgstr "Быстрый разговор"
+
+msgid "Easy Chat Wait Time"
+msgstr "Время ожидания после разговора"
+
+msgid "Volume Balance"
+msgstr "Баланс громкости"
+
+msgid "Colorful Lights Enabled"
+msgstr "Цветная подсветка включена"
+
+msgid "Colorful Lights Brightness"
+msgstr "Яркость цветной подсветки"
+
+msgid "Colorful Lights Color"
+msgstr "Цвет подсветки"
+
+msgid "Colorful Lights Mode"
+msgstr "Режим цветной подсветки"
+
+msgid "Auto Lights Off (minutes)"
+msgstr "Автовыключение подсветки (минуты)"
+
+msgid "Buttons Enabled"
+msgstr "Кнопки включены"
+
+msgid "Auto Power Off Prompt"
+msgstr "Уведомление об автовыключении"
+
+msgid "Listening Mode Prompt"
+msgstr "Уведомление о режиме прослушивания"
+
+msgid "Noise Canceling"
+msgstr "Шумоподавление"
+
+msgid "Incoming Calls During Bluetooth Mode"
+msgstr "Входящие вызовы в режиме Bluetooth"
+
+msgid "Noise Canceling Prompt"
+msgstr "Уведомление о шумоподавлении"
+
+msgid "Auto Stop Timer"
+msgstr "Таймер остановки воспроизведения"
+
+msgid "Auto Stop Timer Duration"
+msgstr "Время до остановки воспроизведения"
+
+msgid "Auto-Switch Once Asleep"
+msgstr "Автопереключение после засыпания"
+
+msgid "Listening Mode"
+msgstr "Режим прослушивания"
+
+msgid "Default Listening Mode"
+msgstr "Режим прослушивания по умолчанию"
+
+msgid "Create Alarm"
+msgstr "Создать будильник"
+
+msgid "Delete Alarm 1"
+msgstr "Удалить будильник 1"
+
+msgid "Alarm 1 Enabled"
+msgstr "Будильник 1 включён"
+
+msgid "Alarm 1 Time"
+msgstr "Время будильника 1"
+
+msgid "Alarm 1 Repeat"
+msgstr "Повтор будильника 1"
+
+msgid "Alarm 1 Wake Up Tune"
+msgstr "Мелодия будильника 1"
+
+msgid "Alarm 1 Volume"
+msgstr "Громкость будильника 1"
+
+msgid "Alarm 1 Snooze Duration (minutes)"
+msgstr "Отложить будильник 1 на (минуты)"
+
+msgid "Delete Alarm 2"
+msgstr "Удалить будильник 2"
+
+msgid "Alarm 2 Enabled"
+msgstr "Будильник 2 включён"
+
+msgid "Alarm 2 Time"
+msgstr "Время будильника 2"
+
+msgid "Alarm 2 Repeat"
+msgstr "Повтор будильника 2"
+
+msgid "Alarm 2 Wake Up Tune"
+msgstr "Мелодия будильника 2"
+
+msgid "Alarm 2 Volume"
+msgstr "Громкость будильника 2"
+
+msgid "Alarm 2 Snooze Duration (minutes)"
+msgstr "Отложить будильник 2 на (минуты)"
+
+msgid "Delete Alarm 3"
+msgstr "Удалить будильник 3"
+
+msgid "Alarm 3 Enabled"
+msgstr "Будильник 3 включён"
+
+msgid "Alarm 3 Time"
+msgstr "Время будильника 3"
+
+msgid "Alarm 3 Repeat"
+msgstr "Повтор будильника 3"
+
+msgid "Alarm 3 Wake Up Tune"
+msgstr "Мелодия будильника 3"
+
+msgid "Alarm 3 Volume"
+msgstr "Громкость будильника 3"
+
+msgid "Alarm 3 Snooze Duration (minutes)"
+msgstr "Отложить будильник 3 на (минуты)"
+
+msgid "Delete Alarm 4"
+msgstr "Удалить будильник 4"
+
+msgid "Alarm 4 Enabled"
+msgstr "Будильник 4 включён"
+
+msgid "Alarm 4 Time"
+msgstr "Время будильника 4"
+
+msgid "Alarm 4 Repeat"
+msgstr "Повтор будильника 4"
+
+msgid "Alarm 4 Wake Up Tune"
+msgstr "Мелодия будильника 4"
+
+msgid "Alarm 4 Volume"
+msgstr "Громкость будильника 4"
+
+msgid "Alarm 4 Snooze Duration (minutes)"
+msgstr "Отложить будильник 4 на (минуты)"
+
+msgid "Delete Alarm 5"
+msgstr "Удалить будильник 5"
+
+msgid "Alarm 5 Enabled"
+msgstr "Будильник 5 включён"
+
+msgid "Alarm 5 Time"
+msgstr "Время будильника 5"
+
+msgid "Alarm 5 Repeat"
+msgstr "Повтор будильника 5"
+
+msgid "Alarm 5 Wake Up Tune"
+msgstr "Мелодия будильника 5"
+
+msgid "Alarm 5 Volume"
+msgstr "Громкость будильника 5"
+
+msgid "Alarm 5 Snooze Duration (minutes)"
+msgstr "Отложить будильник 5 на (минуты)"
+
+msgid "Spatial Audio on Case"
+msgstr "Пространственный звук на кейсе"
+
+msgid "Manual"
+msgstr "Ручной"
+
+msgid "Adaptive"
+msgstr "Адаптивный"
+
+msgid "Multi-Scene"
+msgstr "Несколько сценариев"
+
+msgid "Transportation"
+msgstr "Транспорт"
+
+msgid "Fully Transparent"
+msgstr "Полная прозрачность"
+
+msgid "Vocal Mode"
+msgstr "Голосовой режим"
+
+msgid "Transport"
+msgstr "Транспорт"
+
+msgid "Outdoor"
+msgstr "На улице"
+
+msgid "Indoor"
+msgstr "В помещении"
+
+msgid "Plane"
+msgstr "Самолёт"
+
+msgid "Train"
+msgstr "Поезд"
+
+msgid "Bus"
+msgstr "Автобус"
+
+msgid "Car"
+msgstr "Автомобиль"
+
+msgid "Airplane Mode"
+msgstr "Режим полёта"
