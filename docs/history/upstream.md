@@ -185,6 +185,47 @@ message catalog's probe-status branches. Its device flow is the OpenSCL4 core's 
 entry are gated by `AppState.modular`, so the legacy release path keeps its own Settings panel; the compact Settings
 row and the page's own Copy logs action are likewise this project's copy.
 
+### Overview hero, quick toggles, grids and the home-screen editor (#321, #322)
+
+The overview's hero, quick-toggle panel, responsive grids and layout editor are this project's own work over the
+shared primitives and the message catalog; no donor file is copied. The donor's overview page is the reference for
+the block-and-shortcut vocabulary only, and the stored `overviewLayout`/`quickToggles` format stays OpenSCL4's own.
+
+- the device hero keeps the identification, the confirmed firmware, the connected and one-earbud badges and the
+  batteries; the quick toggles move to a compact panel under it, and the hero and the panel are their own
+  accessibility-tree landmarks. A quick toggle that opens the chooser is not checkable, and the disabled toggles'
+  reasons are one note in the panel instead of a hidden line per cell;
+- the quick-toggle and shortcut grids take their column count from the measured page width and the application
+  content scale: a cell may not become narrower than 156 or 170 px at the current scale, so a raised scale drops a
+  column instead of squeezing the labels. A shortcut card clips its title to two lines and elides its summary so a
+  long translation cannot grow the card over the next grid row;
+- the home-screen editor lists the blocks the backend fills and maps a moved listed row to its block's saved
+  position; the blocks the backend leaves out keep the places the saved order gave them. The saved document is not
+  rewritten by a start, and the format is unchanged.
+
+### Contract documents and the agent skill (#323)
+
+The UI-kit contract documents are this project's own and adapt the donor's corresponding documents from the same
+revision (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, `v2.0.0`; donor GPL-3.0-or-later, Copyright (C) 2026
+Soundcore research contributors, as recorded above):
+
+- `desktop/ui/UI_KIT.md` is the normative contract: the theme tokens, the shared components and the state each
+  declares to assistive technology, the responsive rules and content scale, the three localization sources, and the
+  screens the release window really has after #319 (messages), #320 (diagnostics) and #322 (overview grids and the
+  layout editor), including the overview hero, quick toggles and shared primitives from the earlier waves. It does
+  not describe donor-only pages, tools or a 150 % scale, because this window has none of them;
+- `desktop/ui/GUIDE.md` is the implementation procedure and the local and UI Automation verification path;
+- `desktop/ui/SOURCE.md` records the actual direction of the transfer (SoundcoreNext → OpenSCL4), the donor commit
+  and licence, the adapted areas by wave and what did not cross. It replaces the donor's own source record, which
+  had described the earlier, opposite direction (OpenSCL4's window vendored into SoundcoreNext);
+- `.agents/skills/use-openscl4-ui-kit/SKILL.md` is the agent workflow: layer and reuse rules, the "render state,
+  keep behaviour in Rust" rule, the localization sources, the accessibility and adaptivity rules, and the
+  verification order (tests, translation test, headless accessibility tree, UI Automation in English and Russian,
+  evidence and the Windows gate). It was renamed for this repository from the donor's `use-soundcore-ui-kit`.
+
+The adapted documents keep the donor attribution in the file text and in this section; no donor-only component,
+screen or tool is presented as part of this window.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).

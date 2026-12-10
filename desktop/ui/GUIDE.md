@@ -1,0 +1,202 @@
+# Desktop UI implementation guide
+
+This is the practical procedure for changing the OpenSCL4 Slint window. `desktop/ui/UI_KIT.md` is the normative
+component, token, state, responsive and translation contract; this file is the order of work and the checks.
+`.agents/skills/use-openscl4-ui-kit/SKILL.md` is the same workflow written for an agent, and `desktop/ui/SOURCE.md`
+records what came from the SoundcoreNext donor.
+
+Read `UI_KIT.md` and `SOURCE.md` before editing a page, a shared component or a token, then read the whole component
+you are changing.
+
+## 1. Find the change
+
+| If the change is…                                                   | Start in                                                                                                              |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| a colour, size or type value                                        | `desktop/ui/theme.slint` — a token change is a global visual change, so search its consumers first                    |
+| a reusable control, layout primitive, text role or feedback element | `desktop/ui/components/basics.slint`                                                                                  |
+| a setting row, a settings panel or a segmented choice               | `desktop/ui/components/settings.slint`                                                                                |
+| a drop-down, a slider or a sound-mode panel                         | `desktop/ui/components/select.slint`, `range_slider.slint`, `modes.slint`                                             |
+| a page's composition                                                | `desktop/ui/pages/*.slint`; a page's own dialogs stay beside that page                                                |
+| the sidebar, the page heading or the status bar                     | `desktop/ui/shell.slint`                                                                                              |
+| the route, the error banner, the toast or a dialog overlay          | `desktop/ui/app.slint`                                                                                                |
+| what a page shows or what it can ask for                            | the Rust model and wiring (`desktop/src/model/`, `desktop/src/app/`, `desktop/src/pilot/`) — the view only renders it |
+| a phrase the model sends                                            | `desktop/ui/messages.slint` and `desktop/src/messages.rs`                                                             |
+| a name or value the device supplies                                 | `desktop/ui/components/localized.slint`                                                                               |
+| a page title, slogan or shared word                                 | `desktop/ui/strings.slint`                                                                                            |
+| a user-visible sentence the window writes itself                    | the page or component, as a `@tr` source                                                                              |
+
+Reference consumers: **Overview** for configurable content, grids and quick toggles; **Diagnostics** for a step flow,
+progress, status and a review; **Settings** for panels and asides; **My devices** for a grid with empty and
+connection states.
+
+## 2. Add or change a shared component
+
+1. Search `components/` and `pages/` for an existing equivalent. Reuse it when only the content or the surrounding
+   layout differs.
+2. If the pattern is genuinely shared, add one component to `basics.slint` (or the owning shared component file)
+   with a small semantic API. Prefer `compact`, `wide` or an explicit kind over a page-name switch.
+3. Use `Theme.space-*`, `radius-*`, `control-height-*`, `icon-*` and `font-*`. These lengths already include
+   `Theme.content-scale`; never multiply one by the scale again.
+4. Define the states the control draws: default, hover, focus, selected, disabled and result. Interactive controls
+   need pointer and keyboard activation and an accessible name; declare the state that is drawn with the matching
+   accessibility property (`accessible-enabled`, `accessible-checkable` before `accessible-checked`,
+   `accessible-value`). A display (`StatusIcon`, `MetricTile`, `ProfileCurve`) must not be announced as a button.
+5. Put user-visible copy behind `@tr`. A sentence the model composes is a `UiMessage` key resolved by `Messages.text`;
+   the model carries no English sentence. A sentence that quotes a translatable word passes that word's key as an
+   argument (`subject.*`, a shared setting id, `reason.*`) instead of the word.
+6. Replace existing local copies only after the shared component supports their actual behaviour; do not change a
+   callback, a device write or a device rule as a side effect.
+7. Update the component or state rows in `UI_KIT.md` and, for a material change to an adapted file, its entry in
+   `SOURCE.md`.
+
+Example of the shared input field:
+
+```slint
+import { TextField } from "../components/basics.slint";
+
+name := TextField {
+    label: @tr("Profile name");
+    placeholder: @tr("My sound");
+    edited => { AppState.eq-save-problem = 0; }
+    accepted => { Actions.eq-save(name.text, false); }
+}
+```
+
+Use `text <=> model` only when the model itself is intentionally two-way. For a dialog-local name, pass
+`name.text` to the action, as above.
+
+## 3. Add or change a page or dialog
+
+1. Define the page in the `Page` enum (`desktop/ui/types.slint`), give it its title, slogan, description, icon and
+   section in `strings.slint`, and route it in `app.slint`. Do not create a parallel navigation system.
+2. Add only state the backend can really publish. A control the model has no data for stays absent rather than
+   becoming a decorative one; a disabled row needs a reason from state, not an invented explanation.
+3. Compose with `Panel`, `PanelHeading`, `BodyText`, `CaptionText`, `Button`, `Chip`, `Banner`, `Note`, `Tag`,
+   `StatusIcon`, `ProgressBar` and `ScrollArea` before introducing a page-local primitive.
+4. Put page copy behind `@tr`. A sentence the controller composes arrives as a `UiMessage` and is rendered with
+   `Messages.text`; never put an English sentence in a Rust model field.
+5. Give dialogs a bounded height and a `ScrollArea` for a list that can grow; keep the primary action reachable at
+   the minimum window size. `DialogFrame` already bounds the card to the window.
+6. Wire the callback in Rust and add tests for the accepted, rejected, cancelled, stale-result and disconnected
+   paths that exist. A page never writes the device itself.
+7. Add or extend a headless component/accessibility test when the change defines a new accessibility binding or a
+   layout invariant, and drive the page in the UI Automation scenario when it is a user-visible screen.
+
+## 4. Change layout, alignment, adaptivity or a token
+
+- Change a token only after searching every consumer: it is a global change.
+- Keep the row's divider in normal flow with its content and take the row's height from that content
+  (`SettingRowView` is the reference). A wrapped label, description or reason then grows the row instead of running
+  over the next divider.
+- In a managed layout, use `alignment`/`cross-axis-alignment` instead of assigning a child's `x`/`y`; the layout
+  overrides manual coordinates.
+- Give grid children explicit cell dimensions and derive the column count from the available width. Long labels
+  elide or wrap inside the cell; a label shrinks before an action does.
+- Keep wide and narrow branches on the same domain model: a responsive branch changes the arrangement, not what the
+  device supports.
+- Use `ScrollArea` for content that can overflow and bind the content width to `visible-width`. A dialog list owns
+  its own overflow.
+- Check the change at the minimum window (800×600), the default window (1280×820), both themes and the
+  100/110/125 % content scales, in the longest translation you can produce (Russian is maintained here).
+
+## 5. Add or change translatable text
+
+1. Static text: write `@tr("Source sentence")` and add the same source to every
+   `desktop/translations/<language>/LC_MESSAGES/openscq30-desktop.po`. Missing or empty translations fail the test.
+2. Model-sourced text: add a constant and constructor in `desktop/src/messages.rs`, a matching branch with its
+   English source in `desktop/ui/messages.slint`, and the source's Russian translation to the `.po` documents. The
+   other languages fall back to the English source until the catalogs reach parity.
+3. Device-supplied labels and option values: add the branch to `desktop/ui/components/localized.slint` and the
+   Russian translation. The model must publish displayed values and stable ids; the window does not translate a
+   protocol code.
+4. Keep placeholders, line breaks, plural forms and operating-system names of the source in the translation. The
+   test fails on a mismatch, on an unused translation and on a duplicate identifier.
+
+```sh
+cargo test --locked -p openscq30-desktop --test translations
+```
+
+## 6. Verify
+
+From the repository root, on the changed tree:
+
+```sh
+cargo fmt --all --check
+cargo test --locked -p openscq30-desktop
+cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings
+```
+
+Add `-p openscq30-lib` to the test and clippy commands when shared client behaviour changed (ADR-0001), and run the
+repository checks for scripts and documentation when those changed:
+
+```sh
+python3 -m unittest discover -s scripts/tests -v
+just format-check
+```
+
+`cargo test -p openscq30-desktop` covers the first three seams below. The window has four verification seams, and a
+UI change is not done while one of them fails or is unaccounted for:
+
+1. **Unit tests** of the model and wiring: a state the page draws comes from the model, and an action a backend does
+   not implement stays hidden.
+2. **Headless accessibility tests** (`desktop/src/accessibility.rs`): they read the real components' accessibility
+   properties through the testing backend — a label on the shared field, the checked state of a segmented choice and
+   a drop-down row, the slider's set-value bounds and step, and a settings row that grows with its content. A
+   screenshot cannot prove a missing binding.
+3. **Translation completeness** (`desktop/tests/translations.rs`): every `@tr` source in each language its file
+   requires, every model key with a branch and a non-empty Russian translation, no unused entry, matching
+   placeholders, line breaks, plural forms and operating-system names.
+4. **UI Automation scenario** (`scripts/pilot-app-check.ps1`): drives the real window over the modular backend in
+   English and Russian. It starts the app with an isolated configuration, connects the virtual devices, drives
+   pages, the settings document, the home-screen editor, the diagnostics flow and the tray, reads states through
+   the accessibility tree and writes a check log plus UIA tree dumps and screenshots.
+
+```powershell
+pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
+pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
+```
+
+The scenario runs the modular `--desktop-pilot` backend; the same `AppWindow` is the release window, so a state only
+the legacy backend publishes needs its own check. It reads the checked/selected state from the accessibility tree, so
+it also catches a missing `accessible-*` binding.
+
+**Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
+`docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same
+`-EvidenceSet`. The UIA log names the screenshots and substitutes the worktree, configuration, output and
+temporary directories. The Windows gate adds `docs/evidence/<issue>-gate-windows.txt` with the commands and their
+exits. Evidence is regenerated when the window or the scenario changes, so it describes the revision it names.
+
+**Real-device acceptance is separate.** UIA over a virtual device, a screenshot and a software renderer cannot prove
+that a real device applies a write, reconnects after a link loss, or reports a state; report those items separately
+and only after a run on a paired device.
+
+## 7. Windows release checklist
+
+Automated:
+
+- [ ] Formatting, check and Clippy pass without new UI warnings.
+- [ ] Desktop tests pass (model, headless accessibility, translations, entrypoints); the library tests pass when a
+      shared rule changed.
+- [ ] UI Automation passes in English and in Russian for every page and dialog the change touches.
+- [ ] No page content is clipped horizontally at 100/110/125 % and at the minimum window size; primary actions stay
+      reachable by scrolling and keyboard.
+- [ ] Selected and checked state (and any declared disabled state) is read from the accessibility tree, not only
+      screenshotted.
+- [ ] `UI_KIT.md`, `GUIDE.md` or `SOURCE.md` reflect a material contract change.
+- [ ] No device capability, value or success state is inferred from demo or virtual data.
+
+Real device, reported separately:
+
+- [ ] Add, connect, disconnect, reconnect and retry.
+- [ ] Every changed setting writes and re-reads the device state; a failure keeps the confirmed value on screen.
+- [ ] Tray Open/Quit and close-to-tray behaviour, and the saved window presentation across a restart.
+- [ ] Keyboard-only navigation, accessible names and the 100/110/125 % content scales on Windows.
+- [ ] A diagnostics capture and archive with no serial number or Bluetooth address.
+
+## 8. Boundaries
+
+- Behaviour and shared rules stay in `lib` and Rust (`ADR-0001`); the page renders state and callbacks.
+- No third-party UI framework and no page-local copy of a shared control.
+- No new navigation system, dialog shell or theme: extend the existing shell, `DialogFrame` and `Theme`.
+- Keep inherited files' attribution: an adapted file names its donor revision in the header and its change in
+  `SOURCE.md`; the donor/licence record is `docs/history/upstream.md`.

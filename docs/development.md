@@ -525,6 +525,14 @@ The window's translatable text is the `@tr("…")` sources under `desktop/ui/`; 
 
 Every entry present in a `.po` document is also checked for the source's placeholders and line breaks, the operating systems it names, its number of non-empty plural forms against the document's `Plural-Forms` header, and whether the window still uses it. A model-sourced catalog file is added to `CATALOG_FILES` in the test so its strings follow the Russian-only rule.
 
+## Desktop UI kit
+
+`desktop/ui/UI_KIT.md` is the normative contract for the Slint window: the theme tokens, the shared components, the
+state each control declares to assistive technology, the responsive and content-scale rules, the three localization
+sources, and the pages and dialogs the release window has. `desktop/ui/GUIDE.md` is the implementation procedure,
+`desktop/ui/SOURCE.md` records what was adapted from the SoundcoreNext donor and what did not cross, and
+`.agents/skills/use-openscl4-ui-kit/SKILL.md` is the agent workflow for a UI change. [UI kit contract](../desktop/ui/UI_KIT.md) · [Implementation guide](../desktop/ui/GUIDE.md) · [Source record](../desktop/ui/SOURCE.md) · [Agent skill](../.agents/skills/use-openscl4-ui-kit/SKILL.md)
+
 ## Checks
 
 With the relevant host prerequisites installed, the current Rust-client suite is:

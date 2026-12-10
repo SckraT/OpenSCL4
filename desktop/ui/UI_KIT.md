@@ -1,0 +1,287 @@
+# OpenSCL4 desktop UI kit
+
+This is the normative contract for the Slint window in `desktop/ui/`: its tokens, shared components, control
+states, responsive rules and translation sources. It describes the window as this revision draws it; it is not a
+target design. If a page is not in [Screens](#7-screens), it is not in the window.
+
+- `desktop/ui/GUIDE.md` — how to make a change against this contract.
+- `desktop/ui/SOURCE.md` — what was adapted from the SoundcoreNext donor, what was not, and under which licence.
+- `.agents/skills/use-openscl4-ui-kit/SKILL.md` — the agent workflow for a UI change.
+
+The window is one application for Windows and Linux. The legacy libcosmic client in `gui/` is not part of this
+kit. Behaviour is not defined here: setting availability, grouping, battery interpretation, sound-mode scales,
+equalizer validation, presets and quick-toggle rules live in `lib/src/client/` and are consumed by both clients
+(ADR-0001). The window renders that state; it does not recompute it.
+
+## 1. Layers
+
+| Layer              | File                                                                             | Holds                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Theme              | `theme.slint`                                                                    | colour palette, `content-scale`, dimensional and type tokens                            |
+| Primitives         | `components/basics.slint`                                                        | composition, type, input, controls, feedback and structure primitives                   |
+| Shared controls    | `components/settings.slint`, `select.slint`, `range_slider.slint`, `modes.slint` | setting rows and panels, segmented choice, drop-down, slider, sound-mode tiles/scale    |
+| Overflow           | `components/scrollarea.slint`                                                    | the window's scroll container and its bar                                               |
+| Runtime labels     | `components/localized.slint`                                                     | `LocalizedText`: device-supplied setting names, option values, mode names               |
+| Runtime sentences  | `messages.slint`                                                                 | `Messages.text(UiMessage)` and `MessageParts`, the phrase catalog                       |
+| Window model       | `types.slint`                                                                    | `UiMessage`, `Page`, row/panel/block structures, `AppState`, `Actions`; no device logic |
+| Window words       | `strings.slint`                                                                  | page titles, slogans, descriptions, sections, icons and shared words                    |
+| Shell              | `shell.slint`                                                                    | sidebar, page heading, status bar                                                       |
+| Pages and dialogs  | `pages/*.slint`                                                                  | page composition and the dialog frames                                                  |
+| Application window | `app.slint`                                                                      | `AppWindow`: the shell, routes, banners, toast and dialog overlays                      |
+| Behaviour          | `../src/model/`, `../src/controller.rs`, `../src/app/`, `../src/pilot/`          | what the window shows and what it can ask for (Rust)                                    |
+
+`../src/messages.rs` holds the typed keys and constructors for the phrases the model sends; `../src/presentation.rs`
+applies the saved theme, accent, content scale and card order to the window. `ui/pilot.slint` is the previous
+comparison stand behind the developer opt-in `OPENSCL4_PILOT_WINDOW`; it is not the release window and not a source
+for its components.
+
+## 2. Tokens
+
+`Theme` is the one source of colour, size and type. Every dimensional token is a Slint length that already includes
+`Theme.content-scale`, so a page must not multiply a token by the scale a second time.
+
+| Role     | Tokens                                                                                                               | 100 % value                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Spacing  | `space-1` … `space-8`                                                                                                | 4, 8, 12, 16, 20, 24, 28, 32 px   |
+| Shape    | `radius-small`, `radius-chip`, `radius-control`, `radius-card`, `radius-panel`                                       | 8, 10, 12, 17, 24 px              |
+| Controls | `control-height`, `control-height-compact`                                                                           | 37, 31 px                         |
+| Icons    | `icon-small`, `icon-medium`, `icon-large`                                                                            | 16, 20, 26 px                     |
+| Type     | `font-caption`, `font-small`, `font-body`, `font-section`, `font-title`, `font-device`, `font-metric`, `font-slogan` | 11, 12, 13, 15, 17, 24, 20, 30 px |
+
+Colour tokens:
+
+| Role             | Tokens                                                                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neutral surfaces | `bg` (window), `chrome` (sidebar, status bar), `surface` (panels), `low` (input surface), `container` (dividers, inactive fills), `high` (hovered tiles) |
+| Text             | `text`, `muted`                                                                                                                                          |
+| Lines            | `line`                                                                                                                                                   |
+| Accent           | `primary`, `on-primary`, `primary-container`, `on-primary-container` — chosen by `PaletteChoice`: `purple`, `sage`, `rose`                               |
+| Fixed cards      | `sage` / `on-sage`, `pink` / `on-pink`                                                                                                                   |
+| Results          | `green` (success), `error`                                                                                                                               |
+| Interaction      | `hover`, `scrim` (dialog veil)                                                                                                                           |
+
+Rules:
+
+- Every coloured foreground uses the matching `on-*` token; the palette changes the accent family only, while the
+  sage and pink cards keep their colours.
+- Onest is the UI family (`fonts/onest.ttf`, OFL text beside it). Consolas is reserved for commands, file names and
+  other literal identifiers and is reached only through `CodeText`.
+- Some vendored controls still carry their original fixed geometry (for example the `Button` paddings, the 32×32
+  `IconButton`, the 39×23 `Toggle`, the chip paddings). The tokens are the contract for new code and for a layout
+  that is being changed; a token change is a global visual change, so search every consumer first.
+- `desktop/src/presentation.rs` pins the 100 % value of every token and the single multiplication; a token change
+  belongs with that test.
+
+## 3. Components
+
+### Composition and type
+
+| Component      | Responsibility                                        | Properties                                                      |
+| -------------- | ----------------------------------------------------- | --------------------------------------------------------------- |
+| `Stack`, `Row` | vertical/horizontal rhythm                            | `gap` (`Theme.space-3` by default)                              |
+| `Spacer`       | deliberate empty vertical space                       | `size`                                                          |
+| `BodyText`     | wrapping body copy                                    | `secondary`                                                     |
+| `CaptionText`  | wrapping supporting copy                              | `secondary` (true by default)                                   |
+| `CodeText`     | elided literal text in Consolas                       | `secondary`                                                     |
+| `Icon`         | a tinted line icon at the medium icon size            | `source`, `tint`                                                |
+| `TextField`    | single-line input with the app surface and focus ring | `text`, `placeholder`, `label`, `enabled`, `edited`, `accepted` |
+
+### Controls
+
+| Component     | Responsibility                              | Properties                                                                                               |
+| ------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Button`      | one action, pointer and keyboard            | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`; `clicked` |
+| `IconButton`  | icon-only action                            | `icon`, `label`, `tint`; `clicked`                                                                       |
+| `TextLink`    | inline navigation action                    | `text`, `chevron`; `clicked`                                                                             |
+| `Chip`        | compact selection or immediate action       | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                  |
+| `Toggle`      | one boolean setting                         | `checked`, `enabled`, `label`; `toggled(bool)`                                                           |
+| `CheckRow`    | one checked row in a list                   | `text`, `checked`; `toggled(bool)`                                                                       |
+| `Segmented`   | a choice between options shown side by side | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                    |
+| `Select`      | a drop-down choice                          | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                            |
+| `RangeSlider` | a value sent once, on release               | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                     |
+
+### Structure, feedback and status
+
+| Component                                         | Responsibility                                                         | Properties                                                                                      |
+| ------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `Panel`, `PanelHeading`                           | standard surface and section heading                                   | `inner-padding`; heading `text`/`icon`                                                          |
+| `Banner`                                          | page-level message with optional actions                               | `text`, `icon`, `error`; child actions                                                          |
+| `Note`                                            | explanatory note inside a panel                                        | `text`, `warm`                                                                                  |
+| `Tag`                                             | compact metadata                                                       | `text`, `tint`, `fill`                                                                          |
+| `Divider`                                         | a horizontal rule between rows                                         | —                                                                                               |
+| `StatusIcon`                                      | non-interactive operation state                                        | `status`: `neutral`, `pending`, `success`, `error`; `pending-text`                              |
+| `ProgressBar`                                     | clamped determinate progress                                           | `progress` 0…1, `thickness`                                                                     |
+| `MetricTile`                                      | one prominent value and a short label                                  | `value`, `label`, `compact`                                                                     |
+| `ProfileCurve`                                    | a small equalizer curve drawn beside a profile name                    | `commands`                                                                                      |
+| `MenuItem`                                        | a row of a pop-up menu                                                 | `text`, `icon`, `danger`; `clicked`                                                             |
+| `ScrollArea`                                      | the window's reachable overflow                                        | `visible-width`, `visible-height`, `content-width`, `content-height`, `content-y`, `bar-outset` |
+| `SettingRowView`                                  | one `SettingRow` in its control kind                                   | `setting`, `first`, `copyable`                                                                  |
+| `SettingsPanelView`                               | a panel of setting rows                                                | `data` (`SettingsPanel`)                                                                        |
+| `PageHeading`                                     | breadcrumb, title, slogan, description and the page's actions          | `page`; child action buttons                                                                    |
+| `DialogFrame`                                     | the modal card: veil, title, description, close, content               | `title`, `description`, `dialog-width`; `close`                                                 |
+| `ModesPanel`, `ModeTiles`, `ModeScale`, `ModeRow` | sound mode as tiles or as the 1–11 scale, with the current mode's rows | see `components/modes.slint`                                                                    |
+| `Sidebar`, `StatusBar`                            | the window's navigation column and connection status line              | `compact`                                                                                       |
+
+The window globals are `Theme`, `Icons`, `Strings`, `LocalizedText`, `SettingText`, `PanelText`, `ModeText`,
+`BlockText`, `DiagnosticsText`, `EqText`, `Messages`, `MessageParts`, `ConnectionActions`, `PilotText`, `AppState`
+and `Actions`. A page asks for behaviour through `Actions` and keeps dialog-local state in the `AppState` flags; it
+does not reach the device or the files itself.
+
+## 4. States and assistive technology
+
+A control declares the state it already draws. Slint publishes neither a checked state nor a disabled state unless
+the corresponding accessibility property is bound, so the binding is part of the component contract; the table below
+lists what each control currently declares.
+
+| Control                                                                          | Announcement                                                                                                                                                                   |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Button`, `IconButton`, `TextLink`, `MenuItem`                                   | role `button`, an accessible label and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                                  |
+| `Chip`, `ModeTile`, `Swatch`, `Segmented` option, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                            |
+| `Toggle`                                                                         | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                              |
+| `CheckRow`                                                                       | role `checkbox`, label, checkable and checked                                                                                                                                  |
+| `Select`                                                                         | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                          |
+| `RangeSlider`                                                                    | role `slider`, label, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag |
+| `TextField`                                                                      | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                       |
+| `ProgressBar`                                                                    | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                          |
+| `StatusIcon`                                                                     | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                         |
+| Battery tiles                                                                    | role `text` with label and value                                                                                                                                               |
+| Navigation item                                                                  | role `tab`, its page name and the selected state                                                                                                                               |
+| Device hero, quick-toggle panel                                                  | role `region` with its own label, so the hero and the toggles are separate landmarks                                                                                           |
+
+Visible states:
+
+- **Buttons:** `normal` is an outlined neutral action, `primary` the main action, `soft` an emphasised secondary
+  action, `ghost` low-emphasis and `danger` destructive. Hover is a separate fill; keyboard focus draws a 2 px
+  accent ring outside the control. A disabled button keeps its wording at reduced opacity and fires from neither
+  pointer nor keyboard.
+- **Chips:** `selected` describes the current value, `enabled` whether the user may act, `on-card` switches the
+  foreground and border for a sage card. A quick-toggle cell that opens the chooser is not checkable; only a real
+  toggle announces a checked state.
+- **Toggles and rows:** a device failure is never hidden by optimistically changing `checked`. The backend writes,
+  re-reads the device and publishes the confirmed state; the control redraws from that state.
+- **Select:** the pop-up is keyboard-driven (arrows, Enter/Space, Escape) and scrolls to the highlighted row.
+- **Slider:** the value is sent on release, not while dragging. Until the device answers, the slider shows the sent
+  value; if no answer arrives in three seconds, or the device keeps its old value, it shows the confirmed value
+  again.
+- **Displays:** `StatusIcon`, `ProgressBar`, `MetricTile` and `ProfileCurve` are displays, not buttons. `pending` is
+  reserved for a run in progress; the diagnostics probe rows use neutral for a probe that has not run, success for a
+  done reply and error for every other typed end. Success and error only come from the result.
+- **Keyboard participation:** `Button`, `Select`, `RangeSlider`, `ModeTile`, `TextField`, `NavItem`, and — when
+  `AppState.app-controls-focusable` is true — `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and
+  space/enter. The release window keeps its previous focus chain; the closed pilot opts in. `IconButton`, `TextLink`
+  and `MenuItem` are pointer and default-action controls.
+
+## 5. Responsive layout and content scale
+
+The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content scale); the saved value reaches
+`Theme.content-scale`, and every dimensional token already includes it.
+
+| Decision               | Rule                                                                                                                                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                            |
+| Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                         |
+| Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                 |
+| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px; the device section pages when it is more than 860 px                                                  |
+| Overview quick toggles | explicit grid: a cell is 156–170 px × scale wide and `control-height-compact` high; columns derive from the panel's width                                                                                                                                 |
+| Overview shortcuts     | explicit grid: a card is at least 170 px × scale wide and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                                                 |
+| Devices grid           | cells at least 270 px wide and 340 px high; the Add card is a cell in the same grid                                                                                                                                                                       |
+| Add-device models      | cells at least 150 px wide and 128 px high, inside a `ScrollArea`                                                                                                                                                                                         |
+| Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                   |
+| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                          |
+| Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                  |
+| Dialogs                | the card is at most `dialog-width` (680 px default, 520–600 px where a dialog sets its own) and at most the window minus 48 px; its height is at most the window minus 60 px, and a dialog whose content can grow gives that content its own `ScrollArea` |
+| Overflow               | the window's page content is inside `ScrollArea`; content width binds to `visible-width`. The bar owns a 12 px gutter, so it never covers a card                                                                                                          |
+
+Rules:
+
+- Wide and narrow arrangements render the same domain content in a different arrangement. A responsive branch
+  changes arrangement, not what the device supports.
+- A settings row is a flow (`components/settings.slint`): the divider is the row's first layout child and the row's
+  height comes from the content, so a wrapped label or a long unavailability reason grows its row instead of
+  running over the next divider.
+- Use layout alignment (`alignment`, `cross-axis-alignment`) instead of assigning a child's `x`/`y` in a managed
+  layout; the layout overrides the coordinates and the compiler warns.
+- Give grid children explicit cell dimensions and derive the column count from the available width. A long label
+  elides or wraps inside its cell; it does not widen the window or push an action out of its panel. In a row, the
+  label shrinks and elides before the actions do.
+- Check the minimum window, the default window, both themes and 100/110/125 % content scale with the longest
+  translation you can produce. A successful build is not a layout check.
+
+## 6. Localization
+
+The window has three translation sources. Which one a string uses decides where it lives and which languages it
+needs.
+
+1. **Static window text — `@tr`.** Every user-visible word a page or component writes itself is a `@tr` source in
+   `ui/**/*.slint` (outside the two catalog files below). The gettext documents in
+   `desktop/translations/<language>/LC_MESSAGES/openscq30-desktop.po` translate it. Static text must have a
+   non-empty translation in every language directory (15 languages today, plus English as the source).
+2. **Phrases the device model supplies — `UiMessage` in `messages.slint`.** A model field of type `UiMessage`
+   carries a key and up to two arguments; `Messages.text` resolves the key through `@tr`, so a runtime phrase is
+   translated exactly like static text. `desktop/src/messages.rs` owns the typed constant and constructor for each
+   key; a key is an internal identifier (`connect.lost`, `error.setting-write`), never UI copy, and the model never
+   carries an English sentence. A phrase that quotes a word takes that word as another key: `MessageParts.subject`
+   names the setting or noun (`subject.ldac`, a shared setting id resolved through `LocalizedText`),
+   `MessageParts.reason` names why a link is recovering or lost, and `MessageParts.value` words a missing value
+   while passing a technical reading through unchanged. The empty key is the empty message and draws nothing.
+3. **Names and values the device model supplies — `LocalizedText`.** The model publishes stable ids and displayed
+   English values; `LocalizedText.setting-label` translates a setting name by its id (with the model label as
+   fallback), `option` a displayed option value, and `mode-label` a sound-mode code. Protocol identifiers and
+   product names are not translated. `SettingText` holds descriptions, units and short labels, and the shared
+   library already translates a setting's read-only reason (`lib/i18n/`), which the window draws as that row's
+   reason.
+
+Rules:
+
+- A model-sourced catalog string needs only the maintained Russian translation until the catalogs reach parity with
+  the other languages; static text needs every language. A string that static text also uses keeps the stricter
+  rule. The catalog files are listed in `CATALOG_FILES` in `desktop/tests/translations.rs`.
+- The translation test also rejects an unused translation, a placeholder or line-break mismatch, a differing
+  number of plural forms, a differently named operating system, a duplicate identifier, a model key without a
+  catalog branch and a catalog source without a non-empty Russian translation. `cargo test -p openscq30-desktop`
+  runs it.
+- The app-language picker shows each language in its own language. A device value such as the charging case's
+  prompt language is a device value and goes through `LocalizedText` like any other option; it is not the app
+  language.
+- When a page changes its wording, change the source string and its translations together; when a text moves from
+  one file to another, the language requirement moves with it.
+
+## 7. Screens
+
+The release window (`AppWindow`) draws these pages. The device pages appear only while the connected model reports
+the settings they hold; the sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**.
+
+| Page                                                     | Composition                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| My devices                                               | saved-device cards in a grid, the Add card, the empty state, and the connection state for a device that is not connected                                                                                                                                                                                                                                                         |
+| Overview                                                 | page heading with **Edit device screen**; device hero (identity, firmware, connected/one-earbud badges, batteries); the quick-toggles panel; the one-earbud banner; the saved block rows — sound mode (tiles or 1–11 scale and the mode rows), equalizer summary and curve, quick presets — and the shortcut card grid                                                           |
+| Sound mode                                               | `ModesPanel` — the tiles or the scale, and the current mode's rows                                                                                                                                                                                                                                                                                                               |
+| Equalizer                                                | factory preset chips, the band chart and sliders, the result line, the saved-profile panel and the import/export panel                                                                                                                                                                                                                                                           |
+| Sound and effects                                        | the settings panels the model reports (for example LDAC, spatial audio) and the page notes                                                                                                                                                                                                                                                                                       |
+| Quick presets                                            | preset cards, the unavailable/partial notes, and the create/edit/load/delete dialogs                                                                                                                                                                                                                                                                                             |
+| Controls                                                 | the earbud side choice when the model has sides, then the press and gesture panels                                                                                                                                                                                                                                                                                               |
+| Comfort, Power and prompts, Sleep, Lights, Alarms, Other | the settings panels the shared catalog places on the page, plus the page's own note or showcase                                                                                                                                                                                                                                                                                  |
+| Connections                                              | the multipoint setting and the device's remembered sources, plus the system Bluetooth and sound links                                                                                                                                                                                                                                                                            |
+| Case                                                     | the case screen's feature rows, the prompt language and the case status card                                                                                                                                                                                                                                                                                                     |
+| About the device                                         | the device card and the read-only battery, firmware and identifier rows                                                                                                                                                                                                                                                                                                          |
+| Settings                                                 | Appearance (theme, content scale, palette swatches, device colour, sound-mode view, one-earbud badge, app language), Desktop and quick access (tray icon and its items, close to tray, quit), home-screen edit, About and — in the modular window — one compact **Open diagnostics** row. The legacy release path keeps its own Diagnostics card with **Copy logs** here instead |
+| Diagnostics                                              | **modular window only**: heading with **Copy logs**, the Device → Capture → Review → Done step strip, the three read-only probes with live progress, the optional note, the archive summary and the Save ZIP / Open GitHub issue actions                                                                                                                                         |
+
+Dialogs: Add device (model, then the paired device), Forget confirmation, Edit device screen (the block rows with
+move and visibility controls and the Minimal/Standard/Full sets), Quick toggles, Save profile, Delete profile,
+Import profiles, Create preset, Preset editor, Load current settings into a preset, Delete preset. Toasts report
+short results (copied, saved, imported, applied); the error banner above the page carries the failed-change message
+with Retry and Close, and the recovering-link banner quotes the typed reason.
+
+## 8. What this kit does not include
+
+- Content scale 150 %: the window offers 100 %, 110 % and 125 % only.
+- A third-party UI framework, a second component library or page-local copies of the shared controls.
+- A live list of two simultaneous connections with its own Connect/Disconnect actions: the Connections page edits
+  the device's multipoint setting and the device's remembered sources, which is a different surface.
+- The Android Compose client: it shares domain state and the shared client rules through `lib`, not this Slint
+  source.
+- The previous comparison stand (`ui/pilot.slint`) and the legacy libcosmic client (`gui/`): neither is a release
+  screen or a component source for this window, and neither is maintained under this contract.
+- A preview or screenshot harness like the donor's: the window's committed evidence is produced by the UI
+  Automation scenario and the headless tests described in `desktop/ui/GUIDE.md`.

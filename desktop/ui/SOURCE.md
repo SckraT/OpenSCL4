@@ -1,0 +1,76 @@
+# Source record: SoundcoreNext UI kit adapted into the OpenSCL4 window
+
+This file records the actual direction of the transfer, the donor revision, the licence and what did and did not
+cross into `desktop/ui/`. It is the provenance record for the files marked as adapted and for `desktop/ui/UI_KIT.md`
+and `desktop/ui/GUIDE.md`.
+
+## Direction and donor
+
+- **Direction:** SoundcoreNext → OpenSCL4. The donor is the research project
+  [SoundcoreNext](https://github.com/SckraT/SoundcoreNext), `master` / published `v2.0.0`, commit
+  `c1bf3e6881d2806972bf1fbe7f52fd5589997462` ("Prepare the repository for publication"). The OpenSCL4 window is
+  this project's own; donor files were read and adapted, not copied wholesale.
+- **Licence:** GNU General Public License v3.0 or later. The donor's root `LICENSE` and `NOTICE` carry the terms
+  and the notice Copyright (C) 2026 Soundcore research contributors. OpenSCL4 is GPL-3.0-or-later as well, so the
+  adapted parts stay under the same licence; the full text is the repository's root `LICENSE.txt`, and the adapted
+  parts keep the donor's copyright notice.
+- **Attribution:** every adapted file names the donor revision in its header and records its change in
+  [`docs/history/upstream.md`](../../docs/history/upstream.md); this file lists the same changes by area. No
+  separate third-party licence file is added, because the donor is GPL-3.0-or-later like this repository and its
+  licence is already the root `LICENSE.txt`.
+- **Correction of the donor's own record:** the donor's `desktop/ui/SOURCE.md` described the opposite direction —
+  OpenSCL4's window vendored upstream into SoundcoreNext at `01276e08`. That narrative belongs to the donor project
+  and is not carried over; the direction that matters for this repository is the one above.
+- **What is not here:** no closed or proprietary donor source is copied. The donor's Rust controller, its
+  model/wiring, its demo device, its translations and its separate pilot window are not part of the transfer.
+
+## What crossed, by area
+
+The donor revision below is the same `c1bf3e6` for every entry unless stated otherwise.
+
+| Area                                                                        | OpenSCL4 files                                                                                                 | What was adapted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Size and type tokens (#313)                                                 | `desktop/ui/theme.slint`                                                                                       | The donor's semantic spacing, radius, control-height, icon-size and device/metric type tokens. Every dimensional token includes `Theme.content-scale`; the colour palette stays the window's own and was not part of the transfer. `desktop/src/presentation.rs` pins the 100 % values and the single multiplication.                                                                                                                                                                                                                                                                                         |
+| Composition, type and display primitives (#313)                             | `desktop/ui/components/basics.slint`                                                                           | `Stack`, `Row`, `Spacer`, `BodyText`, `CaptionText`, `CodeText`, `StatusIcon` with `StatusKind`, `ProgressBar` and `MetricTile`. The primitives are displays where the donor's are; `Icon`, `Button`, `Chip` and `Panel` use the size tokens.                                                                                                                                                                                                                                                                                                                                                                 |
+| Shared input and control states (#316)                                      | `desktop/ui/components/basics.slint`, `range_slider.slint`, `settings.slint`, `select.slint`, `pages/*.slint`  | The donor's single-line input became the window's `TextField` (surface, focus ring, accessible label and placeholder), and the standard `LineEdit` in the Add device, equalizer and preset dialogs was replaced by it. `RangeSlider` gained `accessible-action-set-value` with the drag's bounds and step. The segmented choices, the drop-down rows, the preset editor's checkbox rows, `Chip`, `Toggle` and `CheckRow` declare the state they draw. `SettingRowView` became a flow row with the divider as its first layout child.                                                                          |
+| Runtime message catalog (#317, #319)                                        | `desktop/ui/messages.slint`, `desktop/ui/types.slint`, `desktop/src/messages.rs`, `pages/*.slint`, `app.slint` | The donor's `UiMessage { key, arg0, arg1 }`, `Messages.text` and `MessageParts` shape. The branch set is this window's phrases: connection failures, the recovering/lost link, the failed-change banner and its unconfirmed variant, the Add dialog's generic cause and the diagnostics probe states. The donor's other branches (quick-toggle and spatial-audio reasons, saved-profile writes, demo mode, the donor's Add dialog and diagnostics copy) are not copied. Both backends publish the model fields as `UiMessage`; the former string fields have no reader.                                       |
+| Runtime label localization (#318)                                           | `desktop/ui/components/localized.slint`                                                                        | The donor's localization global: a setting's name by its shared id with the model's label as fallback, an option value by the displayed English value the model publishes, a sound mode's name by its protocol code. The branch set is the OpenSCL4 setting catalog; the donor's branch set is not copied. `desktop/src/pilot/app_settings.rs` and `app_modes.rs` publish displayed values instead of protocol codes.                                                                                                                                                                                         |
+| Diagnostics page (#320)                                                     | `desktop/ui/pages/diagnostics.slint`, `types.slint`, `app.slint`, `shell.slint`, `pages/settings.slint`        | The donor's diagnostics page is the reference for the Device → Capture → Review → Done step flow, the probe rows with typed statuses and the archive review; no donor file is copied. The OpenSCL4 page is its own markup, copy and backend over the adapted primitives, the message catalog's probe-status branches and the core's read-only probes and export (`#333`). The page and its sidebar entry exist only in the modular window; the legacy release path keeps its Settings card.                                                                                                                   |
+| Overview hero, quick toggles, grids and the home-screen editor (#321, #322) | `desktop/ui/pages/overview.slint`, `desktop/src/overview.rs`, `desktop/src/overview_layout.rs`                 | This project's own work: the hero keeps the identity and the batteries, the quick toggles are their own landmark panel with bounded cells, and the quick-toggle and shortcut grids derive their column count from the available width and the content scale. The home-screen editor lists the blocks the backend fills; the stored `overviewLayout`/`quickToggles` format is unchanged. No donor file is copied; the donor's overview page informed the block-and-shortcut vocabulary only.                                                                                                                   |
+| Contract documents and the agent skill (#323)                               | `desktop/ui/UI_KIT.md`, `desktop/ui/GUIDE.md`, this file, `.agents/skills/use-openscl4-ui-kit/SKILL.md`        | Adapted from the donor's `desktop/ui/UI_KIT.md`, `desktop/ui/GUIDE.md`, `desktop/ui/SOURCE.md` and `.agents/skills/use-soundcore-ui-kit/SKILL.md` at the same revision. The OpenSCL4 documents are rewritten for this window: the donor-only pages, tools, 150 % scale, `.scratch` preview harness, `tools/ui-capture` and donor translation documents are removed; the OpenSCL4 diagnostics page, message catalog, localization rules, overview grids, evidence workflow and access checks are added. The skill was renamed for this repository while its order of work and verification rules were adapted. |
+
+## What did not cross
+
+- The donor's Rust controller and its model/wiring, its session rules, its demo device and its own `overview.rs`.
+  The OpenSCL4 modular core and its pilot wiring are this project's own.
+- The donor's separate pilot window and its components (`device_card.slint`, `sound_mode.slint`,
+  `equalizer.slint`, `pilot.slint`). The previous comparison stand in this repository
+  (`desktop/ui/pilot.slint`, behind the developer opt-in `OPENSCL4_PILOT_WINDOW`) is not a donor file either.
+- The donor's translations and `.po` documents. The window's static text is translated per language in
+  `desktop/translations/`; the model-sourced catalogs maintain Russian first, and the wording is this project's
+  own.
+- The donor's preview and screenshot tooling (`.scratch/ui-preview`, `.scratch/make_ui_sheets.py`,
+  `tools/ui-capture/`). The window's checks are the headless accessibility tests, the translation test and
+  `scripts/pilot-app-check.ps1`.
+- The donor's documentation of its own device-specific pages, its 150 % content scale option, its diagnostics
+  backend and its future Android mapping. None of those claims are made for this window.
+
+## Current limitations of the transfer
+
+- The content scale choices are 100 %, 110 % and 125 %; 150 % was never added here.
+- The donor's accessibility rule is applied to the state a control draws: a control without a declared state is not
+  given a new one by the transfer (for example the `Button` family declares its role, label and default action, and
+  a disabled action is gated but not announced as disabled).
+- Some vendored controls still carry their original fixed geometry; the semantic tokens are the contract for new
+  and touched layouts, and `Theme.content-scale` is applied once through them.
+- The diagnostics page exists only in the modular window; the legacy release path keeps its own Settings card.
+- A setting's read-only reason is translated by the shared library (`lib/i18n/`), not by the desktop catalogs.
+- The donor's device-specific case/controls detail and its two-simultaneous-connection list remain outside this
+  window's contract.
+
+## Maintenance
+
+When a donor file is adapted further, change its header (donor revision and licence), add the change to
+[`docs/history/upstream.md`](../../docs/history/upstream.md) and to the table above. When the donor stops being
+the reference for an area, record that here instead of deleting the history. When a document in this directory
+stops describing the window, fix the document; the window is the source of truth for this record.
