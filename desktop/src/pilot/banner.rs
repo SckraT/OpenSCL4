@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use openscl4_models::{EqualizerSetting, SoundModeSetting};
 use openscl4_session::{CommandError, CommandOutcome, DispatchError};
-use openscq30_i18n::Translate;
 use slint::ComponentHandle;
 
 use crate::{AppState, AppWindow};
@@ -39,24 +38,18 @@ pub(super) enum RetryAction {
 }
 
 impl RetryAction {
-    /// The banner text names the setting the request changes.
-    fn label(&self) -> String {
+    /// The subject the banner sentence quotes: a noun key the window words itself, or the shared setting id whose
+    /// translated name the localization global supplies. The model sends the identifier, never the sentence (#319).
+    fn subject(&self) -> &'static str {
         match self {
-            Self::Mode(_) | Self::ModeSelection(super::app_modes::ModeRequest::Ambient(_)) => {
-                openscq30_lib::settings::SettingId::AmbientSoundMode.translate()
-            }
-            Self::ModeSelection(super::app_modes::ModeRequest::NoiseCanceling(_)) => {
-                openscq30_lib::settings::SettingId::NoiseCancelingMode.translate()
-            }
-            Self::ModeSelection(super::app_modes::ModeRequest::Transparency(_)) => {
-                openscq30_lib::settings::SettingId::TransparencyMode.translate()
-            }
-            Self::Equalizer(_) => openscq30_lib::settings::SettingId::VolumeAdjustments.translate(),
-            Self::FactoryPreset(_) => {
-                openscq30_lib::settings::SettingId::PresetEqualizerProfile.translate()
-            }
-            Self::Setting(request) => request.label(),
-            Self::Preset(name) | Self::Profile(name) => name.clone(),
+            Self::Mode(_) | Self::ModeSelection(_) => crate::messages::SUBJECT_SOUND_MODE,
+            Self::Equalizer(_) => crate::messages::SUBJECT_EQUALIZER_BANDS,
+            Self::FactoryPreset(_) => crate::messages::SUBJECT_EQUALIZER_PROFILE,
+            Self::Setting(request) => request.subject(),
+            // A saved preset is named by the user, so the sentence quotes the noun instead of carrying the user's
+            // own text through the model's state.
+            Self::Preset(_) => crate::messages::SUBJECT_QUICK_PRESET,
+            Self::Profile(_) => crate::messages::SUBJECT_EQUALIZER_PROFILE,
         }
     }
 
@@ -304,18 +297,25 @@ impl BannerBinding {
     }
 }
 
-/// Writes the banner state into the window's existing `AppState` fields.
+/// Writes the banner state into the window's `AppState`: the failed change as a catalog message, or the empty
+/// message when nothing is shown. The message's key separates a refusal before a frame from a write the device did
+/// not confirm, and its subject names the setting or noun the change was about (#319).
 fn publish(window: &AppWindow, state: &BannerState) {
     let app = window.global::<AppState>();
-    match &state.shown {
-        Some(shown) => {
-            app.set_error_label(shown.token.action.label().into());
-            app.set_error_unconfirmed(shown.tone == FailureTone::Unconfirmed);
-        }
-        None => {
-            app.set_error_label("".into());
-            app.set_error_unconfirmed(false);
-        }
+    let message = state
+        .shown
+        .as_ref()
+        .map_or_else(crate::messages::empty, |shown| {
+            failure_message(shown.tone, shown.token.action.subject())
+        });
+    app.set_error_message(message);
+}
+
+/// The catalog message of a failed change, for the banner and for a page that names a more precise subject.
+pub(super) fn failure_message(tone: FailureTone, subject: &'static str) -> crate::UiMessage {
+    match tone {
+        FailureTone::Refused => crate::messages::setting_write_failure(subject),
+        FailureTone::Unconfirmed => crate::messages::setting_write_unconfirmed(subject),
     }
 }
 
@@ -548,8 +548,9 @@ mod tests {
             FailureTone::Refused,
         );
         assert_eq!(
-            openscq30_lib::settings::SettingId::PresetEqualizerProfile.translate(),
-            preset.action.label()
+            crate::messages::SUBJECT_EQUALIZER_PROFILE,
+            preset.action.subject(),
+            "the banner names the factory preset it will repeat by a catalog key"
         );
         assert_eq!(Some(preset.clone()), state.retry(1));
 
@@ -563,8 +564,8 @@ mod tests {
         );
         assert_eq!(RetryArea::Mode, mode_selection.action.area());
         assert_eq!(
-            openscq30_lib::settings::SettingId::AmbientSoundMode.translate(),
-            mode_selection.action.label()
+            crate::messages::SUBJECT_SOUND_MODE,
+            mode_selection.action.subject()
         );
         assert_eq!(Some(mode_selection), state.retry(1));
         assert_eq!(RetryArea::Equalizer, preset.action.area());

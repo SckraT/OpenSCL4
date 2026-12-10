@@ -136,6 +136,39 @@ this section.
   replaced by the catalogue, and the new catalog strings need only the maintained Russian translation under the
   #314 rule.
 
+### Messages from both backends (#319)
+
+The #319 wave finishes the donor's state migration that #317 staged next to the window's existing string fields. The
+donor's `messages.rs`/`messages.slint` shape and its "a field of state carries a message, not a sentence" rule are
+adapted further; the donor's controller is still not copied, and the legacy `desktop/src/app` backend is this
+project's own.
+
+- both backends publish `UiMessage` fields: the modular pilot (`desktop/src/pilot/app_wiring.rs`,
+  `banner.rs`, `app_library.rs`, `app_catalog.rs`) and the legacy controller path (`desktop/src/app/mod.rs`) set
+  `connection-message` (recovering and lost links), `failure-message` (failed connection attempts),
+  `add-error-message` (the Add dialog) and `error-message` (the failed-change banner). The former string fields
+  (`connection-reason`, `failure-text`, `add-error`, `error-label`, `error-unconfirmed`) and the `FailureText` global
+  that chose the words for a failure have no reader and are gone; tests in `desktop/src/messages.rs` and
+  `desktop/tests/translations.rs` keep them out;
+- `MessageParts.subject` resolves the setting a failed change was about through `LocalizedText` by its shared setting
+  id, so a setting's name has one translated source; nouns that are not a shared setting keep their own keys
+  (`subject.sound-mode`, `subject.equalizer-profile`, `subject.equalizer-bands`, `subject.ldac`,
+  `subject.quick-preset`). A saved preset's user-given name no longer crosses the model boundary: the banner names
+  the quick preset's noun instead;
+- the generic failure the library used to describe in its own English text now has catalog sentences chosen by the
+  device kind the entry names (`connect.failed-speaker`/`connect.failed-headphones`), and the Add dialog's generic
+  cause has its own sentence (`add.failed`). A recovering or lost link quotes the typed cause as a translated reason
+  key (the typed causes are finer grained than the window's words, so related causes share a clause), so no library
+  error text reaches the window;
+- the probe-status keys (`diagnostics.probe.done/no-answer/empty-reply/unexpected/bad-checksum/waiting`) are the
+  catalog seam this wave adds for #333's typed probe result and #320's page; no core API and no diagnostics state
+  field is added here. The About page's local diagnostics panel stays as it is until #320 moves it to a page;
+- the translation rule is unchanged in shape: the catalog's new sources need the maintained Russian translation
+  only, the retired fallback entries are removed from every language document, the model keys keep a catalog branch
+  and a non-empty Russian translation, and an empty translation is now rejected like a missing one. The visible
+  English and Russian text is the same as before for the states it covers, except that the release window no longer
+  shows the library's untranslated error text in a generic failure: it shows the translated advice instead.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).

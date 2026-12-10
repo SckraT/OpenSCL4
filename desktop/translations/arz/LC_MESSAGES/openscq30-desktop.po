@@ -178,9 +178,6 @@ msgstr "بيتم إعادة الاتصال بـ {}"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "الجهاز لسه قريب. الإعدادات هترجع لما يتصل تاني."
 
-msgid "changes are paused until the device is back."
-msgstr "التغييرات متوقفة لحد ما الجهاز يرجع."
-
 msgid "Connection lost"
 msgstr "الاتصال اتقطع"
 

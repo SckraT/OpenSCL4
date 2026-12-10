@@ -19,7 +19,9 @@ param(
 # record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
 # Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
 # is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
-# so the existing dialog writes a real record through the release client's catalog path without Bluetooth.
+# so the existing dialog writes a real record through the release client's catalog path without Bluetooth; a value
+# that names a model code (here `A3005`) makes that model's discovery answer the typed not-found failure, so the
+# dialog's translated failure message is driven too (#319).
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
@@ -62,10 +64,13 @@ param(
 #  10b. the catalog actions (#301): open the existing Add device dialog, choose the exact model, check the dialog
 #      does not offer the demo mode this catalog has no transport for, invoke the discovered paired device and check
 #      the record is written to the isolated database, its card appears and connects through the test opener; open
-#      the dialog again, choose another model and close it without adding (the cancelled discovery writes nothing);
-#      then Forget the added record through its card's confirmation dialog - Cancel keeps it, confirming releases
-#      the session and removes the card while the other saved record stays - and take the dialog/forgotten
-#      screenshots;
+#      the dialog again, choose a model whose substituted discovery still succeeds (`Life Q35`), reach its
+#      paired-device step and close the dialog without adding - the cancelled discovery writes nothing; open the
+#      dialog once more, choose the model whose substituted discovery is refused (`Q11i`, `A3005`) and check the
+#      dialog shows the model's translated catalog message instead of English copy (#319), then close it without
+#      adding - neither dialog writes a record it did not pair; then Forget the added record through its card's
+#      confirmation dialog - Cancel keeps it, confirming releases the session and removes the card while the other
+#      saved record stays - and take the dialog/failure/forgotten screenshots;
 #  10c. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
 #      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
 #      file;
@@ -889,8 +894,10 @@ try {
     # the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
     $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
     # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
-    # writes a real record through the release client's catalog path without Bluetooth.
-    $env:OPENSCL4_PILOT_TEST_DISCOVERY = '1'
+    # writes a real record through the release client's catalog path without Bluetooth. The value names one model
+    # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
+    # driven too; every other model still gets the synthetic paired device.
+    $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
     # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
     # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
@@ -953,12 +960,18 @@ try {
     $addTitle = if ($Language -eq 'ru') { 'Найдём вашу модель.' } else { 'Find your model.' }
     $addReady = if ($Language -eq 'ru') { 'Подключим наушники?' } else { 'Ready to connect your headphones?' }
     $pairedTitle = if ($Language -eq 'ru') { 'Сопряжённые устройства' } else { 'Paired devices' }
+    # The Add dialog's typed discovery failure, as the dialog draws it: its own lead-in plus the model's catalog
+    # message (#319). Both parts are translated here, so the check fails on an untranslated model phrase.
+    $addFailed = if ($Language -eq 'ru') { 'Ошибка добавления устройства. Устройство не найдено. Проверьте, что оно включено и находится рядом.' } else { 'Could not add the device. The device was not found. Make sure it is turned on and nearby.' }
     $demoModeName = if ($Language -eq 'ru') { 'Деморежим' } else { 'Demo mode' }
     $closeName = if ($Language -eq 'ru') { 'Закрыть' } else { 'Close' }
     $forgetTitle = if ($Language -eq 'ru') { 'Забыть ' } else { 'Forget ' }
     $forgetDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка' } else { 'The device leaves this list' }
     $forgetConfirmName = if ($Language -eq 'ru') { 'Забыть' } else { 'Forget' }
     $spaceOnePro = 'Space One Pro'
+    # A model the substituted discovery still answers with a synthetic paired device, so the dialog can reach its
+    # paired-device step and have that discovery abandoned; the product name is the same in both languages.
+    $cancelledModel = 'Life Q35'
     $firmware = '04\.29 / 04\.29 / 01\.58'
     # The page is ready when its confirmed connection appears, not after a fixed sleep.
     $null = Wait-Tree-Condition {
@@ -1462,22 +1475,39 @@ try {
     $forgetButtonsAdded = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
     Check 'the added saved record offers Forget next to the earlier records' ($forgetButtonsAdded.Count -eq 4)
 
-    # Closing the Add dialog abandons the chosen discovery: no record is written for it.
+    # Closing the Add dialog abandons the chosen discovery: the substituted discovery still answers every model but
+    # the refused Q11i with a synthetic paired device, so a chosen discovery has a paired-device step to leave.
+    $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$addName'") } 10
+    $null = Invoke-Named "^$addName$"
+    $null = Wait-Tree ([regex]::Escape($addTitle))
+    $null = Invoke-Named "^$([regex]::Escape($cancelledModel))$"
+    $cancelledStep = Wait-Tree ([regex]::Escape($addReady))
+    Check 'the second dialog reaches its paired-device step for the chosen Life Q35' (($cancelledStep -match [regex]::Escape($addReady)) -and ($cancelledStep -match [regex]::Escape($cancelledModel)))
+    Check 'closing the dialog cancels the chosen discovery' (Invoke-Named "^$closeName$")
+    $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($addTitle) } 10
+    Start-Sleep -Seconds 2
+    $cancelledDevices = Dump-Tree 'My devices page after cancelling the Add dialog'
+    # The cancelled Life Q35 was never written: the added Space One Pro card stays the only change on the page.
+    Check 'a cancelled discovery adds no Life Q35 card' (-not ($cancelledDevices -match [regex]::Escape($cancelledModel)))
+
+    # The substituted discovery refuses the Q11i: the dialog shows the model's translated catalog message (#319) and
+    # writes no record.
     $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$addName'") } 10
     Check 'the Add device action opens the dialog again' (Invoke-Named "^$addName$")
     $null = Wait-Tree ([regex]::Escape($addTitle))
     Check 'another model can be chosen' (Invoke-Named '^Q11i$')
-    $secondStep = Wait-Tree ([regex]::Escape($addReady))
-    Check 'the second dialog reaches its paired-device step for the chosen Q11i' (($secondStep -match [regex]::Escape($addReady)) -and ($secondStep -match 'Q11i'))
-    Check 'closing the dialog cancels the chosen discovery' (Invoke-Named "^$closeName$")
+    $failedAdd = Wait-Tree ([regex]::Escape($addFailed))
+    Save-Screenshot 'add-device-failed'
+    Check 'the refused discovery is shown as the model catalog message' ($failedAdd -match [regex]::Escape($addFailed))
+    Check 'closing the failed dialog closes it' (Invoke-Named "^$closeName$")
     $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($addTitle) } 10
     Start-Sleep -Seconds 2
-    $afterCancel = Dump-Tree 'My devices page after cancelling the Add dialog'
-    # The second dialog chose the Q11i, whose record was never written: the added Space One Pro card stays the only
-    # change on the page. The check names the model that was abandoned instead of the card that was already there.
-    Check 'a cancelled discovery adds no Q11i card' (-not ($afterCancel -match 'Q11i'))
-    Check 'the cancelled discovery kept the added Space One Pro card' ($afterCancel -match 'A3062')
-    Check 'the cancelled Add dialog left the one session connected' ($afterCancel -match [regex]::Escape("Text name='$connectedLabel'"))
+    $afterCancel = Dump-Tree 'My devices page after closing the failed Add dialog'
+    # The refused Q11i was never written: the added Space One Pro card stays the only change on the page. The check
+    # names the model that was refused instead of the card that was already there.
+    Check 'the refused discovery adds no Q11i card' (-not ($afterCancel -match 'Q11i'))
+    Check 'the closed failed dialog kept the added Space One Pro card' ($afterCancel -match 'A3062')
+    Check 'the failed Add dialog left the one session connected' ($afterCancel -match [regex]::Escape("Text name='$connectedLabel'"))
 
     # The existing Forget confirmation: Cancel keeps the record, confirming releases its session and removes it.
     Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 3)

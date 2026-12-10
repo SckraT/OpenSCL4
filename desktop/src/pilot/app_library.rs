@@ -562,9 +562,12 @@ impl LibraryBinding {
             }
             Some(tone) => {
                 self.banner.fail(window, token, tone);
-                // The banner names the preset; the failed field is the more useful cause when it is known.
-                if let Some(label) = failed_field(&report.end) {
-                    window.global::<AppState>().set_error_label(label.into());
+                // The banner names the preset; the failed field is the more useful cause when it is known. The page
+                // publishes the field's subject key, and the catalog words the sentence (#319).
+                if let Some(subject) = failed_subject(&report.end) {
+                    window
+                        .global::<AppState>()
+                        .set_error_message(super::banner::failure_message(tone, subject));
                 }
                 if self.partial {
                     self.publish(window);
@@ -1017,16 +1020,16 @@ fn curve_confirmed(curve: EqualizerSetting, confirmed: &DeviceState) -> bool {
 }
 
 /// The field a partial preset application stopped at, named as the banner names a setting.
-fn failed_field(end: &End) -> Option<String> {
+fn failed_subject(end: &End) -> Option<&'static str> {
     let End::Command(CommandError::PresetMismatch { field, .. }) = end else {
         return None;
     };
     Some(match field {
         PresetFieldMismatch::SoundMode { .. } | PresetFieldMismatch::AmbientMode { .. } => {
-            SettingId::AmbientSoundMode.translate()
+            crate::messages::SUBJECT_SOUND_MODE
         }
         PresetFieldMismatch::Equalizer { .. } | PresetFieldMismatch::StereoEqualizer { .. } => {
-            SettingId::VolumeAdjustments.translate()
+            crate::messages::SUBJECT_EQUALIZER_BANDS
         }
     })
 }

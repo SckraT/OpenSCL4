@@ -178,9 +178,6 @@ msgstr "Переподключение к {}"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "Устройство всё ещё рядом. Настройки вернутся, когда оно переподключится."
 
-msgid "changes are paused until the device is back."
-msgstr "Изменения приостановлены, пока устройство не вернётся."
-
 msgid "Connection lost"
 msgstr "Связь потеряна"
 
@@ -1832,3 +1829,70 @@ msgstr "Автомобиль"
 
 msgid "Airplane Mode"
 msgstr "Режим полёта"
+
+# #319: the phrases both backends send as keys, and the setting names a failed change can quote
+msgid "The connection ended: {}."
+msgstr "Соединение завершено: {}."
+
+msgid "Try again."
+msgstr "Попробуйте ещё раз."
+
+msgid "Setting"
+msgstr "Настройка"
+
+msgid "Quick preset"
+msgstr "Быстрый пресет"
+
+msgid "Bluetooth is not available"
+msgstr "Bluetooth недоступен"
+
+msgid "No answer"
+msgstr "Нет ответа"
+
+msgid "Empty reply"
+msgstr "Пустой ответ"
+
+msgid "Unexpected"
+msgstr "Неожиданный ответ"
+
+msgid "Bad checksum"
+msgstr "Неверная контрольная сумма"
+
+msgid "Waiting…"
+msgstr "Ожидание…"
+
+msgid "Volume Adjustments"
+msgstr "Настройки громкости"
+
+msgid "Preset Profile"
+msgstr "Предустановленный профиль"
+
+msgid "Custom Profile"
+msgstr "Пользовательский профиль"
+
+msgid "Custom Noise Canceling"
+msgstr "Пользовательское шумоподавление"
+
+msgid "Single Press"
+msgstr "Однократное нажатие"
+
+msgid "Auto Play/Pause"
+msgstr "Автовоспроизведение / пауза"
+
+msgid "Press Sensitivity"
+msgstr "Чувствительность нажатия"
+
+msgid "Ambient Sound Prompt"
+msgstr "Подсказка о режиме окружающего звука"
+
+msgid "Immersive Experience"
+msgstr "Эффект погружения"
+
+msgid "Side Tone"
+msgstr "Слышимость собственного голоса"
+
+msgid "Dolby Audio"
+msgstr "Dolby Audio"
+
+msgid "Real Time Adaptive Noise Canceling"
+msgstr "Адаптивное шумоподавление в реальном времени"
