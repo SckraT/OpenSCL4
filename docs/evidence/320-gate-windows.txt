@@ -1,0 +1,96 @@
+# #320 Windows gate and UIA evidence
+
+Product revision `fe5d0dc30` on `codex/320-diagnostics-page`, the tree the gate and the UI Automation runs used
+(base `c10bea4f56da1664efafa490bc833af6a8812dd8`, origin/master after #319, #333 and #322). The commit that adds this
+file and the other `docs/evidence/320-*` / `docs/images/320-*` files changes documentation only; the product tree of
+that commit is the verified tree.
+
+Host: Windows 11 Pro 10.0.26300, ONE 2560x1440 display at 125 % (`HKCU\Control Panel\Desktop\WindowMetrics`
+`AppliedDPI` = 120). Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\320`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15. The UI Automation scenario ran the debug
+`openscl4.exe` built from this tree before the runs: SHA-256
+`700A96D30B8503D33ECB156E1008359B37BD4F4E9D35D2E917CAD8A72667DE1D`. The gate's own final `cargo build` relinked the
+debug binary from the same product tree (`370EFDC9FDF1A81A5091736C5D76644B8E26AE7AD7370CCEDC4469F3E04E433C`,
+117,579,776 bytes); no source file differs between that binary and the one the UIA runs used.
+
+The gate ran on 2026-12-10, 19:02-19:08 MSK and the UI Automation runs 18:41-18:53 MSK (EN) and 18:54-19:01 MSK (RU),
+from this worktree, using the binary named above.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+Finished `dev` profile, exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop main.rs: 0 passed
+desktop lib: 391 passed (includes the six new #320 backend tests)
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 2.045s
+OK
+
+$ cargo test --locked -p openscq30-cli --test device
+30 passed
+
+$ cargo build --locked -p openscq30-desktop
+Finished `dev` profile, exit 0
+```
+
+## UI Automation (Windows, `--desktop-pilot`, virtual Liberty 4 Pro)
+
+The scenario is the shared `scripts/pilot-app-check.ps1`; this ticket added its diagnostics phase and removed the old
+About-page export phase. Both runs used an isolated configuration directory, the debug-only virtual responder and the
+debug-only seams `OPENSCL4_PILOT_TEST_EXPORT_PATH` (archive name, relative to the working directory) and
+`OPENSCL4_PILOT_TEST_OPEN_URI_PATH` (records the prefilled issue URL instead of opening a browser).
+
+| Run | Command | Result | Log |
+| --- | --- | --- | --- |
+| EN | `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe` | 480 checks, 0 fail (keyboard-focus failures 0, other 0) | `docs/evidence/320-app-check-en-{checks,uia}.txt` |
+| RU | `pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe` | 480 checks, 0 fail (keyboard-focus failures 0, other 0) | `docs/evidence/320-app-check-ru-{checks,uia}.txt` |
+
+Diagnostics phase, identical results in both languages (screenshots next to this file under `docs/images/320-*`):
+
+- the modular Settings page offers one compact “Open diagnostics” row and no second diagnostics panel; the row opens
+  the page;
+- the About page no longer carries the diagnostics panel (and the scenario still verifies its confirmed firmware row);
+- the page starts at the device step with the confirmed device card, the collection/privacy copy and Start capture;
+- Start capture shows the live “N of 3 probes” progress and Cancel, then the review lists the three probes: the
+  state probe is a succeeded reading, and the battery and charging probes are honestly reported as unanswered (the
+  virtual responder stays silent for `01 03`/`01 04`), never as invented values; no device-error banner appears;
+- the note field announces its label and accepts “uia note”; the page warns not to enter a serial number, Bluetooth
+  address or personal data;
+- Save ZIP wrote `diagnostics-<language>.zip` through the seam. The archive has `manifest.json`, `frames.jsonl` and
+  `README.txt`; the manifest has schema 2, model `A3954`, `probeCount` 3 with statuses `ok`/`timeout`/`timeout`,
+  `frameCount` > 0, the review note and all three redaction flags true; the archive carries no control address
+  (`00:00:00:00:00:01`), no device name and no serial number; the done step names the file and its size (3152 bytes);
+- the prefilled GitHub issue is opened only by its button; the URL it recorded names the model and the probe statuses
+  and contains no address, device name or note text;
+- Copy logs on the page copied the log entries and showed the confirmation toast; Done returned the page to its device
+  step; the confirmed sound-mode scale was still 11 afterwards, so the probes and the capture wrote nothing to the
+  device; the session log shows one session opened at a time and the last one closed before the process exited.
+
+## Limitations
+
+- The UIA runs used the virtual Liberty 4 Pro responder (no Bluetooth hardware); physical-device acceptance remains
+  with the platform owners (#275/#277). The battery/charging probes are expected to time out on that responder and the
+  evidence records exactly that typed result.
+- The English and Russian windows were driven on one desktop; other translations are covered by the completeness test,
+  not by UIA.
+- The legacy release window was not driven through UIA in this ticket: the diagnostics page and its sidebar entry are
+  gated by `AppState.modular` (the legacy backends never set it, and the headless gate test asserts that plus both file
+  conditions), and the legacy Settings page keeps its previous diagnostics panel by the same flag. The legacy release
+  path otherwise runs its unchanged controller.
+- Linux and Android host checks remain CI's; this gate covers Windows.
