@@ -116,6 +116,20 @@ impl OverviewLayout {
         Self { blocks }
     }
 
+    /// Moves one block of the layout editor's supported-only list to another listed block's place.
+    ///
+    /// The layout editor lists only the blocks the backend fills, so its row numbers are not the saved order's
+    /// positions. The move happens between the saved positions of the blocks the rows name, and the blocks the
+    /// editor leaves out keep the places the saved order gave them. A row outside the list changes nothing.
+    pub fn moved_listed(&self, listed: &[OverviewBlock], from: usize, to: usize) -> Option<Self> {
+        let position = |block: OverviewBlock| {
+            self.blocks
+                .iter()
+                .position(|(candidate, _)| *candidate == block)
+        };
+        Some(self.moved(position(*listed.get(from)?)?, position(*listed.get(to)?)?))
+    }
+
     /// The preset this layout is exactly, if any.
     pub fn preset(&self) -> Option<OverviewPreset> {
         OverviewPreset::ALL
@@ -282,5 +296,62 @@ mod tests {
             OverviewLayout::default(),
             OverviewLayout::default().moved(0, 99)
         );
+    }
+
+    /// The pilot's layout editor lists every block but Comfort and Power; its rows 4-6 are Sound and effects,
+    /// Connections and Case, whose saved positions are 5, 7 and 8. Moving a listed row moves its block between the
+    /// saved positions of the blocks the row names, and the blocks the editor does not list keep their places.
+    #[test]
+    fn moving_between_listed_blocks_keeps_the_blocks_the_editor_does_not_list() {
+        let layout = OverviewLayout::of(OverviewPreset::Full);
+        let listed: Vec<_> = layout
+            .blocks
+            .iter()
+            .map(|(block, _)| *block)
+            .filter(|block| !matches!(block, OverviewBlock::Comfort | OverviewBlock::Power))
+            .collect();
+        assert_eq!(7, listed.len(), "the editor lists seven of the nine blocks");
+
+        let moved = layout
+            .moved_listed(&listed, 4, 5)
+            .expect("both rows are listed");
+        assert_eq!(
+            vec![
+                OverviewBlock::SoundMode,
+                OverviewBlock::Equalizer,
+                OverviewBlock::QuickPresets,
+                OverviewBlock::Controls,
+                OverviewBlock::Comfort,
+                OverviewBlock::Power,
+                OverviewBlock::Connections,
+                OverviewBlock::Spatial,
+                OverviewBlock::Case,
+            ],
+            moved
+                .blocks
+                .iter()
+                .map(|(block, _)| *block)
+                .collect::<Vec<_>>(),
+            "Sound and effects took Connections' saved place; Comfort and Power kept theirs"
+        );
+        assert_eq!(
+            "soundMode,equalizer,quickPresets,controls,comfort,power,connections,spatial,case",
+            moved.serialize(),
+            "the stored document keeps the ids in order and the hidden markers"
+        );
+        assert_eq!(
+            moved,
+            OverviewLayout::parse(Some(&moved.serialize())),
+            "the moved layout reads back from the stored format"
+        );
+    }
+
+    #[test]
+    fn a_listed_move_outside_the_list_changes_nothing() {
+        let layout = OverviewLayout::of(OverviewPreset::Full);
+        let listed = [OverviewBlock::SoundMode, OverviewBlock::Equalizer];
+        assert_eq!(None, layout.moved_listed(&listed, 0, 2));
+        assert_eq!(None, layout.moved_listed(&listed, 2, 0));
+        assert_eq!(None, layout.moved_listed(&[], 0, 0));
     }
 }

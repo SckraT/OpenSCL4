@@ -368,10 +368,9 @@ fn install_actions(window: &AppWindow) {
         with_app(|app| {
             app.change_layout(|layout, blocks| {
                 // the dialog lists only the blocks the device has; move past the hidden ones too
-                let from = blocks.get(usize::try_from(index).ok()?)?;
-                let to = blocks.get(usize::try_from(index + delta).ok()?)?;
-                let position = |block| layout.blocks.iter().position(|(b, _)| b == block);
-                Some(layout.moved(position(from)?, position(to)?))
+                let from = usize::try_from(index).ok()?;
+                let to = from.checked_add_signed(isize::try_from(delta).ok()?)?;
+                layout.moved_listed(blocks, from, to)
             });
         });
     });

@@ -24,9 +24,9 @@ mod tests {
     slint::slint! {
         import "../ui/fonts/onest.ttf";
         import { Theme, PaletteChoice } from "../ui/theme.slint";
-        import { AppState, Battery, QuickToggle } from "../ui/types.slint";
+        import { AppState, Battery, QuickToggle, OverviewBlockData, OverviewRow, BlockKind, Page } from "../ui/types.slint";
         import { OverviewPage } from "../ui/pages/overview.slint";
-        export { AppState, Battery, QuickToggle } from "../ui/types.slint";
+        export { AppState, Battery, QuickToggle, OverviewBlockData, OverviewRow, BlockKind, Page } from "../ui/types.slint";
         export { Theme, PaletteChoice } from "../ui/theme.slint";
 
         export component OverviewProbe inherits Window {
@@ -71,11 +71,13 @@ mod tests {
     /// The theme colours the picture is recognised by, from `ui/theme.slint`'s light palette.
     const PAGE: (u8, u8, u8) = (247, 245, 242);
     const HERO: (u8, u8, u8) = (231, 238, 221);
-    const SURFACE: (u8, u8, u8) = (255, 255, 255);
     // The selected cell's fill: the primary container of the purple accent.
     const SELECTED_CELL: (u8, u8, u8) = (233, 223, 252);
     // The accent, used by the hero before the cells move out of it.
     const ACCENT: (u8, u8, u8) = (103, 64, 180);
+    // A shortcut card that is not the sage "Comfort" one: the "Sound and effects" card is the pink one, so every
+    // card of the grid can be counted by one colour whatever the hero or the panels draw.
+    const SHORTCUT: (u8, u8, u8) = (255, 215, 239);
 
     const TOLERANCE: i16 = 3;
 
@@ -249,6 +251,69 @@ mod tests {
         probe.global::<Theme>().set_content_scale(scale);
     }
 
+    /// One row of shortcut cards, all of the "Sound and effects" kind so the picture draws every cell in one colour.
+    fn fill_shortcut_row(probe: &OverviewProbe, count: usize, summary: &str) {
+        let blocks: Vec<OverviewBlockData> = std::iter::repeat_with(|| OverviewBlockData {
+            kind: BlockKind::Spatial,
+            page: Page::Effects,
+            text: summary.into(),
+            on: true,
+            wired: true,
+            ..OverviewBlockData::default()
+        })
+        .take(count)
+        .collect();
+        let rows = vec![OverviewRow {
+            shortcuts: true,
+            blocks: ModelRc::new(VecModel::from(blocks)),
+        }];
+        probe
+            .global::<AppState>()
+            .set_overview_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    /// The chosen quick toggles of the panel, all selected and short-named so the grid's cells are the only
+    /// selected-cell runs in the picture.
+    fn fill_toggle_grid(probe: &OverviewProbe, count: usize) {
+        let toggles: Vec<QuickToggle> =
+            std::iter::repeat_with(|| toggle("ldac", "LDAC", true, true))
+                .take(count)
+                .collect();
+        let state = probe.global::<AppState>();
+        state.set_quick_toggles(ModelRc::new(VecModel::from(toggles.clone())));
+        state.set_all_toggles(ModelRc::new(VecModel::from(toggles)));
+    }
+
+    /// The expected column count of a grid: a cell may not become narrower than the minimum at the current content
+    /// scale, so the page's width divided by the scaled minimum decides how many fit in one row.
+    fn grid_columns(width: f32, count: usize, gap: f32, min_cell_width: f32) -> usize {
+        ((width + gap) / min_cell_width)
+            .floor()
+            .max(1.0)
+            .min(count as f32) as usize
+    }
+
+    /// The expected number of cells in each row: full rows first, the remainder last.
+    fn row_counts(count: usize, columns: usize) -> Vec<usize> {
+        let mut counts = Vec::new();
+        let mut remaining = count;
+        while remaining > 0 {
+            let cells = remaining.min(columns);
+            counts.push(cells);
+            remaining -= cells;
+        }
+        counts
+    }
+
+    /// The number of shortcut cards in each rendered row, in drawing order.
+    fn shortcut_rows(rendered: &Rendered) -> Vec<Vec<(usize, usize)>> {
+        rendered
+            .row_runs(0..rendered.width, SHORTCUT)
+            .into_iter()
+            .map(|band| rendered.column_runs(band.0..band.1, SHORTCUT))
+            .collect()
+    }
+
     /// The hero is the sage band of the page; the test fails with the picture's bands in the message when the page
     /// does not draw one.
     fn hero(rendered: &Rendered) -> (usize, usize) {
@@ -260,11 +325,13 @@ mod tests {
         })
     }
 
-    /// The quick-toggle panel is the white card directly under the hero.
+    /// The quick-toggle panel is the card directly under the hero. Its rows carry the panel's own surface, cells and
+    /// gaps and never the page background, while the page's gaps above and below it are page background from edge to
+    /// edge; the grid itself leaves room at its end rather than stretching its bounded cells.
     fn panel(rendered: &Rendered, hero: (usize, usize)) -> (usize, usize) {
         let below = hero.1;
-        let mut rows = (below..rendered.height)
-            .filter(|y| rendered.count_row(*y, SURFACE) >= rendered.width * 5 / 10);
+        let mut rows =
+            (below..rendered.height).filter(|y| rendered.count_row(*y, PAGE) < rendered.width / 10);
         let first = rows.next().unwrap_or_else(|| {
             panic!("the quick-toggle panel is drawn below the hero (hero {hero:?}, page {PAGE:?})")
         });
@@ -359,6 +426,139 @@ mod tests {
                     (COMPACT_HEIGHT + 2.0) * scale
                 );
             }
+        }
+    }
+
+    /// The shortcut grid takes its column count from the page's width and the content scale. Six shortcuts on a
+    /// 1100 px page are six columns at 100 % and five at 110 % and 125 %, because a card may not become narrower
+    /// than 170 px at the current scale: the grid drops a column and the last cards move to a second row.
+    #[test]
+    fn the_shortcut_grid_drops_a_column_when_the_content_scale_grows() {
+        for scale in [1.0_f32, 1.1, 1.25] {
+            let probe = probe();
+            fill_identity(&probe);
+            fill_shortcut_row(&probe, 6, "LDAC");
+            set_content_scale(&probe, scale);
+            let rendered = snapshot(&probe);
+
+            let gap = 10.0 * scale;
+            let columns = grid_columns(1100.0, 6, gap, 170.0 * scale);
+            let rows = shortcut_rows(&rendered);
+            assert_eq!(
+                row_counts(6, columns),
+                rows.iter().map(Vec::len).collect::<Vec<_>>(),
+                "six shortcut cards on a 1100 px page take the width-and-scale column count at {scale}: {rows:?}"
+            );
+            for cells in &rows {
+                for cell in cells {
+                    let width = (cell.1 - cell.0) as f32;
+                    assert!(
+                        width >= 170.0 * scale - gap - 2.0,
+                        "a shortcut card keeps the minimum width at {scale}: {width} px"
+                    );
+                }
+                let last = cells.last().expect("the row draws its cards");
+                assert!(
+                    last.1 <= rendered.width,
+                    "the shortcut row at {scale} stays inside the page: its last card ends at {} of {} px",
+                    last.1,
+                    rendered.width
+                );
+            }
+        }
+    }
+
+    /// The quick toggles are one grid whose column count follows the panel's width and the content scale. Seven
+    /// cells (six toggles and the trailing add action) on a 1100 px page are six columns at 100 % and 110 % and
+    /// five at 125 %, because a cell may not become narrower than 156 px at the current scale.
+    #[test]
+    fn the_quick_toggle_grid_takes_its_column_count_from_the_width_and_the_content_scale() {
+        for scale in [1.0_f32, 1.1, 1.25] {
+            let probe = probe();
+            fill_identity(&probe);
+            fill_toggle_grid(&probe, 6);
+            set_content_scale(&probe, scale);
+            let rendered = snapshot(&probe);
+
+            // The panel pads its grid by `space-3` on both sides and its cells are `space-2` apart.
+            let gap = 8.0 * scale;
+            let padding = 12.0 * scale;
+            let grid_width = rendered.width as f32 - 2.0 * padding;
+            let columns = grid_columns(grid_width, 7, gap, 156.0 * scale);
+            let bands = rendered.row_runs(0..rendered.width, SELECTED_CELL);
+            let rows: Vec<Vec<(usize, usize)>> = bands
+                .iter()
+                .map(|band| rendered.column_runs(band.0..band.1, SELECTED_CELL))
+                .collect();
+            // The add cell is not selected, so the selected cells are the six toggles alone.
+            assert_eq!(
+                row_counts(6, columns),
+                rows.iter().map(Vec::len).collect::<Vec<_>>(),
+                "six quick toggles on a 1100 px page take the width-and-scale column count at {scale}: {rows:?}"
+            );
+            for (band, cells) in bands.iter().zip(&rows) {
+                let height = (band.1 - band.0) as f32;
+                assert!(
+                    height <= 31.0 * scale + 2.0,
+                    "a quick-toggle cell keeps the compact height at {scale}: {height} px"
+                );
+                for cell in cells {
+                    let width = (cell.1 - cell.0) as f32;
+                    assert!(
+                        width <= 170.0 * scale + 2.0,
+                        "a quick-toggle cell keeps the bounded width at {scale}: {width} px"
+                    );
+                }
+                let last = cells.last().expect("the row draws its cells");
+                assert!(
+                    last.1 <= rendered.width,
+                    "the quick-toggle row at {scale} stays inside the page: its last cell ends at {} of {} px",
+                    last.1,
+                    rendered.width
+                );
+            }
+        }
+    }
+
+    /// A long translated shortcut summary is shortened inside its card: it wraps into at most the card's lines and
+    /// elides instead of growing past the card's height, so it cannot paint over the next row of the grid.
+    #[test]
+    fn a_long_translation_stays_inside_its_shortcut_card() {
+        let scale = 1.25_f32;
+        let probe = probe();
+        fill_identity(&probe);
+        // A summary far longer than any card can show at 125 %.
+        fill_shortcut_row(
+            &probe,
+            6,
+            "Компенсация утечки звука и обнаружение наушника в ухе при каждом включении устройства",
+        );
+        set_content_scale(&probe, scale);
+        let rendered = snapshot(&probe);
+
+        let bands = rendered.row_runs(0..rendered.width, SHORTCUT);
+        let rows = shortcut_rows(&rendered);
+        assert_eq!(
+            2,
+            rows.len(),
+            "six shortcuts at 125 % take two rows: {rows:?}"
+        );
+        // The gap between the two card rows is page background: an overflowing translation would paint its words
+        // there, and the cards' own height would grow past the grid's row pitch.
+        let top = bands[0].1;
+        let bottom = bands[1].0;
+        assert!(
+            bottom - top <= (10.0 * scale).ceil() as usize + 2,
+            "the two shortcut rows are one grid gap apart, not a taller first row: {} to {} px",
+            top,
+            bottom
+        );
+        for y in (top + 1)..bottom.saturating_sub(1) {
+            assert_eq!(
+                rendered.width,
+                rendered.count_row(y, PAGE),
+                "row {y} between the shortcut rows is page background, so no translation overflows its card"
+            );
         }
     }
 

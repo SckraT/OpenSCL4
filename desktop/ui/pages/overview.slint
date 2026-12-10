@@ -266,11 +266,22 @@ component ToggleCell inherits Rectangle {
     }
 }
 
-// The quick toggles under the hero: the same switches the hero used to hold, in a compact panel of bounded cells.
+// The quick toggles under the hero: the same switches the hero used to hold, in a compact panel whose grid takes
+// its column count from the panel's width and the content scale. A cell may neither become narrower than the
+// scaled minimum nor grow past the bound, so a raised scale drops a column instead of squeezing the labels.
 component QuickTogglesPanel inherits Panel {
     in property <[QuickToggle]> toggles: AppState.quick-toggles;
-    // The largest a cell may become. A longer label is shortened inside its cell and cannot widen the strip.
+    private property <length> gap: Theme.space-2;
+    private property <length> min-cell-width: 156px * Theme.content-scale;
     private property <length> max-cell-width: 170px * Theme.content-scale;
+    private property <length> cell-height: Theme.control-height-compact;
+    // The trailing cell that opens the chooser is part of the grid, so it shares the last row with a toggle while a
+    // row has room for it instead of taking a row of its own.
+    private property <int> count: root.toggles.length + 1;
+    // The grid's width is the panel's content: the panel's own inner padding is on both sides.
+    private property <length> grid-width: root.width - 2 * root.inner-padding;
+    private property <int> columns: max(1, min(count, floor((grid-width + gap) / min-cell-width)));
+    private property <length> cell-width: min(max-cell-width, (grid-width - (columns - 1) * gap) / columns);
     // its own landmark, so the panel and its cells can be told apart from the device hero
     accessible-role: region;
     accessible-label: @tr("Quick toggles");
@@ -283,14 +294,16 @@ component QuickTogglesPanel inherits Panel {
             font-size: Theme.font-caption;
             font-weight: 600;
         }
-        FlexboxLayout {
-            spacing: Theme.space-2;
-            alignment: start;
-            for toggle in root.toggles: ToggleCell {
+        toggles-grid := Rectangle {
+            height: ceil(count / columns) * (cell-height + gap) - gap;
+            for toggle[i] in root.toggles: ToggleCell {
                 text: toggle.label;
                 selected: toggle.on;
                 enabled: toggle.enabled;
-                max-width: root.max-cell-width;
+                x: mod(i, root.columns) * (root.cell-width + root.gap);
+                y: floor(i / root.columns) * (root.cell-height + root.gap);
+                width: root.cell-width;
+                height: root.cell-height;
                 clicked => { Actions.set-toggle(toggle.id, !toggle.on); }
             }
             ToggleCell {
@@ -300,7 +313,10 @@ component QuickTogglesPanel inherits Panel {
                 checkable: false;
                 icon: Icons.plus;
                 accessible-label: @tr("Add quick toggles");
-                max-width: root.max-cell-width;
+                x: mod(root.toggles.length, root.columns) * (root.cell-width + root.gap);
+                y: floor(root.toggles.length / root.columns) * (root.cell-height + root.gap);
+                width: root.cell-width;
+                height: root.cell-height;
                 clicked => { AppState.choosing-toggles = true; }
             }
         }
@@ -461,6 +477,9 @@ component Shortcut inherits Rectangle {
     background: sage ? Theme.sage : pink ? Theme.pink
         : data.kind == BlockKind.connections || data.kind == BlockKind.case ? Theme.surface : Theme.container;
     min-height: 83px * Theme.content-scale;
+    // The card's height belongs to the grid's row pitch: a translation longer than the card shortens its words
+    // instead of growing the card over the next row.
+    clip: true;
     accessible-role: button;
     accessible-label: BlockText.title(data.kind);
     accessible-action-default => { Actions.navigate(data.page); }
@@ -482,11 +501,14 @@ component Shortcut inherits Rectangle {
                 font-size: Theme.font-body;
                 font-weight: 600;
                 wrap: word-wrap;
+                max-lines: 2;
             }
             CaptionText {
                 text: BlockText.summary(root.data);
                 color: root.foreground;
                 opacity: 0.7;
+                wrap: no-wrap;
+                overflow: elide;
             }
         }
         Icon {
@@ -506,10 +528,13 @@ component Shortcut inherits Rectangle {
 component Shortcuts inherits Rectangle {
     in property <[OverviewBlockData]> blocks;
     private property <length> gap: 10px * Theme.content-scale;
-    private property <int> columns: max(1, min(blocks.length, floor((self.width + gap) / 170px)));
+    // A card never becomes narrower than this at the current content scale: the grid drops a column when the
+    // scale grows instead of squeezing the card's words.
+    private property <length> min-cell-width: 170px * Theme.content-scale;
+    private property <int> columns: max(1, min(blocks.length, floor((self.width + gap) / min-cell-width)));
     private property <length> cell-width: (self.width - (columns - 1) * gap) / columns;
     private property <length> cell-height: 86px * Theme.content-scale;
-    height: ceil(blocks.length / columns) * (cell-height + gap) - gap;
+    height: blocks.length == 0 ? 0px : ceil(blocks.length / columns) * (cell-height + gap) - gap;
     for block[i] in root.blocks: Shortcut {
         data: block;
         x: mod(i, root.columns) * (root.cell-width + root.gap);
