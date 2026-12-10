@@ -58,8 +58,34 @@ attribution is kept in this section and in the affected file headers.
   field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
   consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
 
-The donor's `TextField`, `components/localized.slint`, `messages.slint` and diagnostics page are not part of this
-wave.
+The donor's `TextField`, `components/localized.slint` and diagnostics page are not part of this wave.
+
+### Message catalog and typed message keys (#317)
+
+The #317 wave adapts the donor's runtime message catalog (`desktop/ui/messages.slint`), its typed key module
+(`desktop/src/messages.rs`) and the `UiMessage { key, arg0, arg1 }` type at the top of `desktop/ui/types.slint` from
+the same revision (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, `v2.0.0`). The donor is GPL-3.0-or-later (root
+`LICENSE`, `NOTICE`: Copyright (C) 2026 Soundcore research contributors), and the adapted files keep the attribution
+in their headers and this section.
+
+- the catalog shape is the donor's: `Messages.text` resolves a key through `@tr`, and
+  `MessageParts.subject`/`reason`/`value` resolve the words a sentence quotes from argument keys. The branch set is
+  this window's: only the phrases its model supplies — the three connection failures, the recovering link and the
+  two write-error banners — open a branch, with the setting subjects, recovery reasons and missing-value word their
+  arguments resolve. The donor's other branches (quick-toggle and spatial-audio reasons, the saved-profile write,
+  the connection failures this window has no state for, the Add dialog, demo mode and the diagnostics page) are not
+  copied;
+- the English sources come from the window's existing text: the connection-failure and write-error sentences are
+  the static text the window already draws (`ui/pages/devices.slint`, `ui/app.slint`), and two of the connection
+  sources also match the donor's catalog wording, whose write-error sentence quoted a reason the window's banner
+  does not name. The recovering-link sentence is new wording for #319 to render, and the donor has no branch for
+  it. `desktop/src/messages.rs` follows the donor's typed-key and constructor pattern (`with_args`, `empty`, one
+  constant and one constructor per phrase) over that reduced key set, and the failure-kind and session-reason
+  mapping that publishes the keys is this project's own (`desktop/src/pilot/app_wiring.rs`);
+- the donor's later state migration is not part of this wave: `AppState` gains `connection-message`,
+  `failure-message`, `add-error-message` and `error-message` next to the string fields the window renders today, so
+  the visible English and Russian text does not change until #319 switches the readers. The translation rule for
+  the catalog's new strings (#314) and the Russian entries are this project's own.
 
 ## Current identity and support
 

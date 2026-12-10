@@ -6,6 +6,10 @@
 // A phrase that quotes a word inside its sentence takes that word as another key: `MessageParts.subject` names the
 // setting a failed write was about, `MessageParts.reason` says why a connection is recovering, and
 // `MessageParts.value` words a missing value while passing a technical value through unchanged.
+//
+// The catalog shape is adapted from SoundcoreNext `v2.0.0` (`desktop/ui/messages.slint`,
+// c1bf3e6881d2806972bf1fbe7f52fd5589997462`), GPL-3.0-or-later, Copyright (C) 2026 Soundcore research
+// contributors. The branch set is the OpenSCL4 model's phrases (#317); see docs/history/upstream.md.
 import { UiMessage } from "types.slint";
 
 // The words a message quotes inside its sentence, resolved from the argument keys the model passes.

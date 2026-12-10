@@ -11,6 +11,10 @@
 //! setting a failed write was about, the [`REASON_*`] keys say why a link is recovering, and [`PART_UNKNOWN`] words a
 //! missing value. `ui/messages.slint`'s `MessageParts` global resolves those argument keys; any other argument is a
 //! technical value (a firmware version, an operating-system detail) and passes through unchanged.
+//!
+//! The module shape is adapted from SoundcoreNext `v2.0.0` (`desktop/src/messages.rs`,
+//! c1bf3e6881d2806972bf1fbe7f52fd5589997462`), GPL-3.0-or-later, Copyright (C) 2026 Soundcore research contributors;
+//! the key set is the OpenSCL4 pilot's phrases (#317). See docs/history/upstream.md.
 
 use crate::UiMessage;
 
@@ -256,13 +260,24 @@ mod tests {
         });
     }
 
-    /// The guard for #317's other half: the English sentence belongs to `ui/messages.slint` and the `.po`
-    /// documents, and the model compiles keys instead. Assembled from parts so this test's own text does not match
-    /// the scan.
+    /// The guard for #317's other half: every English sentence the compiled catalog can return belongs to
+    /// `ui/messages.slint` and the `.po` documents, and the model compiles keys instead. It covers all five
+    /// failure phrases the window words itself (the three connection failures and the two write-error banners)
+    /// and the recovering-link sentence, not only the composed ones. Assembled from parts so this test's own text
+    /// does not match the scan.
     #[test]
     fn english_sources_live_in_the_slint_catalog_not_in_rust() {
         let catalog = include_str!("../ui/messages.slint");
         let sources = [
+            concat!(
+                "The device was not found. Make sure it is turned on and ",
+                "nearby."
+            ),
+            concat!("The device did not answer in time. Try ", "again."),
+            concat!(
+                "This device could not be identified. It may not be ",
+                "supported by this release."
+            ),
             concat!(
                 "Reconnecting: {}. Settings will return when the device ",
                 "reconnects."
