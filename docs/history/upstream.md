@@ -58,8 +58,8 @@ attribution is kept in this section and in the affected file headers.
   field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
   consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
 
-The donor's `TextField`, `components/localized.slint`, `messages.slint` and diagnostics page are not part of this
-wave.
+The donor's `TextField` and diagnostics page are not part of this wave; `messages.slint` is #317, and the
+localization global (`components/localized.slint`) is adapted by the #318 wave below.
 
 ### Setting names, option values and sound-mode names (#318)
 
