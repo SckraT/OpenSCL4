@@ -2202,7 +2202,7 @@ $gridSeededToggles
             if ($deviceCardNames -notcontains $element.Current.Name) { continue }
             $cards.Add($element)
         }
-        return @($cards)
+        return $cards.ToArray()
     }
     # The card's action, found inside its own landmark rather than by position: the live card offers Open, the saved
     # records Connect.
@@ -2266,7 +2266,7 @@ $gridSeededToggles
                 Action = $action
             })
         }
-        return @($measured)
+        return $measured.ToArray()
     }
     $devicesRuns = @(
         [pscustomobject]@{ Scale = '100'; Theme = 'light'; Sizes = @('1280', '800'); Click = $false },
