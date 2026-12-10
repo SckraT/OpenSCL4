@@ -42,7 +42,7 @@ use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as Set
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, ControlSide, Page, PanelKind, PilotText, RowKind, SettingRow,
+    AppState, AppWindow, ControlSide, Page, PanelKind, PilotText, QuickToggle, RowKind, SettingRow,
     SettingsPanel,
 };
 
@@ -559,13 +559,37 @@ impl SettingsBinding {
     /// the saved preset ids) belong to the Equalizer page's own binding, and the shared catalog omits any setting the
     /// confirmed state cannot report, so no other row here needs a state-dependent reason.
     fn ldac_availability(&self) -> SettingAvailability {
-        let (reports_value, write_available) = self.confirmed.map_or((false, false), |state| {
-            (
-                state.model.capabilities().ldac_write && state.ldac_enabled().is_some(),
-                state.ldac_write_available(),
-            )
-        });
-        availability::ldac_availability(reports_value, write_available)
+        ldac_availability(self.confirmed.as_ref())
+    }
+
+    /// The overview's quick toggles: the chosen on/off settings, and every available one for the chooser.
+    ///
+    /// The chosen ids are the viewer's saved choice for the confirmed model; the shared client rule fills in LDAC
+    /// when nothing was chosen, and the shared catalog decides what the confirmed state reports.
+    pub(super) fn quick_toggles(
+        &self,
+        chosen: Option<&[String]>,
+    ) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
+        let Some(confirmed) = self.confirmed.as_ref() else {
+            return (Vec::new(), Vec::new());
+        };
+        quick_toggles(
+            confirmed,
+            &self.readout,
+            chosen,
+            self.write_ready(),
+            self.blocked_text(),
+        )
+    }
+
+    /// The ids the quick-toggle chooser lists, in the shared catalog's order.
+    pub(super) fn quick_toggle_ids(&self) -> Vec<&'static str> {
+        self.confirmed.as_ref().map_or_else(Vec::new, |confirmed| {
+            available_quick_toggle_ids(confirmed, &self.readout)
+                .into_iter()
+                .map(setting_id_str)
+                .collect()
+        })
     }
 
     /// Whether the confirmed state reports the LDAC value.
@@ -1838,6 +1862,114 @@ fn info_row(setting: SettingId, text: String) -> SettingRow {
     }
 }
 
+/// The on/off settings the overview can show as quick toggles: the toggles the shared catalog reports for the
+/// confirmed state, in the catalog's own order.
+pub(super) fn available_quick_toggle_ids(
+    confirmed: &DeviceState,
+    readout: &Readout,
+) -> Vec<SettingId> {
+    let mut ids = Vec::new();
+    for (_, settings) in catalog::categories(confirmed, readout) {
+        for id in settings {
+            let reported = catalog::setting(confirmed, readout, id);
+            if matches!(reported, Some(LibrarySetting::Toggle { .. })) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// The quick toggles of the overview: the chosen ones, and every available one with whether it is chosen, for the
+/// chooser.
+///
+/// The shared client rule picks the shown ids (LDAC is the default when nothing was chosen), and the shared
+/// catalog decides which toggles the confirmed state reports. A toggle keeps its current value while it cannot be
+/// changed; the reason it cannot be changed is the shared availability wording, or the page's own blocked wording
+/// while the session accepts no write at all.
+pub(super) fn quick_toggles(
+    confirmed: &DeviceState,
+    readout: &Readout,
+    chosen: Option<&[String]>,
+    write_ready: bool,
+    blocked_text: &str,
+) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
+    let available = available_quick_toggle_ids(confirmed, readout);
+    let names: Vec<&str> = available.iter().map(|id| setting_id_str(*id)).collect();
+    let ids = openscq30_lib::client::quick_toggles::quick_toggle_ids(chosen, &names);
+    let mut quick_toggle =
+        |id: SettingId| quick_toggle_view(confirmed, readout, id, write_ready, blocked_text);
+    let shown = ids
+        .iter()
+        .filter_map(|ids_name| {
+            available
+                .iter()
+                .copied()
+                .find(|id| setting_id_str(*id) == ids_name.as_str())
+        })
+        .filter_map(&mut quick_toggle)
+        .collect();
+    let all = available
+        .iter()
+        .filter_map(|id| {
+            let name = setting_id_str(*id);
+            quick_toggle(*id).map(|toggle| QuickToggle {
+                on: ids.iter().any(|chosen| chosen == name),
+                ..toggle
+            })
+        })
+        .collect();
+    (shown, all)
+}
+
+/// The on/off setting the confirmed state reports as a quick toggle, with the shared availability wording.
+fn quick_toggle_view(
+    confirmed: &DeviceState,
+    readout: &Readout,
+    id: SettingId,
+    write_ready: bool,
+    blocked_text: &str,
+) -> Option<QuickToggle> {
+    let Some(LibrarySetting::Toggle { value }) = catalog::setting(confirmed, readout, id) else {
+        return None;
+    };
+    let (enabled, reason) = if id == SettingId::Ldac {
+        match ldac_availability(Some(confirmed)) {
+            SettingAvailability::Available if write_ready => (true, String::new()),
+            SettingAvailability::Available => (false, blocked_text.to_string()),
+            SettingAvailability::ReadOnly { reason }
+            | SettingAvailability::Unavailable { reason } => {
+                (false, reason.translate().to_string())
+            }
+        }
+    } else if write_ready {
+        (true, String::new())
+    } else {
+        (false, blocked_text.to_string())
+    };
+    Some(QuickToggle {
+        id: setting_id_str(id).into(),
+        label: id.translate().into(),
+        on: value,
+        enabled,
+        reason: reason.into(),
+    })
+}
+
+/// The shared client's availability of the LDAC flag, from the confirmed facts.
+///
+/// The modular core reports the same measured facts as the legacy setting map, so the read-only reason and its
+/// wording come from the shared client rule instead of a window-local copy.
+fn ldac_availability(confirmed: Option<&DeviceState>) -> SettingAvailability {
+    let (reports_value, write_available) = confirmed.map_or((false, false), |state| {
+        (
+            state.model.capabilities().ldac_write && state.ldac_enabled().is_some(),
+            state.ldac_write_available(),
+        )
+    });
+    availability::ldac_availability(reports_value, write_available)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, mpsc};
@@ -1889,6 +2021,120 @@ mod tests {
                     .expect("the virtual session stays open");
             }
         })
+    }
+
+    /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
+    fn a3954_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3954-pilot-state.bin"
+        ));
+        let mut decoder = openscl4_protocol::FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3954
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3954 driver")
+    }
+
+    /// The overview shows the shared client's default quick toggle from the confirmed state: LDAC, marked as the
+    /// chosen one in the chooser's list of the device's on/off settings.
+    #[test]
+    fn the_default_quick_toggle_is_ldac_from_the_confirmed_state() {
+        let confirmed = a3954_state();
+        let (shown, all) = quick_toggles(&confirmed, &Readout::default(), None, true, "");
+
+        assert_eq!(
+            vec!["ldac"],
+            shown
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>(),
+            "the shared rule shows LDAC when nothing was chosen"
+        );
+        assert!(shown[0].on, "the confirmed value is shown");
+        assert!(shown[0].enabled, "a confirmed session can change LDAC");
+        assert_eq!("LDAC", shown[0].label.to_string());
+        assert!(
+            all.iter().any(|toggle| toggle.id == "ldac" && toggle.on),
+            "the chooser marks the shown toggle: {:?}",
+            all.iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            all.len() > 1,
+            "the chooser lists every on/off setting the device reports"
+        );
+    }
+
+    /// The chosen toggles keep the viewer's order, and the chooser drops ids the confirmed device does not report.
+    #[test]
+    fn the_chosen_quick_toggles_keep_their_order_and_drop_unknown_ids() {
+        let confirmed = a3954_state();
+        let available = available_quick_toggle_ids(&confirmed, &Readout::default());
+        assert!(
+            available.len() >= 2,
+            "the test device has several on/off settings"
+        );
+        let first = setting_id_str(available[0]).to_string();
+        let second = setting_id_str(available[1]).to_string();
+        let chosen = vec![
+            second.clone(),
+            "notARealQuickToggle".to_string(),
+            first.clone(),
+        ];
+
+        let (shown, _) = quick_toggles(&confirmed, &Readout::default(), Some(&chosen), true, "");
+
+        assert_eq!(
+            vec![second, first],
+            shown
+                .iter()
+                .map(|toggle| toggle.id.to_string())
+                .collect::<Vec<_>>(),
+            "the chosen order is kept and the unknown id is left out"
+        );
+    }
+
+    /// A quick toggle of one earbud keeps its confirmed value and says why it cannot be changed, in the shared
+    /// client's own words.
+    #[test]
+    fn a_quick_toggle_with_one_earbud_keeps_its_value_and_says_why() {
+        let mut confirmed = a3954_state();
+        confirmed.tws_connected = Some(false);
+        let chosen = ["ldac".to_string()];
+        let (shown, _) = quick_toggles(&confirmed, &Readout::default(), Some(&chosen), true, "");
+
+        let ldac = shown
+            .iter()
+            .find(|toggle| toggle.id == "ldac")
+            .expect("LDAC is a quick toggle of the device");
+        assert!(ldac.on, "the current value stays visible");
+        assert!(!ldac.enabled, "one earbud makes LDAC read-only");
+        assert_eq!(
+            "Changing is available when both earbuds are connected",
+            ldac.reason.to_string()
+        );
+    }
+
+    /// A link that accepts no write disables the toggles without inventing a second reason: the window's own
+    /// connection banner names the state.
+    #[test]
+    fn a_blocked_link_disables_the_quick_toggles() {
+        let confirmed = a3954_state();
+        let (shown, _) = quick_toggles(&confirmed, &Readout::default(), None, false, "");
+        assert!(
+            shown.iter().all(|toggle| !toggle.enabled),
+            "a session that accepts no write disables the toggles"
+        );
+        assert!(
+            shown.iter().all(|toggle| toggle.reason.is_empty()),
+            "the connection banner names the state instead of a second sentence"
+        );
     }
 
     #[test]
