@@ -154,6 +154,9 @@ PASS the discovered device row can be invoked
 PASS adding through the existing dialog writes the record and connects it from the window
 PASS the added record is a live card with the confirmed state
 PASS the added saved record offers Forget next to the earlier records
+PASS the second dialog reaches its paired-device step for the chosen Life Q35
+PASS closing the dialog cancels the chosen discovery
+PASS a cancelled discovery adds no Life Q35 card
 PASS the Add device action opens the dialog again
 PASS another model can be chosen
 PASS the refused discovery is shown as the model catalog message
