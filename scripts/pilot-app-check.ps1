@@ -98,6 +98,15 @@ param(
 #      the compact control height and whose long label elides instead of widening the strip, no page content is
 #      clipped horizontally, and the seeded document is unchanged after the run; one screenshot and accessibility
 #      tree per content scale;
+#  10g. the overview grids and the home-screen editor (#322), three times on a fresh configuration seeded with the
+#      requested language, the application content scale (100/110/125 %) and the saved full home-screen layout with
+#      its hidden marker and the quick-toggle choice: the shortcut grid and the quick-toggle grid take their column
+#      counts from the measured page width and the content scale, their cards keep the scaled minimum and the
+#      bounded width, the seeded overviewLayout/quickToggles text keeps its format, the seeded document is not
+#      rewritten by the start, no Overview content is clipped horizontally, and the editor opened from the Overview
+#      lists only the blocks this backend fills: moving its row 4 lands the block between the saved positions of the
+#      blocks it lists while the blocks it leaves out keep their places; one screenshot of the grids and one of the
+#      editor per content scale;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -123,6 +132,7 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 304 -ExePath D:\OpenSCL4-target\304\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 321 -ExePath D:\OpenSCL4-target\321\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 322 -ExePath D:\OpenSCL4-target\322\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -1753,6 +1763,257 @@ $heroSeededToggles
         if (-not $heroProcess.HasExited) { $heroProcess.Kill(); $heroProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $heroConfig -ErrorAction SilentlyContinue
     }
+
+    # --- the overview grids and the home-screen editor (#322) at the three application content scales ---
+    # Each run starts on a fresh configuration seeded with the language, the application's content scale and the
+    # storage format the ticket must keep: the full home-screen order with the hidden marker and the quick-toggle
+    # choice under the release client's model spelling. The seeded order hides the large panels, so the shortcut
+    # grid and the quick-toggle grid are on screen together. The grids' column counts are computed from the measured
+    # page width and the content scale, not from the window's nominal size. The editor then opens from the Overview
+    # itself and moves its row 4: the moved block lands between the saved positions of the blocks the editor lists,
+    # while the blocks this backend does not fill keep the places the saved order gave them.
+    $gridPanelName = $heroPanelName
+    $gridAddName = $heroAddName
+    $gridControlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $gridComfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $gridPowerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
+    $gridShortcutNames = @($gridControlsName, $layoutEffects, $layoutConnections, $layoutCase)
+    $gridSeededLayout = '!soundMode,!equalizer,!quickPresets,controls,comfort,spatial,power,connections,case'
+    $gridMovedLayout = '!soundMode,!equalizer,!quickPresets,controls,comfort,power,connections,spatial,case'
+    $gridToggleOrder = @('ldac', 'wearingDetection', 'soundLeakCompensation', 'lowBatteryPrompt', 'dualConnections')
+    $gridSeededToggles = 'SoundcoreA3954 = ["ldac", "wearingDetection", "soundLeakCompensation", "lowBatteryPrompt", "dualConnections"]'
+    foreach ($gridScale in @('100', '110', '125')) {
+        $gridConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-grids-$gridScale-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $gridConfig | Out-Null
+        $gridConfigPath = Join-Path $gridConfig 'openscl4-config.toml'
+        $gridConfigText = @"
+language = "$Language"
+contentScale = "$gridScale"
+tray = false
+closeToTray = false
+overviewLayout = "$gridSeededLayout"
+
+[quickToggles]
+$gridSeededToggles
+"@
+        Set-Content -Path $gridConfigPath -Value $gridConfigText -Encoding utf8
+        $gridSeeded = Get-Content -LiteralPath $gridConfigPath -Raw
+        $env:OPENSCL4_CONFIG_DIR = $gridConfig
+        $gridProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $gridHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($gridProcess.HasExited) { throw "the overview grids pilot at content scale $gridScale % exited before its window opened" }
+            $script:foundWindow = [IntPtr]::Zero
+            $gridTarget = $gridProcess.Id
+            $gridCallback = [PilotApp+EnumWindowsProc]{
+                param($windowHandle, $parameter)
+                $gridWindowProcessId = 0
+                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$gridWindowProcessId) | Out-Null
+                if ($gridWindowProcessId -eq $gridTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
+                    $title = New-Object System.Text.StringBuilder 256
+                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
+                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
+                }
+                return $true
+            }
+            [PilotApp]::EnumWindows($gridCallback, [IntPtr]::Zero) | Out-Null
+            if ($script:foundWindow -ne [IntPtr]::Zero) { $gridHandle = $script:foundWindow; break }
+        }
+        if ($gridHandle -eq [IntPtr]::Zero) { throw "the overview grids pilot at content scale $gridScale % opened no window" }
+        Start-Sleep -Seconds 6
+        $gridDpi = [PilotApp]::GetDpiForWindow($gridHandle) / 96.0
+        # The grids are measured at a narrower window, where a raised content scale really drops a column.
+        [PilotApp]::SetWindowPos($gridHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(900 * $gridDpi) + 16, [int][Math]::Round(820 * $gridDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 800
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($gridHandle)
+        Ensure-Foreground
+        Start-Sleep -Milliseconds 500
+        $gridFactor = [double]$gridScale / 100.0
+        $gridRectOf = {
+            param($element)
+            $rect = $element.Current.BoundingRectangle
+            [pscustomobject]@{
+                Left = $rect.Left / $gridDpi
+                Top = $rect.Top / $gridDpi
+                Width = $rect.Width / $gridDpi
+                Height = $rect.Height / $gridDpi
+                Right = $rect.Right / $gridDpi
+                Bottom = $rect.Bottom / $gridDpi
+            }
+        }
+        # The row counts a grid's cells are drawn in, grouped by their top edge: cells of one row share it.
+        $gridRowCounts = {
+            param($cells)
+            $tops = @($cells | ForEach-Object { [Math]::Round($_.Top) } | Sort-Object -Unique)
+            @(foreach ($top in $tops) { @($cells | Where-Object { [Math]::Round($_.Top) -eq $top }).Count })
+        }
+        # The number of cells in each row of a grid whose column count the width and the scale decide.
+        $gridExpectedRows = {
+            param([int]$count, [int]$columns)
+            $rows = @()
+            $remaining = $count
+            while ($remaining -gt 0) {
+                $cells = [Math]::Min($remaining, $columns)
+                $rows += $cells
+                $remaining -= $cells
+            }
+            @($rows)
+        }
+
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$connectedLabel'")
+        } 25
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $null -ne (Find-Element "^$([regex]::Escape($openName))$")
+        } 15
+        Check "the connected Liberty 4 Pro offers Open at content scale $gridScale %" ($null -ne (Find-Element "^$([regex]::Escape($openName))$"))
+        Check "Open can be focused at content scale $gridScale %" (Focus-Named "^$([regex]::Escape($openName))$")
+        Press-Key 0x0D
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape($editName)
+        } 20
+        Start-Sleep -Milliseconds 700
+        $null = Dump-Tree "Overview grids at content scale $gridScale %"
+        Save-Screenshot "grid-$gridScale" $gridHandle
+
+        $gridWindowRect = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($gridHandle, [ref]$gridWindowRect) | Out-Null
+        $gridWindowRight = $gridWindowRect.Right / $gridDpi
+        $gridHero = Find-Group $heroDeviceName
+        Check "the device hero at content scale $gridScale % is a landmark named after the device" ($null -ne $gridHero)
+
+        # 1. the shortcut grid: its cards take the column count the page's width and the content scale decide.
+        $gridShortcutButtons = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+            Where-Object {
+                $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+                $gridShortcutNames -contains $_.Current.Name
+            })
+        $gridShortcutRects = @($gridShortcutButtons | ForEach-Object { & $gridRectOf $_ })
+        Check "the Overview draws the four shortcut cards at content scale $gridScale %" ($gridShortcutRects.Count -eq 4)
+        if ($null -ne $gridHero -and $gridShortcutRects.Count -eq 4) {
+            $gridContentWidth = (& $gridRectOf $gridHero).Width
+            $gridShortcutGap = 10.0 * $gridFactor
+            $gridShortcutColumns = [Math]::Max(1, [Math]::Min(4, [Math]::Floor((($gridContentWidth + $gridShortcutGap) / (170.0 * $gridFactor)))))
+            $gridExpectedShortcutRows = & $gridExpectedRows 4 $gridShortcutColumns
+            $gridShortcutRows = & $gridRowCounts $gridShortcutRects
+            Check "the shortcut grid at content scale $gridScale % takes the width-and-scale column count ($($gridShortcutRows -join ',') cards per row, expected $($gridExpectedShortcutRows -join ','))" (($gridShortcutRows -join ',') -eq ($gridExpectedShortcutRows -join ','))
+            $gridNarrowShortcut = @($gridShortcutRects | Where-Object { $_.Width -lt 170.0 * $gridFactor - $gridShortcutGap - 2 } | ForEach-Object { "{0:0.#}" -f $_.Width })
+            Check "every shortcut card at content scale $gridScale % keeps the scaled minimum width (narrow: $($gridNarrowShortcut -join ' '))" ($gridNarrowShortcut.Count -eq 0)
+            $gridLastShortcut = @($gridShortcutRects | Sort-Object -Property Right)[-1]
+            Check "the shortcut grid at content scale $gridScale % stays inside the window (right $([Math]::Round($gridLastShortcut.Right)) of $([Math]::Round($gridWindowRight)))" ($gridLastShortcut.Right -le $gridWindowRight)
+            $gridOverlappingShortcuts = 0
+            $gridSortedShortcuts = @($gridShortcutRects | Sort-Object -Property Left, Top)
+            for ($index = 1; $index -lt $gridSortedShortcuts.Count; $index++) {
+                $previous = $gridSortedShortcuts[$index - 1]
+                $current = $gridSortedShortcuts[$index]
+                if ([Math]::Abs($previous.Top - $current.Top) -le 2 -and $previous.Right -gt $current.Left + 1) { $gridOverlappingShortcuts++ }
+            }
+            Check "the shortcut cards at content scale $gridScale % do not overlap ($gridOverlappingShortcuts pair(s))" ($gridOverlappingShortcuts -eq 0)
+        }
+
+        # 2. the quick-toggle grid: the chosen toggles and the add cell share rows by the same rule.
+        $gridPanel = Find-Group $gridPanelName
+        Check "the quick toggles at content scale $gridScale % are their own panel" ($null -ne $gridPanel)
+        if ($null -ne $gridPanel) {
+            $gridPanelRect = & $gridRectOf $gridPanel
+            $gridToggleButtons = @($gridPanel.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Button)))
+            Check "the quick-toggle grid at content scale $gridScale % draws the five chosen toggles and the add cell" ($gridToggleButtons.Count -eq 6)
+            Check "the add cell is offered at content scale $gridScale %" (@($gridToggleButtons | Where-Object { $_.Current.Name -eq $gridAddName }).Count -eq 1)
+            if ($gridToggleButtons.Count -eq 6) {
+                $gridToggleRects = @($gridToggleButtons | ForEach-Object { & $gridRectOf $_ })
+                # The grid is the panel's content: the panel's own `space-3` inner padding is on both sides.
+                $gridToggleGap = 8.0 * $gridFactor
+                $gridToggleGridWidth = $gridPanelRect.Width - 2.0 * 12.0 * $gridFactor
+                $gridToggleColumns = [Math]::Max(1, [Math]::Min(6, [Math]::Floor((($gridToggleGridWidth + $gridToggleGap) / (156.0 * $gridFactor)))))
+                $gridExpectedToggleRows = & $gridExpectedRows 6 $gridToggleColumns
+                $gridToggleRows = & $gridRowCounts $gridToggleRects
+                Check "the quick-toggle grid at content scale $gridScale % takes the width-and-scale column count ($($gridToggleRows -join ',') cells per row, expected $($gridExpectedToggleRows -join ','))" (($gridToggleRows -join ',') -eq ($gridExpectedToggleRows -join ','))
+                $gridWideToggle = @($gridToggleRects | Where-Object { $_.Width -gt 170.0 * $gridFactor + 2 } | ForEach-Object { "{0:0.#}" -f $_.Width })
+                Check "every quick-toggle cell at content scale $gridScale % keeps the bounded width (wide: $($gridWideToggle -join ' '))" ($gridWideToggle.Count -eq 0)
+                $gridNarrowToggle = @($gridToggleRects | Where-Object { $_.Width -lt 156.0 * $gridFactor - $gridToggleGap - 2 } | ForEach-Object { "{0:0.#}" -f $_.Width })
+                Check "every quick-toggle cell at content scale $gridScale % keeps the scaled minimum width (narrow: $($gridNarrowToggle -join ' '))" ($gridNarrowToggle.Count -eq 0)
+                $gridTallToggle = @($gridToggleRects | Where-Object { $_.Height -gt 31.0 * $gridFactor + 2 } | ForEach-Object { "{0:0.#}" -f $_.Height })
+                Check "every quick-toggle cell at content scale $gridScale % keeps the compact height (tall: $($gridTallToggle -join ' '))" ($gridTallToggle.Count -eq 0)
+                $gridLastToggle = @($gridToggleRects | Sort-Object -Property Right)[-1]
+                Check "the quick-toggle grid at content scale $gridScale % stays inside its panel (right $([Math]::Round($gridLastToggle.Right)) of panel $([Math]::Round($gridPanelRect.Right)))" ($gridLastToggle.Right -le $gridPanelRect.Right + 1)
+            }
+            if ($null -ne $gridHero) {
+                $gridHeroRect = & $gridRectOf $gridHero
+                Check "the quick-toggle panel at content scale $gridScale % follows the hero" ($gridPanelRect.Top -ge $gridHeroRect.Bottom)
+            }
+        }
+
+        # 3. no Overview content is clipped horizontally.
+        $gridMaxRight = 0.0
+        $gridOutside = 0
+        $gridElements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($gridElement in $gridElements) {
+            try { $gridRight = $gridElement.Current.BoundingRectangle.Right / $gridDpi } catch { continue }
+            if ($gridRight -le 0) { continue }
+            if ($gridRight -gt $gridMaxRight) { $gridMaxRight = $gridRight }
+            if ($gridRight -gt $gridWindowRight) { $gridOutside++ }
+        }
+        Check "no Overview content is clipped horizontally at content scale $gridScale % (max right $([Math]::Round($gridMaxRight)) vs window right $([Math]::Round($gridWindowRight)); $gridOutside element(s) outside)" ($gridOutside -eq 0)
+
+        # 4. the seeded storage keeps its format: the start rewrites neither the order nor the quick-toggle choice.
+        $gridBefore = Get-Content -LiteralPath $gridConfigPath -Raw
+        Check "the seeded settings document at content scale $gridScale % keeps its layout and quick-toggle format" ($gridBefore -eq $gridSeeded)
+        Check "the saved layout at content scale $gridScale % keeps the ids in order and the hidden marker" ($gridBefore -match [regex]::Escape("overviewLayout = `"$gridSeededLayout`""))
+        Check "the quick-toggle choice at content scale $gridScale % is stored under the model name" ($gridBefore -match [regex]::Escape($gridSeededToggles))
+
+        # 5. the layout editor from the Overview: only the blocks this backend fills are listed, and a moved row
+        # lands between their saved positions while the blocks it leaves out keep theirs.
+        Check "the Overview offers the layout editor at content scale $gridScale %" ($null -ne (Find-Element "^$([regex]::Escape($editName))$"))
+        Check "the layout editor opens from the Overview at content scale $gridScale %" (Invoke-Named "^$([regex]::Escape($editName))$")
+        $gridLayoutTree = Wait-Tree ([regex]::Escape($layoutTitle)) 15
+        Start-Sleep -Milliseconds 600
+        $null = Dump-Tree "Home-screen editor at content scale $gridScale %"
+        Save-Screenshot "layout-$gridScale" $gridHandle
+        Check "the home-screen editor opens from the Overview at content scale $gridScale %" ($gridLayoutTree -match [regex]::Escape($layoutTitle))
+        $gridLayoutAt = $gridLayoutTree.IndexOf($layoutTitle)
+        $gridEditorTree = if ($gridLayoutAt -ge 0) { $gridLayoutTree.Substring($gridLayoutAt) } else { '' }
+        Check "the editor at content scale $gridScale % lists the blocks this backend fills" (
+            ($gridEditorTree -match [regex]::Escape("name='$gridControlsName'")) -and
+            ($gridEditorTree -match [regex]::Escape("name='$layoutEffects'")) -and
+            ($gridEditorTree -match [regex]::Escape("name='$layoutConnections'")) -and
+            ($gridEditorTree -match [regex]::Escape("name='$layoutCase'")))
+        Check "the editor at content scale $gridScale % leaves out the blocks this backend does not fill" (
+            -not (($gridEditorTree -match [regex]::Escape("name='$gridComfortName'")) -or
+                ($gridEditorTree -match [regex]::Escape("name='$gridPowerName'"))))
+        $gridMoveButtons = @(Find-Pattern-Elements "^$moveDownName$" ([System.Windows.Automation.InvokePattern]::Pattern))
+        Check "the editor at content scale $gridScale % lists the seven supported blocks ($($gridMoveButtons.Count) rows)" ($gridMoveButtons.Count -eq 7)
+        $gridMoved = Invoke-Named-At "^$moveDownName$" 4
+        Start-Sleep -Seconds 1
+        $gridAfter = Get-Content -LiteralPath $gridConfigPath -Raw
+        Check "moving row 4 at content scale $gridScale % saves the moved order" ($gridMoved -and ($gridAfter -match [regex]::Escape("overviewLayout = `"$gridMovedLayout`"")))
+        $gridTokens = @(Saved-Layout $gridConfigPath)
+        Check "the moved card at content scale $gridScale % lands between the saved positions of the listed blocks" (
+            ([array]::IndexOf($gridTokens, 'connections') -eq 6) -and ([array]::IndexOf($gridTokens, 'spatial') -eq 7))
+        Check "the blocks the editor leaves out keep their saved positions at content scale $gridScale %" (
+            ([array]::IndexOf($gridTokens, 'comfort') -eq 4) -and ([array]::IndexOf($gridTokens, 'power') -eq 5))
+        # The saved document may put the array's elements on their own lines, so the format is checked by the entry's
+        # ids in the chosen order, not by the seeded file's exact whitespace.
+        $gridTogglePattern = 'SoundcoreA3954\s*=\s*\[' +
+            (($gridToggleOrder | ForEach-Object { '\s*"' + [regex]::Escape($_) + '"\s*,?' }) -join '') + '\s*\]'
+        Check "the quick-toggle choice keeps its stored format and order at content scale $gridScale %" ($gridAfter -match $gridTogglePattern)
+        Check "the editor closes with Done at content scale $gridScale %" (Invoke-Named "^$doneName$")
+
+        [PilotApp]::PostMessage($gridHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if ($gridProcess.HasExited) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        Check "the window at content scale $gridScale % closes and the pilot exits" ($gridProcess.HasExited)
+        if (-not $gridProcess.HasExited) { $gridProcess.Kill(); $gridProcess.WaitForExit(5000) | Out-Null }
+        Remove-Item -Recurse -Force $gridConfig -ErrorAction SilentlyContinue
+    }
     $window = $null
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
@@ -2325,7 +2586,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
