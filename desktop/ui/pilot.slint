@@ -14,6 +14,7 @@
 import { Palette, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { PilotText } from "types.slint";
+import { LocalizedText } from "components/localized.slint";
 import { Button, ButtonKind, Toggle } from "components/basics.slint";
 import { RangeSlider } from "components/range_slider.slint";
 
@@ -321,10 +322,12 @@ export global PilotSettings {
         return @tr("{}: {}", side-name(row.side), gesture-name(row.gesture));
     }
 
-    // The action's localized name, as the release client names the same legacy action ids. The one table lives in
-    // the window's own PilotText global, so this list and the release settings rows cannot name an action differently.
+    // The action's localized name, as the release client names the same legacy action ids. The one option table
+    // lives in the window's own PilotText global (the id resolves to the displayed English value), and the
+    // localization catalogue translates that value, so this list and the release settings rows cannot name an
+    // action differently.
     public pure function action-name(action: int) -> string {
-        return PilotText.action-name(action);
+        return LocalizedText.option(PilotText.action-name(action));
     }
 
     // A confirmed case language's name, in the app language.

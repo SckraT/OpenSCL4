@@ -42,19 +42,19 @@ use openscl4_models::{
 use openscl4_session::{SessionCommand, SessionView};
 use openscq30_i18n::Translate;
 use openscq30_lib::{
-    client::sound_mode::{
-        ambient_mode_choices, ambient_mode_label, ambient_noise_canceling_mode_label,
-        ambient_transparency_mode_label,
+    client::{
+        catalog::displayed_option,
+        sound_mode::{ambient_mode_choices, ambient_mode_label},
     },
     settings::SettingId,
 };
-use slint::{ComponentHandle, ModelRc};
+use slint::{ComponentHandle, Model, ModelRc};
 
 use super::{
     app_session::SessionRef,
     banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
 };
-use crate::{AppState, AppWindow, ModeOption, RowKind, SettingRow};
+use crate::{AppState, AppWindow, LocalizedText, ModeOption, RowKind, SettingRow};
 
 /// A typed sound-mode command the page's controls send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +139,8 @@ impl ModesState {
     ///
     /// A row appears only while the confirmed state reports its value, so the page never draws a control without a
     /// confirmed value to show. The row's select sends the family's typed command and the fresh snapshot confirms it.
+    /// Its options are the shared catalog's displayed English values (`catalog::displayed_option`), which the
+    /// window's localization catalogue translates; this page keeps no displayed-value table of its own.
     fn rows(&self) -> Vec<SettingRow> {
         let Some(state) = self.confirmed else {
             return Vec::new();
@@ -156,7 +158,7 @@ impl ModesState {
                 SettingId::NoiseCancelingMode,
                 options
                     .iter()
-                    .map(|mode| ambient_noise_canceling_mode_label(*mode).into())
+                    .map(|mode| displayed_option(mode.code()).into())
                     .collect(),
                 options
                     .iter()
@@ -173,7 +175,7 @@ impl ModesState {
                 SettingId::TransparencyMode,
                 options
                     .iter()
-                    .map(|mode| ambient_transparency_mode_label(*mode).into())
+                    .map(|mode| displayed_option(mode.code()).into())
                     .collect(),
                 options
                     .iter()
@@ -185,7 +187,7 @@ impl ModesState {
     }
 }
 
-/// One sub-mode select: its confirmed value and the options the model's registration offers.
+/// One sub-mode select: its confirmed value and the displayed English values the model's registration offers.
 fn select_row(setting: SettingId, options: Vec<slint::SharedString>, index: i32) -> SettingRow {
     let id: &'static str = setting.into();
     SettingRow {
@@ -378,6 +380,7 @@ impl ModesBinding {
 /// Publishes the page's `AppState` values from the confirmed state; nothing here is a requested value.
 pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
     let app = window.global::<AppState>();
+    let localized = window.global::<LocalizedText>();
     if state.confirmed.is_none() {
         app.set_mode_scale(true);
         app.set_modes(ModelRc::default());
@@ -392,7 +395,21 @@ pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
         app.set_modes(ModelRc::default());
         app.set_mode_index(-1);
     } else {
+        // A tile's name comes from the window's localization catalogue by the mode's protocol code; the library's
+        // own label is the fallback for a code the catalogue does not know.
         let (options, index) = state.tiles();
+        let options = options
+            .into_iter()
+            .map(|option| ModeOption {
+                value: option.value.clone(),
+                label: localized.invoke_mode_label(
+                    option.value.clone(),
+                    ambient_mode_label(option.value.as_str())
+                        .unwrap_or_default()
+                        .into(),
+                ),
+            })
+            .collect();
         // The model is rebuilt only when its shape changes: a confirmed snapshot that leaves the page as it was must
         // not replace the tile the keyboard focus is on.
         if let Some(model) = crate::models::updated(&app.get_modes(), options) {
@@ -400,7 +417,19 @@ pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
         }
         app.set_mode_index(index);
     }
-    if let Some(rows) = crate::models::updated(&app.get_mode_rows(), state.rows()) {
+    // The current mode's settings rows name their setting through the same catalogue, by the shared setting id, and
+    // their options are displayed English values translated like every other option.
+    let mut rows = state.rows();
+    for row in &mut rows {
+        row.label = localized.invoke_setting_label(row.id.clone(), row.label.clone());
+        let options: Vec<slint::SharedString> = row
+            .options
+            .iter()
+            .map(|option| localized.invoke_option(option.clone()))
+            .collect();
+        row.options = ModelRc::new(slint::VecModel::from(options));
+    }
+    if let Some(rows) = crate::models::updated(&app.get_mode_rows(), rows) {
         app.set_mode_rows(rows);
     }
     // The measured A3954 has an airplane control, but the core's only positioned write has no airplane position: the
@@ -442,7 +471,7 @@ mod tests {
         VirtualA3062, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939,
         VirtualA3949, VirtualA3952, VirtualA3968,
     };
-    use slint::Model;
+    use openscq30_lib::client::sound_mode::ambient_transparency_mode_label;
 
     use super::*;
     fn state_from_fixture(model: ModelDriver, bytes: &[u8]) -> DeviceState {
@@ -897,6 +926,16 @@ mod tests {
                 .map(|option| option.to_string())
                 .collect::<Vec<_>>(),
             "{model:?}"
+        );
+        // The #318 AC for this page: the row carries the displayed English values, not the protocol codes, so the
+        // window's localization catalogue can resolve them; a code would reach the page untranslated.
+        assert!(
+            rows[0]
+                .options
+                .iter()
+                .zip(options.iter())
+                .all(|(option, mode)| option.as_str() != mode.code()),
+            "{model:?} publishes displayed values instead of the sub-mode codes"
         );
         let current = state
             .ambient_transparency_mode()

@@ -58,7 +58,8 @@ attribution is kept in this section and in the affected file headers.
   field, the controls' accessibility states and the flow settings row are `#316`; the diagnostics page that
   consumes `StatusIcon`, `ProgressBar` and `MetricTile` is `#320`.
 
-The donor's `components/localized.slint` and diagnostics page are not part of this wave.
+The donor's diagnostics page is not part of this wave; the shared input field is #316, `messages.slint` is
+#317, and the localization global (`components/localized.slint`) is #318.
 
 ### Shared input and control accessibility states (#316)
 
@@ -111,6 +112,29 @@ in their headers and this section.
   `failure-message`, `add-error-message` and `error-message` next to the string fields the window renders today, so
   the visible English and Russian text does not change until #319 switches the readers. The translation rule for
   the catalog's new strings (#314) and the Russian entries are this project's own.
+
+### Setting names, option values and sound-mode names (#318)
+
+The #318 wave adapts the donor's localization global (`desktop/ui/components/localized.slint`) from the same
+revision (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`). The donor is GPL-3.0-or-later (root `LICENSE`, `NOTICE`:
+Copyright (C) 2026 Soundcore research contributors), and the adapted file keeps the attribution in its header and
+this section.
+
+- `desktop/ui/components/localized.slint` (`LocalizedText`): a setting's name by its shared setting id with the
+  model's label as the fallback, an option value by the displayed English value the model publishes, and a sound
+  mode's name by its protocol code with a fallback. Protocol identifiers and product names have no branch, so they
+  are not translated as words;
+- the model publishes displayed values instead of protocol codes: `desktop/src/pilot/app_settings.rs` and
+  `app_modes.rs` resolve setting names and option values through that catalogue, and the shared settings catalog
+  (`lib/src/client/catalog.rs`) publishes each option's displayed value next to its stable code, so a page shows
+  words while the command and CLI contract keep the codes. The two settings that share a code keep their own
+  displayed values: the high-volume limiter's refresh rate ("Every reading", "Every 10 seconds", "Every minute") and
+  Easy Chat's wait time ("5 seconds", "10 seconds", "15 seconds"). The Russian wording of a setting name matches the
+  library catalog it replaces, so the window keeps its current English and Russian text;
+- the donor's own branch set is not copied: the branches are the OpenSCL4 setting catalog and the option values this
+  client produces. The retired two-argument protocol-code table (`PilotText.setting-option(setting, option)`) is
+  replaced by the catalogue, and the new catalog strings need only the maintained Russian translation under the
+  #314 rule.
 
 ## Current identity and support
 
