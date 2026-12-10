@@ -205,6 +205,22 @@ the block-and-shortcut vocabulary only, and the stored `overviewLayout`/`quickTo
   position; the blocks the backend leaves out keep the places the saved order gave them. The saved document is not
   rewritten by a start, and the format is unchanged.
 
+### My devices card grid (#342)
+
+The My devices card grid adapts the donor's `desktop/ui/pages/devices.slint` from the same revision
+(`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, `v2.0.0`; donor GPL-3.0-or-later, Copyright (C) 2026 Soundcore research
+contributors, as recorded above). The donor's own acceptance fix (`25717bb`) is the reference for the cell height: two
+lines of device name and the card's connected action must stay inside the card at every content scale.
+
+- the grid cell height follows the application content scale as it does in the donor (`360 px * Theme.content-scale`):
+  360 px at 100 %, 396 px at 110 % and 450 px at 125 %. The port had kept a fixed 340 px cell, so at a raised scale the
+  card's scaled captions and action no longer fitted inside the card's background (#342). The card's image and padding
+  stay at their fixed sizes; the theme's dimensional captions and action are what grow, and the grid takes the same
+  cell height for every row, so the next row never starts inside the previous card;
+- each card publishes an `accessible-role: region` landmark named after the device. The landmark is this window's own
+  addition, not the donor's: it groups the card's identity, state and action for assistive technology, and the UI
+  Automation check measures the card's own rectangle instead of inferring it from the action's position.
+
 ### Contract documents and the agent skill (#323)
 
 The UI-kit contract documents are this project's own and adapt the donor's corresponding documents from the same

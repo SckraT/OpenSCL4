@@ -478,3 +478,279 @@ mod settings_row {
         );
     }
 }
+
+#[cfg(test)]
+mod device_cards {
+    //! #342: the devices grid at the application content scale.
+    //!
+    //! The card keeps a fixed image and padding while its captions and action are theme dimensions, so those grow with
+    //! the content scale. A 340 px cell was therefore shorter than the card's own content at 110 % and 125 %, and the
+    //! action left the card's background. The test measures the card as the region an accessibility adapter sees and
+    //! the action as a button inside that region, so it checks the drawn card instead of repeating the page's numbers.
+
+    use std::time::Duration;
+
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+    use slint::{ComponentHandle, ModelRc, VecModel};
+
+    use super::headless::install_platform;
+    use crate::{AppState, AppWindow, Connection, DeviceCard, DeviceUnavailable, Theme};
+
+    /// The content scales the Settings page offers.
+    const CONTENT_SCALES: [f32; 3] = [1.0, 1.1, 1.25];
+    /// The devices grid contract: a cell is 360 px high at 100 % and the rows are 18 px apart. The height includes
+    /// the content scale, because the card's captions and action are scaled theme dimensions.
+    const CELL_HEIGHT_AT_100: f32 = 360.0;
+    const CELL_GAP: f32 = 18.0;
+
+    fn card(name: &str, code: &str, current: bool, demo: bool) -> DeviceCard {
+        DeviceCard {
+            mac: format!("AA:BB:CC:DD:EE:{code}").into(),
+            name: name.into(),
+            code: code.into(),
+            firmware: "".into(),
+            art: slint::Image::default(),
+            current,
+            demo,
+            forgettable: true,
+            unavailable: DeviceUnavailable::None,
+            unavailable_saved: "".into(),
+            unavailable_detected: "".into(),
+        }
+    }
+
+    /// A drawn rectangle in the window's logical coordinates.
+    #[derive(Clone, Copy, Debug)]
+    struct Rect {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    }
+
+    impl Rect {
+        fn of(element: &ElementHandle) -> Self {
+            let position = element.absolute_position();
+            let size = element.size();
+            Self {
+                left: position.x,
+                top: position.y,
+                right: position.x + size.width,
+                bottom: position.y + size.height,
+            }
+        }
+
+        fn height(self) -> f32 {
+            self.bottom - self.top
+        }
+
+        /// Whether the whole `other` rectangle stays inside this one; the element tree rounds to whole layout
+        /// pixels, so one pixel of tolerance is not a layout error.
+        fn contains(self, other: Self) -> bool {
+            other.left >= self.left - 1.0
+                && other.right <= self.right + 1.0
+                && other.top >= self.top - 1.0
+                && other.bottom <= self.bottom + 1.0
+        }
+
+        fn overlaps(self, other: Self) -> bool {
+            self.left < other.right - 1.0
+                && other.left < self.right - 1.0
+                && self.top < other.bottom - 1.0
+                && other.top < self.bottom - 1.0
+        }
+    }
+
+    fn elements(window: &AppWindow, role: AccessibleRole) -> Vec<ElementHandle> {
+        ElementQuery::from_root(window)
+            .match_accessible_role(role)
+            .find_all()
+    }
+
+    /// A device card's own region: the card publishes itself under the device's name, so the probe measures the
+    /// card's background rather than a child's position.
+    fn card_region(window: &AppWindow, name: &str) -> ElementHandle {
+        elements(window, AccessibleRole::Region)
+            .into_iter()
+            .find(|element| element.accessible_label().as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("the {name} card is a region in the accessibility tree"))
+    }
+
+    /// The Add card's cell: the page heading offers an "Add device" action too, and the cell is the taller button.
+    fn add_card(window: &AppWindow) -> ElementHandle {
+        elements(window, AccessibleRole::Button)
+            .into_iter()
+            .filter(|element| element.accessible_label().as_deref() == Some("Add device"))
+            .max_by(|left, right| Rect::of(left).height().total_cmp(&Rect::of(right).height()))
+            .expect("the Add card is a button in the accessibility tree")
+    }
+
+    /// The card's own action button, found inside the card's region so the card grouping is exercised as well.
+    fn card_action(card: &ElementHandle, label: &str) -> Rect {
+        let buttons = card
+            .query_descendants()
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all();
+        if let Some(action) = buttons
+            .iter()
+            .find(|element| element.accessible_label().as_deref() == Some(label))
+        {
+            return Rect::of(action);
+        }
+        let labels: Vec<String> = buttons
+            .iter()
+            .map(|element| element.accessible_label().unwrap_or_default().to_string())
+            .collect();
+        panic!("the card offers the {label} action inside its region: {labels:?}")
+    }
+
+    /// Opens the release window on My devices at the requested application content scale, 800 x 1100: the window's
+    /// minimum width, where the grid falls to two columns, with both rows in the viewport. The element tree, like the
+    /// real UI Automation tree, excludes the items a clipping container hides, so the window is tall enough to show
+    /// every card and the Add cell at every scale instead of scrolling. The cards are one connected device (Open), one
+    /// saved record (Connect) and the demo entry (Connect); the firmware row stays empty because the release window's
+    /// saved-device cards do not publish one.
+    fn show_devices_window(scale: f32) -> AppWindow {
+        let window = AppWindow::new().expect("the release window opens in tests");
+        // The window follows the system language by default, and the test's device-card actions are the window's own
+        // words; name them English so the assertions do not depend on the machine's locale. The window lock keeps
+        // another test's language from changing them while this window is open.
+        slint::select_bundled_translation("en")
+            .expect("the window registers its bundled translations");
+        window.global::<Theme>().set_content_scale(scale);
+        let state = window.global::<AppState>();
+        state.set_connection(Connection::Connected);
+        state.set_devices(ModelRc::new(VecModel::from(vec![
+            card("Liberty 4 Pro", "A3954", true, false),
+            card("Space One Pro", "A3062", false, false),
+            card("P20i", "A3949", false, true),
+        ])));
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(800.0, 1100.0));
+        window.show().expect("the window shows");
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+        window
+    }
+
+    fn device_cards() -> [(&'static str, &'static str); 3] {
+        [
+            ("Liberty 4 Pro", "Open"),
+            ("Space One Pro", "Connect"),
+            ("P20i", "Connect"),
+        ]
+    }
+
+    #[test]
+    fn a_device_card_grows_with_the_content_scale_and_keeps_its_action_inside() {
+        install_platform();
+        for scale in CONTENT_SCALES {
+            let window = show_devices_window(scale);
+            for (name, action) in device_cards() {
+                let card = Rect::of(&card_region(&window, name));
+                assert!(
+                    card.height() >= CELL_HEIGHT_AT_100 * scale - 1.0,
+                    "the {name} card grows with the {scale} content scale: {} px, expected at least {} px",
+                    card.height(),
+                    CELL_HEIGHT_AT_100 * scale,
+                );
+                let button = card_action(&card_region(&window, name), action);
+                assert!(
+                    card.contains(button),
+                    "the {name} card's {action} action stays inside the card background at {scale}: card {card:?}, action {button:?}",
+                );
+            }
+            window.hide().expect("the window hides");
+        }
+    }
+
+    #[test]
+    fn the_devices_grid_rows_follow_the_scaled_cells_without_overlap() {
+        install_platform();
+        for scale in CONTENT_SCALES {
+            let window = show_devices_window(scale);
+            let mut cells: Vec<(&str, Rect)> = device_cards()
+                .iter()
+                .map(|(name, _)| (*name, Rect::of(&card_region(&window, name))))
+                .collect();
+            cells.push(("Add device", Rect::of(&add_card(&window))));
+
+            for (index, (left_name, left)) in cells.iter().enumerate() {
+                for (right_name, right) in cells.iter().skip(index + 1) {
+                    assert!(
+                        !left.overlaps(*right),
+                        "the {left_name} and {right_name} cells do not overlap at {scale}: {left:?}, {right:?}",
+                    );
+                }
+            }
+
+            // The Add card is the grid's last cell, so it starts in the last row and never before a card.
+            let add = cells
+                .iter()
+                .find(|(name, _)| *name == "Add device")
+                .expect("the Add card is one of the cells")
+                .1;
+            for (name, card) in &cells[..cells.len() - 1] {
+                assert!(
+                    add.top >= card.top - 1.0,
+                    "the Add card starts at or below the {name} card at {scale}: {add:?}, {card:?}",
+                );
+            }
+
+            // Every pair of consecutive rows is one scaled cell height plus one gap apart, so the grid's own height
+            // follows the grown cells.
+            let mut tops: Vec<f32> = cells.iter().map(|(_, rect)| rect.top).collect();
+            tops.sort_by(f32::total_cmp);
+            tops.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+            let row_pitch = CELL_HEIGHT_AT_100 * scale + CELL_GAP;
+            for rows in tops.windows(2) {
+                assert!(
+                    (rows[1] - rows[0] - row_pitch).abs() <= 1.5,
+                    "the rows at {scale} are {} px apart, expected {} px",
+                    rows[1] - rows[0],
+                    row_pitch,
+                );
+            }
+            window.hide().expect("the window hides");
+        }
+    }
+
+    /// The devices page with no cards draws its empty state. The pilot always offers its virtual demo entry, so this
+    /// state is reached by the headless window rather than by the UI Automation scenario; it is the fourth card state
+    /// the ticket names, and it must not draw a grid or a card landmark.
+    #[test]
+    fn the_devices_page_without_cards_draws_the_empty_state() {
+        install_platform();
+        let window = AppWindow::new().expect("the release window opens in tests");
+        slint::select_bundled_translation("en")
+            .expect("the window registers its bundled translations");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(800.0, 700.0));
+        window.show().expect("the window shows");
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(100));
+
+        let texts: Vec<String> = elements(&window, AccessibleRole::Text)
+            .iter()
+            .filter_map(|element| element.accessible_label())
+            .map(|label| label.to_string())
+            .collect();
+        assert!(
+            texts.iter().any(|text| text == "Your sound starts here."),
+            "the empty devices page draws its own words: {texts:?}",
+        );
+        assert!(
+            elements(&window, AccessibleRole::Region).is_empty(),
+            "the empty devices page draws no device card",
+        );
+        let add_actions = elements(&window, AccessibleRole::Button)
+            .into_iter()
+            .filter(|element| element.accessible_label().as_deref() == Some("Add device"))
+            .count();
+        assert_eq!(
+            1, add_actions,
+            "the empty devices page offers the Add device action",
+        );
+        window.hide().expect("the window hides");
+    }
+}
