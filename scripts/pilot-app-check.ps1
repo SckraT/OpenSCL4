@@ -1365,15 +1365,37 @@ try {
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
 
     # The drop-down list rows also declare the selected row: expand the app language choice through its expand
-    # pattern, read the rows' checked state, and collapse it without choosing another language.
+    # pattern, read the rows' checked state, and collapse it without choosing another language. The popup shows the
+    # rows around the selected language, so the check reads every row the tree publishes instead of one particular
+    # neighbour: the selected language must be the only checked row and the visible rows must report their state.
     $languageTitle = if ($Language -eq 'ru') { 'Язык приложения' } else { 'App language' }
     $currentLanguage = if ($Language -eq 'ru') { 'Русский' } else { 'English' }
-    $otherLanguage = if ($Language -eq 'ru') { 'English' } else { 'Русский' }
+    $languageNames = @('English', 'مصري', 'বাংলা', 'Deutsch', 'Español', 'Français', 'עברית', 'Bahasa Indonesia', 'Italiano', '日本語', '한국어', 'Polski', 'Português (Brasil)', 'Русский', 'Türkçe', 'Українська')
     $languageCombo = Expand-Select "^$([regex]::Escape($languageTitle))$"
-    $currentLanguageState = Toggle-State "^$([regex]::Escape($currentLanguage))$"
-    $otherLanguageState = Toggle-State "^$([regex]::Escape($otherLanguage))$"
+    $languageRows = @{}
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline) {
+        $languageRows = @{}
+        $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $all) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+            if ($languageNames -notcontains $element.Current.Name) { continue }
+            $pattern = $null
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                $languageRows[$element.Current.Name] = [string]$pattern.Current.ToggleState
+            }
+        }
+        if ($languageRows.Count -ge 2 -and $languageRows.ContainsKey($currentLanguage)) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    $null = Dump-Tree 'after expanding the app language drop-down'
+    $selectedLanguageRows = @($languageRows.Values | Where-Object { $_ -eq 'On' })
+    $otherLanguageRows = @($languageRows.Values | Where-Object { $_ -eq 'Off' })
     Check 'the app language drop-down expands through the accessibility tree' ($null -ne $languageCombo)
-    Check 'the app language drop-down rows announce the selected language' (($currentLanguageState -eq 'On') -and ($otherLanguageState -eq 'Off'))
+    Check 'the app language drop-down rows announce the selected language' (
+        ($selectedLanguageRows.Count -eq 1) -and
+        ($languageRows[$currentLanguage] -eq 'On') -and
+        ($otherLanguageRows.Count -ge 1))
     Check 'the app language drop-down collapses again' (Collapse-Select $languageCombo)
 
     # --- the app's catalog (#301): the existing Add dialog writes through the release client's path; Forget
