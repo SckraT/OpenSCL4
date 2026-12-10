@@ -1,0 +1,77 @@
+# #334 wave 2 integration: Windows gate on the merged tree
+
+Merged-tree revision `ce2d4af40c5c8daf2337ee2c33d534364549b9f8` — `master` after the five wave-2 pull requests:
+#319 (`54827a3b6`, PR #337) → #333 (`7c353b812`, PR #335) → #322 (`c10bea4f5`, PR #336) → #320 (`90a889d70`, PR #338) →
+#323 (`ce2d4af40`, PR #339). The branch `codex/334-wave2-acceptance` carries this evidence only: no product or test file
+differs from that revision.
+
+Host: Microsoft Windows 11 Pro 10.0.26300, one 2048x1152 display at 125 % (`AppliedDPI` = 120), PowerShell 7.7.1.
+Toolchain: rustc 1.99.1 and cargo 1.99.1 (pinned by `rust-toolchain.toml`); Python 3.11.15 (64-bit). Build environment:
+`CARGO_TARGET_DIR=<target>`, debug profile. The gate ran on 2026-12-10, 22:48–23:06 MSK, from this worktree. All device
+results are virtual-transport results; no physical device is part of this ticket.
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 46s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop lib: 397 passed
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 3.007s
+OK
+exit 0
+
+$ cargo test --locked -p openscq30-cli --test device
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 52s
+exit 0
+
+openscl4.exe SHA-256 46C78CDFCCF9387DBCB16E01F3849105C6A6C82ED413293419A4FBB826435DC8 (118,297,088 bytes)
+```
+
+## What the gate covers
+
+- The merged tree is the product tree of the five wave-2 changes: the diagnostics API of #333 is unchanged after its
+  merge (`git diff 7c353b812..ce2d4af40 -- core/ transports/` is empty), and the product tree of #320 is the one
+  `#320`'s own gate recorded (`git diff f6d256c60..90a889d70` changes its evidence files only). `#323` adds the UI-kit
+  contract documents and the agent skill, no product file.
+- `openscq30-desktop` 397 tests include the legacy release-window tests (`app::tests`, the element trees built with
+  `AppState.modular = false`), the #322 layout-editor and storage-format tests, the #319 message/catalog tests and the
+  #320 diagnostics-page tests. `tests/translations.rs` 21 tests hold the translation-completeness rules of #314/#319
+  (static window text in every language, model-sourced catalog strings in Russian, one catalog branch per model key,
+  no unused entries).
+- The UIA Automation scenario drove the real `--desktop-pilot` window in English and Russian: 482 checks per language,
+  0 failures (`wave2-app-check-<language>-{checks,uia}.txt`, 50 screenshots per language under
+  `docs/images/wave2-*.png`). The check sets and the supersession analysis are in `docs/evidence/wave2-acceptance.md`.
+- Targeted headless checks of the acceptance criteria that UIA cannot reach (legacy path, About/Settings panels,
+  generation and selection guards, the layout editor) pass at this revision; their run and names are in
+  `docs/evidence/wave2-acceptance.md`.
+
+## Limitations
+
+- Virtual transport only: the UIA opener reproduces the Liberty 4 Pro responder, and the battery and charging probes
+  report their typed `timeout` instead of an answer. Physical-device acceptance stays with the platform owners
+  (#275/#277), as `docs/evidence/304-appwindow-coverage.md` records.
+- Linux and Android host checks are CI's; this file is the Windows release-client gate.
+- The UIA scenario drives English and Russian; the other thirteen languages are covered by the translation
+  completeness test, not by the scenario.
