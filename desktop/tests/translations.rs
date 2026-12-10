@@ -1,30 +1,157 @@
-//! Every string the window translates with @tr() is translated to every language in translations/, with the same
-//! placeholders, the same operating systems named and as many plural forms as the language has, and no translation
-//! file has strings the window no longer uses.
+//! Completeness of the translations the window bundles from `translations/`.
+//!
+//! Which languages a `@tr` source needs is decided by the file it came from:
+//!
+//! - the window's own static text (pages, components, `strings.slint`, the tray) is translated to every language
+//!   directory in `translations/`;
+//! - the message catalog (`ui/messages.slint`) and the localization global (`ui/components/localized.slint`) carry
+//!   the phrases and setting names that the device model supplies, so their strings need only the maintained Russian
+//!   translation; the other languages fall back to the English source until both catalogs reach parity (#317, #318).
+//!   A string that static text uses as well keeps the stricter rule.
+//!
+//! Those two files do not exist yet: while they are missing, no string is a catalog string and every current string
+//! needs every language. A third model-sourced file is added to [`CATALOG_FILES`].
+//!
+//! The rules are checked by [`translation_problems`] against a desktop crate root, so the same rules run on a fixture
+//! as well as on this crate. A test copies this crate's own `ui/` sources and `translations/` documents to a
+//! temporary crate, so the catalog rule is also checked against the real language documents without committing a
+//! catalog file that #317 and #318 add. The simulated catalog string is appended to `ui/messages.slint` when the
+//! copied tree already has that file, so its own strings keep their translations used. Every entry a `.po` document
+//! has is still checked as before: it must be a string the window uses, keep the source's placeholders and line
+//! breaks, name the same operating systems, and have as many non-empty plural forms as the document's header
+//! declares.
 
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
-/// The first argument of each @tr("…") in the .slint files, as written there.
-fn ui_strings(dir: &Path, found: &mut BTreeSet<String>) {
+/// Files that hold strings produced by the device model instead of the window's own static copy: the message
+/// catalog (#317) and the localization global for setting names and option values (#318).
+const CATALOG_FILES: [&str; 2] = ["ui/messages.slint", "ui/components/localized.slint"];
+
+/// The one language the model-sourced catalogs are maintained in while the other languages fall back to the English
+/// source.
+const CATALOG_LANGUAGE: &str = "ru";
+
+/// Where a `@tr` source came from, which decides the languages it must be translated to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    /// The window's own static text.
+    Static,
+    /// The message catalog or the localization global.
+    Catalog,
+}
+
+/// The scope of a UI file, given its path relative to the desktop crate with `/` separators. A file that is not one
+/// of [`CATALOG_FILES`] is static window text.
+fn scope_of(relative_file: &str) -> Scope {
+    if CATALOG_FILES.contains(&relative_file) {
+        Scope::Catalog
+    } else {
+        Scope::Static
+    }
+}
+
+/// One `@tr("…")` source and the UI file it came from.
+struct Source {
+    /// Path relative to the desktop crate, such as `ui/pages/settings.slint`.
+    file: String,
+    /// The first argument of the `@tr`, as written there: the `.po` `msgid`.
+    string: String,
+}
+
+/// The first argument of every `@tr("…")` in the `.slint` files under `ui/`, with its file.
+fn ui_sources(desktop: &Path) -> Vec<Source> {
+    let mut files = Vec::new();
+    slint_files(&desktop.join("ui"), &mut files);
+    files.sort();
+    let mut sources = Vec::new();
+    for path in files {
+        let file = path
+            .strip_prefix(desktop)
+            .expect("a scanned file is inside the desktop crate")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = fs::read_to_string(&path).unwrap();
+        let mut rest = text.as_str();
+        while let Some(start) = rest.find("@tr(") {
+            rest = rest[start + 4..].trim_start();
+            let string = rest.strip_prefix('"').expect("@tr takes a string");
+            let mut end = 0;
+            let bytes = string.as_bytes();
+            while bytes[end] != b'"' {
+                end += if bytes[end] == b'\\' { 2 } else { 1 };
+            }
+            sources.push(Source {
+                file: file.clone(),
+                string: string[..end].to_string(),
+            });
+            rest = &string[end..];
+        }
+    }
+    sources
+}
+
+/// Every `.slint` file under `dir`.
+fn slint_files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            ui_strings(&path, found);
-        } else if path.extension().is_some_and(|e| e == "slint") {
-            let text = fs::read_to_string(&path).unwrap();
-            let mut rest = text.as_str();
-            while let Some(start) = rest.find("@tr(") {
-                rest = rest[start + 4..].trim_start();
-                let string = rest.strip_prefix('"').expect("@tr takes a string");
-                let mut end = 0;
-                let bytes = string.as_bytes();
-                while bytes[end] != b'"' {
-                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+            slint_files(&path, found);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "slint")
+        {
+            found.push(path);
+        }
+    }
+}
+
+/// The strings the UI uses, split by the file that uses them.
+#[derive(Default)]
+struct Strings {
+    /// Strings of the window's own static text.
+    static_text: BTreeSet<String>,
+    /// Strings of the message catalog and the localization global.
+    catalog: BTreeSet<String>,
+}
+
+impl Strings {
+    /// Scans the `@tr` sources under the desktop crate's `ui/`.
+    fn scan(desktop: &Path) -> Self {
+        let mut strings = Self::default();
+        for source in ui_sources(desktop) {
+            match scope_of(&source.file) {
+                Scope::Static => {
+                    strings.static_text.insert(source.string);
                 }
-                found.insert(string[..end].to_string());
-                rest = &string[end..];
+                Scope::Catalog => {
+                    strings.catalog.insert(source.string);
+                }
             }
         }
+        strings
+    }
+
+    /// Every string the window uses, for the unused-translation rule.
+    fn all(&self) -> BTreeSet<&str> {
+        self.static_text
+            .iter()
+            .chain(&self.catalog)
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// The strings a language must translate: static text in every language, catalog strings only in
+    /// [`CATALOG_LANGUAGE`].
+    fn required(&self, language: &str) -> BTreeSet<&str> {
+        let mut required: BTreeSet<&str> = self.static_text.iter().map(String::as_str).collect();
+        if language == CATALOG_LANGUAGE {
+            required.extend(self.catalog.iter().map(String::as_str));
+        }
+        required
     }
 }
 
@@ -97,94 +224,525 @@ fn placeholders(text: &str) -> Vec<&str> {
     found
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The translation documents of a desktop crate, one per language directory, in name order.
+fn language_documents(desktop: &Path) -> Vec<(String, PathBuf)> {
+    let mut documents = Vec::new();
+    for entry in fs::read_dir(desktop.join("translations")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            let language = entry.file_name().to_string_lossy().to_string();
+            let path = entry.path().join("LC_MESSAGES/openscq30-desktop.po");
+            documents.push((language, path));
+        }
+    }
+    documents.sort();
+    documents
+}
 
-    #[test]
-    fn every_interface_string_is_translated_to_every_language() {
-        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut strings = BTreeSet::new();
-        ui_strings(&manifest.join("ui"), &mut strings);
-        let mut languages = 0;
-        for language in fs::read_dir(manifest.join("translations")).unwrap() {
-            let language = language.unwrap();
-            let name = language.file_name().to_string_lossy().to_string();
-            let po = fs::read_to_string(language.path().join("LC_MESSAGES/openscq30-desktop.po"))
-                .unwrap();
-            languages += 1;
-            let entries = po_entries(&po);
-            let forms = plural_forms(&po);
+/// The translation problems of a desktop crate root, whose `ui/` holds the `@tr` sources and whose `translations/`
+/// holds the language documents. An empty result means every rule holds.
+fn translation_problems(desktop: &Path) -> Vec<String> {
+    let strings = Strings::scan(desktop);
+    let used = strings.all();
+    let documents = language_documents(desktop);
+    let mut problems = Vec::new();
+    if !strings.catalog.is_empty()
+        && !documents
+            .iter()
+            .any(|(language, _)| language.as_str() == CATALOG_LANGUAGE)
+    {
+        problems.push(format!(
+            "the message catalog and the localization global have no {CATALOG_LANGUAGE} translation document"
+        ));
+    }
+    for (language, path) in documents {
+        let po = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+        let entries = po_entries(&po);
+        let forms = plural_forms(&po);
 
-            let translated: BTreeSet<_> = entries
-                .iter()
-                .filter(|e| {
-                    !e.translations.is_empty() && e.translations.iter().all(|t| !t.is_empty())
-                })
-                .map(|e| e.id.clone())
-                .collect();
-            let missing: Vec<_> = strings.difference(&translated).collect();
-            assert!(
-                missing.is_empty(),
-                "{name} misses translations: {missing:?}"
-            );
+        let translated: BTreeSet<_> = entries
+            .iter()
+            .filter(|e| !e.translations.is_empty() && e.translations.iter().all(|t| !t.is_empty()))
+            .map(|e| e.id.clone())
+            .collect();
+        let required = strings.required(&language);
+        let missing: Vec<_> = required
+            .iter()
+            .filter(|id| !translated.contains(**id))
+            .collect();
+        if !missing.is_empty() {
+            problems.push(format!("{language} misses translations: {missing:?}"));
+        }
 
-            let unused: Vec<_> = entries
-                .iter()
-                .map(|e| &e.id)
-                .filter(|id| !strings.contains(*id))
-                .collect();
-            assert!(
-                unused.is_empty(),
-                "{name} has translations the window no longer uses: {unused:?}"
-            );
+        let unused: Vec<_> = entries
+            .iter()
+            .map(|e| &e.id)
+            .filter(|id| !used.contains(id.as_str()))
+            .collect();
+        if !unused.is_empty() {
+            problems.push(format!(
+                "{language} has translations the window no longer uses: {unused:?}"
+            ));
+        }
 
-            for entry in &entries {
-                for translation in &entry.translations {
-                    for system in SYSTEMS {
-                        assert_eq!(
-                            entry.id.contains(system),
-                            translation.contains(system),
-                            "{name} names {system} differently from {:?}: {translation:?}",
+        for entry in &entries {
+            for translation in &entry.translations {
+                for system in SYSTEMS {
+                    if entry.id.contains(system) != translation.contains(system) {
+                        problems.push(format!(
+                            "{language} names {system} differently from {:?}: {translation:?}",
                             entry.id
-                        );
+                        ));
                     }
                 }
-                if entry.plural {
-                    assert_eq!(
-                        forms,
-                        entry.translations.len(),
-                        "{name} has the wrong number of plural forms for {:?}",
+            }
+            if entry.plural {
+                if forms != entry.translations.len() {
+                    problems.push(format!(
+                        "{language} has the wrong number of plural forms for {:?}",
                         entry.id
-                    );
-                    if forms > 1 {
-                        for translation in &entry.translations {
-                            assert!(
-                                translation.contains("{n}"),
-                                "{name}: a plural form of {:?} lacks the number: {translation:?}",
+                    ));
+                }
+                if forms > 1 {
+                    for translation in &entry.translations {
+                        if !translation.contains("{n}") {
+                            problems.push(format!(
+                                "{language}: a plural form of {:?} lacks the number: {translation:?}",
                                 entry.id
-                            );
+                            ));
                         }
                     }
-                } else {
-                    for translation in &entry.translations {
-                        assert_eq!(
-                            placeholders(&entry.id),
-                            placeholders(translation),
-                            "{name} changes the placeholders of {:?}: {translation:?}",
+                }
+            } else {
+                for translation in &entry.translations {
+                    if placeholders(&entry.id) != placeholders(translation) {
+                        problems.push(format!(
+                            "{language} changes the placeholders of {:?}: {translation:?}",
                             entry.id
-                        );
-                        assert_eq!(
-                            entry.id.contains("\\n"),
-                            translation.contains("\\n"),
-                            "{name} changes the line breaks of {:?}",
+                        ));
+                    }
+                    if entry.id.contains("\\n") != translation.contains("\\n") {
+                        problems.push(format!(
+                            "{language} changes the line breaks of {:?}",
                             entry.id
-                        );
+                        ));
                     }
                 }
             }
         }
+    }
+    problems
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes a throwaway desktop crate root with the given UI files and translation documents.
+    struct Fixture {
+        root: tempfile::TempDir,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let root = tempfile::tempdir().expect("a temporary desktop crate is created");
+            fs::create_dir_all(root.path().join("ui")).unwrap();
+            fs::create_dir_all(root.path().join("translations")).unwrap();
+            Self { root }
+        }
+
+        fn path(&self) -> &Path {
+            self.root.path()
+        }
+
+        /// Writes a UI file, creating its parent directories, such as `ui/pages/settings.slint`.
+        fn ui(&self, relative_file: &str, source: &str) -> &Self {
+            let path = self.path().join(relative_file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, source).unwrap();
+            self
+        }
+
+        /// Adds one `@tr` source to a UI file, creating the file when it is absent and appending to it when it already
+        /// exists. The real-tree test uses this for `ui/messages.slint`: once #317 adds that file, replacing it would
+        /// drop the strings its translations are recorded for and the unused-translation rule would fail.
+        fn append_ui(&self, relative_file: &str, source: &str) -> &Self {
+            let path = self.path().join(relative_file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut text = fs::read_to_string(&path).unwrap_or_default();
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(source);
+            text.push('\n');
+            fs::write(path, text).unwrap();
+            self
+        }
+
+        /// Copies this crate's own `ui/` Slint sources and `translations/` documents into the fixture, so a test
+        /// can add a temporary catalog file to the language documents the window really ships.
+        fn copy_real_tree(&self) -> &Self {
+            let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let mut ui_files = Vec::new();
+            slint_files(&manifest.join("ui"), &mut ui_files);
+            for source in ui_files {
+                self.copy(manifest, &source);
+            }
+            for (_, document) in language_documents(manifest) {
+                self.copy(manifest, &document);
+            }
+            self
+        }
+
+        /// Copies one file of the real crate, keeping its path relative to the crate root.
+        fn copy(&self, manifest: &Path, path: &Path) {
+            let relative = path.strip_prefix(manifest).unwrap();
+            let target = self.path().join(relative);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(path, target).unwrap();
+        }
+
+        /// Writes a language document whose header declares `nplurals` plural forms. `entries` are the `.po` entries
+        /// on one line each, as the desktop catalogs are written.
+        fn po(&self, language: &str, nplurals: usize, entries: &str) -> &Self {
+            let directory = self
+                .path()
+                .join("translations")
+                .join(language)
+                .join("LC_MESSAGES");
+            fs::create_dir_all(&directory).unwrap();
+            let document = format!(
+                "msgid \"\"\n\
+                 msgstr \"\"\n\
+                 \"Language: {language}\\n\"\n\
+                 \"Plural-Forms: nplurals={nplurals}; plural=0;\\n\"\n\
+                 \n\
+                 {entries}"
+            );
+            fs::write(directory.join("openscq30-desktop.po"), document).unwrap();
+            self
+        }
+    }
+
+    /// A UI source line that contributes one `@tr` string to the scan.
+    fn tr(text: &str) -> String {
+        format!("text: @tr(\"{text}\");")
+    }
+
+    /// Appends one `.po` entry to a document of the fixture, as the desktop catalogs write each string on one line.
+    fn append_po_entry(path: &Path, id: &str, translation: &str) {
+        let mut document = fs::read_to_string(path).unwrap();
+        document.push_str(&format!("\nmsgid \"{id}\"\nmsgstr \"{translation}\"\n"));
+        fs::write(path, document).unwrap();
+    }
+
+    #[test]
+    fn the_ui_file_decides_the_scope_of_its_strings() {
+        assert_eq!(scope_of("ui/messages.slint"), Scope::Catalog);
+        assert_eq!(scope_of("ui/components/localized.slint"), Scope::Catalog);
+        assert_eq!(scope_of("ui/pages/settings.slint"), Scope::Static);
+        assert_eq!(scope_of("ui/strings.slint"), Scope::Static);
+    }
+
+    /// A string only the message catalog and the localization global use needs the maintained Russian translation
+    /// alone: the other languages fall back to the English source until the catalogs reach parity.
+    #[test]
+    fn a_catalog_string_needs_only_russian() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Static text"));
+        desktop.ui("ui/messages.slint", &tr("Could not change {}"));
+        desktop.ui("ui/components/localized.slint", &tr("Sound mode"));
+        desktop.po(
+            "ru",
+            3,
+            "msgid \"Static text\"\nmsgstr \"Статический текст\"\n\n\
+             msgid \"Could not change {}\"\nmsgstr \"Не удалось изменить {}\"\n\n\
+             msgid \"Sound mode\"\nmsgstr \"Режим звука\"\n",
+        );
+        desktop.po(
+            "de",
+            2,
+            "msgid \"Static text\"\nmsgstr \"Statischer Text\"\n",
+        );
+        desktop.po("ja", 1, "msgid \"Static text\"\nmsgstr \"静的テキスト\"\n");
+        assert_eq!(translation_problems(desktop.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_interface_string_is_translated_in_the_languages_its_file_requires() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let problems = translation_problems(manifest);
+        assert!(
+            problems.is_empty(),
+            "{} translation problem(s):\n{problems:#?}",
+            problems.len()
+        );
+        let languages = language_documents(manifest).len();
         assert!(languages >= 15, "only {languages} languages");
+    }
+
+    /// The window's own static text is translated to every language in `translations/`.
+    #[test]
+    fn a_static_string_needs_every_language() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Static text"));
+        desktop.ui("ui/messages.slint", &tr("Catalog text"));
+        desktop.po(
+            "ru",
+            3,
+            "msgid \"Static text\"\nmsgstr \"Статический текст\"\n\n\
+             msgid \"Catalog text\"\nmsgstr \"Текст каталога\"\n",
+        );
+        desktop.po("de", 2, "msgid \"Catalog text\"\nmsgstr \"Katalogtext\"\n");
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec!["de misses translations: [\"Static text\"]".to_string()],
+            "static text still needs every language, while the catalog string may stay English"
+        );
+    }
+
+    /// A string only the message catalog and the localization global use still needs a Russian translation.
+    #[test]
+    fn a_catalog_string_still_needs_russian() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Static text"));
+        desktop.ui("ui/messages.slint", &tr("Catalog text"));
+        desktop.po(
+            "ru",
+            3,
+            "msgid \"Static text\"\nmsgstr \"Статический текст\"\n",
+        );
+        desktop.po(
+            "de",
+            2,
+            "msgid \"Static text\"\nmsgstr \"Statischer Text\"\n",
+        );
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec!["ru misses translations: [\"Catalog text\"]".to_string()]
+        );
+    }
+
+    /// A string that static text also uses keeps the stricter rule even when a catalog file uses it too.
+    #[test]
+    fn a_string_static_text_uses_needs_every_language() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Shared text"));
+        desktop.ui("ui/messages.slint", &tr("Shared text"));
+        desktop.po("ru", 3, "msgid \"Shared text\"\nmsgstr \"Общий текст\"\n");
+        desktop.po("de", 2, "");
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec!["de misses translations: [\"Shared text\"]".to_string()]
+        );
+    }
+
+    /// The committed form of the #314 check: on a copy of this crate's own Slint sources and language
+    /// documents, a string added only to the message catalog is required in Russian alone, so adding it does not
+    /// break the test; the same string used by static text as well needs all fifteen languages. The copy first
+    /// gets the `ui/messages.slint` shape #317 adds, so the tested string is appended to an existing catalog file.
+    #[test]
+    fn a_catalog_string_added_to_the_real_catalogs_needs_only_russian() {
+        let desktop = Fixture::new();
+        desktop.copy_real_tree();
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the copied crate starts complete"
+        );
+
+        // Simulate the catalog file #317 adds to the real tree and its Russian translation: the copy now already
+        // has a catalog file, and adding the tested string must append to it instead of replacing it.
+        let existing_id = "Existing catalog sentence {}";
+        desktop.append_ui("ui/messages.slint", &tr(existing_id));
+        append_po_entry(
+            &desktop
+                .path()
+                .join("translations")
+                .join(CATALOG_LANGUAGE)
+                .join("LC_MESSAGES/openscq30-desktop.po"),
+            existing_id,
+            "Существующее предложение каталога {}",
+        );
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the copied crate with an existing catalog starts complete"
+        );
+
+        let id = "Simulated catalog sentence {}";
+        desktop.append_ui("ui/messages.slint", &tr(id));
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec![format!("{CATALOG_LANGUAGE} misses translations: [{id:?}]")],
+            "only the maintained language must translate the appended string, and the existing string stays used"
+        );
+
+        let languages = language_documents(desktop.path());
+        assert_eq!(
+            languages.len(),
+            15,
+            "the copy keeps every translation document of the desktop"
+        );
+        append_po_entry(
+            &desktop
+                .path()
+                .join("translations")
+                .join(CATALOG_LANGUAGE)
+                .join("LC_MESSAGES/openscq30-desktop.po"),
+            id,
+            "Симулированное предложение каталога {}",
+        );
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the other languages fall back to the English source"
+        );
+
+        desktop.ui("ui/pages/simulated_static.slint", &tr(id));
+        let expected: Vec<String> = languages
+            .iter()
+            .filter(|(language, _)| language != CATALOG_LANGUAGE)
+            .map(|(language, _)| format!("{language} misses translations: [{id:?}]"))
+            .collect();
+        assert_eq!(
+            translation_problems(desktop.path()),
+            expected,
+            "the same string in static window text needs all fifteen languages"
+        );
+    }
+
+    /// #317 adds `ui/messages.slint` to the real tree, so the real-tree check above has to append its simulated
+    /// string to the copied file instead of replacing it: a replaced file loses its own catalog strings and the
+    /// translations recorded for them are reported as unused.
+    #[test]
+    fn adding_a_catalog_string_keeps_the_strings_of_an_existing_catalog_file() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/messages.slint", &tr("Existing catalog text"));
+        desktop.po(
+            "ru",
+            3,
+            "msgid \"Existing catalog text\"\nmsgstr \"Существующий текст каталога\"\n",
+        );
+        desktop.po("de", 2, "");
+        assert_eq!(
+            translation_problems(desktop.path()),
+            Vec::<String>::new(),
+            "the fixture starts complete"
+        );
+
+        let id = "Simulated catalog sentence {}";
+        desktop.append_ui("ui/messages.slint", &tr(id));
+        assert_eq!(
+            translation_problems(desktop.path()),
+            vec![format!("{CATALOG_LANGUAGE} misses translations: [{id:?}]")],
+            "the file's own string stays used while the appended one needs Russian alone"
+        );
+    }
+
+    /// Once a catalog file exists, the language its strings are maintained in needs a translation document.
+    #[test]
+    fn a_catalog_needs_its_maintained_language_document() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/messages.slint", &tr("Catalog text"));
+        desktop.po("de", 2, "");
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("no ru translation document")),
+            "{problems:#?}"
+        );
+    }
+
+    #[test]
+    fn an_unused_translation_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Used"));
+        desktop.po(
+            "de",
+            2,
+            "msgid \"Used\"\nmsgstr \"Benutzt\"\n\nmsgid \"Retired\"\nmsgstr \"Entfallen\"\n",
+        );
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems.iter().any(|problem| problem.contains("Retired")),
+            "{problems:#?}"
+        );
+    }
+
+    #[test]
+    fn a_placeholder_mismatch_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Imported {n} profiles"));
+        desktop.po(
+            "de",
+            2,
+            "msgid \"Imported {n} profiles\"\nmsgstr \"Profile importiert\"\n",
+        );
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("placeholders")),
+            "{problems:#?}"
+        );
+    }
+
+    #[test]
+    fn a_line_break_mismatch_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("First\\nsecond"));
+        desktop.po(
+            "de",
+            2,
+            "msgid \"First\\nsecond\"\nmsgstr \"Erste zweite\"\n",
+        );
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("line breaks")),
+            "{problems:#?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_plural_form_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("One profile"));
+        desktop.po(
+            "ru",
+            3,
+            "msgid \"One profile\"\nmsgid_plural \"{} profiles\"\n\
+             msgstr[0] \"Один профиль\"\nmsgstr[1] \"{} профиля\"\n",
+        );
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("wrong number of plural forms")),
+            "{problems:#?}"
+        );
+    }
+
+    #[test]
+    fn a_differently_named_operating_system_is_reported() {
+        let desktop = Fixture::new();
+        desktop.ui("ui/pages/settings.slint", &tr("Pair in Windows settings"));
+        desktop.po(
+            "de",
+            2,
+            "msgid \"Pair in Windows settings\"\nmsgstr \"In den Einstellungen koppeln\"\n",
+        );
+        let problems = translation_problems(desktop.path());
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("names Windows")),
+            "{problems:#?}"
+        );
     }
 
     /// The pilot's action and gesture labels are translated as whole units: an action name must not stay the
