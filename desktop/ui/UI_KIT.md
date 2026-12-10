@@ -123,9 +123,12 @@ Rules:
 | `Sidebar`, `StatusBar`                            | the window's navigation column and connection status line              | `compact`                                                                                       |
 
 The window globals are `Theme`, `Icons`, `Strings`, `LocalizedText`, `SettingText`, `PanelText`, `ModeText`,
-`BlockText`, `DiagnosticsText`, `EqText`, `Messages`, `MessageParts`, `ConnectionActions`, `PilotText`, `AppState`
-and `Actions`. A page asks for behaviour through `Actions` and keeps dialog-local state in the `AppState` flags; it
-does not reach the device or the files itself.
+`BlockText`, `DiagnosticsText`, `EqText`, `Messages`, `MessageParts`, `ConnectionActions`, `AppState` and `Actions`.
+`PilotText` is the pilot layer's word global, not one a release page reads: the modular `--desktop-pilot` backend
+words rows it builds in Rust with it (`action-name`, `case-language-name`, `source-label`), and the closed
+comparison stand `ui/pilot.slint` reads it directly; the legacy controller does not use it. A page asks for
+behaviour through `Actions` and keeps dialog-local state in the `AppState` flags; it does not reach the device or the
+files itself.
 
 ## 4. States and assistive technology
 
@@ -182,10 +185,10 @@ The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content sca
 | Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                         |
 | Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                 |
 | Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px; the device section pages when it is more than 860 px                                                  |
-| Overview quick toggles | explicit grid: a cell is 156–170 px × scale wide and `control-height-compact` high; columns derive from the panel's width                                                                                                                                 |
-| Overview shortcuts     | explicit grid: a card is at least 170 px × scale wide and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                                                 |
-| Devices grid           | cells at least 270 px wide and 340 px high; the Add card is a cell in the same grid                                                                                                                                                                       |
-| Add-device models      | cells at least 150 px wide and 128 px high, inside a `ScrollArea`                                                                                                                                                                                         |
+| Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                       |
+| Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                          |
+| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 340 px high; the Add card is a cell in the same grid                                                                                                                                     |
+| Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`                                                                                                                                                        |
 | Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                   |
 | Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                          |
 | Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                  |
@@ -201,9 +204,12 @@ Rules:
   running over the next divider.
 - Use layout alignment (`alignment`, `cross-axis-alignment`) instead of assigning a child's `x`/`y` in a managed
   layout; the layout overrides the coordinates and the compiler warns.
-- Give grid children explicit cell dimensions and derive the column count from the available width. A long label
-  elides or wraps inside its cell; it does not widen the window or push an action out of its panel. In a row, the
-  label shrinks and elides before the actions do.
+- Give grid children explicit cell dimensions and derive the column count from the available width. The count is
+  `floor((width + gap) / minimum)` and the cell width is `(width - (columns - 1) * gap) / columns`, so the numbers
+  in the table are column-count thresholds: at a column transition the gap leaves a cell up to one gap below its
+  minimum, and a grid narrower than the minimum keeps one column. A long label elides or wraps inside its cell; it
+  does not widen the window or push an action out of its panel. In a row, the label shrinks and elides before the
+  actions do.
 - Check the minimum window, the default window, both themes and 100/110/125 % content scale with the longest
   translation you can produce. A successful build is not a layout check.
 
@@ -240,9 +246,9 @@ Rules:
   number of plural forms, a differently named operating system, a duplicate identifier, a model key without a
   catalog branch and a catalog source without a non-empty Russian translation. `cargo test -p openscq30-desktop`
   runs it.
-- The app-language picker shows each language in its own language. A device value such as the charging case's
-  prompt language is a device value and goes through `LocalizedText` like any other option; it is not the app
-  language.
+- The app-language picker shows each language in its own language. The charging case's prompt language is a device
+  value and is not the app language: the modular `--desktop-pilot` backend words its three option labels through
+  `PilotText.case-language-name` (a `@tr` source in `desktop/ui/types.slint`), not through `LocalizedText.option`.
 - When a page changes its wording, change the source string and its translations together; when a text moves from
   one file to another, the language requirement moves with it.
 
@@ -285,3 +291,10 @@ with Retry and Close, and the recovering-link banner quotes the typed reason.
   screen or a component source for this window, and neither is maintained under this contract.
 - A preview or screenshot harness like the donor's: the window's committed evidence is produced by the UI
   Automation scenario and the headless tests described in `desktop/ui/GUIDE.md`.
+
+## Origin
+
+Adapted from SoundcoreNext `v2.0.0` (`desktop/ui/UI_KIT.md`,
+`c1bf3e6881d2806972bf1fbe7f52fd5589997462`), GPL-3.0-or-later, Copyright (C) 2026 Soundcore research contributors.
+The contract was rewritten for this window; `desktop/ui/SOURCE.md` and `docs/history/upstream.md` record the donor
+and what did not cross.

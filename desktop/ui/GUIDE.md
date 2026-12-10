@@ -198,5 +198,14 @@ Real device, reported separately:
 - Behaviour and shared rules stay in `lib` and Rust (`ADR-0001`); the page renders state and callbacks.
 - No third-party UI framework and no page-local copy of a shared control.
 - No new navigation system, dialog shell or theme: extend the existing shell, `DialogFrame` and `Theme`.
-- Keep inherited files' attribution: an adapted file names its donor revision in the header and its change in
-  `SOURCE.md`; the donor/licence record is `docs/history/upstream.md`.
+- Keep inherited files' attribution: the donor revision, licence and copyright are recorded in
+  `docs/history/upstream.md` and `SOURCE.md`, which list the files that carry the donor notice in their header or
+  origin section. A header is not universal: only files with adapted donor code or text carry one, and a page or
+  component that is this window's own work carries none.
+
+## Origin
+
+Adapted from SoundcoreNext `v2.0.0` (`desktop/ui/GUIDE.md`,
+`c1bf3e6881d2806972bf1fbe7f52fd5589997462`), GPL-3.0-or-later, Copyright (C) 2026 Soundcore research contributors.
+The procedure was rewritten for this window; `desktop/ui/SOURCE.md` and `docs/history/upstream.md` record the donor
+and what did not cross.

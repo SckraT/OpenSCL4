@@ -14,10 +14,16 @@ and `desktop/ui/GUIDE.md`.
   and the notice Copyright (C) 2026 Soundcore research contributors. OpenSCL4 is GPL-3.0-or-later as well, so the
   adapted parts stay under the same licence; the full text is the repository's root `LICENSE.txt`, and the adapted
   parts keep the donor's copyright notice.
-- **Attribution:** every adapted file names the donor revision in its header and records its change in
-  [`docs/history/upstream.md`](../../docs/history/upstream.md); this file lists the same changes by area. No
-  separate third-party licence file is added, because the donor is GPL-3.0-or-later like this repository and its
-  licence is already the root `LICENSE.txt`.
+- **Attribution:** the provenance record is [`docs/history/upstream.md`](../../docs/history/upstream.md), which
+  names the donor revision, licence and copyright and lists each adapted area, together with this file. The files
+  and documents whose header or origin section carries the full donor notice (revision, licence and copyright) are
+  `desktop/ui/UI_KIT.md`, `desktop/ui/GUIDE.md`, `desktop/ui/messages.slint`, `desktop/src/messages.rs`,
+  `desktop/ui/components/localized.slint` and `.agents/skills/use-openscl4-ui-kit/SKILL.md`; `desktop/ui/theme.slint`,
+  `desktop/ui/components/basics.slint` and `desktop/ui/components/modes.slint` name the donor and GPL-3.0-or-later in
+  a comment and point here. Not every file under `desktop/ui/` carries a donor header: most pages and components are
+  this window's own markup, and only the adapted parts are attributed. No separate third-party licence file is
+  added, because the donor is GPL-3.0-or-later like this repository and its licence is already the root
+  `LICENSE.txt`.
 - **Correction of the donor's own record:** the donor's `desktop/ui/SOURCE.md` described the opposite direction —
   OpenSCL4's window vendored upstream into SoundcoreNext at `01276e08`. That narrative belongs to the donor project
   and is not carried over; the direction that matters for this repository is the one above.
@@ -70,7 +76,7 @@ The donor revision below is the same `c1bf3e6` for every entry unless stated oth
 
 ## Maintenance
 
-When a donor file is adapted further, change its header (donor revision and licence), add the change to
-[`docs/history/upstream.md`](../../docs/history/upstream.md) and to the table above. When the donor stops being
-the reference for an area, record that here instead of deleting the history. When a document in this directory
-stops describing the window, fix the document; the window is the source of truth for this record.
+When a donor file is adapted further, update the donor notice it carries in its header or comment, add the change to
+[`docs/history/upstream.md`](../../docs/history/upstream.md) and to the table above. When the donor stops being the
+reference for an area, record that here instead of deleting the history. When a document in this directory stops
+describing the window, fix the document; the window is the source of truth for this record.

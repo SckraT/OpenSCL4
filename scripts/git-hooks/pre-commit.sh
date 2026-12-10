@@ -41,7 +41,7 @@ fi
 markdown=()
 while IFS= read -r file; do
     markdown+=("$file")
-done < <(staged_matching '^(README\.md|CHANGELOG\.md|docs/[^/]+\.md|tools/soundcore-device-faker/README\.md)$')
+done < <(staged_matching '^(README\.md|CHANGELOG\.md|docs/[^/]+\.md|tools/soundcore-device-faker/README\.md|desktop/ui/[^/]+\.md|\.agents/skills/[^/]+/SKILL\.md)$')
 if [ "${#markdown[@]}" -gt 0 ]; then
     if command -v prettier > /dev/null; then
         # A checkout with core.autocrlf has CRLF files; CI checks the LF blobs.
