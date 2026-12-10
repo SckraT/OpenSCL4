@@ -1,0 +1,67 @@
+#333 read-only diagnostics probes: Windows gate
+
+Revision `51c8e4c0cf101f9ed163e41b16dc9d1dd99bb635` on `codex/333-diagnostics-core` (base
+`cdbabcc66807a254286b6603e42abde6c7e390e3`, the wave-1 master). The commit that follows this run adds this
+evidence file only; the product tree of the run is the revision above.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 %. Toolchain: rustc 1.99.1, cargo 1.99.1 (pinned by
+`rust-toolchain.toml`); Python 3.11.15 (64-bit). All device results are virtual-transport results; no physical
+hardware run is part of this ticket (the page and its hardware acceptance belong to #320).
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscl4-diagnostics -p openscl4-session -p openscl4-transport-mock --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.18s
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 02s
+exit 0
+
+$ cargo test --locked -p openscl4-diagnostics -p openscl4-session -p openscl4-transport-mock
+diagnostics: tests/export_zip.rs 3 passed, tests/probes.rs 14 passed, tests/wire_tap.rs 19 passed
+session: the full suite passed, including tests/probe_diagnostics.rs 7 passed (the three probes, every status,
+  the generation guard, the report export) and tests/diagnostics.rs 5 passed
+transport-mock: the full suite passed
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop: 373 passed
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 19 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ cargo test --locked -p openscq30-cli --test device
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 7.596s
+OK
+exit 0
+```
+
+## What the gate covers
+
+- `core/crates/diagnostics/tests/probes.rs` — the three-command read-only catalog, every probe status, the manifest
+  fields, the three ZIP entries, the issue URL, and the A3062/A3954 serial masking before the manifest.
+- `core/crates/session/tests/probe_diagnostics.rs` — one virtual A3027 session runs all three probes through
+  `run_diagnostics_in_generation`; a silent battery probe reports `Timeout` while the other probes answer; an empty
+  reply is `Empty`; a serial-shaped battery reply is `Unexpected` without published bytes; a bad checksum is
+  `ChecksumError`; a stale generation is refused before any probe frame; `export_diagnostics_report` writes the
+  manifest with the probe results and the capture as its frame source, without the serial in text or hex.
+- `core/crates/session/tests/diagnostics.rs` and `core/crates/diagnostics/tests/wire_tap.rs` — the existing capture
+  and redaction suites still pass, including the peer-page metadata-only records and the case-serial masking.
+- The release-client and CLI runs prove the new `CommandOutcome` variant compiles against its three exhaustive
+  in-workspace consumers without a behaviour change.
