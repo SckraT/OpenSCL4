@@ -114,6 +114,13 @@ param(
 #      lists only the blocks this backend fills: moving its row 4 lands the block between the saved positions of the
 #      blocks it lists while the blocks it leaves out keep their places; one screenshot of the grids and one of the
 #      editor per content scale;
+#  10h. the two-column pages and the content scale (#341), six times on a fresh configuration seeded with the requested
+#      language, the application content scale (100/110/125 %) and the light or dark theme: at 100 and 110 % the
+#      appearance panel keeps its two columns, its aside is the right column and the Theme, Content scale and Device
+#      color choices end before it; at 125 % the page folds into one column, the choices stay inside the window and the
+#      aside follows the main column below them. The 125 % runs also drive the Equalizer, Quick presets and Comfort
+#      pages: the equalizer's and the section page's asides start in the left column and a created preset card fills
+#      the page. One screenshot of the settings page per scale and theme, and one of each page at 125 %;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -1467,6 +1474,10 @@ try {
     Press-Key 0x09 3
     Press-Key 0x20
     Check 'Space on the content scale saves 125%' (Wait-Config 'contentScale = "125"')
+    # The 125 % choice folds the page into its one-column arrangement, which rebuilds the page's controls: the
+    # keyboard focus the chain had is gone, so put it back on the chosen option before walking the chain further.
+    Start-Sleep -Milliseconds 500
+    Check 'the content scale choice can be focused after the page folds' (Focus-Named '^125%$')
     # the accent swatches follow the content scale: purple, sage, rose
     Press-Key 0x09 3
     Press-Key 0x20
@@ -1479,8 +1490,16 @@ try {
     Check 'Space turns the notification area icon on and saves it' (Wait-Config 'tray = true')
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
-    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog
-    Check 'the Settings page offers the wired home-screen editor' ($null -ne (Find-Element "^$editHome$"))
+    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
+    # is one column and the aside with the editor action follows the panels below the visible part of the page, so
+    # the page has to be scrolled to the aside before it can be focused or invoked.
+    $settingsAsideTree = Read-Tree
+    for ($settingsScroll = 0; $settingsScroll -lt 8; $settingsScroll++) {
+        if ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) { break }
+        Scroll-Window 2
+        $settingsAsideTree = Read-Tree
+    }
+    Check 'the Settings page offers the wired home-screen editor' ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'"))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
     $null = Dump-Tree 'Settings page before the home-screen editor'
     $layoutBefore = Get-Content -LiteralPath $settingsConfig -Raw
@@ -1537,6 +1556,9 @@ try {
     Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
+
+    # The page is scrolled to the aside: the language choice is back at the top of the page.
+    Scroll-Top
 
     # The drop-down list rows also declare the selected row: expand the app language choice through its expand
     # pattern, read the rows' checked state, and collapse it without choosing another language. The popup shows the
@@ -2141,7 +2163,218 @@ $gridSeededToggles
         if (-not $gridProcess.HasExited) { $gridProcess.Kill(); $gridProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $gridConfig -ErrorAction SilentlyContinue
     }
+    # --- the two-column pages and the content scale (#341) ---
+    # Each run starts on a fresh configuration seeded with the requested language, the application content scale
+    # (100, 110 or 125 %, not the system DPI) and the theme, connects the virtual Liberty 4 Pro and drives the wired
+    # pages. At 100 and 110 % the appearance panel keeps its two columns: the aside is the right column and the Theme,
+    # Content scale and Device color choices end before it. At 125 % the shell folds the page into one column: the
+    # aside follows the main column below the choices and the choices use the page's width without leaving the window.
+    # The 125 % runs also drive the Equalizer, Quick presets and Comfort pages: the equalizer's and the section page's
+    # asides start in the left column, and the created preset card fills the one-column page. Each run screenshots the
+    # Settings page; the 125 % runs also screenshot the other three pages and the settings aside below the main column.
+    $scaleAppearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $scaleAside = if ($Language -eq 'ru') { 'Ваш цвет' } else { 'Your color' }
+    $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
+    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $scaleSectionName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $scaleSectionAside = if ($Language -eq 'ru') { 'Маленькие детали' } else { 'Small details' }
+    $scalePresetName = '341 preset'
+    $scaleWords = New-Library-Words
+    foreach ($scaleRun in @(
+        @{ Scale = '100'; Theme = 'light'; Pages = $false },
+        @{ Scale = '100'; Theme = 'dark'; Pages = $false },
+        @{ Scale = '110'; Theme = 'light'; Pages = $false },
+        @{ Scale = '110'; Theme = 'dark'; Pages = $false },
+        @{ Scale = '125'; Theme = 'light'; Pages = $true },
+        @{ Scale = '125'; Theme = 'dark'; Pages = $true })) {
+        $scalePercent = $scaleRun.Scale
+        $scaleTheme = $scaleRun.Theme
+        $scalePages = $scaleRun.Pages
+        $scaleTwoColumns = $scalePercent -ne '125'
+        $scaleConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-scale-$scalePercent-$scaleTheme-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $scaleConfig | Out-Null
+        Set-Content -Path (Join-Path $scaleConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+contentScale = "$scalePercent"
+theme = "$scaleTheme"
+tray = false
+closeToTray = false
+overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,power,connections,case"
+"@ -Encoding utf8
+        $env:OPENSCL4_CONFIG_DIR = $scaleConfig
+        $scaleProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $scaleHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($scaleProcess.HasExited) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme exited before its window opened" }
+            $script:foundWindow = [IntPtr]::Zero
+            $scaleTarget = $scaleProcess.Id
+            $scaleCallback = [PilotApp+EnumWindowsProc]{
+                param($windowHandle, $parameter)
+                $scaleWindowProcessId = 0
+                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$scaleWindowProcessId) | Out-Null
+                if ($scaleWindowProcessId -eq $scaleTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
+                    $title = New-Object System.Text.StringBuilder 256
+                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
+                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
+                }
+                return $true
+            }
+            [PilotApp]::EnumWindows($scaleCallback, [IntPtr]::Zero) | Out-Null
+            if ($script:foundWindow -ne [IntPtr]::Zero) { $scaleHandle = $script:foundWindow; break }
+        }
+        if ($scaleHandle -eq [IntPtr]::Zero) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme opened no window" }
+        $handle = $scaleHandle
+        Start-Sleep -Seconds 6
+        $scaleDpi = [PilotApp]::GetDpiForWindow($scaleHandle) / 96.0
+        [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scaleDpi) + 16, [int][Math]::Round(820 * $scaleDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 800
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($scaleHandle)
+        Ensure-Foreground
+        Start-Sleep -Milliseconds 500
+        $scaleWindowRect = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($scaleHandle, [ref]$scaleWindowRect) | Out-Null
+        $scaleWindowLeft = $scaleWindowRect.Left / $scaleDpi
+        $scaleWindowRight = $scaleWindowRect.Right / $scaleDpi
+        $scaleWindowWidth = $scaleWindowRight - $scaleWindowLeft
+        # UIA rectangles are physical pixels; the checks state logical px, divided by the window's DPI factor.
+        $scaleRectOf = {
+            param($element)
+            $rect = $element.Current.BoundingRectangle
+            [pscustomobject]@{
+                Left = $rect.Left / $scaleDpi
+                Top = $rect.Top / $scaleDpi
+                Width = $rect.Width / $scaleDpi
+                Height = $rect.Height / $scaleDpi
+                Right = $rect.Right / $scaleDpi
+                Bottom = $rect.Bottom / $scaleDpi
+            }
+        }
+        # Scrolls the page down to an element the one-column arrangement put below the main column. The page clamps
+        # the scroll at its end, so an overshoot stops at the bottom instead of hiding the element again.
+        $scaleFindScrolledRect = {
+            param($namePattern)
+            Scroll-Window 8
+            for ($scaleAttempt = 0; $scaleAttempt -lt 8; $scaleAttempt++) {
+                $scaleElement = Find-Element $namePattern
+                if ($null -ne $scaleElement -and -not $scaleElement.Current.IsOffscreen) { return (& $scaleRectOf $scaleElement) }
+                Scroll-Window 2
+            }
+            return $null
+        }
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $null -ne (Find-Element "^$([regex]::Escape($openName))$")
+        } 25
+        Check "the connected Liberty 4 Pro offers Open at $scalePercent % in the $scaleTheme theme" ($null -ne (Find-Element "^$([regex]::Escape($openName))$"))
+        Check "Open can be focused at $scalePercent % in the $scaleTheme theme" (Focus-Named "^$([regex]::Escape($openName))$")
+        Press-Key 0x0D
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape($editName)
+        } 20
+        Check "the sidebar Settings entry can be focused at $scalePercent % in the $scaleTheme theme" (Focus-Named "^$([regex]::Escape($settingsName))$")
+        Press-Key 0x20
+        $scaleTree = Wait-Tree ([regex]::Escape($scaleAppearance)) 20
+        Start-Sleep -Milliseconds 600
+        Check "the Settings page draws the appearance panel at $scalePercent % in the $scaleTheme theme" ($scaleTree -match [regex]::Escape($scaleAppearance))
+        $null = Dump-Tree "Settings page at content scale $scalePercent % in the $scaleTheme theme"
+        Save-Screenshot "settings-$scalePercent-$scaleTheme" $scaleHandle
+
+        # The three segmented choices the ticket circled: the last option of each reaches furthest into the panel.
+        $scaleChoices = @()
+        $scaleMissingChoices = @()
+        foreach ($scaleChoiceName in @($scaleThemeDark, '125%', $scaleDeviceBlack)) {
+            $scaleChoice = Find-Element "^$([regex]::Escape($scaleChoiceName))$"
+            if ($null -eq $scaleChoice) { $scaleMissingChoices += $scaleChoiceName; continue }
+            $scaleChoices += [pscustomobject]@{ Name = $scaleChoiceName; Rect = (& $scaleRectOf $scaleChoice) }
+        }
+        Check "the Theme, Content scale and Device color choices are drawn at $scalePercent % in the $scaleTheme theme (missing: $($scaleMissingChoices -join ', '))" (($scaleMissingChoices.Count -eq 0) -and ($scaleChoices.Count -eq 3))
+        $scaleOverflow = @($scaleChoices | Where-Object { $_.Rect.Right -gt $scaleWindowRight - 4 })
+        Check "no appearance choice leaves the window at $scalePercent % in the $scaleTheme theme (right edge of $([Math]::Round($scaleWindowRight)): $(($scaleOverflow | ForEach-Object { "$($_.Name) $([Math]::Round($_.Rect.Right))" }) -join ', '))" ($scaleOverflow.Count -eq 0)
+        if ($scaleTwoColumns) {
+            $scaleAsideElement = Find-Element ([regex]::Escape($scaleAside))
+            Check "the aside showcase is drawn at $scalePercent % in the $scaleTheme theme" ($null -ne $scaleAsideElement)
+            if ($null -ne $scaleAsideElement -and $scaleChoices.Count -eq 3) {
+                $scaleAsideRect = & $scaleRectOf $scaleAsideElement
+                Check "the aside is the right column at $scalePercent % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)) of window $([Math]::Round($scaleWindowRight)))" ($scaleAsideRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5)
+                $scalePastAside = @($scaleChoices | Where-Object { $_.Rect.Right -gt $scaleAsideRect.Left - 2 })
+                Check "the appearance choices end before the aside at $scalePercent % in the $scaleTheme theme (past it: $(($scalePastAside | ForEach-Object { $_.Name }) -join ', '))" ($scalePastAside.Count -eq 0)
+            }
+        } else {
+            # One column: no aside is drawn beside the main column at the top of the page. The page scrolled down
+            # publishes the aside below the main column, and its left edge tells the column it starts in.
+            $scaleAsideAtTop = Find-Element ([regex]::Escape($scaleAside))
+            Check "no aside is drawn beside the page at 125 % in the $scaleTheme theme" (($null -eq $scaleAsideAtTop) -or $scaleAsideAtTop.Current.IsOffscreen)
+            $scaleAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleAside))
+            Check "the aside follows the main column at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleAsideRect) -and ($scaleAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            Save-Screenshot "settings-125-$scaleTheme-aside" $scaleHandle
+        }
+
+        if ($scalePages) {
+            # The Equalizer keeps the aside panel with the saved profiles; in one column it follows the main column.
+            Check "the sidebar opens the Equalizer page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($eqName))$")
+            Start-Sleep -Milliseconds 700
+            Scroll-Top
+            $scaleEqTree = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
+            Check "the Equalizer page is drawn at 125 % in the $scaleTheme theme" ($scaleEqTree -match 'Equalizer bands|Полосы эквалайзера')
+            Save-Screenshot "equalizer-125-$scaleTheme" $scaleHandle
+            $scaleEqAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleProfilesTitle))
+            Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
+
+            # A preset card fills the one-column page; the card's name takes the card's own width. This backend's
+            # sidebar carries the sound-mode and equalizer pages, not Quick presets: the page opens from the
+            # Overview's own "All presets" shortcut, which the seeded Full home screen keeps visible.
+            Check "the sidebar Overview entry opens the Overview page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($overviewName))$")
+            $scaleOverviewTree = Read-Tree
+            for ($scaleScroll = 0; $scaleScroll -lt 10; $scaleScroll++) {
+                if ($scaleOverviewTree -match [regex]::Escape($scaleWords.allPresets)) { break }
+                Scroll-Window 2
+                $scaleOverviewTree = Read-Tree
+            }
+            Check "the Overview offers the All presets shortcut at 125 % in the $scaleTheme theme" ($scaleOverviewTree -match [regex]::Escape($scaleWords.allPresets))
+            Check "the All presets shortcut opens the Quick presets page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.allPresets))$")
+            $scalePresetsTree = Wait-Tree ([regex]::Escape($scaleWords.createPreset)) 20
+            Scroll-Top
+            Check "the Quick presets page offers the create action at 125 % in the $scaleTheme theme" ($scalePresetsTree -match [regex]::Escape($scaleWords.createPreset))
+            Check "the create-preset dialog opens at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.createPreset))$")
+            $null = Wait-Tree ([regex]::Escape($scaleWords.createDescription)) 20
+            Check "the preset name can be written at 125 % in the $scaleTheme theme" (Set-Edit-Text $scalePresetName)
+            Check "the create-preset dialog can be confirmed at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.create))$")
+            $scaleCreatedTree = Wait-Tree ([regex]::Escape($scaleWords.apply)) 20
+            Start-Sleep -Milliseconds 600
+            $scaleCardName = Find-Control $scalePresetName ([System.Windows.Automation.ControlType]::Text)
+            Check "the created preset card is drawn at 125 % in the $scaleTheme theme" (($null -ne $scaleCardName) -and ($scaleCreatedTree -match [regex]::Escape($scalePresetName)))
+            if ($null -ne $scaleCardName) {
+                $scaleCardRect = & $scaleRectOf $scaleCardName
+                Check "the preset card name takes the one-column page at 125 % in the $scaleTheme theme (name width $([Math]::Round($scaleCardRect.Width)) px of window $([Math]::Round($scaleWindowWidth)) px)" ($scaleCardRect.Width -gt $scaleWindowWidth * 0.5)
+            }
+            Save-Screenshot "presets-125-$scaleTheme" $scaleHandle
+
+            # A device section page: the Comfort page's showcase is the same aside, below its settings in one column.
+            Check "the sidebar opens the Comfort page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleSectionName))$")
+            Start-Sleep -Milliseconds 700
+            Scroll-Top
+            $scaleSectionTree = Wait-Tree 'Comfortable listening|Удобно слушать' 20
+            Check "the Comfort page is drawn at 125 % in the $scaleTheme theme" ($scaleSectionTree -match 'Comfortable listening|Удобно слушать')
+            $scaleSectionAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSectionAside))
+            Check "the section aside follows the settings at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleSectionAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSectionAsideRect) -and ($scaleSectionAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            Save-Screenshot "comfort-125-$scaleTheme" $scaleHandle
+        }
+
+        [PilotApp]::PostMessage($scaleHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if ($scaleProcess.HasExited) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        Check "the window at $scalePercent % in the $scaleTheme theme closes and the pilot exits" ($scaleProcess.HasExited)
+        if (-not $scaleProcess.HasExited) { $scaleProcess.Kill(); $scaleProcess.WaitForExit(5000) | Out-Null }
+        Remove-Item -Recurse -Force $scaleConfig -ErrorAction SilentlyContinue
+    }
     $window = $null
+    $handle = [IntPtr]::Zero
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- a start on a saved 1.x configuration: the window opens in it and the start does not rewrite the file ---

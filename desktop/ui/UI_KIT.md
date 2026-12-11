@@ -184,7 +184,7 @@ The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content sca
 | Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                            |
 | Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                         |
 | Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                 |
-| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px; the device section pages when it is more than 860 px                                                  |
+| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px × content scale; the device section pages when it is more than 860 px × content scale                  |
 | Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                       |
 | Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                          |
 | Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 340 px high; the Add card is a cell in the same grid                                                                                                                                     |
@@ -199,6 +199,9 @@ Rules:
 
 - Wide and narrow arrangements render the same domain content in a different arrangement. A responsive branch
   changes arrangement, not what the device supports.
+- A two-column page's breakpoint grows with the content scale: the width the scaled main column and aside need is
+  the 100 % width times `Theme.content-scale`, so a raised scale folds the page into one column before its controls
+  leave the panel (the shell's `wide-page`/`wide-section` decisions in `app.slint`).
 - A settings row is a flow (`components/settings.slint`): the divider is the row's first layout child and the row's
   height comes from the content, so a wrapped label or a long unavailability reason grows its row instead of
   running over the next divider.
