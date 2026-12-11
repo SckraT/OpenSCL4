@@ -5,7 +5,13 @@ param(
     # Names the committed evidence set: the screenshots become <EvidenceSet>-<name>-<language>.png and the logs
     # <EvidenceSet>-app-check-<language>-{checks,uia}.txt, so a committed set's file names match the names its own log
     # lines report. Omitted, the files keep the language-first names the integration-1.3, #272 and #299 sets committed.
-    [string]$EvidenceSet = ''
+    [string]$EvidenceSet = '',
+    # Runs the release window's keyboard-chain scenario (#346) instead of the pilot scenario: the default start
+    # (`openscl4.exe` with no arguments, the release path) opens on the Settings page of a demo Liberty 4 Pro, and the
+    # scenario checks that Tab reaches and Space acts on the shared Toggle, CheckRow, Segmented and Swatch controls,
+    # that their accessibility state is published, and that a device page's shared Toggle joins the same chain. It
+    # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names.
+    [switch]$ReleaseWindow
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
@@ -123,6 +129,16 @@ param(
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
 #      session release are covered headlessly by the Rust tests.
 #
+# `-ReleaseWindow` drives the release window instead of the pilot (#346): the default start (`openscl4.exe` with no
+# arguments, `crate::run` and the legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and
+# `OPENSCQ30_PAGE=settings` development seams giving it a connected demo device and the Settings page. The scenario
+# checks the release window's identity (no diagnostics page or its sidebar entry; the legacy Copy logs panel), the
+# enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
+# Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
+# `openscl4-config.toml`, the app language list's Escape and arrow behaviour, and a second start on the Comfort device
+# page whose settings-row Toggle takes focus through the same chain. It runs the release path, not the pilot: the
+# pilot's own keyboard checks stay in the pilot run, and the release checks are named separately.
+#
 # Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
 # already carry it: the screenshots become 304-<name>-<language>.png and the logs
 # 304-app-check-<language>-{checks,uia}.txt, so every "saved ..." line in the log names a committed file. Without
@@ -211,10 +227,13 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-app-" + [guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Force $configDirectory | Out-Null
 # The main scenario ends by closing the window, so this configuration keeps the app out of the notification area
-# (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore.
+# (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore. The release
+# window starts with the icon on (`tray = true`), because that is what makes its Settings page draw the CheckRows;
+# the release scenario never turns the icon off and ends its own process.
+$traySetting = if ($ReleaseWindow) { 'true' } else { 'false' }
 Set-Content -Path (Join-Path $configDirectory 'openscl4-config.toml') -Value @"
 language = "$Language"
-tray = false
+tray = $traySetting
 closeToTray = false
 "@ -Encoding utf8
 # The library phase's Equalizer-page files. The seam is given a file name, not an absolute path: the window never
@@ -254,7 +273,31 @@ $keyboardFocusCheckNames = @(
     'Space on the content scale saves 125%',
     'Space on an accent swatch saves the accent',
     'Tab reaches the notification area choice',
-    'Space turns the notification area icon on and saves it'
+    'Space turns the notification area icon on and saves it',
+    # The release-window scenario's checks that read the window's keyboard focus delivery (#346).
+    'Tab reaches the next theme option again',
+    'Space on a Theme option saves the light theme',
+    'Enter on the next Theme option saves the dark theme',
+    'Tab reaches a Content scale option',
+    'Tab reaches the 125% content scale option',
+    'Space on a Content scale option saves 125%',
+    'Tab reaches an accent Swatch',
+    'Space on an accent Swatch saves the accent',
+    'Tab reaches a device-picture Segmented option',
+    'Tab reaches a Sound modes Segmented option',
+    'Space on a Sound modes option saves the choice',
+    'Tab reaches the one-earbud badge Toggle',
+    'Enter on the one-earbud badge Toggle saves it',
+    'Tab reaches the app language Select',
+    'Tab reaches the notification area Toggle',
+    'Tab reaches a tray item CheckRow',
+    'Space on a tray item CheckRow saves the unchecked state',
+    'Space on the tray item CheckRow saves the checked state again',
+    'Tab reaches the quick-presets CheckRow',
+    'Space on the quick-presets CheckRow saves the unchecked state',
+    'Tab reaches the close-to-notification-area Toggle',
+    'Tab reaches a shared Toggle on a device page',
+    'Space acts on a device page Toggle'
 )
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
@@ -906,68 +949,387 @@ function New-Library-Words {
     }
 }
 
-try {
-    $env:OPENSCL4_CONFIG_DIR = $configDirectory
-    $env:SLINT_BACKEND = 'winit-software'
-    # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
-    # the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
-    $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
-    # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
-    # writes a real record through the release client's catalog path without Bluetooth. The value names one model
-    # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
-    # driven too; every other model still gets the synthetic paired device.
-    $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
-    # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
-    # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
-    # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
-    $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
-    # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
-    # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
-    $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
-    # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
-    # cannot drive; the library phase writes the import file before it starts its own process.
-    $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
-    $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
-    $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
-    function Find-Window {
-        $script:foundWindow = [IntPtr]::Zero
-        $targetProcessId = $process.Id
-        $callback = [PilotApp+EnumWindowsProc]{
-            param($window, $parameter)
-            $windowProcessId = 0
-            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-            if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) {
-                $title = New-Object System.Text.StringBuilder 256
-                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-            }
-            return $true
-        }
-        [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
-        return $script:foundWindow
+# The run's verdict, with the keyboard-focus failures separated from everything the app can control. A clean master
+# binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose only
+# failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks file lists
+# only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a PASS and never
+# adds a line to the checks. Both scenarios end through this one function.
+function Complete-Run {
+    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
+    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
+    $passed = $checks.Count - $failures.Count
+    Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
+    if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
+        $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
+        [Console]::Error.WriteLine($blocker)
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'blocker')) -Value (Scrub $blocker) -Encoding utf8
     }
-    $handle = [IntPtr]::Zero
+}
+
+# An exact accessible name as a regular expression, for the focus and state helpers.
+function Name-Pattern([string]$name) {
+    return '^' + [regex]::Escape($name) + '$'
+}
+# The expansion state a Select publishes: its own accessibility node reports expanded while its list is open, which
+# is the state assistive technology reads without having to know whether the list is a child or its own window.
+function Combo-Expanded([string]$namePattern) {
+    $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+        return $pattern.Current.ExpandCollapseState
+    }
+    return $null
+}
+# The visible main window of one process. A phase that starts its own process finds its window by the process, never
+# by the title of another run's window.
+function Find-AppWindow([int]$processId) {
+    $script:foundWindow = [IntPtr]::Zero
+    $targetProcessId = $processId
+    $callback = [PilotApp+EnumWindowsProc]{
+        param($window, $parameter)
+        $windowProcessId = 0
+        [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+        if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) {
+            $title = New-Object System.Text.StringBuilder 256
+            [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+            if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+        }
+        return $true
+    }
+    [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
+    return $script:foundWindow
+}
+# The visible top-level windows of one process: the app's main window and any open pop-up, such as the app language
+# list, which is its own window and not a child of the main one.
+function Get-ProcessWindows([int]$processId) {
+    $windows = New-Object System.Collections.Generic.List[IntPtr]
+    $targetProcessId = $processId
+    $callback = [PilotApp+EnumWindowsProc]{
+        param($window, $parameter)
+        $windowProcessId = 0
+        [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+        if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) { $windows.Add($window) }
+        return $true
+    }
+    [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
+    return @($windows)
+}
+# Waits for a phase's process to open its window and drives it at the logical size the keyboard checks need.
+function Initialize-AppWindow([int]$processId) {
+    $target = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
-        if ($process.HasExited) { throw 'the pilot exited before it opened its window' }
-        $handle = Find-Window
-        if ($handle -ne [IntPtr]::Zero) { break }
+        $started = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($null -eq $started -or $started.HasExited) { throw 'the app exited before it opened its window' }
+        $target = Find-AppWindow $processId
+        if ($target -ne [IntPtr]::Zero) { break }
     }
-    if ($handle -eq [IntPtr]::Zero) { throw 'no window appeared' }
+    if ($target -eq [IntPtr]::Zero) { throw 'no window appeared' }
     Start-Sleep -Seconds 8
-    $scale = [PilotApp]::GetDpiForWindow($handle) / 96.0
-    [PilotApp]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
+    $scale = [PilotApp]::GetDpiForWindow($target) / 96.0
+    [PilotApp]::SetWindowPos($target, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
     Start-Sleep -Milliseconds 800
-    if ([PilotApp]::GetForegroundWindow() -ne $handle) {
+    if ([PilotApp]::GetForegroundWindow() -ne $target) {
         $currentThread = [PilotApp]::GetCurrentThreadId()
         $windowThread = 0
-        [PilotApp]::GetWindowThreadProcessId($handle, [ref]$windowThread) | Out-Null
+        [PilotApp]::GetWindowThreadProcessId($target, [ref]$windowThread) | Out-Null
         [PilotApp]::AttachThreadInput($currentThread, $windowThread, $true) | Out-Null
-        [PilotApp]::SetForegroundWindow($handle) | Out-Null
+        [PilotApp]::SetForegroundWindow($target) | Out-Null
         [PilotApp]::AttachThreadInput($currentThread, $windowThread, $false) | Out-Null
     }
     Start-Sleep -Milliseconds 500
+    return $target
+}
+# One Tab key press without the fixed settle `Press-Key` adds: a walk that reads the focused element after each step
+# cannot wait a second per step.
+function Press-Tab([int]$times = 1) {
+    Ensure-Foreground
+    for ($index = 0; $index -lt $times; $index++) {
+        [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+        [PilotApp]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 140
+    }
+}
+# Tabs until the focused element's accessible name matches, logging each step: the evidence then shows the chain the
+# window actually presents instead of a count that the page's own new controls would invalidate.
+function Tab-Until([string]$namePattern, [int]$maxTabs = 40) {
+    for ($index = 0; $index -lt $maxTabs; $index++) {
+        Press-Tab
+        $focused = Focused-Element
+        $name = if ($null -ne $focused) { $focused.Current.Name } else { '<none>' }
+        $log.Add("tab focus: $name")
+        if ($name -match $namePattern) { return $true }
+    }
+    return $false
+}
+
+# The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
+# controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
+# Settings page. It checks the release window's identity, the state the shared controls publish to assistive
+# technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
+# them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain.
+function Invoke-ReleaseWindowScenario {
+    $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
+    $followSystem = if ($Language -eq 'ru') { 'Как в системе' } else { 'Follow system' }
+    $lightName = if ($Language -eq 'ru') { 'Светлая' } else { 'Light' }
+    $darkName = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $purpleName = if ($Language -eq 'ru') { 'Фиолетовая' } else { 'Purple' }
+    $sageName = if ($Language -eq 'ru') { 'Шалфей' } else { 'Sage' }
+    $roseName = if ($Language -eq 'ru') { 'Розовая' } else { 'Rose' }
+    $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
+    $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
+    $badgeTitle = if ($Language -eq 'ru') { 'Значок одного наушника' } else { 'One earbud badge' }
+    $languageTitle = if ($Language -eq 'ru') { 'Язык приложения' } else { 'App language' }
+    $notificationTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
+    $closeTrayTitle = if ($Language -eq 'ru') { 'Закрывать в область уведомлений' } else { 'Close to notification area' }
+    $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
+    $presetsItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $copyLogs = if ($Language -eq 'ru') { 'Скопировать логи' } else { 'Copy logs' }
+    $openDiagnostics = if ($Language -eq 'ru') { 'Открыть диагностику' } else { 'Open diagnostics' }
+    $diagnosticsTitle = if ($Language -eq 'ru') { 'Диагностика' } else { 'Diagnostics' }
+    # The language rows are the languages' own names, so they are the same in either window language. The Select's
+    # arrow keys choose the neighbour of the current language in that same list.
+    $englishName = 'English'
+    $russianName = 'Русский'
+    $ownLanguageCode = if ($Language -eq 'ru') { 'ru' } else { 'en' }
+    $nextLanguageCode = if ($Language -eq 'ru') { 'tr' } else { 'arz' }
+    $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
+    $releaseProcess = $process
+
+    # --- the release window's identity: the default start, not the pilot's window on the modular session ---
+    $tree = Wait-Tree ([regex]::Escape($appearance)) 30
+    $null = Dump-Tree 'Release window: Settings page'
+    Save-Screenshot 'release-settings'
+    Check 'the release window opens the Settings page of the demo device' ($tree -match [regex]::Escape($appearance))
+    Check 'the release window keeps the legacy diagnostics panel on Settings' (
+        ($tree -match [regex]::Escape("Button name='$copyLogs'")) -and
+        -not ($tree -match [regex]::Escape("Button name='$openDiagnostics'")))
+    Check 'the release window has no modular diagnostics page' (-not ($tree -match [regex]::Escape("TabItem name='$diagnosticsTitle'")))
+    Check 'the demo device gives the page its device-dependent controls' (
+        ($tree -match [regex]::Escape($badgeTitle)) -and ($tree -match [regex]::Escape($tilesName)))
+
+    # The shared controls publish the state they draw; the two choice groups read as one list each.
+    Check 'the theme choices publish which option is selected' ((@(Toggle-States @($followSystem, $lightName, $darkName)) -join ',') -eq 'On,Off,Off')
+    Check 'the accent swatches publish which palette is selected' ((@(Toggle-States @($purpleName, $sageName, $roseName)) -join ',') -eq 'On,Off,Off')
+    Check 'the one-earbud badge Toggle publishes its checked state' ((Toggle-State (Name-Pattern $badgeTitle)) -eq 'On')
+    Check 'the tray item CheckRow publishes its checked state' ((Toggle-State (Name-Pattern $batteryItem)) -eq 'On')
+    $themeOption = Find-Pattern-Element (Name-Pattern $followSystem) ([System.Windows.Automation.TogglePattern]::Pattern)
+    Check 'the Segmented option is enabled and keyboard focusable in the accessibility tree' (
+        ($null -ne $themeOption) -and $themeOption.Current.IsEnabled -and $themeOption.Current.IsKeyboardFocusable)
+    $swatch = Find-Pattern-Element (Name-Pattern $roseName) ([System.Windows.Automation.TogglePattern]::Pattern)
+    Check 'the Swatch is enabled and keyboard focusable in the accessibility tree' (
+        ($null -ne $swatch) -and $swatch.Current.IsEnabled -and $swatch.Current.IsKeyboardFocusable)
+    $checkRow = Find-Pattern-Element (Name-Pattern $batteryItem) ([System.Windows.Automation.TogglePattern]::Pattern)
+    Check 'the CheckRow is enabled and keyboard focusable in the accessibility tree' (
+        ($null -ne $checkRow) -and $checkRow.Current.IsEnabled -and $checkRow.Current.IsKeyboardFocusable)
+
+    # --- the Settings page's keyboard chain ---
+    Check 'the Settings entry can be focused with the keyboard' (Focus-Named (Name-Pattern $settingsName))
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    Check 'Tab from the sidebar reaches the Theme choice' (Tab-Until (Name-Pattern $followSystem) 8)
+    Save-Screenshot 'release-settings-theme-focus'
+    Check 'Tab reaches the next theme option' (Tab-Until (Name-Pattern $lightName) 4)
+    Save-Screenshot 'release-settings-light-focus'
+    Press-Key 0x20
+    Check 'Space on a Theme option saves the light theme' (Wait-Config 'theme = "light"')
+    Check 'Tab reaches the next theme option again' (Tab-Until (Name-Pattern $darkName) 3)
+    Press-Key 0x0D
+    Check 'Enter on the next Theme option saves the dark theme' (Wait-Config 'theme = "dark"')
+    # A Segmented option handles Space itself and leaves the arrow keys and Escape alone: they save no choice.
+    $configBeforeArrows = Get-Content -LiteralPath $settingsConfig -Raw
+    Press-Key 0x27
+    Press-Key 0x1B
+    Start-Sleep -Milliseconds 500
+    Check 'the Segmented choice does not change on the arrow keys or Escape' (
+        (Get-Content -LiteralPath $settingsConfig -Raw) -eq $configBeforeArrows)
+    Check 'Tab reaches a Content scale option' (Tab-Until '^(100%|110%|125%)$' 8)
+    Check 'Tab reaches the 125% content scale option' (Tab-Until '^125%$' 4)
+    Save-Screenshot 'release-settings-scale-focus'
+    Press-Key 0x20
+    Check 'Space on a Content scale option saves 125%' (Wait-Config 'contentScale = "125"')
+    Check 'Tab reaches an accent Swatch' (Tab-Until (Name-Pattern $roseName) 8)
+    Save-Screenshot 'release-settings-swatch-focus'
+    Press-Key 0x20
+    Check 'Space on an accent Swatch saves the accent' (Wait-Config 'accent = "rose"')
+    Check 'Tab reaches a device-picture Segmented option' (Tab-Until (Name-Pattern $silverName) 8)
+    Check 'Tab reaches a Sound modes Segmented option' (Tab-Until (Name-Pattern $tilesName) 8)
+    Press-Key 0x20
+    Check 'Space on a Sound modes option saves the choice' (Wait-Config 'soundModeView = "tiles"')
+    Check 'Tab reaches the one-earbud badge Toggle' (Tab-Until (Name-Pattern $badgeTitle) 8)
+    Save-Screenshot 'release-settings-toggle-focus'
+    Press-Key 0x0D
+    Check 'Enter on the one-earbud badge Toggle saves it' (Wait-Config 'oneEarbudBadge = false')
+    Check 'the badge Toggle publishes the changed checked state' ((Toggle-State (Name-Pattern $badgeTitle)) -eq 'Off')
+
+    # --- the app language Select: Space opens its list, Escape closes it, arrows choose and restore ---
+    Check 'Tab reaches the app language Select' (Tab-Until (Name-Pattern $languageTitle) 8)
+    $languageFocused = Focused-Element
+    Check 'the app language Select is published as a combo box' (
+        ($null -ne $languageFocused) -and $languageFocused.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox)
+    $configBeforePopup = Get-Content -LiteralPath $settingsConfig -Raw
+    $collapsed = [System.Windows.Automation.ExpandCollapseState]::Collapsed
+    $expanded = [System.Windows.Automation.ExpandCollapseState]::Expanded
+    Check 'the app language Select is published as collapsed' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed)
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    $popupWindows = @(Get-ProcessWindows $releaseProcess.Id)
+    Check 'Space opens the app language list' (
+        ($popupWindows.Count -gt 1) -or ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $expanded))
+    # The list is its own window, so its rows are read from that window's tree; a platform that reports it as part of
+    # the main window still passes the same row check through the main tree.
+    $popupHandle = [IntPtr]::Zero
+    if ($popupWindows.Count -gt 1) { $popupHandle = @($popupWindows | Where-Object { $_ -ne $handle })[0] }
+    if ($popupHandle -ne [IntPtr]::Zero) {
+        $popup = [System.Windows.Automation.AutomationElement]::FromHandle($popupHandle)
+        $listTree = ($popup.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { Describe $_ }) -join "`n"
+        Save-Screenshot 'release-settings-language-list' $popupHandle
+    } else {
+        $listTree = Read-Tree
+    }
+    Check 'the app language list names the bundled languages' (
+        ($listTree -match [regex]::Escape("Button name='$englishName'")) -and
+        ($listTree -match [regex]::Escape("Button name='$russianName'")))
+    Press-Key 0x1B
+    Start-Sleep -Seconds 1
+    $closedWindows = @(Get-ProcessWindows $releaseProcess.Id)
+    Check 'Escape closes the app language list' (
+        ($closedWindows.Count -eq 1) -or ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed))
+    Check 'Escape leaves the app language unchanged' ((Get-Content -LiteralPath $settingsConfig -Raw) -eq $configBeforePopup)
+    Press-Key 0x28
+    Check 'ArrowDown in the app language Select saves the next language' (Wait-Config "language = `"$nextLanguageCode`"")
+    Press-Key 0x26
+    Check 'ArrowUp restores the saved app language' (Wait-Config "language = `"$ownLanguageCode`"")
+
+    # --- the tray Toggle and the tray item CheckRows on the same page ---
+    Check 'Tab reaches the notification area Toggle' (Tab-Until (Name-Pattern $notificationTitle) 10)
+    Save-Screenshot 'release-settings-notification-focus'
+    Check 'the notification area Toggle is enabled in the accessibility tree' (
+        $null -ne (Find-Pattern-Element (Name-Pattern $notificationTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
+    Check 'Tab reaches a tray item CheckRow' (Tab-Until (Name-Pattern $batteryItem) 6)
+    Save-Screenshot 'release-settings-checkrow-focus'
+    Press-Key 0x20
+    Check 'Space on a tray item CheckRow saves the unchecked state' (Wait-Config 'battery = false')
+    Check 'the CheckRow publishes the changed checked state' ((Toggle-State (Name-Pattern $batteryItem)) -eq 'Off')
+    Press-Key 0x20
+    Check 'Space on the tray item CheckRow saves the checked state again' (Wait-Config 'battery = true')
+    Check 'Tab reaches the quick-presets CheckRow' (Tab-Until (Name-Pattern $presetsItem) 4)
+    Press-Key 0x20
+    Check 'Space on the quick-presets CheckRow saves the unchecked state' (Wait-Config 'presets = false')
+    Check 'Tab reaches the close-to-notification-area Toggle' (Tab-Until (Name-Pattern $closeTrayTitle) 4)
+    Check 'the close-to-notification-area Toggle is enabled in the accessibility tree' (
+        $null -ne (Find-Pattern-Element (Name-Pattern $closeTrayTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
+
+    # --- a device page: the shared Toggle in a settings row of the Comfort page ---
+    if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
+        $releaseProcess.Kill()
+        $releaseProcess.WaitForExit(5000) | Out-Null
+    }
+    $pageConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-page-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $pageConfig | Out-Null
+    Set-Content -Path (Join-Path $pageConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $pageConfig
+    $env:OPENSCQ30_PAGE = 'comfort'
+    $script:releasePageProcess = Start-Process -FilePath $ExePath -PassThru
+    try {
+        $handle = Initialize-AppWindow $script:releasePageProcess.Id
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+        $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
+        $pageTree = Wait-Tree ([regex]::Escape($wearingTitle)) 30
+        $null = Dump-Tree 'Release window: Comfort device page'
+        Check 'the release window opens a device settings page' ($pageTree -match [regex]::Escape($comfortPage))
+        $focusedToggle = $null
+        for ($index = 0; $index -lt 80; $index++) {
+            Press-Tab
+            $focused = Focused-Element
+            if ($null -eq $focused) { continue }
+            $pattern = $null
+            if ($focused.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                $focusedToggle = $focused
+                break
+            }
+        }
+        Check 'Tab reaches a shared Toggle on a device page' ($null -ne $focusedToggle)
+        if ($null -ne $focusedToggle) {
+            $toggleName = $focusedToggle.Current.Name
+            $log.Add("device page Toggle focus: $toggleName")
+            Save-Screenshot 'release-comfort-toggle-focus'
+            Check 'the device page Toggle is enabled in the accessibility tree' ($focusedToggle.Current.IsEnabled)
+            $before = Toggle-State (Name-Pattern $toggleName)
+            Press-Key 0x20
+            $changed = $false
+            for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                Start-Sleep -Milliseconds 300
+                if ((Toggle-State (Name-Pattern $toggleName)) -ne $before) { $changed = $true; break }
+            }
+            Check 'Space acts on a device page Toggle' $changed
+        }
+    }
+    finally {
+        if ($null -ne $script:releasePageProcess -and -not $script:releasePageProcess.HasExited) {
+            $script:releasePageProcess.Kill()
+            $script:releasePageProcess.WaitForExit(5000) | Out-Null
+        }
+        Remove-Item -Recurse -Force $pageConfig -ErrorAction SilentlyContinue
+    }
+}
+
+try {
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+    $env:SLINT_BACKEND = 'winit-software'
+    if ($ReleaseWindow) {
+        # The release window is the default start: no arguments runs the release path (`crate::run`, the legacy
+        # controller), not `--desktop-pilot`. The debug-only development seams (`desktop/src/app/mod.rs::dev`) give
+        # it a connected demo Liberty 4 Pro and the Settings page, as the window's own local captures do; a release
+        # build ignores them.
+        $env:OPENSCQ30_DEMO = 'A3954'
+        $env:OPENSCQ30_PAGE = 'settings'
+        $process = Start-Process -FilePath $ExePath -PassThru
+    } else {
+        # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers
+        # as the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
+        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+        # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
+        # writes a real record through the release client's catalog path without Bluetooth. The value names one model
+        # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
+        # driven too; every other model still gets the synthetic paired device.
+        $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
+        # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
+        # The seam is given a file name, not an absolute path: the window's result row (and so the committed
+        # screenshot and UIA log) shows no machine path, and the archive is written to the process working directory,
+        # the repository.
+        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+        # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
+        # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
+        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
+        # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
+        # cannot drive; the library phase writes the import file before it starts its own process.
+        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
+        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
+        $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    }
+    $handle = Initialize-AppWindow $process.Id
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    if ($ReleaseWindow) {
+        # The release-window scenario ends through the same verdict and evidence code as the pilot run; `exit` lets
+        # the finally block write the checks, the UIA log and the screenshots before the process leaves.
+        Invoke-ReleaseWindowScenario
+        Complete-Run
+        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+        exit 0
+    }
+    # The pilot phases below re-find the one window they drive, by the process they started.
+    function Find-Window { return Find-AppWindow $process.Id }
 
     $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
     $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
@@ -2694,26 +3056,16 @@ closeToTray = true
     $trayProcess.WaitForExit(5000) | Out-Null
     Remove-Item -Recurse -Force $trayConfig -ErrorAction SilentlyContinue
 
-    # The run's own verdict, with the keyboard-focus failures separated from everything the app can control. A clean
-    # master binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose
-    # only failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks
-    # file lists only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a
-    # PASS and never adds a line to the checks.
-    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
-    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
-    $passed = $checks.Count - $failures.Count
-    Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
-    if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
-        $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
-        [Console]::Error.WriteLine($blocker)
-        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'blocker')) -Value (Scrub $blocker) -Encoding utf8
-    }
+    # The run's own verdict: the keyboard-focus failures are separated from everything the app can control, and a
+    # run whose only failures are those checks is a blocked environment rather than a passing build (it still exits
+    # 1). Both the pilot phases above and the release-window scenario end through this one function.
+    Complete-Run
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'releasePageProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
@@ -2725,9 +3077,12 @@ finally {
     Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
     $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
     if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
-    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either.
-    $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
-    if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
+    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either. The
+    # release-window run sets no pilot seams, so it has no such file to remove.
+    if ($env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH) {
+        $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
+        if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
+    }
     # The Equalizer page's seam files are named without a machine path, the same way as the diagnostics archive.
     foreach ($relative in @($profileImportName, $profileExportName)) {
         $path = Join-Path (Get-Location) $relative
