@@ -158,7 +158,9 @@ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet <issue-number> -ExePa
 
 The scenario runs the modular `--desktop-pilot` backend; the same `AppWindow` is the release window, so a state only
 the legacy backend publishes needs its own check. It reads the checked/selected state from the accessibility tree, so
-it also catches a missing `accessible-*` binding.
+it also catches a missing `accessible-*` binding. Both entries share one sidebar rule (#358): the scenario reads the
+SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
+with `-ReleaseWindow`, in the release window, and the two runs must agree.
 
 **Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
 `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same

@@ -435,10 +435,10 @@ impl SettingsBinding {
         self.publish(window);
     }
 
-    /// Publishes the navigation and the confirmed values the pages share.
+    /// Publishes the navigation's device pages and the confirmed values the pages share; the SOUND section belongs
+    /// to [`super::app_modes`], which owns the sound-mode page.
     pub(super) fn publish(&self, window: &AppWindow) {
         let state = window.global::<AppState>();
-        state.set_sound_pages(ModelRc::new(VecModel::from(vec![Page::Equalizer])));
         state.set_device_pages(ModelRc::new(VecModel::from(self.device_pages())));
         state.set_has_sides(self.has_sides());
         state.set_case_battery(self.case_battery().into());
@@ -452,42 +452,26 @@ impl SettingsBinding {
             .is_some_and(|state| state.spatial_audio.is_some())
     }
 
-    /// The device pages this backend fills, from the confirmed state and the shared catalog, in the sidebar's
-    /// order. The overview's own shortcut rule reuses it to know which block pages this window really fills.
+    /// The device pages this backend fills, from the confirmed state and the shared catalog, in the shared
+    /// sidebar's DEVICE order. The overview's own shortcut rule reuses it to know which block pages this window
+    /// really fills.
     ///
     /// A page is offered while the confirmed state reports at least one setting of its group, so a model without
-    /// the setting gets no empty page and a model whose state gains it gets the page. The sound-mode and equalizer
-    /// pages belong to other bindings; the sound-and-effects page stays in this window's device list as before.
+    /// the setting gets no empty page and a model whose state gains it gets the page. The section rule and the order
+    /// are [`crate::view::device_section`], the one the release window publishes too (#358); the Sound mode,
+    /// Equalizer, Sound and effects and Quick presets pages belong to the SOUND section.
     pub(super) fn device_pages(&self) -> Vec<Page> {
         if self.confirmed.is_none() {
             return Vec::new();
         }
-        let groups: Vec<SettingGroup> = self
-            .catalog_groups()
-            .into_iter()
-            .map(|(group, _)| group)
-            .collect();
-        let mut pages = Vec::new();
-        for group in [
-            SettingGroup::Controls,
-            SettingGroup::Comfort,
-            SettingGroup::Power,
-            SettingGroup::Connections,
-            SettingGroup::Case,
-            SettingGroup::SoundEffects,
-            SettingGroup::Sleep,
-            SettingGroup::Lights,
-            SettingGroup::Alarms,
-        ] {
-            if groups.contains(&group) {
-                pages.push(crate::view::page_of(group));
-            }
-        }
-        pages.push(Page::About);
-        if groups.contains(&SettingGroup::Other) {
-            pages.push(Page::Other);
-        }
-        pages
+        crate::view::device_section(&self.page_groups())
+    }
+
+    /// The groups whose pages this binding fills, in the shared order: the confirmed catalog's groups plus About,
+    /// which this binding fills from the confirmed identity even when the catalog exposes no information setting.
+    pub(super) fn page_groups(&self) -> Vec<SettingGroup> {
+        self.confirmed
+            .map_or_else(Vec::new, |confirmed| page_groups(&confirmed, &self.readout))
     }
 
     /// The confirmed settings the shared catalog exposes, grouped by the shared page rule.
@@ -496,22 +480,9 @@ impl SettingsBinding {
     /// it, and it gives the legacy setting id and category. The grouping rule is the one both clients share, so a
     /// setting lands on the same page here as in the release window.
     fn catalog_groups(&self) -> Vec<(SettingGroup, Vec<SettingId>)> {
-        let Some(confirmed) = self.confirmed else {
-            return Vec::new();
-        };
-        let mut grouped: Vec<(SettingGroup, Vec<SettingId>)> = Vec::new();
-        for (category, ids) in catalog::categories(&confirmed, &self.readout) {
-            let category = category.to_string();
-            for id in ids {
-                let name: &'static str = id.into();
-                let group = setting_group(name, Some(category.as_str()));
-                match grouped.iter_mut().find(|(known, _)| *known == group) {
-                    Some((_, settings)) => settings.push(id),
-                    None => grouped.push((group, vec![id])),
-                }
-            }
-        }
-        grouped
+        self.confirmed.map_or_else(Vec::new, |confirmed| {
+            catalog_groups(&confirmed, &self.readout)
+        })
     }
 
     /// The ids of one group the catalog exposes, in the catalog's order.
@@ -1612,6 +1583,43 @@ fn state_of(outcome: &CommandOutcome) -> Option<&DeviceState> {
         // A diagnostic probe result carries no device snapshot.
         CommandOutcome::Probe(_) => None,
     }
+}
+
+/// The groups the shared catalog exposes for one confirmed state and readout, with the ids in the device order.
+///
+/// The catalog lists a setting only while the confirmed state reports it and the session exposes a command for it,
+/// and it gives the legacy setting id and category. The grouping rule is the one both clients share, so a setting
+/// lands on the same page here as in the release window.
+pub(super) fn catalog_groups(
+    confirmed: &DeviceState,
+    readout: &Readout,
+) -> Vec<(SettingGroup, Vec<SettingId>)> {
+    let mut grouped: Vec<(SettingGroup, Vec<SettingId>)> = Vec::new();
+    for (category, ids) in catalog::categories(confirmed, readout) {
+        let category = category.to_string();
+        for id in ids {
+            let name: &'static str = id.into();
+            let group = setting_group(name, Some(category.as_str()));
+            match grouped.iter_mut().find(|(known, _)| *known == group) {
+                Some((_, settings)) => settings.push(id),
+                None => grouped.push((group, vec![id])),
+            }
+        }
+    }
+    grouped
+}
+
+/// The groups whose pages the shared section rule offers: the catalog's groups plus About, which the window fills
+/// from the confirmed identity even when the catalog exposes no information setting.
+pub(super) fn page_groups(confirmed: &DeviceState, readout: &Readout) -> Vec<SettingGroup> {
+    let mut groups: Vec<SettingGroup> = catalog_groups(confirmed, readout)
+        .into_iter()
+        .map(|(group, _)| group)
+        .collect();
+    if !groups.contains(&SettingGroup::About) {
+        groups.push(SettingGroup::About);
+    }
+    groups
 }
 
 /// The page of a groups-rule group, as the release window maps its section pages.

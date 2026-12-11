@@ -77,6 +77,7 @@ use openscq30_lib::{
     DeviceModel,
     client::{
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
+        groups::SettingGroup,
         sound_mode::{ambient_mode, ambient_mode_label, scale_mode},
     },
     settings::SettingId,
@@ -890,8 +891,15 @@ impl Backend {
                     && let Some(window) = self.window()
                 {
                     self.settings.apply_readout(report);
-                    // The new reports can add a page: the Alarms page exists only once its list is readable.
+                    // The new reports can add a page: the Alarms page exists only once its list is readable, and the
+                    // SOUND section follows the catalog a targeted report (LDAC, alarms) fills (#358).
+                    let groups = self.settings.page_groups();
                     self.settings.publish(&window);
+                    app_modes::publish_sound_pages(
+                        &window,
+                        self.devices.confirmed.as_ref(),
+                        &groups,
+                    );
                     self.publish_panels();
                 }
             }
@@ -1016,7 +1024,8 @@ impl Backend {
         self.library.apply_view(&window, view, profile_ready);
         self.eq.publish(&window, view);
         self.modes.publish(&window, view);
-        app_modes::publish_sound_pages(&window, view.last_confirmed.as_ref());
+        let groups = self.settings.page_groups();
+        app_modes::publish_sound_pages(&window, view.last_confirmed.as_ref(), &groups);
         self.publish_overview();
         self.publish_panels();
         self.banner.apply_generation(&window, view.generation);
@@ -1175,14 +1184,22 @@ impl Backend {
 
     /// The pages this backend fills that an overview shortcut can open.
     ///
-    /// The settings binding publishes the device pages from the shared catalog, the audio binding owns the
-    /// Equalizer page and the library binding owns the Presets page, so each of those shortcuts stays a real
-    /// navigation. The sound-mode page is not filled here: the pilot presents the sound mode on the Overview itself,
-    /// so its block keeps its shortcut hidden instead of opening an empty page.
+    /// The settings binding publishes the device pages and fills the Sound and effects page from the shared catalog,
+    /// the audio binding owns the Equalizer page and the library binding owns the Presets page, so each of those
+    /// shortcuts stays a real navigation. The sound-mode page is not filled here: the pilot presents the sound mode
+    /// on the Overview itself, so its block keeps its shortcut hidden instead of opening an empty page. The Sound and
+    /// effects page is a SOUND-section page since #358, so it is named here instead of coming from the device list.
     fn wired_pages(&self) -> Vec<Page> {
         let mut pages = self.settings.device_pages();
         pages.push(Page::Equalizer);
         pages.push(Page::Presets);
+        if self
+            .settings
+            .page_groups()
+            .contains(&SettingGroup::SoundEffects)
+        {
+            pages.push(Page::Effects);
+        }
         pages
     }
 
@@ -3318,10 +3335,16 @@ mod tests {
             assert!(app.get_mode_scale());
             assert!(app.get_pilot_limited());
             assert_eq!(
-                vec![Page::SoundModes, Page::Equalizer],
+                vec![
+                    Page::SoundModes,
+                    Page::Equalizer,
+                    Page::Effects,
+                    Page::Presets
+                ],
                 (0..app.get_sound_pages().row_count())
                     .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>(),
+                "the SOUND section is the release window's: Sound and effects and Quick presets are in it"
             );
         }
 
@@ -3606,10 +3629,16 @@ mod tests {
             assert_eq!(vec!["NoiseCanceling", "Transparency", "Normal"], values);
             assert_eq!(2, app.get_mode_index(), "the confirmed Normal mode");
             assert_eq!(
-                vec![Page::SoundModes, Page::Equalizer],
+                vec![
+                    Page::SoundModes,
+                    Page::Equalizer,
+                    Page::Effects,
+                    Page::Presets
+                ],
                 (0..app.get_sound_pages().row_count())
                     .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>(),
+                "the pages this model fills are listed in the shared SOUND order"
             );
         }
 
@@ -3779,11 +3808,11 @@ mod tests {
             "the chips stay listed, disabled by the page while one earbud is connected"
         );
         assert_eq!(
-            vec![Page::Equalizer],
+            vec![Page::Equalizer, Page::Effects, Page::Presets],
             (0..app.get_sound_pages().row_count())
                 .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
                 .collect::<Vec<_>>(),
-            "the A3949 has no sound-mode page"
+            "the A3949 has no sound-mode page; its gaming-mode page and Quick presets stay in SOUND"
         );
     }
 
@@ -4077,6 +4106,7 @@ mod tests {
 
         let state = window.global::<AppState>();
         let device_pages: Vec<Page> = state.get_device_pages().iter().collect();
+        let sound_pages: Vec<Page> = state.get_sound_pages().iter().collect();
         let rows = state.get_overview_rows();
         let blocks: Vec<OverviewBlockData> = rows
             .iter()
@@ -4087,9 +4117,10 @@ mod tests {
             "the confirmed A3954 has overview blocks"
         );
         for block in &blocks {
-            let wired = block.kind != BlockKind::SoundMode
-                && (matches!(block.kind, BlockKind::Equalizer | BlockKind::QuickPresets)
-                    || device_pages.contains(&block.page));
+            // The SOUND section also holds the pages this backend fills (Equalizer, Quick presets and the Sound
+            // and effects page #358); the sound-mode block is the one whose page this window does not fill.
+            let filled = device_pages.contains(&block.page) || sound_pages.contains(&block.page);
+            let wired = block.kind != BlockKind::SoundMode && filled;
             assert_eq!(
                 wired, block.wired,
                 "the {:?} block's shortcut follows the {:?} page this backend fills",
@@ -4108,6 +4139,103 @@ mod tests {
         assert!(
             blocks.iter().any(|block| block.wired),
             "the overview blocks include destinations this backend fills: {blocks:?}"
+        );
+        super::stop();
+    }
+
+    /// The release window's own page lists for the measured Liberty 4 Pro, from its legacy session.
+    ///
+    /// The release backend publishes `view::pages` into the same sidebar models, so comparing the pilot's published
+    /// lists with this result compares the two windows' navigation, not two copies of an expectation (#358).
+    fn release_navigation() -> (Vec<Page>, Vec<Page>) {
+        use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
+
+        let model = DeviceModel::SoundcoreA3954;
+        let mac_address = model.demo_mac_address();
+        let paired = PairedDevice {
+            mac_address,
+            model,
+            is_demo: true,
+        };
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let by_category = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the release runtime starts")
+            .block_on(async {
+                let session = OpenSCQ30Session::new(directory.path().join("release-demo.sqlite"))
+                    .await
+                    .expect("the release session opens its database");
+                session
+                    .pair(paired)
+                    .await
+                    .expect("the demo record is saved");
+                session
+                    .connect(mac_address)
+                    .await
+                    .expect("the demo device connects")
+                    .settings_by_category()
+            });
+        let snapshot = crate::controller::DeviceSnapshot {
+            mac_address,
+            model,
+            is_demo: true,
+            categories: by_category
+                .iter()
+                .map(|(category, settings)| (*category, settings.keys().copied().collect()))
+                .collect(),
+            settings: by_category.into_values().flatten().collect(),
+            presets: Vec::new(),
+            last_applied_preset: None,
+        };
+        crate::view::pages(&snapshot, false)
+    }
+
+    /// #358: the pilot and the release window present the same navigation for the same Liberty 4 Pro. The SOUND
+    /// section holds Sound mode, Equalizer, Sound and effects and Quick presets, and the DEVICE section holds the
+    /// rest, so one page is reachable in the same place through either entry. The release layout itself is pinned
+    /// here as the acceptance criterion's own list, not read back from the pilot.
+    #[test]
+    fn the_pilot_and_the_release_window_publish_the_same_liberty_4_pro_navigation() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+
+        let state = window.global::<AppState>();
+        let pilot_sound: Vec<Page> = state.get_sound_pages().iter().collect();
+        let pilot_device: Vec<Page> = state.get_device_pages().iter().collect();
+        let (release_sound, release_device) = release_navigation();
+
+        assert_eq!(
+            release_sound, pilot_sound,
+            "the pilot's SOUND section is the release window's"
+        );
+        assert_eq!(
+            release_device, pilot_device,
+            "the pilot's DEVICE section is the release window's"
+        );
+        assert_eq!(
+            vec![
+                Page::SoundModes,
+                Page::Equalizer,
+                Page::Effects,
+                Page::Presets
+            ],
+            pilot_sound,
+            "Sound and effects and Quick presets belong to SOUND"
+        );
+        assert_eq!(
+            vec![
+                Page::Controls,
+                Page::Comfort,
+                Page::Power,
+                Page::Connections,
+                Page::Case,
+                Page::About
+            ],
+            pilot_device,
+            "the remaining device pages belong to DEVICE"
         );
         super::stop();
     }
@@ -5492,7 +5620,14 @@ mod tests {
         wait_for_connected(&window, &events);
 
         let mut rows = Vec::new();
-        for page in window.global::<AppState>().get_device_pages().iter() {
+        let mut pages: Vec<Page> = window
+            .global::<AppState>()
+            .get_device_pages()
+            .iter()
+            .collect();
+        // The Sound and effects page is a SOUND-section page since #358; its catalog rows are still checked here.
+        pages.push(Page::Effects);
+        for page in pages {
             rows.extend(page_row_ids(&window, page));
         }
         for id in openscq30_lib::client::battery::BOTH_EARBUDS_SETTING_IDS {
