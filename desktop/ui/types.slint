@@ -405,6 +405,10 @@ export global AppState {
     in property <[EqLine]> eq-lines;
     in property <string> eq-chart-line;
     in property <string> eq-chart-area;
+    // The free width on each side of the drawn plot, as a fraction of the chart's width: half a band's column, so the
+    // fill, the curve, the grid and the guides all end on the outer bands' centres with the same margin on each side.
+    // `desktop/src/equalizer.rs` owns the rule (`chart_inset`); the page only draws it.
+    in property <float> eq-chart-inset;
     in property <string> eq-min-text;
     in property <string> eq-max-text;
     in property <bool> has-saved-profiles;

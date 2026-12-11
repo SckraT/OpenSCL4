@@ -221,6 +221,17 @@ pub fn lines(equalizer: &Equalizer, numbers: Numbers) -> Vec<EqLine> {
         .collect()
 }
 
+/// Where the chart's drawn region starts and ends, as the free width on each side of it, as a fraction of the chart.
+///
+/// The bands sit at the middle of equal columns, so the first and last band centres are one half-column from the
+/// chart's edges. The fill, the curve, the grid and the guides all end there: the card keeps the same free width on
+/// both sides and no grid line runs past the curve to the right edge (#344). The window insets the guides by this
+/// value (`AppState.eq-chart-inset`), so the two cannot disagree about where the plot stops. No band and a single
+/// band both have no drawn width, so they report the middle.
+pub fn chart_inset(count: usize) -> f32 {
+    0.5 / count.max(1) as f32
+}
+
 /// Where a band's point is on the chart, as fractions of its width and height. The window places the points, the
 /// sliders and the fields the same way.
 fn point(index: usize, count: usize, value: i16, min: i16, max: i16) -> (f32, f32) {
@@ -230,7 +241,9 @@ fn point(index: usize, count: usize, value: i16, min: i16, max: i16) -> (f32, f3
     (x, y)
 }
 
-/// The curve through the bands, and the area under it, as path commands for the chart.
+/// The curve through the bands, and the area under it, as path commands for the chart. The curve starts and ends on
+/// the outer bands' centres, and the fill closes the same region at its own bottom corners, so the card's free width
+/// on each side is one half-column and the grid can not run past the drawn curve (#344).
 pub fn chart(values: &[i16], min: i16, max: i16) -> (String, String) {
     if values.is_empty() || max <= min {
         return (String::new(), String::new());
@@ -242,8 +255,9 @@ pub fn chart(values: &[i16], min: i16, max: i16) -> (String, String) {
         })
         .collect();
     let line = curve::smooth_path(&points);
-    let first = points[0].0;
-    let last = points[points.len() - 1].0;
+    let inset = chart_inset(values.len());
+    let first = inset * CHART_WIDTH;
+    let last = CHART_WIDTH - first;
     // The fill walks the same segments as the line, so its top edge can not drift from the stroke, but it starts and
     // ends at its own bottom corners: a contour that starts on the curve puts its first and closing edges on the
     // stroke, which a renderer draws as a gap between the fill and the line wherever the curve runs flat.
@@ -500,6 +514,62 @@ mod tests {
         assert!(area.ends_with("L 450.0 200.0 Z"), "{area}");
         assert!(area.contains(&line[2..]), "{area}");
         assert_eq!((String::new(), String::new()), chart(&[], -6, 6));
+    }
+
+    /// Every coordinate of a chart path in order: the move, the segments and the closing line.
+    fn path_numbers(path: &str) -> Vec<f32> {
+        path.split(|c: char| matches!(c, 'M' | 'C' | 'L' | 'Z') || c.is_whitespace())
+            .filter(|part| !part.is_empty())
+            .map(|part| part.parse().expect("a chart path number"))
+            .collect()
+    }
+
+    /// The left and right edges of a chart path. The line starts with its move and ends on the last band; the area
+    /// starts at its bottom-left corner and closes on its bottom-right one, so the first and last horizontal
+    /// coordinates are the drawn region's own edges.
+    fn x_bounds(path: &str) -> (f32, f32) {
+        let numbers = path_numbers(path);
+        (numbers[0], numbers[numbers.len() - 2])
+    }
+
+    #[test]
+    fn the_drawn_region_starts_and_ends_on_the_outer_bands() {
+        // #344: the fill, the curve, the grid and the guides share one drawn region. It runs from the first band's
+        // centre to the last one's, so the card keeps exactly one half-column free on each side - the defect was the
+        // grid and the guides continuing to the right edge after the fill had already ended. The box is stretched to
+        // the window, so these are fractions of its width and the margins stay equal at 100, 110 and 125 %.
+        for count in [8usize, 10] {
+            let expected = CHART_WIDTH / (2.0 * count as f32);
+            let inset = chart_inset(count);
+            assert_eq!(0.5 / count as f32, inset, "the plot's own margin");
+            let left = inset * CHART_WIDTH;
+            let right = CHART_WIDTH - left;
+            assert!(
+                (left - expected).abs() < 0.001,
+                "{count} bands: the plot starts one half-column in ({left} vs {expected})"
+            );
+            assert!(
+                (right - (CHART_WIDTH - expected)).abs() < 0.001,
+                "{count} bands: the plot ends one half-column before the edge ({right})"
+            );
+            let values = vec![0i16; count];
+            let (line, area) = chart(&values, -120, 134);
+            for path in [&line, &area] {
+                let (first, last) = x_bounds(path);
+                assert!(
+                    (first - left).abs() < 0.05,
+                    "{count} bands: the path starts on the first band's centre ({first} vs {left}): {path}"
+                );
+                assert!(
+                    (last - right).abs() < 0.05,
+                    "{count} bands: the path ends on the last band's centre ({last} vs {right}): {path}"
+                );
+            }
+        }
+        // A single band has no width to draw and no bands draw nothing; both keep the plot in the middle.
+        assert_eq!(0.5, chart_inset(1));
+        assert_eq!(0.5, chart_inset(0));
+        assert_eq!((String::new(), String::new()), chart(&[], -120, 134));
     }
 
     #[test]
