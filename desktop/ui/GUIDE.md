@@ -95,7 +95,9 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 - Keep wide and narrow branches on the same domain model: a responsive branch changes the arrangement, not what the
   device supports.
 - Use `ScrollArea` for content that can overflow and bind the content width to `visible-width`. A dialog list owns
-  its own overflow.
+  its own overflow; a page, its panels and its aside do not — they take their height from their content, and the
+  window's own scroll owns the page's overflow. Never size a second `ScrollArea` by the preferred height of the same
+  content it holds: the layout settles a line short and clips the last line of the last card (#355).
 - Check the change at the minimum window (800×600), the default window (1280×820), both themes and the
   100/110/125 % content scales, in the longest translation you can produce (Russian is maintained here).
 
