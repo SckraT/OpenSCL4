@@ -10,7 +10,9 @@ param(
     # (`openscl4.exe` with no arguments, the release path) opens on the Settings page of a demo Liberty 4 Pro, and the
     # scenario checks that Tab reaches and Space acts on the shared Toggle, CheckRow, Segmented and Swatch controls,
     # that their accessibility state is published, and that a device page's shared Toggle joins the same chain. It
-    # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names.
+    # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
+    # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
+    # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
     [switch]$ReleaseWindow
 )
 
@@ -167,7 +169,9 @@ param(
 # -EvidenceSet the files keep the language-first names the other branches committed: the integration-1.3 evidence
 # (`integration-1.3-<language>-*.txt` with `docs/images/integration-1.3-*.png`, #272), #299's app settings evidence
 # (`299-app-check-<language>-*.txt` with `docs/images/app-settings-*.png`), #304's own set and #321's overview
-# evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). Exits 1 on a failed
+# evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). A release-window run
+# of the same set writes `<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt` beside the pilot logs and its
+# `release-*` screenshots, so one set can carry both scenarios of one merged tree. Exits 1 on a failed
 # check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
 # debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
 # dialog, `OPENSCL4_PILOT_TEST_OPEN_URI_PATH` records the diagnostics issue URL instead of opening a browser, and
@@ -182,6 +186,8 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 343 -ExePath D:\OpenSCL4-target\343\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -277,8 +283,11 @@ $log = New-Object System.Collections.Generic.List[string]
 # "saved ..." lines inside the UIA log and the files beside it agree. Without -EvidenceSet the language-first names
 # the other branches committed stay unchanged.
 function Evidence-Name([string]$kind) {
-    if ($EvidenceSet) { return "$EvidenceSet-app-check-$Language-$kind.txt" }
-    return "$Language-$kind.txt"
+    # The release-window scenario writes its own logs under the same set name, with the scenario segment the pilot
+    # logs do not carry, so a set can hold both runs: <EvidenceSet>-release-app-check-<language>-<kind>.txt.
+    $scenario = if ($ReleaseWindow) { '-release' } else { '' }
+    if ($EvidenceSet) { return "$EvidenceSet$scenario-app-check-$Language-$kind.txt" }
+    return "$Language$scenario-$kind.txt"
 }
 function Screenshot-Name([string]$name) {
     if ($EvidenceSet) { return "$EvidenceSet-$name-$Language.png" }
@@ -3754,8 +3763,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'releasePageProcess')) {
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
