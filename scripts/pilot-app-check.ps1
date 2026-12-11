@@ -13,7 +13,13 @@ param(
     # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
     # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
     # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
-    [switch]$ReleaseWindow
+    [switch]$ReleaseWindow,
+    # Drives only the pilot window's Settings page (#354): the other entry path into the same window renders the same
+    # shared Settings page through the modular backend (#358), so the segmented focus rings, their Space/Enter
+    # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
+    # <language>-{checks,uia}.txt` with `<set>-<screenshot>-<language>.png`, so a set such as `354-pilot` holds it
+    # beside the release-window set of the same ticket.
+    [switch]$PilotSettings
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
@@ -166,6 +172,13 @@ param(
 # scale and theme (#354). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot
 # run, and the release checks are named separately.
 #
+# `-PilotSettings` runs only the pilot window's Settings page (#354): the closed pilot is the other entry path into the
+# same window and renders the same shared Settings page through the modular backend (#358), so the Theme, Content scale
+# and Device color Segmented rows are read there too — one group per choice, separate option rectangles inside it, the
+# focused option's rectangle inside the group, Tab moving the ring from option to option, Space and Enter choosing, and
+# one screenshot per focused choice. It needs no device session and writes the pilot-named evidence
+# (<set>-app-check-<language>-{checks,uia}.txt with <set>-<screenshot>-<language>.png).
+#
 # Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
 # already carry it: the screenshots become 304-<name>-<language>.png and the logs
 # 304-app-check-<language>-{checks,uia}.txt, so every "saved ..." line in the log names a committed file. Without
@@ -191,6 +204,7 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 354-pilot -PilotSettings -ExePath D:\OpenSCL4-target\354\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -341,7 +355,13 @@ $keyboardFocusCheckPatterns = @(
     '^Focus reaches the first .* option at content scale ',
     '^Tab reaches the .* option at content scale ',
     '^Tab moves the focus ring to the next .* option at content scale ',
-    '^the focused .* option is one option inside its group at content scale '
+    '^the focused .* option is one option inside its group at content scale ',
+    # The pilot window's Settings focus-ring pass (#354) names its entry path in every keyboard check.
+    '^Focus reaches the first .* option in the pilot window$',
+    '^Tab moves the focus ring to the next .* option in the pilot window$',
+    '^the focused .* option is one option inside its group in the pilot window$',
+    '^(Space|Enter) on a (Theme|Content scale|Device color) option .* in the pilot window$',
+    '^Enter on the theme-following Device color option .* in the pilot window$'
 )
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
@@ -459,6 +479,23 @@ function Find-Control([string]$name, $controlType) {
 }
 function Find-Group([string]$name) {
     return (Find-Control $name ([System.Windows.Automation.ControlType]::Group))
+}
+# A UIA element's rectangle in the window's logical pixels: UI Automation reports physical pixels at the window's DPI.
+function Logical-Rect($element, [double]$dpi) {
+    $bounds = $element.Current.BoundingRectangle
+    [pscustomobject]@{
+        Left = $bounds.Left / $dpi
+        Top = $bounds.Top / $dpi
+        Width = $bounds.Width / $dpi
+        Height = $bounds.Height / $dpi
+        Right = $bounds.Right / $dpi
+        Bottom = $bounds.Bottom / $dpi
+    }
+}
+# Whether a drawn rectangle stays inside another one, allowing the element tree's whole-pixel rounding.
+function Test-Rect-Contains($outer, $inner) {
+    ($inner.Left -ge $outer.Left - 2) -and ($inner.Right -le $outer.Right + 2) -and
+    ($inner.Top -ge $outer.Top - 2) -and ($inner.Bottom -le $outer.Bottom + 2)
 }
 function Focus-Named([string]$namePattern) {
     Ensure-Foreground
@@ -1101,6 +1138,71 @@ function Tab-Until([string]$namePattern, [int]$maxTabs = 40) {
     return $false
 }
 
+# The segmented choices' keyboard focus ring as the accessibility tree reports it (#354). A choice publishes one
+# group and one rectangle per option; the focused option's rectangle is one option inside the group, and Tab moves
+# the focus to the next option's rectangle, which is the rectangle the headless test pins the ring to. The ring's own
+# extent is not in the accessibility tree, so this measures the geometry the ring is drawn from and the screenshot
+# shows the drawn ring around that option.
+function Assert-SegmentedRingGeometry {
+    param(
+        [string]$Title,
+        [string[]]$Options,
+        [string]$Case,
+        [double]$Dpi,
+        [string]$Screenshot = ''
+    )
+    $group = Find-Group $Title
+    $elements = @($Options | ForEach-Object { Find-Pattern-Element (Name-Pattern $_) ([System.Windows.Automation.TogglePattern]::Pattern) })
+    $missing = @($elements | Where-Object { $null -eq $_ }).Count
+    Check "the $Title choice publishes one group of separate options $Case" (($null -ne $group) -and ($missing -eq 0))
+    if ($null -eq $group -or $missing -gt 0) { return }
+    $groupRect = Logical-Rect $group $Dpi
+    $optionRects = @($elements | ForEach-Object { Logical-Rect $_ $Dpi })
+    $insideCount = @($optionRects | Where-Object { Test-Rect-Contains $groupRect $_ }).Count
+    $narrowCount = @($optionRects | Where-Object { $_.Width -lt ($groupRect.Width - 8) }).Count
+    $overlap = $false
+    for ($index = 0; $index -lt $optionRects.Count - 1; $index++) {
+        if ($optionRects[$index].Right -gt ($optionRects[$index + 1].Left + 2)) { $overlap = $true }
+    }
+    Check "the $Title options are separate rectangles inside their group $Case" (
+        ($insideCount -eq $optionRects.Count) -and ($narrowCount -eq $optionRects.Count) -and (-not $overlap))
+    # A page republish can drop the focus a moment after it is set, so a focus step re-anchors and retries instead of
+    # trusting one key.
+    $focused = $null
+    $focusedRect = $null
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        if (-not (Focus-Named (Name-Pattern $Options[0]))) { continue }
+        Start-Sleep -Milliseconds 250
+        $candidate = Focused-Element
+        if ($null -ne $candidate -and $candidate.Current.Name -eq $Options[0]) {
+            $focused = $candidate
+            $focusedRect = Logical-Rect $candidate $Dpi
+            break
+        }
+    }
+    Check "Focus reaches the first $Title option $Case" ($null -ne $focused)
+    Check "the focused $Title option is one option inside its group $Case" (
+        ($null -ne $focusedRect) -and (Test-Rect-Contains $groupRect $focusedRect) -and
+        ($focusedRect.Width -lt ($groupRect.Width - 8)))
+    $nextRect = $null
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        $null = Focus-Named (Name-Pattern $Options[0])
+        Press-Tab
+        Start-Sleep -Milliseconds 250
+        $candidate = Focused-Element
+        if ($null -ne $candidate -and $candidate.Current.Name -eq $Options[1]) {
+            $nextRect = Logical-Rect $candidate $Dpi
+            break
+        }
+    }
+    Check "Tab moves the focus ring to the next $Title option $Case" (
+        ($null -ne $nextRect) -and (Test-Rect-Contains $groupRect $nextRect) -and
+        ([Math]::Abs($nextRect.Left - $optionRects[1].Left) -le 2))
+    if ($Screenshot -ne '' -and $null -ne $nextRect) {
+        Save-Screenshot $Screenshot $handle
+    }
+}
+
 # The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
 # controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
 # Settings page. It checks the release window's identity, the state the shared controls publish to assistive
@@ -1335,7 +1437,7 @@ closeToTray = false
     )
     foreach ($ringTheme in @('light', 'dark')) {
         foreach ($ringScale in @('100', '110', '125')) {
-            $ringCase = "content scale $ringScale % $ringTheme theme"
+            $ringCase = "at content scale $ringScale % $ringTheme theme"
             $ringConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-focus-ring-$ringTheme-$ringScale-" + [guid]::NewGuid().ToString('n'))
             New-Item -ItemType Directory -Force $ringConfig | Out-Null
             Set-Content -Path (Join-Path $ringConfig 'openscl4-config.toml') -Value @"
@@ -1355,6 +1457,10 @@ closeToTray = false
                 $handle = $ringHandle
                 $window = [System.Windows.Automation.AutomationElement]::FromHandle($ringHandle)
                 $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
+                # The demo session connects after the window opens and republishes the page, which drops a focus set
+                # before it: wait for the connected state and let that layout pass settle before reading geometry.
+                $null = Wait-Tree ([regex]::Escape("Text name='$connectedLabel'")) 30
+                Start-Sleep -Milliseconds 1500
                 $null = Scroll-Top
                 # The lowest of the three rows is the readiness marker: when it is in the tree, all three are drawn.
                 $ringTree = Wait-Tree ([regex]::Escape("Group name='$deviceColorTitle'")) 20
@@ -1362,65 +1468,10 @@ closeToTray = false
                     Scroll-Window 1
                     $null = Wait-Tree ([regex]::Escape("Group name='$deviceColorTitle'")) 10
                 }
-                # UIA rectangles are physical pixels; the checks state logical px at the window's own DPI.
-                $ringRect = {
-                    param($element)
-                    $bounds = $element.Current.BoundingRectangle
-                    [pscustomobject]@{
-                        Left = $bounds.Left / $ringDpi
-                        Top = $bounds.Top / $ringDpi
-                        Width = $bounds.Width / $ringDpi
-                        Height = $bounds.Height / $ringDpi
-                        Right = $bounds.Right / $ringDpi
-                        Bottom = $bounds.Bottom / $ringDpi
-                    }
-                }
-                $ringInside = {
-                    param($outer, $inner)
-                    ($inner.Left -ge $outer.Left - 2) -and ($inner.Right -le $outer.Right + 2) -and
-                    ($inner.Top -ge $outer.Top - 2) -and ($inner.Bottom -le $outer.Bottom + 2)
-                }
                 foreach ($ringRow in $ringRows) {
-                    $ringTitle = $ringRow.Title
-                    $ringNames = @($ringRow.Options)
-                    $ringGroup = Find-Group $ringTitle
-                    $ringOptions = @($ringNames | ForEach-Object {
-                        Find-Pattern-Element (Name-Pattern $_) ([System.Windows.Automation.TogglePattern]::Pattern)
-                    })
-                    $ringMissing = @($ringOptions | Where-Object { $null -eq $_ }).Count
-                    Check "the $ringTitle choice publishes one group of separate options at $ringCase" (
-                        ($null -ne $ringGroup) -and ($ringMissing -eq 0))
-                    if ($null -ne $ringGroup -and $ringMissing -eq 0) {
-                        $ringGroupRect = & $ringRect $ringGroup
-                        $ringOptionRects = @($ringOptions | ForEach-Object { & $ringRect $_ })
-                        $ringInsideCount = @($ringOptionRects | Where-Object { & $ringInside $ringGroupRect $_ }).Count
-                        $ringNarrowCount = @($ringOptionRects | Where-Object { $_.Width -lt ($ringGroupRect.Width - 8) }).Count
-                        $ringOverlap = $false
-                        for ($index = 0; $index -lt $ringOptionRects.Count - 1; $index++) {
-                            if ($ringOptionRects[$index].Right -gt ($ringOptionRects[$index + 1].Left + 2)) { $ringOverlap = $true }
-                        }
-                        Check "the $ringTitle options are separate rectangles inside their group at $ringCase" (
-                            ($ringInsideCount -eq 3) -and ($ringNarrowCount -eq 3) -and (-not $ringOverlap))
-                        # The ring wraps the focused option's own rectangle: focus the first option, then Tab to the
-                        # next one and read the rectangle the ring moved to.
-                        Check "Focus reaches the first $ringTitle option at $ringCase" (Focus-Named (Name-Pattern $ringNames[0]))
-                        $ringFocused = Focused-Element
-                        $ringFocusedRect = if ($null -ne $ringFocused) { & $ringRect $ringFocused } else { $null }
-                        Check "the focused $ringTitle option is one option inside its group at $ringCase" (
-                            ($null -ne $ringFocused) -and ($ringFocused.Current.Name -eq $ringNames[0]) -and
-                            ($null -ne $ringFocusedRect) -and (& $ringInside $ringGroupRect $ringFocusedRect) -and
-                            ($ringFocusedRect.Width -lt ($ringGroupRect.Width - 8)))
-                        Press-Tab
-                        $ringNext = Focused-Element
-                        $ringNextRect = if ($null -ne $ringNext) { & $ringRect $ringNext } else { $null }
-                        Check "Tab moves the focus ring to the next $ringTitle option at $ringCase" (
-                            ($null -ne $ringNext) -and ($ringNext.Current.Name -eq $ringNames[1]) -and
-                            ($null -ne $ringNextRect) -and (& $ringInside $ringGroupRect $ringNextRect) -and
-                            ([Math]::Abs($ringNextRect.Left - $ringOptionRects[1].Left) -le 2))
-                        if ($ringTitle -eq $themeTitle) {
-                            Save-Screenshot "release-segmented-focus-$ringScale-$ringTheme" $ringHandle
-                        }
-                    }
+                    # One screenshot per scale and theme, with the ring on the Theme choice's second option.
+                    $ringScreenshot = if ($ringRow.Title -eq $themeTitle) { "release-segmented-focus-$ringScale-$ringTheme" } else { '' }
+                    Assert-SegmentedRingGeometry -Title $ringRow.Title -Options $ringRow.Options -Case $ringCase -Dpi $ringDpi -Screenshot $ringScreenshot
                 }
             }
             finally {
@@ -1441,6 +1492,73 @@ closeToTray = false
     }
 }
 
+# The pilot window's Settings page and its segmented focus rings (#354). The pilot is the other entry path into the
+# same window: it renders the same shared Settings page through the modular backend (#358), so the ring is measured on
+# it as well — Theme, Content scale and Device color — including Space/Enter on each choice and one screenshot of each
+# focused option. The app's own appearance settings need no device session, so this run starts the window on a fresh
+# configuration without one.
+function Invoke-PilotSettingsRingScenario {
+    $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
+    $themeTitle = if ($Language -eq 'ru') { 'Тема' } else { 'Theme' }
+    $scaleTitle = if ($Language -eq 'ru') { 'Масштаб содержимого' } else { 'Content scale' }
+    $deviceColorTitle = if ($Language -eq 'ru') { 'Цвет устройства на рисунках' } else { 'Device color in pictures' }
+    $followSystem = if ($Language -eq 'ru') { 'Как в системе' } else { 'Follow system' }
+    $lightName = if ($Language -eq 'ru') { 'Светлая' } else { 'Light' }
+    $darkName = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $asThemeName = if ($Language -eq 'ru') { 'Как тема' } else { 'As the theme' }
+    $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
+    $blackName = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
+    $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
+    $pilotCase = 'in the pilot window'
+
+    $tree = Wait-Tree ([regex]::Escape("TabItem name='$settingsName'")) 30
+    $null = Dump-Tree 'Pilot window: the first page'
+    Check 'the pilot window offers the Settings page' ($tree -match [regex]::Escape("TabItem name='$settingsName'"))
+    Check 'the pilot Settings entry can be focused with the keyboard' (Focus-Named (Name-Pattern $settingsName))
+    Press-Key 0x20
+    $null = Wait-Tree ([regex]::Escape($appearance)) 20
+    # The navigation's layout swap can drop a focus set with it: let the page settle before the ring walk.
+    Start-Sleep -Milliseconds 1200
+    $null = Scroll-Top
+    $pilotTree = Dump-Tree 'Pilot window: Settings page'
+    Check 'the pilot Settings page shows the appearance panel' (
+        ($pilotTree -match [regex]::Escape($appearance)) -and ($pilotTree -match [regex]::Escape($themeTitle)) -and
+        ($pilotTree -match [regex]::Escape($scaleTitle)) -and ($pilotTree -match [regex]::Escape($deviceColorTitle)))
+    $pilotDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+    Assert-SegmentedRingGeometry -Title $themeTitle -Options @($followSystem, $lightName, $darkName) -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-theme'
+    Assert-SegmentedRingGeometry -Title $scaleTitle -Options @('100%', '110%', '125%') -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-scale'
+    Assert-SegmentedRingGeometry -Title $deviceColorTitle -Options @($asThemeName, $silverName, $blackName) -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-device-color'
+
+    # Space and Enter still choose the option the ring is on, and the run leaves the configuration in the defaults the
+    # other phases expect (dark theme, 125 %, the theme-following colour).
+    $null = Focus-Named (Name-Pattern $lightName)
+    Press-Key 0x20
+    Check 'Space on a Theme option saves the light theme in the pilot window' (Wait-Config 'theme = "light"')
+    $null = Focus-Named (Name-Pattern $darkName)
+    Press-Key 0x0D
+    Check 'Enter on a Theme option saves the dark theme in the pilot window' (Wait-Config 'theme = "dark"')
+    $null = Focus-Named '^100%$'
+    Press-Key 0x20
+    Check 'Space on a Content scale option saves 100% in the pilot window' (Wait-Config 'contentScale = "100"')
+    Start-Sleep -Milliseconds 800
+    $null = Focus-Named '^125%$'
+    Press-Key 0x0D
+    Check 'Enter on a Content scale option saves 125% in the pilot window' (Wait-Config 'contentScale = "125"')
+    Start-Sleep -Milliseconds 800
+    $null = Focus-Named (Name-Pattern $silverName)
+    Press-Key 0x20
+    Check 'Space on a Device color option saves the silver colour in the pilot window' (Wait-Config 'earbudsColor = "silver"')
+    $null = Focus-Named (Name-Pattern $asThemeName)
+    Press-Key 0x0D
+    $cleared = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if (-not ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'earbudsColor')) { $cleared = $true; break }
+        Start-Sleep -Milliseconds 250
+    }
+    Check 'Enter on the theme-following Device color option clears the chosen colour in the pilot window' $cleared
+}
+
 try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
@@ -1452,6 +1570,10 @@ try {
         $env:OPENSCQ30_DEMO = 'A3954'
         $env:OPENSCQ30_PAGE = 'settings'
         $process = Start-Process -FilePath $ExePath -PassThru
+    } elseif ($PilotSettings) {
+        # The focus-ring pass reads the app's own appearance settings, which need no device session: the window starts
+        # on its fresh configuration's library and navigates to Settings on the keyboard.
+        $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     } else {
         # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers
         # as the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
@@ -1481,6 +1603,14 @@ try {
         # The release-window scenario ends through the same verdict and evidence code as the pilot run; `exit` lets
         # the finally block write the checks, the UIA log and the screenshots before the process leaves.
         Invoke-ReleaseWindowScenario
+        Complete-Run
+        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+        exit 0
+    }
+    if ($PilotSettings) {
+        # The pilot window's own focus-ring pass (#354): the same shared Settings page through the modular backend.
+        Invoke-PilotSettingsRingScenario
         Complete-Run
         if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
         Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
