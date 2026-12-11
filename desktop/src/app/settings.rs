@@ -167,5 +167,9 @@ impl App {
         state.set_app_version(env!("CARGO_PKG_VERSION").into());
         state.set_linux(cfg!(target_os = "linux"));
         state.set_system_settings_available(system_settings::available());
+        // The shared Toggle, CheckRow, Segmented option and Swatch controls are part of this window's keyboard
+        // chain, as in the closed pilot (#346). The comparison stand is not an AppWindow entry and keeps the
+        // property at its default, false.
+        state.set_app_controls_focusable(true);
     }
 }
