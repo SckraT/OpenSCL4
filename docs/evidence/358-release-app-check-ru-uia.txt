@@ -1,0 +1,246 @@
+=== Release window: Settings page ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Подключено'
+  TabItem name='Обзор'
+  Image name=''
+  Text name='Обзор'
+  Text name='ЗВУК'
+  TabItem name='Режим звука'
+  Image name=''
+  Text name='Режим звука'
+  TabItem name='Эквалайзер'
+  Image name=''
+  Text name='Эквалайзер'
+  TabItem name='Звук и эффекты'
+  Image name=''
+  Text name='Звук и эффекты'
+  TabItem name='Быстрые пресеты'
+  Image name=''
+  Text name='Быстрые пресеты'
+  Text name='УСТРОЙСТВО'
+  TabItem name='Управление'
+  Image name=''
+  Text name='Управление'
+  TabItem name='Комфорт'
+  Image name=''
+  Text name='Комфорт'
+  TabItem name='Питание и подсказки'
+  Image name=''
+  Text name='Питание и подсказки'
+  TabItem name='Подключения'
+  Image name=''
+  Text name='Подключения'
+  TabItem name='Кейс'
+  Image name=''
+  Text name='Кейс'
+  TabItem name='Об устройстве'
+  Image name=''
+  Text name='Об устройстве'
+  TabItem name='Мои устройства'
+  Image name=''
+  Text name='Мои устройства'
+  TabItem name='Настройки'
+  Image name=''
+  Text name='Настройки'
+  Text name='Настройки'
+  Text name='По вашему вкусу.'
+  Text name='Приложение, которым удобно пользоваться.'
+  Image name=''
+  Text name='Внешний вид'
+  Text name='Тема'
+  Group name='Тема'
+  Button name='Как в системе' toggle=On
+  Text name='Как в системе'
+  Button name='Светлая' toggle=Off
+  Text name='Светлая'
+  Button name='Тёмная' toggle=Off
+  Text name='Тёмная'
+  Text name='Масштаб содержимого'
+  Text name='Крупнее текст и элементы'
+  Group name='Масштаб содержимого'
+  Button name='100%' toggle=On
+  Text name='100%'
+  Button name='110%' toggle=Off
+  Text name='110%'
+  Button name='125%' toggle=Off
+  Text name='125%'
+  Text name='Палитра'
+  Text name='Цвета кнопок и выделения'
+  Button name='Фиолетовая' toggle=On
+  Button name='Шалфей' toggle=Off
+  Button name='Розовая' toggle=Off
+  Text name='Цвет устройства на рисунках'
+  Group name='Цвет устройства на рисунках'
+  Button name='Как тема' toggle=On
+  Text name='Как тема'
+  Button name='Серебристый' toggle=Off
+  Text name='Серебристый'
+  Button name='Чёрный' toggle=Off
+  Text name='Чёрный'
+  Text name='Режимы звука'
+  Text name='Вид для устройств со шкалой, например Liberty 4 Pro'
+  Group name='Режимы звука'
+  Button name='Плитки' toggle=Off
+  Text name='Плитки'
+  Button name='Шкала 1–11' toggle=On
+  Text name='Шкала 1–11'
+  Text name='Значок одного наушника'
+  Text name='Показывать, когда подключён только один наушник'
+  Button name='Значок одного наушника' toggle=On
+  Text name='Язык приложения'
+  ComboBox name='Язык приложения'
+  Text name='Русский'
+  Image name=''
+  Image name=''
+  Text name='Рабочий стол и быстрый доступ'
+  Text name='Значок в области уведомлений'
+  Button name='Значок в области уведомлений' toggle=On
+  CheckBox name='Заряд' toggle=On
+  Image name=''
+  Text name='Заряд'
+  CheckBox name='Режим звука' toggle=On
+  Text name='Режим звука'
+  Text name='Ваш цвет.
+Ваше настроение.'
+  Text name='Знакомый характер. Новое пространство.'
+  Image name=''
+  Text name='Главный экран'
+  Text name='Оставьте нужные блоки и расставьте их в удобном порядке.'
+  Button name='Изменить главный экран'
+  Image name=''
+  Text name='Изменить главный экран'
+  Image name=''
+  Text name='О приложении'
+  Text name='OpenSCL4 2.14.0 · свободная программа под GNU GPL 3.'
+  Button name='Подробнее'
+  Image name=''
+  Text name='Подробнее'
+  Image name=''
+  Text name='Диагностика'
+  Text name='Скопировать последние записи для поиска причины неполадок.'
+  Button name='Скопировать логи'
+  Text name='Скопировать логи'
+  Text name='Подключено к Liberty 4 Pro'
+saved 358-release-settings-ru.png
+tab focus: Как в системе
+saved 358-release-settings-theme-focus-ru.png
+tab focus: Светлая
+tab focus: Тёмная
+tab focus: 100%
+tab focus: 110%
+tab focus: 125%
+tab focus: 100%
+tab focus: 110%
+tab focus: 125%
+tab focus: Фиолетовая
+tab focus: Шалфей
+tab focus: Розовая
+saved 358-release-settings-swatch-focus-ru.png
+tab focus: Как тема
+tab focus: Серебристый
+tab focus: Чёрный
+tab focus: Плитки
+tab focus: Шкала 1–11
+tab focus: Значок одного наушника
+saved 358-release-settings-toggle-focus-ru.png
+tab focus: Язык приложения
+saved 358-release-settings-language-list-ru.png
+tab focus: Значок в области уведомлений
+tab focus: Заряд
+saved 358-release-settings-checkrow-focus-ru.png
+tab focus: Режим звука
+tab focus: Быстрые пресеты
+tab focus: LDAC
+tab focus: Закрывать в область уведомлений
+saved 358-release-effects-ru.png
+saved 358-release-quick-presets-ru.png
+=== Release window: Comfort device page ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Подключено'
+  TabItem name='Обзор'
+  Image name=''
+  Text name='Обзор'
+  Text name='ЗВУК'
+  TabItem name='Режим звука'
+  Image name=''
+  Text name='Режим звука'
+  TabItem name='Эквалайзер'
+  Image name=''
+  Text name='Эквалайзер'
+  TabItem name='Звук и эффекты'
+  Image name=''
+  Text name='Звук и эффекты'
+  TabItem name='Быстрые пресеты'
+  Image name=''
+  Text name='Быстрые пресеты'
+  Text name='УСТРОЙСТВО'
+  TabItem name='Управление'
+  Image name=''
+  Text name='Управление'
+  TabItem name='Комфорт'
+  Image name=''
+  Text name='Комфорт'
+  TabItem name='Питание и подсказки'
+  Image name=''
+  Text name='Питание и подсказки'
+  TabItem name='Подключения'
+  Image name=''
+  Text name='Подключения'
+  TabItem name='Кейс'
+  Image name=''
+  Text name='Кейс'
+  TabItem name='Об устройстве'
+  Image name=''
+  Text name='Об устройстве'
+  TabItem name='Мои устройства'
+  Image name=''
+  Text name='Мои устройства'
+  TabItem name='Настройки'
+  Image name=''
+  Text name='Настройки'
+  Button name='Liberty 4 Pro'
+  Text name='Liberty 4 Pro'
+  Image name=''
+  Text name='Устройство'
+  Text name='Комфорт'
+  Text name='Удобно слушать. Каждый день.'
+  Text name='Настройки, которые подстраивают наушники под ваши привычки.'
+  Text name='Быстрый разговор'
+  Text name='Приглушает музыку во время разговора'
+  Button name='Быстрый разговор' toggle=Off
+  Text name='Время ожидания после разговора'
+  Text name='Когда вернуть музыку после разговора'
+  ComboBox name='Время ожидания после разговора' disabled
+  Text name='⁨5⁩ секунд'
+  Image name=''
+  Text name='Компенсация утечки звука'
+  Text name='Сохраняет звучание, если наушник сидит неплотно'
+  Button name='Компенсация утечки звука' toggle=Off
+  Text name='Обнаружение наушника в ухе'
+  Text name='Автопауза, когда вы вынимаете наушник'
+  Button name='Обнаружение наушника в ухе' toggle=Off
+  Image name=''
+  Text name='Громкость'
+  Text name='Безопасный уровень громкости'
+  Text name='Ограничивает громкость наушников'
+  Button name='Безопасный уровень громкости' toggle=Off
+  Text name='Предел громкости (дБ)'
+  Slider name='Предел громкости (дБ)' disabled range=80
+  Text name='80 дБ'
+  Text name='Частота обновления уровня громкости'
+  ComboBox name='Частота обновления уровня громкости' disabled
+  Text name='В реальном времени'
+  Image name=''
+  Image name=''
+  Text name='Ограничение наушников не заменяет рекомендации по безопасной длительности прослушивания.'
+  Text name='Маленькие детали. Больше удобства.'
+  Text name='Пусть наушники подстраиваются под вас.'
+  Image name=''
+  Text name='Эти настройки хранятся в самом устройстве и работают с любым источником звука.'
+  Text name='Подключено к Liberty 4 Pro'
+device page Toggle focus: Быстрый разговор
+saved 358-release-comfort-toggle-focus-ru.png

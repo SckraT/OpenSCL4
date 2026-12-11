@@ -260,7 +260,9 @@ Rules:
 ## 7. Screens
 
 The release window (`AppWindow`) draws these pages. The device pages appear only while the connected model reports
-the settings they hold; the sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**.
+the settings they hold; the sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**. The closed
+pilot draws the same pages with the same grouping; the two entries' deliberate differences are in
+[Release window and closed pilot](#release-window-and-closed-pilot).
 
 | Page                                                     | Composition                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -283,6 +285,28 @@ move and visibility controls and the Minimal/Standard/Full sets), Quick toggles,
 Import profiles, Create preset, Preset editor, Load current settings into a preset, Delete preset. Toasts report
 short results (copied, saved, imported, applied); the error banner above the page carries the failed-change message
 with Retry and Close, and the recovering-link banner quotes the typed reason.
+
+### Release window and closed pilot
+
+`openscl4.exe` (the release window, legacy controller) and `openscl4.exe --desktop-pilot` (the closed pilot, modular
+session) open this same `AppWindow`. Their navigation is one rule: `desktop/src/view.rs` (`sound_section` and
+`device_section`) decides which page belongs under **SOUND** and which under **DEVICE**, and both entries publish it
+into the same sidebar models (#358). For one device the two lists are identical — with the Liberty 4 Pro:
+**SOUND** = Sound mode, Equalizer, Sound and effects, Quick presets; **DEVICE** = Controls, Comfort, Power and
+prompts, Connections, Case, About the device. Quick presets is a sidebar page in both entries; the Overview's "All
+presets" shortcut is an additional way to the same page, not a second page.
+
+The closed pilot's deliberate differences are the ones in this table; anything else on this page is the same window
+and is expected to look and behave the same in either entry.
+
+| Surface                | Release window                                                                                   | Closed pilot                                                                                                         | Why                                                                                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings → diagnostics | The legacy **Diagnostics** card with **Copy logs** and its capture controls on the Settings page | One compact **Open diagnostics** row that opens the separate **Diagnostics** page (Device → Capture → Review → Done) | The modular core owns the diagnostics capture and its page (#320); the pilot presents that one entry, while the legacy controller keeps its existing panel and has no second capture UI                           |
+| Settings → Sound modes | The **Tiles/Scale** choice is offered and saves the preferred sound-mode presentation            | The row is hidden                                                                                                    | The pilot draws the one control the confirmed model offers — the A3954's 1–11 scale, the ambient models' tiles — so a saved Tiles/Scale preference has nothing to switch (`desktop/src/pilot/app_preferences.rs`) |
+| Sidebar → Diagnostics  | No Diagnostics entry                                                                             | A **Diagnostics** entry                                                                                              | The same #320 split: the modular window's page is reachable from its sidebar, the legacy release path has no such page                                                                                            |
+
+Language, theme, content scale, device colour, home-screen order, the tray and the device pages are the same window
+in both entries; the app-language and sound-mode values they save are the same settings document.
 
 ## 8. What this kit does not include
 

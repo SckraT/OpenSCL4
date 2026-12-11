@@ -47,6 +47,10 @@ param(
 #      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
 #      times: the scale returns to 11 and names the noise-canceling strength;
 #   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
+#   7a. read the sidebar's SOUND and DEVICE order and compare it with the release window's canon (#358): SOUND holds
+#      Sound mode, Equalizer, Sound and effects and Quick presets, and DEVICE holds Controls, Comfort, Power and
+#      prompts, Connections, Case and About the device; then open Quick presets from the sidebar itself, so the
+#      entry that used to be reachable only through the Overview is a real sidebar navigation;
 #   8. check the page shows the confirmed eight-band curve, the range and the wired saved-profile panel with the
 #      Save profile action; take the page and band screenshots;
 #   8a. open each wired device page in the same window and check its rows: Controls (gestures, earbud side, Reset),
@@ -157,6 +161,8 @@ param(
 # arguments, `crate::run` and the legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and
 # `OPENSCQ30_PAGE=settings` development seams giving it a connected demo device and the Settings page. The scenario
 # checks the release window's identity (no diagnostics page or its sidebar entry; the legacy Copy logs panel), the
+# SOUND and DEVICE sidebar order and opening Sound and effects and Quick presets from that sidebar (the same canon the
+# pilot run checks, #358), the
 # enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
 # Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
 # `openscl4-config.toml`, the app language list's Escape and arrow behaviour, and a second start on the Comfort device
@@ -1014,6 +1020,17 @@ function Combo-Expanded([string]$namePattern) {
     }
     return $null
 }
+# Whether the accessibility tree lists the given patterns in this order, each one after the previous (#358: the
+# sidebar's SOUND and DEVICE groups are read from the tree's own order, not from a second expectation list).
+function Sidebar-In-Order([string]$tree, [string[]]$patterns) {
+    $previous = -1
+    foreach ($pattern in $patterns) {
+        $index = $tree.IndexOf($pattern)
+        if ($index -lt 0 -or $index -le $previous) { return $false }
+        $previous = $index
+    }
+    return $true
+}
 # The visible main window of one process. A phase that starts its own process finds its window by the process, never
 # by the title of another run's window.
 function Find-AppWindow([int]$processId) {
@@ -1234,6 +1251,53 @@ function Invoke-ReleaseWindowScenario {
     Check 'Tab reaches the close-to-notification-area Toggle' (Tab-Until (Name-Pattern $closeTrayTitle) 4)
     Check 'the close-to-notification-area Toggle is enabled in the accessibility tree' (
         $null -ne (Find-Pattern-Element (Name-Pattern $closeTrayTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
+
+    # --- #358: the release window's SOUND and DEVICE layout is the same canon the pilot publishes ---
+    $releaseSoundGroup = if ($Language -eq 'ru') { 'ЗВУК' } else { 'SOUND' }
+    $releaseDeviceGroup = if ($Language -eq 'ru') { 'УСТРОЙСТВО' } else { 'DEVICE' }
+    $releaseSoundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+    $releaseEqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
+    $releaseEffectsName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+    $releasePresetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $releaseControlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $releaseComfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $releasePowerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
+    $releaseConnectionsName = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
+    $releaseCaseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
+    $releaseAboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
+    $releaseSidebarTree = Read-Tree
+    Check 'the release window groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+        Sidebar-In-Order $releaseSidebarTree @(
+            "Text name='$releaseSoundGroup'",
+            "TabItem name='$releaseSoundModeName'",
+            "TabItem name='$releaseEqName'",
+            "TabItem name='$releaseEffectsName'",
+            "TabItem name='$releasePresetsName'",
+            "Text name='$releaseDeviceGroup'"
+        ))
+    Check 'the release window groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+        Sidebar-In-Order $releaseSidebarTree @(
+            "Text name='$releaseDeviceGroup'",
+            "TabItem name='$releaseControlsName'",
+            "TabItem name='$releaseComfortName'",
+            "TabItem name='$releasePowerName'",
+            "TabItem name='$releaseConnectionsName'",
+            "TabItem name='$releaseCaseName'",
+            "TabItem name='$releaseAboutName'"
+        ))
+    Check 'the release window sidebar offers Sound and effects in SOUND' (Focus-Named "^$([regex]::Escape($releaseEffectsName))$")
+    Press-Key 0x20
+    $releaseEffectsTree = Wait-Tree 'LDAC' 20
+    Check 'the release window opens Sound and effects from SOUND (#358)' (
+        ($releaseEffectsTree -match [regex]::Escape($releaseEffectsName)) -and ($releaseEffectsTree -match 'LDAC'))
+    Save-Screenshot 'release-effects'
+    $releaseCreatePreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    Check 'the release window sidebar offers Quick presets in SOUND' (Focus-Named "^$([regex]::Escape($releasePresetsName))$")
+    Press-Key 0x20
+    $releasePresetsTree = Wait-Tree ([regex]::Escape($releaseCreatePreset)) 20
+    Check 'the release window opens Quick presets from SOUND (#358)' (
+        ($releasePresetsTree -match [regex]::Escape($releasePresetsName)) -and ($releasePresetsTree -match [regex]::Escape($releaseCreatePreset)))
+    Save-Screenshot 'release-quick-presets'
 
     # --- a device page: the shared Toggle in a settings row of the Comfort page ---
     if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
@@ -1527,6 +1591,46 @@ try {
         Check 'the restored band value is confirmed again' ($restoredEcho -and $null -ne $restored -and [math]::Abs($restored - $initial) -lt 0.01)
         Save-Screenshot 'equalizer-restored'
     }
+
+    # --- #358: the sidebar's SOUND and DEVICE layout is the release window's ---
+    $soundGroup = if ($Language -eq 'ru') { 'ЗВУК' } else { 'SOUND' }
+    $deviceGroup = if ($Language -eq 'ru') { 'УСТРОЙСТВО' } else { 'DEVICE' }
+    $soundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+    $effectsName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+    $presetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $controlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $comfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $powerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
+    $connectionsName = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
+    $caseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
+    $aboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
+    $sidebarTree = Read-Tree
+    Check 'the pilot sidebar groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+        Sidebar-In-Order $sidebarTree @(
+            "Text name='$soundGroup'",
+            "TabItem name='$soundModeName'",
+            "TabItem name='$eqName'",
+            "TabItem name='$effectsName'",
+            "TabItem name='$presetsName'",
+            "Text name='$deviceGroup'"
+        ))
+    Check 'the pilot sidebar groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+        Sidebar-In-Order $sidebarTree @(
+            "Text name='$deviceGroup'",
+            "TabItem name='$controlsName'",
+            "TabItem name='$comfortName'",
+            "TabItem name='$powerName'",
+            "TabItem name='$connectionsName'",
+            "TabItem name='$caseName'",
+            "TabItem name='$aboutName'"
+        ))
+    Check 'the pilot sidebar offers Quick presets in SOUND' ($null -ne (Find-Element "^$([regex]::Escape($presetsName))$"))
+    Check 'the Quick presets entry is a sidebar navigation' (Focus-Named "^$([regex]::Escape($presetsName))$")
+    Press-Key 0x20
+    $createPresetName = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    $sidebarPresets = Wait-Tree ([regex]::Escape($createPresetName)) 20
+    Check 'the sidebar opens the Quick presets page (#358)' (($sidebarPresets -match [regex]::Escape($presetsName)) -and ($sidebarPresets -match [regex]::Escape($createPresetName)))
+    Save-Screenshot 'sidebar-quick-presets'
 
     # --- the wired device settings pages, in the same window and on the same one session ---
     $pageText = @{
@@ -2727,9 +2831,9 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
             Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
 
-            # A preset card fills the one-column page; the card's name takes the card's own width. This backend's
-            # sidebar carries the sound-mode and equalizer pages, not Quick presets: the page opens from the
-            # Overview's own "All presets" shortcut, which the seeded Full home screen keeps visible.
+            # A preset card fills the one-column page; the card's name takes the card's own width. The sidebar
+            # carries Quick presets in SOUND since #358; the Overview's own "All presets" shortcut stays an
+            # additional path to the same page, which the seeded Full home screen keeps visible.
             Check "the sidebar Overview entry opens the Overview page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($overviewName))$")
             $scaleOverviewTree = Read-Tree
             for ($scaleScroll = 0; $scaleScroll -lt 10; $scaleScroll++) {
