@@ -29,6 +29,8 @@ mod presets;
 #[cfg(test)]
 mod responsive_layout;
 mod rows;
+#[cfg(test)]
+mod section_page_layout;
 mod single_instance;
 mod system_settings;
 #[cfg(test)]

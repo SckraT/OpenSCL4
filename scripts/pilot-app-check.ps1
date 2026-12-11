@@ -154,6 +154,11 @@ param(
 #      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
 #      page with no cards, which this window's pilot never reaches because its virtual entry is always offered, so the
 #      headless component test covers it instead;
+#  10k. the Sound mode aside (#355), in the same six seeded runs as 10h: the aside card draws its title, its
+#      explanation and the three mode tips from its own text, every line is inside the window, the card is the right
+#      column in the two-column arrangement and follows the one-column page at 125 %, and the window's own scroll
+#      reaches the card's last line. The 800 x 700 minimum window repeats the scroll at every content scale and
+#      checks every line is reached there too; one screenshot per run at each window size;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -175,8 +180,9 @@ param(
 # page whose settings-row Toggle takes focus through the same chain. The Theme, Content scale and Device color
 # Segmented rows are then read on fresh configurations at every content scale and in both themes: the focused option's
 # rectangle stays one option inside its group and Tab moves the ring from option to option, with one screenshot per
-# scale and theme (#354). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot
-# run, and the release checks are named separately.
+# scale and theme (#354). A third start on the Sound mode page checks the paragraph the section pages share with the
+# pilot (#355). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot run, and the
+# release checks are named separately.
 #
 # `-PilotSettings` runs only the pilot window's Settings page (#354): the closed pilot is the other entry path into the
 # same window and renders the same shared Settings page through the modular backend (#358), so the Theme, Content scale
@@ -1224,7 +1230,8 @@ function Assert-SegmentedRingGeometry {
 # controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
 # Settings page. It checks the release window's identity, the state the shared controls publish to assistive
 # technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
-# them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain.
+# them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain, and
+# once more on the Sound mode page to check the shared section page's aside (#355).
 function Invoke-ReleaseWindowScenario {
     $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
@@ -1553,6 +1560,98 @@ closeToTray = false
                 $env:OPENSCL4_CONFIG_DIR = $configDirectory
             }
         }
+    }
+
+    # --- the Sound mode page in the release window (#355) ---
+    # The section pages are shared by both windows: the release controller publishes the same device pages, so the
+    # Sound mode aside is checked here as the pilot run checks it in its content-scale phase. The page opens from the
+    # debug-only start-page seam; every line of the aside card has to be inside the window, and at the minimum
+    # 800 x 700 window the window's own scroll has to reach the card's last line.
+    if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
+        $releaseProcess.Kill()
+        $releaseProcess.WaitForExit(5000) | Out-Null
+    }
+    Start-Sleep -Seconds 1
+    $soundConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-sound-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $soundConfig | Out-Null
+    Set-Content -Path (Join-Path $soundConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $soundConfig
+    $env:OPENSCQ30_PAGE = 'modes'
+    $script:releaseSoundProcess = Start-Process -FilePath $ExePath -PassThru
+    try {
+        $handle = Initialize-AppWindow $script:releaseSoundProcess.Id
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $soundTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
+        $soundExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
+        $soundNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
+        $soundTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
+        $soundNormal = if ($Language -eq 'ru') { 'Без обработки окружающего звука.' } else { 'No processing of ambient sound.' }
+        $soundLines = @($soundTitle, $soundExplanation, $soundNoise, $soundTransparency, $soundNormal)
+        $soundDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+        $soundTree = Wait-Tree ([regex]::Escape($soundTitle)) 30
+        $null = Dump-Tree 'Release window: Sound mode page'
+        Check 'the release window opens the Sound mode page' (($soundTree -match [regex]::Escape($soundMode)) -and ($soundTree -match [regex]::Escape($soundTitle)))
+        $soundWindow = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($handle, [ref]$soundWindow) | Out-Null
+        $soundMissing = @()
+        $soundOutside = @()
+        foreach ($soundLine in $soundLines) {
+            $null = Scroll-Tree ([regex]::Escape($soundLine)) 20
+            $soundElement = Find-Element ([regex]::Escape($soundLine))
+            if ($null -eq $soundElement) { $soundMissing += $soundLine; continue }
+            $soundRect = $soundElement.Current.BoundingRectangle
+            if ($soundElement.Current.IsOffscreen -or $soundRect.Left -lt $soundWindow.Left - 1 -or $soundRect.Right -gt $soundWindow.Right + 1 -or $soundRect.Top -lt $soundWindow.Top - 1 -or $soundRect.Bottom -gt $soundWindow.Bottom + 1) {
+                $soundOutside += "$soundLine at $([Math]::Round($soundRect.Left))..$([Math]::Round($soundRect.Right)) x $([Math]::Round($soundRect.Top))..$([Math]::Round($soundRect.Bottom))"
+            }
+        }
+        Check "the release window draws the Sound mode aside title, explanation and three tips (missing: $($soundMissing -join ', '))" ($soundMissing.Count -eq 0)
+        Check "every release-window Sound mode aside line is inside the window (outside: $($soundOutside -join '; '))" ($soundOutside.Count -eq 0)
+        $soundLastElement = $null
+        Scroll-Top
+        for ($soundScroll = 0; $soundScroll -lt 20; $soundScroll++) {
+            $soundLastElement = Find-Element ([regex]::Escape($soundNormal))
+            if ($null -ne $soundLastElement -and -not $soundLastElement.Current.IsOffscreen) { break }
+            Scroll-Window 1
+        }
+        Check 'the release window draws the Sound mode aside last line on screen' (($null -ne $soundLastElement) -and -not $soundLastElement.Current.IsOffscreen)
+        Save-Screenshot 'release-sound-mode'
+
+        # The minimum 800 x 700 window: one column, and the window's own scroll reaches the card's last line.
+        [PilotApp]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $soundDpi) + 16, [int][Math]::Round(700 * $soundDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 900
+        $soundMinWindow = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($handle, [ref]$soundMinWindow) | Out-Null
+        $soundMinLast = $null
+        Scroll-Top
+        for ($soundScroll = 0; $soundScroll -lt 24; $soundScroll++) {
+            $soundMinLast = Find-Element ([regex]::Escape($soundNormal))
+            if ($null -ne $soundMinLast -and -not $soundMinLast.Current.IsOffscreen) { break }
+            Scroll-Window 1
+        }
+        $soundMinLastBottom = if ($null -eq $soundMinLast) { 'absent' } else { [Math]::Round($soundMinLast.Current.BoundingRectangle.Bottom) }
+        Check "the minimum release window scrolls to the Sound mode aside last line (bottom $soundMinLastBottom of window $($soundMinWindow.Bottom))" (($null -ne $soundMinLast) -and ($soundMinLast.Current.BoundingRectangle.Bottom -le $soundMinWindow.Bottom))
+        $soundMinMissing = @()
+        foreach ($soundLine in $soundLines) {
+            $null = Scroll-Tree ([regex]::Escape($soundLine)) 24
+            $soundMinElement = Find-Element ([regex]::Escape($soundLine))
+            if ($null -eq $soundMinElement) { $soundMinMissing += $soundLine; continue }
+            $soundMinRect = $soundMinElement.Current.BoundingRectangle
+            if ($soundMinElement.Current.IsOffscreen -or $soundMinRect.Left -lt $soundMinWindow.Left - 1 -or $soundMinRect.Right -gt $soundMinWindow.Right + 1 -or $soundMinRect.Top -lt $soundMinWindow.Top - 1 -or $soundMinRect.Bottom -gt $soundMinWindow.Bottom + 1) { $soundMinMissing += "$soundLine outside the window" }
+        }
+        Check "the minimum release window reaches every Sound mode aside line (unreachable: $($soundMinMissing -join '; '))" ($soundMinMissing.Count -eq 0)
+        Save-Screenshot 'release-sound-mode-800x700'
+    }
+    finally {
+        if ($null -ne $script:releaseSoundProcess -and -not $script:releaseSoundProcess.HasExited) {
+            $script:releaseSoundProcess.Kill()
+            $script:releaseSoundProcess.WaitForExit(5000) | Out-Null
+        }
+        Remove-Item -Recurse -Force $soundConfig -ErrorAction SilentlyContinue
     }
 }
 
@@ -3146,6 +3245,84 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             Save-Screenshot "comfort-125-$scaleTheme" $scaleHandle
         }
 
+        # --- the Sound mode aside (#355) ---
+        # The right column of the Sound mode page draws its card from its own text: a title, an explanation and the
+        # three mode tips. Every line has to be inside the window, the card has to be the right column while the page
+        # keeps two and follow the main column when the page folds into one, and the window's own scroll has to reach
+        # the card's last line: the page's height is its content's, not a nested viewport's. The minimum 800 x 700
+        # window repeats the scroll at every content scale, because that is the smallest size the ticket names.
+        $scaleSoundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $scaleSoundAsideTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
+        $scaleSoundAsideExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
+        $scaleSoundAsideNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
+        $scaleSoundAsideTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
+        $scaleSoundAsideNormal = if ($Language -eq 'ru') { 'Без обработки окружающего звука.' } else { 'No processing of ambient sound.' }
+        $scaleSoundAsideLines = @($scaleSoundAsideTitle, $scaleSoundAsideExplanation, $scaleSoundAsideNoise, $scaleSoundAsideTransparency, $scaleSoundAsideNormal)
+        $scaleSoundWindowTop = $scaleWindowRect.Top / $scaleDpi
+        $scaleSoundWindowBottom = $scaleWindowRect.Bottom / $scaleDpi
+        Check "the sidebar opens the Sound mode page at $scalePercent % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleSoundMode))$")
+        Start-Sleep -Milliseconds 700
+        Scroll-Top
+        $scaleSoundTree = Scroll-Tree ([regex]::Escape($scaleSoundAsideNormal)) 20
+        Check "the Sound mode aside draws its last line at $scalePercent % in the $scaleTheme theme" ($scaleSoundTree -match [regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundMissing = @()
+        $scaleSoundOutside = @()
+        foreach ($scaleSoundLine in $scaleSoundAsideLines) {
+            # Walk the page from its top for every line: in one column the card sits below the settings, and a line
+            # has to be reached the way a reader reaches it.
+            $null = Scroll-Tree ([regex]::Escape($scaleSoundLine)) 20
+            $scaleSoundElement = Find-Element ([regex]::Escape($scaleSoundLine))
+            if ($null -eq $scaleSoundElement) { $scaleSoundMissing += $scaleSoundLine; continue }
+            $scaleSoundRect = & $scaleRectOf $scaleSoundElement
+            if ($scaleSoundElement.Current.IsOffscreen -or ($scaleSoundRect.Top -lt $scaleSoundWindowTop - 1) -or ($scaleSoundRect.Bottom -gt $scaleSoundWindowBottom + 1) -or ($scaleSoundRect.Left -lt $scaleWindowLeft - 1) -or ($scaleSoundRect.Right -gt $scaleWindowRight + 1)) {
+                $scaleSoundOutside += "$scaleSoundLine at $([Math]::Round($scaleSoundRect.Left))..$([Math]::Round($scaleSoundRect.Right)) x $([Math]::Round($scaleSoundRect.Top))..$([Math]::Round($scaleSoundRect.Bottom))"
+            }
+        }
+        Check "the Sound mode aside draws its title, explanation and three tips at $scalePercent % in the $scaleTheme theme (missing: $($scaleSoundMissing -join ', '))" ($scaleSoundMissing.Count -eq 0)
+        Check "every Sound mode aside line is inside the window at $scalePercent % in the $scaleTheme theme (outside: $($scaleSoundOutside -join '; '))" ($scaleSoundOutside.Count -eq 0)
+        Scroll-Top
+        if ($scaleTwoColumns) {
+            $scaleSoundTitleElement = Find-Element ([regex]::Escape($scaleSoundAsideTitle))
+            $scaleSoundTitleRect = if ($null -eq $scaleSoundTitleElement) { $null } else { & $scaleRectOf $scaleSoundTitleElement }
+            $scaleSoundTitleLeft = if ($null -eq $scaleSoundTitleRect) { 'absent' } else { [Math]::Round($scaleSoundTitleRect.Left) }
+            Check "the Sound mode aside is the right column at $scalePercent % in the $scaleTheme theme (left $scaleSoundTitleLeft of window $([Math]::Round($scaleWindowRight)))" (($null -ne $scaleSoundTitleRect) -and ($scaleSoundTitleRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+        } else {
+            $scaleSoundTitleRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideTitle))
+            $scaleSoundTitleLeft = if ($null -eq $scaleSoundTitleRect) { 'absent' } else { [Math]::Round($scaleSoundTitleRect.Left) }
+            Check "the Sound mode aside follows the one-column page at 125 % in the $scaleTheme theme (left $scaleSoundTitleLeft, window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSoundTitleRect) -and ($scaleSoundTitleRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+        }
+        $scaleSoundLastRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundLastBottom = if ($null -eq $scaleSoundLastRect) { 'absent' } else { [Math]::Round($scaleSoundLastRect.Bottom) }
+        Check "the Sound mode aside's last line is on screen at $scalePercent % in the $scaleTheme theme (bottom $scaleSoundLastBottom of window $([Math]::Round($scaleSoundWindowBottom)))" (($null -ne $scaleSoundLastRect) -and ($scaleSoundLastRect.Bottom -le $scaleSoundWindowBottom - 4))
+        Save-Screenshot "sound-mode-$scalePercent-$scaleTheme" $scaleHandle
+
+        # The ticket's minimum window 800 x 700: the page is one column at every content scale, and the window's own
+        # scroll reaches the card's last line and every line above it.
+        [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $scaleDpi) + 16, [int][Math]::Round(700 * $scaleDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 900
+        $scaleSoundMinWindowRect = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($scaleHandle, [ref]$scaleSoundMinWindowRect) | Out-Null
+        $scaleSoundMinLeft = $scaleSoundMinWindowRect.Left / $scaleDpi
+        $scaleSoundMinRight = $scaleSoundMinWindowRect.Right / $scaleDpi
+        $scaleSoundMinTop = $scaleSoundMinWindowRect.Top / $scaleDpi
+        $scaleSoundMinBottom = $scaleSoundMinWindowRect.Bottom / $scaleDpi
+        Scroll-Top
+        $scaleSoundMinLastRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundMinLastBottom = if ($null -eq $scaleSoundMinLastRect) { 'absent' } else { [Math]::Round($scaleSoundMinLastRect.Bottom) }
+        Check "the minimum window scrolls to the Sound mode aside's last line at $scalePercent % in the $scaleTheme theme (bottom $scaleSoundMinLastBottom of window $([Math]::Round($scaleSoundMinBottom)))" (($null -ne $scaleSoundMinLastRect) -and ($scaleSoundMinLastRect.Top -ge $scaleSoundMinTop - 1) -and ($scaleSoundMinLastRect.Bottom -le $scaleSoundMinBottom - 1))
+        $scaleSoundMinMissing = @()
+        foreach ($scaleSoundLine in $scaleSoundAsideLines) {
+            $null = Scroll-Tree ([regex]::Escape($scaleSoundLine)) 24
+            $scaleSoundMinElement = Find-Element ([regex]::Escape($scaleSoundLine))
+            if ($null -eq $scaleSoundMinElement) { $scaleSoundMinMissing += "${scaleSoundLine}: absent"; continue }
+            $scaleSoundMinRect = & $scaleRectOf $scaleSoundMinElement
+            if ($scaleSoundMinElement.Current.IsOffscreen -or ($scaleSoundMinRect.Left -lt $scaleSoundMinLeft - 1) -or ($scaleSoundMinRect.Right -gt $scaleSoundMinRight + 1) -or ($scaleSoundMinRect.Top -lt $scaleSoundMinTop - 1) -or ($scaleSoundMinRect.Bottom -gt $scaleSoundMinBottom + 1)) {
+                $scaleSoundMinMissing += "$scaleSoundLine at $([Math]::Round($scaleSoundMinRect.Left))..$([Math]::Round($scaleSoundMinRect.Right)) x $([Math]::Round($scaleSoundMinRect.Top))..$([Math]::Round($scaleSoundMinRect.Bottom))"
+            }
+        }
+        Check "the minimum window reaches every Sound mode aside line at $scalePercent % in the $scaleTheme theme (unreachable: $($scaleSoundMinMissing -join '; '))" ($scaleSoundMinMissing.Count -eq 0)
+        Save-Screenshot "sound-mode-800x700-$scalePercent-$scaleTheme" $scaleHandle
+
         [PilotApp]::PostMessage($scaleHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         for ($attempt = 0; $attempt -lt 40; $attempt++) {
             if ($scaleProcess.HasExited) { break }
@@ -4155,7 +4332,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'ringProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
