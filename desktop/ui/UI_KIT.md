@@ -88,17 +88,17 @@ Rules:
 
 ### Controls
 
-| Component     | Responsibility                              | Properties                                                                                               |
-| ------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `Button`      | one action, pointer and keyboard            | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`; `clicked` |
-| `IconButton`  | icon-only action                            | `icon`, `label`, `tint`; `clicked`                                                                       |
-| `TextLink`    | inline navigation action                    | `text`, `chevron`; `clicked`                                                                             |
-| `Chip`        | compact selection or immediate action       | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                  |
-| `Toggle`      | one boolean setting                         | `checked`, `enabled`, `label`; `toggled(bool)`                                                           |
-| `CheckRow`    | one checked row in a list                   | `text`, `checked`; `toggled(bool)`                                                                       |
-| `Segmented`   | a choice between options shown side by side | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                    |
-| `Select`      | a drop-down choice                          | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                            |
-| `RangeSlider` | a value sent once, on release               | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                     |
+| Component     | Responsibility                                                                           | Properties                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Button`      | one action, pointer and keyboard                                                         | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`; `clicked` |
+| `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                       |
+| `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                             |
+| `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                  |
+| `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`; `toggled(bool)`                                                           |
+| `CheckRow`    | one checked row in a list                                                                | `text`, `checked`; `toggled(bool)`                                                                       |
+| `Segmented`   | a choice between options shown side by side; the focused option draws its own focus ring | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                    |
+| `Select`      | a drop-down choice                                                                       | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                            |
+| `RangeSlider` | a value sent once, on release                                                            | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                     |
 
 ### Structure, feedback and status
 
@@ -158,6 +158,10 @@ Visible states:
   action, `ghost` low-emphasis and `danger` destructive. Hover is a separate fill; keyboard focus draws a 2 px
   accent ring outside the control. A disabled button keeps its wording at reduced opacity, is announced disabled,
   and fires from neither pointer nor keyboard.
+- **Focus rings:** a keyboard ring belongs to the control that holds the focus, never to a group that contains it.
+  It is sized from that control's own layout cell, so Tab from one choice to the next moves the ring instead of
+  stretching it: the `Segmented` option's ring wraps the focused option and stays inside the row, and the next
+  option's ring is a new ring around that option. A ring is not drawn from a page, panel or group width.
 - **Chips:** `selected` describes the current value, `enabled` whether the user may act, `on-card` switches the
   foreground and border for a sage card. A quick-toggle cell that opens the chooser is not checkable; only a real
   toggle announces a checked state.

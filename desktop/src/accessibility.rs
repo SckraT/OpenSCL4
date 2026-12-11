@@ -9,7 +9,8 @@
 //! are disabled while their enabled form stays enabled, and a settings row grows with its content so its action stays
 //! inside the row. The same tree reports the geometry the managed layouts produce, so the page heading's breadcrumb
 //! test reads the vertical centres of the device-name link, the chevron and the section name instead of trusting a
-//! coordinate formula to keep them on one line.
+//! coordinate formula to keep them on one line, and the segmented choice's focus-ring test reads the rectangle the
+//! focused option draws and checks that it wraps that option, not the whole group.
 
 #[cfg(test)]
 mod headless {
@@ -1034,5 +1035,260 @@ mod device_cards {
             "the empty devices page offers the Add device action",
         );
         window.hide().expect("the window hides");
+    }
+}
+
+#[cfg(test)]
+mod segmented_focus_ring {
+    //! #354: the segmented choice draws its keyboard focus ring around the option the layout sizes, not around the
+    //! whole group.
+    //!
+    //! The ring took the group's width and height while being offset from the focused option, so Tab through the
+    //! Theme, Content scale and Device color rows painted a group-wide rectangle that slid past the block. The test
+    //! drives the real component with Tab and reads the ring element the component draws, so it measures the drawn
+    //! ring instead of repeating the component's own formula.
+
+    use std::time::Duration;
+
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+
+    use super::headless::install_platform;
+
+    slint::slint! {
+        import { Segmented } from "../ui/components/settings.slint";
+        import { AppState } from "../ui/types.slint";
+        import { Theme } from "../ui/theme.slint";
+
+        export { AppState, Theme }
+
+        // The real segmented choice, alone in its window: the probe gives it only the words and the state a
+        // settings row gives it, and the test reads back which option the keyboard focuses.
+        export component SegmentedRingProbe inherits Window {
+            width: 640px;
+            height: 160px;
+            in-out property <int> index;
+            VerticalLayout {
+                padding: 20px;
+                alignment: start;
+                Segmented {
+                    options: ["Follow system", "Light", "Dark"];
+                    index: root.index;
+                    label: "Theme";
+                    chosen(i) => { root.index = i; }
+                }
+            }
+        }
+    }
+
+    const OPTION_LABELS: [&str; 3] = ["Follow system", "Light", "Dark"];
+
+    /// The ring is drawn 2 px outside the option it belongs to, and the element tree rounds to whole layout pixels.
+    const RING_OUTSET: f32 = 2.0;
+    const TOLERANCE: f32 = 1.0;
+
+    /// A drawn rectangle in the window's logical coordinates.
+    #[derive(Clone, Copy, Debug)]
+    struct Rect {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    }
+
+    impl Rect {
+        fn of(element: &ElementHandle) -> Self {
+            let position = element.absolute_position();
+            let size = element.size();
+            Self {
+                left: position.x,
+                top: position.y,
+                right: position.x + size.width,
+                bottom: position.y + size.height,
+            }
+        }
+
+        fn contains(self, other: Self) -> bool {
+            other.left >= self.left - TOLERANCE
+                && other.right <= self.right + TOLERANCE
+                && other.top >= self.top - TOLERANCE
+                && other.bottom <= self.bottom + TOLERANCE
+        }
+    }
+
+    /// Every element of the probe's tree, so a failed walk names what the component drew instead of only that a
+    /// query found nothing.
+    fn tree(probe: &SegmentedRingProbe) -> String {
+        ElementQuery::from_root(probe)
+            .match_predicate(|_| true)
+            .find_all()
+            .iter()
+            .map(|element| {
+                let position = element.absolute_position();
+                let size = element.size();
+                format!(
+                    "{:?} name={:?} at ({:.1}, {:.1}) {:.1}x{:.1}",
+                    element.type_name(),
+                    element.accessible_label(),
+                    position.x,
+                    position.y,
+                    size.width,
+                    size.height,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn show_probe(scale: f32) -> SegmentedRingProbe {
+        let probe = SegmentedRingProbe::new().expect("the probe window opens in tests");
+        // The keyboard chain of the shared controls is the app's opt-in, as in the release window and the pilot.
+        probe.global::<AppState>().set_app_controls_focusable(true);
+        probe.global::<Theme>().set_content_scale(scale);
+        probe.show().expect("the probe window shows");
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        probe
+    }
+
+    fn option(probe: &SegmentedRingProbe, label: &str) -> ElementHandle {
+        ElementQuery::from_root(probe)
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all()
+            .into_iter()
+            .find(|element| element.accessible_label().as_deref() == Some(label))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the segmented option {label} is in the accessibility tree\n{}",
+                    tree(probe)
+                )
+            })
+    }
+
+    /// The ring the focused option draws. The option's own rectangle is not its own descendant, so a rectangle
+    /// inside the option's element subtree is the ring and nothing else.
+    fn ring(button: &ElementHandle) -> Option<ElementHandle> {
+        button
+            .query_descendants()
+            .match_type_name("Rectangle")
+            .find_first()
+    }
+
+    /// The rectangle the group publishes: the segmented choice is one group in the accessibility tree.
+    fn group(probe: &SegmentedRingProbe) -> ElementHandle {
+        ElementQuery::from_root(probe)
+            .match_accessible_role(AccessibleRole::Groupbox)
+            .find_first()
+            .expect("the segmented choice is one group in the accessibility tree")
+    }
+
+    fn press_key(probe: &SegmentedRingProbe, text: &str) {
+        probe
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.into() });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
+        probe.show().expect("the probe window relayouts");
+    }
+
+    /// The option that holds the keyboard focus, told by the ring it draws.
+    fn focused_option(
+        probe: &SegmentedRingProbe,
+    ) -> Option<(String, ElementHandle, ElementHandle)> {
+        OPTION_LABELS.iter().find_map(|label| {
+            let button = option(probe, label);
+            ring(&button).map(|ring| ((*label).to_string(), button, ring))
+        })
+    }
+
+    /// The two-pixel ring wraps the option the layout sized and stays inside the group's own 4 px inset.
+    fn assert_ring_around_option(
+        scale: f32,
+        label: &str,
+        button: &ElementHandle,
+        ring: &ElementHandle,
+        group: &ElementHandle,
+    ) {
+        let option = Rect::of(button);
+        let ring = Rect::of(ring);
+        let case = format!("the {label} option at content scale {scale}");
+        assert!(
+            (ring.left - (option.left - RING_OUTSET)).abs() <= TOLERANCE,
+            "{case}: the ring starts at the option's left edge minus {RING_OUTSET} px (option {option:?}, ring {ring:?})"
+        );
+        assert!(
+            (ring.top - (option.top - RING_OUTSET)).abs() <= TOLERANCE,
+            "{case}: the ring starts at the option's top edge minus {RING_OUTSET} px (option {option:?}, ring {ring:?})"
+        );
+        assert!(
+            (ring.right - (option.right + RING_OUTSET)).abs() <= TOLERANCE,
+            "{case}: the ring ends at the option's right edge plus {RING_OUTSET} px, not at the group's width (option {option:?}, ring {ring:?})"
+        );
+        assert!(
+            (ring.bottom - (option.bottom + RING_OUTSET)).abs() <= TOLERANCE,
+            "{case}: the ring ends at the option's bottom edge plus {RING_OUTSET} px, not at the group's height (option {option:?}, ring {ring:?})"
+        );
+        assert!(
+            Rect::of(group).contains(ring),
+            "{case}: the ring stays inside the segmented group (group {:?}, ring {ring:?})",
+            Rect::of(group)
+        );
+    }
+
+    /// #354: Tab through the choices of the Theme row draws the ring around the option the keyboard holds, at every
+    /// content scale. The ring used to take the whole group's width and height, so the first option's ring ran past
+    /// the block and the next option's ring started mid-block and still ran past it.
+    #[test]
+    fn the_segmented_focus_ring_wraps_the_focused_option_at_every_content_scale() {
+        install_platform();
+        for scale in [1.0_f32, 1.1, 1.25] {
+            let probe = show_probe(scale);
+            let group = group(&probe);
+
+            for label in OPTION_LABELS {
+                let mut reached = false;
+                // Tab walks the options in order; the first Tab may land on the window's own chain.
+                for _ in 0..OPTION_LABELS.len() + 2 {
+                    press_key(&probe, "\t");
+                    let Some((focused, button, ring)) = focused_option(&probe) else {
+                        continue;
+                    };
+                    if focused != label {
+                        continue;
+                    }
+                    assert_ring_around_option(scale, label, &button, &ring, &group);
+                    reached = true;
+                    break;
+                }
+                assert!(
+                    reached,
+                    "Tab reaches the {label} option at content scale {scale}\n{}",
+                    tree(&probe)
+                );
+                // Tab only moves the focus: it does not choose the option it reaches.
+                assert_eq!(
+                    0,
+                    probe.get_index(),
+                    "Tab does not change the chosen option at content scale {scale}"
+                );
+                // Only the focused option draws a ring: the others stay bare while this one holds the focus.
+                for other in OPTION_LABELS.iter().filter(|other| **other != label) {
+                    assert!(
+                        ring(&option(&probe, other)).is_none(),
+                        "the {other} option draws no ring while the {label} option holds the focus at content scale {scale}"
+                    );
+                }
+            }
+
+            // Space still chooses the focused option, and the ring stays with it.
+            press_key(&probe, " ");
+            assert_eq!(
+                2,
+                probe.get_index(),
+                "Space on the Dark option chooses it at content scale {scale}"
+            );
+            assert!(
+                focused_option(&probe).is_some(),
+                "the ring stays with the focused option after Space at content scale {scale}"
+            );
+            probe.hide().expect("the probe window hides");
+        }
     }
 }

@@ -74,7 +74,7 @@ export component Segmented inherits Rectangle {
     HorizontalLayout {
         padding: 4px;
         spacing: 4px;
-        for option[i] in root.options: Rectangle {
+        for option[i] in root.options: option-cell := Rectangle {
             border-radius: 10px;
             background: i == root.index ? Theme.surface : touch.has-hover ? Theme.hover : transparent;
             drop-shadow-blur: i == root.index ? 4px : 0px;
@@ -94,12 +94,14 @@ export component Segmented inherits Rectangle {
                     reject
                 }
             }
+            // The ring is sized by the option the layout gives this choice, not by the whole group: `root` here is
+            // the `Segmented`, so `root.width`/`root.height` made every option's ring as wide as the group (#354).
             if option-focus.has-focus: Rectangle {
                 x: -2px;
                 y: -2px;
-                width: root.width + 4px;
-                height: root.height + 4px;
-                border-radius: root.border-radius + 2px;
+                width: option-cell.width + 4px;
+                height: option-cell.height + 4px;
+                border-radius: option-cell.border-radius + 2px;
                 border-width: 2px;
                 border-color: Theme.primary;
             }
