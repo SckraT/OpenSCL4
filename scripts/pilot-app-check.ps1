@@ -160,8 +160,11 @@ param(
 # enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
 # Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
 # `openscl4-config.toml`, the app language list's Escape and arrow behaviour, and a second start on the Comfort device
-# page whose settings-row Toggle takes focus through the same chain. It runs the release path, not the pilot: the
-# pilot's own keyboard checks stay in the pilot run, and the release checks are named separately.
+# page whose settings-row Toggle takes focus through the same chain. The Theme, Content scale and Device color
+# Segmented rows are then read on fresh configurations at every content scale and in both themes: the focused option's
+# rectangle stays one option inside its group and Tab moves the ring from option to option, with one screenshot per
+# scale and theme (#354). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot
+# run, and the release checks are named separately.
 #
 # Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
 # already carry it: the screenshots become 304-<name>-<language>.png and the logs
@@ -332,6 +335,14 @@ $keyboardFocusCheckNames = @(
     'Tab reaches a shared Toggle on a device page',
     'Space acts on a device page Toggle'
 )
+# A check whose name carries its own case still reads the window's keyboard focus delivery: the release window's
+# possible-failures list is fixed, and the per-scale and per-theme geometry runs (#354) name their case in the check.
+$keyboardFocusCheckPatterns = @(
+    '^Focus reaches the first .* option at content scale ',
+    '^Tab reaches the .* option at content scale ',
+    '^Tab moves the focus ring to the next .* option at content scale ',
+    '^the focused .* option is one option inside its group at content scale '
+)
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
 function Scrub([string]$text) {
@@ -350,9 +361,16 @@ function Scrub([string]$text) {
     }
     return $result
 }
+function Is-Keyboard-Focus-Check([string]$name) {
+    if ($keyboardFocusCheckNames -contains $name) { return $true }
+    foreach ($pattern in $keyboardFocusCheckPatterns) {
+        if ($name -match $pattern) { return $true }
+    }
+    return $false
+}
 function Check([string]$name, [bool]$condition) {
     if ($condition) { $checks.Add("PASS $name"); Write-Output "PASS $name" }
-    elseif ($keyboardFocusCheckNames -contains $name) {
+    elseif (Is-Keyboard-Focus-Check $name) {
         $checks.Add("FAIL(keyboard-focus) $name"); $failures.Add($name); Write-Output "FAIL(keyboard-focus) $name"
     }
     else { $checks.Add("FAIL $name"); $failures.Add($name); Write-Output "FAIL $name" }
@@ -988,8 +1006,8 @@ function New-Library-Words {
 # only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a PASS and never
 # adds a line to the checks. Both scenarios end through this one function.
 function Complete-Run {
-    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
-    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
+    $keyboardFocusFailures = @($failures | Where-Object { Is-Keyboard-Focus-Check $_ })
+    $otherFailures = @($failures | Where-Object { -not (Is-Keyboard-Focus-Check $_) })
     $passed = $checks.Count - $failures.Count
     Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
     if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
@@ -1100,6 +1118,12 @@ function Invoke-ReleaseWindowScenario {
     $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
     $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
     $badgeTitle = if ($Language -eq 'ru') { 'Значок одного наушника' } else { 'One earbud badge' }
+    # The three Segmented rows the focus-ring phase drives (#354), by the labels the window draws.
+    $themeTitle = if ($Language -eq 'ru') { 'Тема' } else { 'Theme' }
+    $contentScaleTitle = if ($Language -eq 'ru') { 'Масштаб содержимого' } else { 'Content scale' }
+    $deviceColorTitle = if ($Language -eq 'ru') { 'Цвет устройства на рисунках' } else { 'Device color in pictures' }
+    $asThemeName = if ($Language -eq 'ru') { 'Как тема' } else { 'As the theme' }
+    $blackName = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
     $languageTitle = if ($Language -eq 'ru') { 'Язык приложения' } else { 'App language' }
     $notificationTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
     $closeTrayTitle = if ($Language -eq 'ru') { 'Закрывать в область уведомлений' } else { 'Close to notification area' }
@@ -1293,6 +1317,125 @@ closeToTray = false
             $script:releasePageProcess.WaitForExit(5000) | Out-Null
         }
         Remove-Item -Recurse -Force $pageConfig -ErrorAction SilentlyContinue
+    }
+
+    # --- the Segmented focus ring follows the focused option at every content scale and in both themes (#354) ---
+    # The ring is drawn around the option the layout sizes, not around the group (components/settings.slint). Each run
+    # starts on a fresh configuration seeded with the language, the theme and the application content scale, because
+    # the 125 % page folds and the appearance rows have to be read at their own layout. The geometry comes from the
+    # accessibility tree: every choice publishes one group, its options are separate rectangles inside it, and Tab
+    # moves the focus from one option rectangle to the next, so the ring wrapped by the headless test is the focused
+    # option's own rectangle. One screenshot per scale and theme shows it around the option.
+    $ringRows = @(
+        @{ Title = $themeTitle; Options = @($followSystem, $lightName, $darkName) },
+        @{ Title = $contentScaleTitle; Options = @('100%', '110%', '125%') },
+        @{ Title = $deviceColorTitle; Options = @($asThemeName, $silverName, $blackName) }
+    )
+    foreach ($ringTheme in @('light', 'dark')) {
+        foreach ($ringScale in @('100', '110', '125')) {
+            $ringCase = "content scale $ringScale % $ringTheme theme"
+            $ringConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-focus-ring-$ringTheme-$ringScale-" + [guid]::NewGuid().ToString('n'))
+            New-Item -ItemType Directory -Force $ringConfig | Out-Null
+            Set-Content -Path (Join-Path $ringConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$ringTheme"
+contentScale = "$ringScale"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+            $env:OPENSCL4_CONFIG_DIR = $ringConfig
+            # The previous run releases the app's single-instance claim as it leaves; give the next start its moment.
+            Start-Sleep -Milliseconds 800
+            $ringHandle = [IntPtr]::Zero
+            $ringProcess = Start-Process -FilePath $ExePath -PassThru
+            try {
+                $ringHandle = Initialize-AppWindow $ringProcess.Id
+                $handle = $ringHandle
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($ringHandle)
+                $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
+                $null = Scroll-Top
+                # The lowest of the three rows is the readiness marker: when it is in the tree, all three are drawn.
+                $ringTree = Wait-Tree ([regex]::Escape("Group name='$deviceColorTitle'")) 20
+                if (-not ($ringTree -match [regex]::Escape("Group name='$deviceColorTitle'"))) {
+                    Scroll-Window 1
+                    $null = Wait-Tree ([regex]::Escape("Group name='$deviceColorTitle'")) 10
+                }
+                # UIA rectangles are physical pixels; the checks state logical px at the window's own DPI.
+                $ringRect = {
+                    param($element)
+                    $bounds = $element.Current.BoundingRectangle
+                    [pscustomobject]@{
+                        Left = $bounds.Left / $ringDpi
+                        Top = $bounds.Top / $ringDpi
+                        Width = $bounds.Width / $ringDpi
+                        Height = $bounds.Height / $ringDpi
+                        Right = $bounds.Right / $ringDpi
+                        Bottom = $bounds.Bottom / $ringDpi
+                    }
+                }
+                $ringInside = {
+                    param($outer, $inner)
+                    ($inner.Left -ge $outer.Left - 2) -and ($inner.Right -le $outer.Right + 2) -and
+                    ($inner.Top -ge $outer.Top - 2) -and ($inner.Bottom -le $outer.Bottom + 2)
+                }
+                foreach ($ringRow in $ringRows) {
+                    $ringTitle = $ringRow.Title
+                    $ringNames = @($ringRow.Options)
+                    $ringGroup = Find-Group $ringTitle
+                    $ringOptions = @($ringNames | ForEach-Object {
+                        Find-Pattern-Element (Name-Pattern $_) ([System.Windows.Automation.TogglePattern]::Pattern)
+                    })
+                    $ringMissing = @($ringOptions | Where-Object { $null -eq $_ }).Count
+                    Check "the $ringTitle choice publishes one group of separate options at $ringCase" (
+                        ($null -ne $ringGroup) -and ($ringMissing -eq 0))
+                    if ($null -ne $ringGroup -and $ringMissing -eq 0) {
+                        $ringGroupRect = & $ringRect $ringGroup
+                        $ringOptionRects = @($ringOptions | ForEach-Object { & $ringRect $_ })
+                        $ringInsideCount = @($ringOptionRects | Where-Object { & $ringInside $ringGroupRect $_ }).Count
+                        $ringNarrowCount = @($ringOptionRects | Where-Object { $_.Width -lt ($ringGroupRect.Width - 8) }).Count
+                        $ringOverlap = $false
+                        for ($index = 0; $index -lt $ringOptionRects.Count - 1; $index++) {
+                            if ($ringOptionRects[$index].Right -gt ($ringOptionRects[$index + 1].Left + 2)) { $ringOverlap = $true }
+                        }
+                        Check "the $ringTitle options are separate rectangles inside their group at $ringCase" (
+                            ($ringInsideCount -eq 3) -and ($ringNarrowCount -eq 3) -and (-not $ringOverlap))
+                        # The ring wraps the focused option's own rectangle: focus the first option, then Tab to the
+                        # next one and read the rectangle the ring moved to.
+                        Check "Focus reaches the first $ringTitle option at $ringCase" (Focus-Named (Name-Pattern $ringNames[0]))
+                        $ringFocused = Focused-Element
+                        $ringFocusedRect = if ($null -ne $ringFocused) { & $ringRect $ringFocused } else { $null }
+                        Check "the focused $ringTitle option is one option inside its group at $ringCase" (
+                            ($null -ne $ringFocused) -and ($ringFocused.Current.Name -eq $ringNames[0]) -and
+                            ($null -ne $ringFocusedRect) -and (& $ringInside $ringGroupRect $ringFocusedRect) -and
+                            ($ringFocusedRect.Width -lt ($ringGroupRect.Width - 8)))
+                        Press-Tab
+                        $ringNext = Focused-Element
+                        $ringNextRect = if ($null -ne $ringNext) { & $ringRect $ringNext } else { $null }
+                        Check "Tab moves the focus ring to the next $ringTitle option at $ringCase" (
+                            ($null -ne $ringNext) -and ($ringNext.Current.Name -eq $ringNames[1]) -and
+                            ($null -ne $ringNextRect) -and (& $ringInside $ringGroupRect $ringNextRect) -and
+                            ([Math]::Abs($ringNextRect.Left - $ringOptionRects[1].Left) -le 2))
+                        if ($ringTitle -eq $themeTitle) {
+                            Save-Screenshot "release-segmented-focus-$ringScale-$ringTheme" $ringHandle
+                        }
+                    }
+                }
+            }
+            finally {
+                if ($null -ne $ringProcess -and -not $ringProcess.HasExited) {
+                    if ($ringHandle -ne [IntPtr]::Zero) {
+                        [PilotApp]::PostMessage($ringHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+                        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                            if ($ringProcess.HasExited) { break }
+                            Start-Sleep -Milliseconds 250
+                        }
+                    }
+                    if (-not $ringProcess.HasExited) { $ringProcess.Kill(); $ringProcess.WaitForExit(5000) | Out-Null }
+                }
+                Remove-Item -Recurse -Force $ringConfig -ErrorAction SilentlyContinue
+                $env:OPENSCL4_CONFIG_DIR = $configDirectory
+            }
+        }
     }
 }
 
@@ -3776,7 +3919,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'ringProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
