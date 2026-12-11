@@ -132,6 +132,16 @@ param(
 #      the section name keep one vertical centre line (the acceptance allows one pixel between them), the
 #      Overview's heading draws no breadcrumb, and its section name is absent from that page's tree; one
 #      screenshot per scale and theme;
+#  10j. the My devices cards (#342), on fresh configurations seeded with the requested language, theme and
+#      application content scale (100/110/125 %): each run opens the virtual demo entry and the three saved records
+#      the test opener seeds, measures every card landmark and the Open/Connect action inside it with UI Automation
+#      at 1280 x 820 and at the minimum 800 x 700, checks each card keeps the scaled cell height and its action stays
+#      inside the card's own rectangle, scrolls the Add card into the tree at the minimum width and checks the last
+#      card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
+#      scaled action still works and the demo state is drawn; the dark theme repeats the 125 % cards at both window
+#      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
+#      page with no cards, which this window's pilot never reaches because its virtual entry is always offered, so the
+#      headless component test covers it instead;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -171,6 +181,7 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 322 -ExePath D:\OpenSCL4-target\322\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 343 -ExePath D:\OpenSCL4-target\343\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -2903,6 +2914,258 @@ closeToTray = false
     $handle = [IntPtr]::Zero
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
+    # --- the My devices cards at the application content scales (#342) ---
+    # The card keeps its fixed image and padding while its captions and action are theme dimensions, so a fixed cell
+    # height drew the action outside the card's own background at 110 % and 125 %. Every run seeds the application's
+    # content scale and theme (not the system DPI): the debug test opener seeds one virtual demo entry and three saved
+    # records, and the run measures every card landmark and the Open/Connect action it contains through UI Automation
+    # at 1280 x 820 and at the minimum 800 x 700, scrolls the Add card into the tree at the minimum width and checks
+    # the card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove
+    # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
+    # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
+    $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
+    function Start-Devices-Pilot([string]$Configuration) {
+        $env:OPENSCL4_CONFIG_DIR = $Configuration
+        $devicesProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $devicesHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($devicesProcess.HasExited) { throw "the devices scale pilot in $Configuration exited before its window opened" }
+            $script:foundWindow = [IntPtr]::Zero
+            $devicesTarget = $devicesProcess.Id
+            $devicesCallback = [PilotApp+EnumWindowsProc]{
+                param($window, $parameter)
+                $devicesWindowProcessId = 0
+                [PilotApp]::GetWindowThreadProcessId($window, [ref]$devicesWindowProcessId) | Out-Null
+                if ($devicesWindowProcessId -eq $devicesTarget -and [PilotApp]::IsWindowVisible($window)) {
+                    $title = New-Object System.Text.StringBuilder 256
+                    [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+                }
+                return $true
+            }
+            [PilotApp]::EnumWindows($devicesCallback, [IntPtr]::Zero) | Out-Null
+            if ($script:foundWindow -ne [IntPtr]::Zero) { $devicesHandle = $script:foundWindow; break }
+        }
+        if ($devicesHandle -eq [IntPtr]::Zero) { throw 'the devices scale pilot opened no window' }
+        Start-Sleep -Seconds 8
+        return [pscustomobject]@{ Process = $devicesProcess; Handle = $devicesHandle }
+    }
+    # The card landmarks: every card is a region named after its device. The names are product names from the seeded
+    # records, so they read the same in both languages.
+    function Find-Devices-Cards([System.Windows.Automation.AutomationElement]$Root) {
+        $cards = New-Object System.Collections.Generic.List[object]
+        $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $all) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Group) { continue }
+            if ($deviceCardNames -notcontains $element.Current.Name) { continue }
+            $cards.Add($element)
+        }
+        return $cards.ToArray()
+    }
+    # The card's action, found inside its own landmark rather than by position: the live card offers Open, the saved
+    # records Connect.
+    function Find-Devices-Card-Action($Card) {
+        $buttons = @($Card.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [System.Windows.Automation.ControlType]::Button)))
+        foreach ($button in $buttons) {
+            if ($button.Current.Name -eq $openName) { return [pscustomobject]@{ Element = $button; Name = $openName; State = 'connected' } }
+            if ($button.Current.Name -eq $connectName) { return [pscustomobject]@{ Element = $button; Name = $connectName; State = 'saved' } }
+        }
+        return $null
+    }
+    # The Add card's cell: the page heading offers an Add device action too, and the cell is the taller of the two.
+    function Find-Devices-Add-Cell([System.Windows.Automation.AutomationElement]$Root, [double]$Dpi, [double]$Factor) {
+        $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $all) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+            if ($element.Current.Name -ne $addName) { continue }
+            $rect = $element.Current.BoundingRectangle
+            if ($rect.Height / $Dpi -gt 100 * $Factor) { return $element }
+        }
+        return $null
+    }
+    # One card and its action as logical rectangles: UI Automation reports physical pixels, so every coordinate is
+    # divided by the window's DPI factor and the checks state the window's own logical pixels. A card whose action is
+    # outside the viewport keeps the card rectangle and has no action measurement.
+    function Measure-Devices-Cards([System.Windows.Automation.AutomationElement]$Root, [double]$Dpi) {
+        $measured = New-Object System.Collections.Generic.List[object]
+        foreach ($cardElement in (Find-Devices-Cards $Root)) {
+            $cardRect = $cardElement.Current.BoundingRectangle
+            $card = [pscustomobject]@{
+                Left = $cardRect.Left / $Dpi; Top = $cardRect.Top / $Dpi
+                Right = $cardRect.Right / $Dpi; Bottom = $cardRect.Bottom / $Dpi
+                Width = $cardRect.Width / $Dpi; Height = $cardRect.Height / $Dpi
+            }
+            $actionElement = $null
+            $actionName = ''
+            $state = 'no-action'
+            $action = $null
+            $actionMeasure = Find-Devices-Card-Action $cardElement
+            if ($null -ne $actionMeasure) {
+                $actionElement = $actionMeasure.Element
+                $actionName = $actionMeasure.Name
+                $state = $actionMeasure.State
+                $actionRect = $actionMeasure.Element.Current.BoundingRectangle
+                $action = [pscustomobject]@{
+                    Left = $actionRect.Left / $Dpi; Top = $actionRect.Top / $Dpi
+                    Right = $actionRect.Right / $Dpi; Bottom = $actionRect.Bottom / $Dpi
+                    Width = $actionRect.Width / $Dpi; Height = $actionRect.Height / $Dpi
+                }
+            }
+            $measured.Add([pscustomobject]@{
+                Name = $cardElement.Current.Name
+                Element = $cardElement
+                ActionElement = $actionElement
+                ActionName = $actionName
+                State = $state
+                Card = $card
+                Action = $action
+            })
+        }
+        return $measured.ToArray()
+    }
+    $devicesRuns = @(
+        [pscustomobject]@{ Scale = '100'; Theme = 'light'; Sizes = @('1280', '800'); Click = $false },
+        [pscustomobject]@{ Scale = '110'; Theme = 'light'; Sizes = @('1280', '800'); Click = $false },
+        [pscustomobject]@{ Scale = '125'; Theme = 'light'; Sizes = @('1280', '800'); Click = $true },
+        [pscustomobject]@{ Scale = '125'; Theme = 'dark'; Sizes = @('1280', '800'); Click = $false })
+    foreach ($run in $devicesRuns) {
+        $devicesConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-devices-$($run.Scale)-$($run.Theme)-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $devicesConfig | Out-Null
+        Set-Content -Path (Join-Path $devicesConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$($run.Theme)"
+contentScale = "$($run.Scale)"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+        $devicesPilot = Start-Devices-Pilot $devicesConfig
+        $devicesProcess = $devicesPilot.Process
+        $devicesHandle = $devicesPilot.Handle
+        $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
+        $deviceFactor = [double]$run.Scale / 100.0
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+        $handle = $devicesHandle
+        Ensure-Foreground
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$connectedLabel'")
+        } 25
+        foreach ($sizeName in $run.Sizes) {
+            $logicalWidth = if ($sizeName -eq '800') { 800 } else { 1280 }
+            $logicalHeight = if ($sizeName -eq '800') { 700 } else { 820 }
+            [PilotApp]::SetWindowPos($devicesHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($logicalWidth * $deviceDpi) + 16, [int][Math]::Round($logicalHeight * $deviceDpi) + 40, 0x0040) | Out-Null
+            Start-Sleep -Milliseconds 1000
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+            $handle = $devicesHandle
+            Ensure-Foreground
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $tree -match [regex]::Escape('SOUNDCORE · A3954')
+            } 20
+            $measured = @(Measure-Devices-Cards $window $deviceDpi)
+            $windowSize = if ($sizeName -eq '800') { '800 x 700' } else { '1280 x 820' }
+            $where = "at content scale $($run.Scale) % in a $windowSize window"
+            $null = Dump-Tree "My devices $where"
+            $shotName = if ($run.Theme -eq 'dark') { "devices-dark-$($run.Scale)-$sizeName" } else { "devices-$($run.Scale)-$sizeName" }
+            Save-Screenshot $shotName $devicesHandle
+            $minimumHeight = 360 * $deviceFactor
+            $actionsSeen = 0
+            foreach ($card in $measured) {
+                Check ("the {0} card {1} keeps the scaled cell height (height {2:0.0} px, expected at least {3:0.0} px)" -f $card.Name, $where, $card.Card.Height, $minimumHeight) ($card.Card.Height -ge $minimumHeight - 2)
+                if ($null -eq $card.Action) { continue }
+                $actionsSeen++
+                $inside = ($card.Action.Left -ge $card.Card.Left - 2) -and
+                    ($card.Action.Right -le $card.Card.Right + 2) -and
+                    ($card.Action.Top -ge $card.Card.Top - 2) -and
+                    ($card.Action.Bottom -le $card.Card.Bottom + 2)
+                Check ("the {0} card's {1} action {2} stays inside the card background (action {3:0.0} x {4:0.0} at card {5:0.0} x {6:0.0}, card {7:0.0}..{8:0.0})" -f $card.Name, $card.ActionName, $where, $card.Action.Width, $card.Action.Height, $card.Card.Width, $card.Card.Height, $card.Card.Top, $card.Card.Bottom) $inside
+            }
+            if ($sizeName -eq '1280') {
+                Check "the My devices page $where shows every seeded device card" (@($measured).Count -eq $deviceCardNames.Count)
+                Check "the My devices page $where shows the connected Open action and the saved Connect actions" (
+                    (@($measured | Where-Object { $_.State -eq 'connected' }).Count -eq 1) -and
+                    (@($measured | Where-Object { $_.State -eq 'saved' }).Count -ge 2))
+            } else {
+                Check "the My devices page $where shows its first card row" (@($measured).Count -ge 2)
+                Check "the My devices page $where keeps a card action inside the viewport" ($actionsSeen -ge 1)
+            }
+            if ($sizeName -eq '800') {
+                # At the minimum width the five grid cells take three rows: scroll until the Add card is in the
+                # accessibility tree, which excludes the content the viewport cuts, and check that the last card row
+                # does not meet it.
+                Scroll-Top
+                $addCell = $null
+                for ($notch = 0; $notch -lt 16 -and $null -eq $addCell; $notch++) {
+                    Scroll-Window 1
+                    Start-Sleep -Milliseconds 300
+                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+                    $addCell = Find-Devices-Add-Cell $window $deviceDpi $deviceFactor
+                }
+                Check "the Add card $where is offered below the card rows" ($null -ne $addCell)
+                if ($null -ne $addCell) {
+                    $addRect = $addCell.Current.BoundingRectangle
+                    $addTop = $addRect.Top / $deviceDpi
+                    $addHeight = $addRect.Height / $deviceDpi
+                    Check ("the Add card {0} keeps the scaled cell height (height {1:0.0} px, expected at least {2:0.0} px)" -f $where, $addHeight, $minimumHeight) ($addHeight -ge $minimumHeight - 2)
+                    $scrolledCards = @(Find-Devices-Cards $window)
+                    Check "the card row above the Add card $where stays in the tree" ($scrolledCards.Count -ge 1)
+                    $rowBottom = 0.0
+                    foreach ($scrolledCard in $scrolledCards) {
+                        $scrolledAction = Find-Devices-Card-Action $scrolledCard
+                        $scrolledRect = $scrolledCard.Current.BoundingRectangle
+                        $cardBottom = $scrolledRect.Bottom / $deviceDpi
+                        if ($cardBottom -gt $rowBottom) { $rowBottom = $cardBottom }
+                        $state = if ($null -ne $scrolledAction) { $scrolledAction.State } else { 'card' }
+                        Check ("the {0} card {1} does not reach the Add card below it (card bottom {2:0.0} px, Add card top {3:0.0} px)" -f $state, $where, $cardBottom, $addTop) ($addTop -ge $cardBottom - 2)
+                    }
+                    Check ("the Add card {0} starts one grid gap below the last card row (gap {1:0.0} px, expected 18 px)" -f $where, ($addTop - $rowBottom)) ([Math]::Abs($addTop - $rowBottom - 18) -le 2)
+                }
+            }
+            if ($run.Click -and $sizeName -eq '1280') {
+                # The scaled action must still be a working button: invoking the saved Liberty 4 Pro card's Connect
+                # opens that record through the session, and its card then offering Open is the confirmed state.
+                $target = @($measured | Where-Object { $_.Name -eq 'Liberty 4 Pro · test' })
+                $invoked = $false
+                if ($target.Count -eq 1 -and $null -ne $target[0].ActionElement -and $target[0].ActionName -eq $connectName) {
+                    $invokePattern = $null
+                    if ($target[0].ActionElement.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invokePattern)) {
+                        $invokePattern.Invoke()
+                        Start-Sleep -Milliseconds 800
+                        $invoked = $true
+                    }
+                }
+                $clickConfirmed = $false
+                $deadline = (Get-Date).AddSeconds(25)
+                while ((Get-Date) -lt $deadline -and -not $clickConfirmed) {
+                    $cardsNow = @(Find-Devices-Cards ([System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)))
+                    foreach ($cardNow in $cardsNow) {
+                        if ($cardNow.Current.Name -ne 'Liberty 4 Pro · test') { continue }
+                        $actionNow = Find-Devices-Card-Action $cardNow
+                        if ($null -ne $actionNow -and $actionNow.Name -eq $openName) { $clickConfirmed = $true }
+                    }
+                    if (-not $clickConfirmed) { Start-Sleep -Milliseconds 300 }
+                }
+                $clickedTree = Dump-Tree "My devices after clicking Connect at content scale $($run.Scale) %"
+                Check "the saved card's Connect action clicks at content scale $($run.Scale) %" $invoked
+                Check "the clicked Connect action opens the saved record at content scale $($run.Scale) %" $clickConfirmed
+                Check "the clicked card shows the confirmed connection at content scale $($run.Scale) %" ($clickedTree -match [regex]::Escape("Text name='$connectedLabel'"))
+                Check "the unused demo card shows its demo state at content scale $($run.Scale) %" ($clickedTree -match [regex]::Escape($demoNotConnected))
+                Save-Screenshot "devices-connected-$($run.Scale)" $devicesHandle
+            }
+        }
+        [PilotApp]::PostMessage($devicesHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        $devicesClosed = $devicesProcess.WaitForExit(20000)
+        Check "the devices run at content scale $($run.Scale) % closes the pilot with success" ($devicesClosed -and $devicesProcess.ExitCode -eq 0)
+        if (-not $devicesProcess.HasExited) { $devicesProcess.Kill(); $devicesProcess.WaitForExit(5000) | Out-Null }
+        Remove-Item -Recurse -Force $devicesConfig -ErrorAction SilentlyContinue
+    }
+    $window = $null
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+
     # --- a start on a saved 1.x configuration: the window opens in it and the start does not rewrite the file ---
     $savedConfigDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-saved-" + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Force $savedConfigDirectory | Out-Null
@@ -3004,6 +3267,7 @@ closeToTray = false
     Start-Sleep -Seconds 8
     if ($modelsHandle -ne [IntPtr]::Zero) {
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($modelsHandle)
+        $handle = $modelsHandle
         $retryName = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
         $modelsDevices = Dump-Tree 'My devices page of the model records'
         Check 'the catalog offers the saved Space One Pro record' ($modelsDevices -match 'SOUNDCORE · A3062')
@@ -3070,9 +3334,14 @@ closeToTray = false
         $myDevicesName = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         Check 'the sidebar My devices entry opens for the next model record' (Invoke-Named "^$myDevicesName$")
         $null = Wait-Tree "Button name='$connectName$"
+        # The cards are in two grid rows because the cell height follows the content scale (#342); the second row's
+        # action is below the default window's viewport, and the accessibility tree excludes clipped content, so
+        # scroll the page until the P20i card's action is in the tree before invoking it.
+        for ($notch = 0; $notch -lt 4 -and $null -eq (Find-Card-Action 'A3949' $connectName); $notch++) { Scroll-Window 1 }
         # With the Space One Pro live, the P20i record is again found by its code rather than by the remaining
         # positions: the connected card changes which actions the other cards offer.
         Check 'the saved P20i record connects through its own model' (Invoke-Card-Action 'A3949' $connectName)
+        for ($notch = 0; $notch -lt 4 -and $null -eq (Find-Card-Action 'A3949' $openName); $notch++) { Scroll-Window 1 }
         Check 'the saved P20i record is the confirmed open card' (Wait-Card-Action 'A3949' $openName)
         Check 'the P20i equalizer entry opens from the sidebar' (Invoke-Named "^$eqName$")
         $allProfiles = if ($Language -eq 'ru') { 'Все профили (22)' } else { 'All profiles (22)' }
@@ -3486,6 +3755,7 @@ finally {
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
     foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'releasePageProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
