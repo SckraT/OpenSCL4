@@ -1474,6 +1474,10 @@ try {
     Press-Key 0x09 3
     Press-Key 0x20
     Check 'Space on the content scale saves 125%' (Wait-Config 'contentScale = "125"')
+    # The 125 % choice folds the page into its one-column arrangement, which rebuilds the page's controls: the
+    # keyboard focus the chain had is gone, so put it back on the chosen option before walking the chain further.
+    Start-Sleep -Milliseconds 500
+    Check 'the content scale choice can be focused after the page folds' (Focus-Named '^125%$')
     # the accent swatches follow the content scale: purple, sage, rose
     Press-Key 0x09 3
     Press-Key 0x20
@@ -1486,8 +1490,11 @@ try {
     Check 'Space turns the notification area icon on and saves it' (Wait-Config 'tray = true')
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
-    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog
-    Check 'the Settings page offers the wired home-screen editor' ($null -ne (Find-Element "^$editHome$"))
+    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
+    # is one column and the aside with the editor action follows the panels below the visible part of the page, so
+    # the tree has to be scrolled to it before it can be focused or invoked.
+    $settingsAsideTree = Scroll-Until-Tree ([regex]::Escape($editHome))
+    Check 'the Settings page offers the wired home-screen editor' (($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) -or ($null -ne (Find-Element "^$editHome$")))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
     $null = Dump-Tree 'Settings page before the home-screen editor'
     $layoutBefore = Get-Content -LiteralPath $settingsConfig -Raw
@@ -1544,6 +1551,9 @@ try {
     Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
+
+    # The page is scrolled to the aside: the language choice is back at the top of the page.
+    Scroll-Top
 
     # The drop-down list rows also declare the selected row: expand the app language choice through its expand
     # pattern, read the rows' checked state, and collapse it without choosing another language. The popup shows the
