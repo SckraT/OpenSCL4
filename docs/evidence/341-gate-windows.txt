@@ -1,0 +1,93 @@
+#341 Windows gate
+
+Product tree `830c06862` (the scaled breakpoints and the headless arrangement test) and `8eba06fe1` (the #341
+pilot scenario phase) on `codex/341-settings-scale`; base `345b4ddc2`, `origin/master` after #340. The three
+scenario commits that follow the product tree (`784dbcab`, `0a770e441`, `fa07114b9`) change only
+`scripts/pilot-app-check.ps1`: the window and the debug binary were not rebuilt after `8eba06fe1`, so their
+SHA-256 identifies the product tree above. The commits that follow the runs add `docs/evidence/341-*` and
+`docs/images/341-*` only.
+
+Host: Windows 11 Pro 10.0.26300, one 2560×1440 display at 125 % (`HKCU\Control Panel\Desktop\WindowMetrics`
+`AppliedDPI` = 120), PowerShell 7.7.1. Toolchain: rustc 1.99.1 and cargo 1.99.1 (pinned by
+`rust-toolchain.toml`); Python 3.11.15 (64-bit). Build environment: `CARGO_TARGET_DIR=<target>`, debug profile.
+The gate ran on 2026-12-11, 01:34-01:48 MSK, and the UI Automation runs 03:40-04:07 MSK, from this worktree.
+All UI Automation results are virtual-transport results through the debug-only test opener; no physical
+device is part of this ticket.
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 04s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop lib: 400 passed (the 397 of the base plus the three responsive_layout tests)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 21s
+exit 0
+```
+
+## Python checks
+
+```text
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 2.105s
+OK
+exit 0
+```
+
+## UI Automation binary
+
+`debug/openscl4.exe`, 118,294,016 bytes, SHA-256
+`0ABB74412F5E54D84B33D0558CB1EB2A2683377F666F0F8E28AD0F5AA8F5206B`, built from `8eba06fe1` before the runs and
+not rebuilt afterwards.
+
+## UI Automation runs
+
+`pwsh scripts/pilot-app-check.ps1 -Language {en,ru} -EvidenceSet 341 -ExePath <target>/debug/openscl4.exe` on
+the tree above. English: 571 checks, 0 failures (keyboard-focus 0, other 0). Russian: 571 checks, 0 failures
+(keyboard-focus 0, other 0). That is the shared scenario's 482 checks of the base plus the #341 phase's 89:
+six seeded runs on a fresh configuration (application content scale 100/110/125 % × light/dark theme, window
+1280×820, requested language) plus the Equalizer, Quick presets and Comfort pages in the 125 % runs.
+
+The #341 numbers in both languages:
+
+- at 100 %: the aside is the right column (left 961 of the window's right 1309) and every Theme / Content
+  scale / Device color option ends before it;
+- at 110 %: the same two-column arrangement (aside left 968 of 1309), so the 110 % behaviour is unchanged;
+- at 125 %: no aside is drawn beside the page, every choice stays inside the window (nothing right of 1309),
+  and the scrolled page puts the aside below the main column at left 384 against the window centre 662;
+- at 125 % the Equalizer's saved-profile aside follows its main column at left 412, the Comfort page's
+  showcase aside at left 390 (same centre 662), and the created preset card's name takes the one-column page
+  (821 px of the 1293 px window).
+
+Screenshots: `341-settings-{100,110,125}-{light,dark}-<language>.png` for the matrix, the scrolled
+`341-settings-125-{light,dark}-aside-<language>.png`, and
+`341-{equalizer,presets,comfort}-125-<theme>-<language>.png` for the other pages. The UIA logs are
+`docs/evidence/341-app-check-<language>-{checks,uia}.txt`; the checks log names the committed screenshot files,
+and the UIA log carries the tree dumps and the screen-read states with the worktree, configuration, output and
+temporary directories replaced by placeholders.
+
+## What the gate and the UI Automation runs do not cover
+
+No Bluetooth link, RFCOMM transport or physical Soundcore device is used: the window is driven over the
+modular session through the debug-only test opener, so a real device's response to a write is outside this
+evidence. The content-scale matrix is the application's own scale (seeded `contentScale`), not the operating
+system's display scaling; the host's 125 % display scaling is divided out of every UIA rectangle. The visual
+checks are PrintWindow screenshots of the rendered window, not the release package's signed binary. 150 %
+content scale does not exist in this window (100/110/125 % only).
