@@ -1,0 +1,124 @@
+# Baseline дедупликации
+
+**Ревизия:** `5f6984dbc17bfb1f756501742aab9f20b207a081` (`origin/master` после волны 4; база плана — `d7f9eb8e4`).
+**Ветка:** `codex/dedup-baseline`, worktree `D:\OpenSCL4-wt\dedup-baseline`, `CARGO_TARGET_DIR=D:\OpenSCL4-target\dedup-baseline`.
+**Дата прогона:** 2026-12-11, 17:39–17:55 MSK (14:39–14:55 UTC).
+**Содержание:** baseline фиксирует числа и зелёный гейт до изменений. Product-код, UI и API в этом PR не менялись; код не удалялся; UIA не запускался.
+
+Сверка ведётся с редакцией плана «План: дедупликация и удаление мёртвого кода (выживающий срез)» от 2026-12-11 (база `d7f9eb8e4`). В коммит baseline сам план не входит.
+
+## 1. Окружение и гейт
+
+| Инструмент | Версия                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------- |
+| Windows    | Windows 11 Pro 10.0.26300                                                                     |
+| rustc      | 1.99.1 (58cf8f9c3 2026-10-13, host `x86_64-pc-windows-msvc`; закреплён `rust-toolchain.toml`) |
+| cargo      | 1.99.1                                                                                        |
+| rustfmt    | 1.10.0-stable (58cf8f9c35 2026-10-13)                                                         |
+| clippy     | 0.1.99 (58cf8f9c35 2026-10-13)                                                                |
+| Python     | 3.11.15                                                                                       |
+| Prettier   | 3.9.10 (тот же пин, что в CI)                                                                 |
+| git        | 2.55.0.windows.5                                                                              |
+
+`CARGO_TARGET_DIR` создан заново, поэтому первый Rust-прогон был холодным: 15 мин 23 с на все команды гейта. Имена пакетов подтверждены `cargo metadata --locked --no-deps`: `openscl4-models` и `openscl4-session` существуют. Тесты — только заявленный объём (`openscq30-lib`, `openscq30-desktop`, `openscl4-models`, `openscl4-session`); более широкий набор CI (`transport`, `protocol`, `diagnostics`, `cli`, `android`) в baseline не входит.
+
+| Команда                                                                                                         | Результат                                                                                 | Время      |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------- |
+| `cargo fmt --all --check`                                                                                       | OK, замечаний нет                                                                         | 8 с        |
+| `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings` | OK, предупреждений нет                                                                    | 3 мин 08 с |
+| `cargo test --locked -p openscq30-lib -p openscq30-desktop`                                                     | OK: 11 тестовых целей, 853 passed, 0 failed, 2 ignored (doctests)                         | 7 мин 41 с |
+| `cargo test --locked -p openscl4-models -p openscl4-session`                                                    | OK: 55 тестовых целей, 1 359 passed, 0 failed                                             | 1 мин 05 с |
+| `python -m unittest discover -s scripts/tests -v`                                                               | OK: 73 теста (64 на базе + 9 тестов счётчика)                                             | 4 с        |
+| `cargo build --locked -p openscq30-desktop --bin openscl4`                                                      | OK: `target/debug/openscl4.exe`, 112,7 MiB                                                | 3 мин 21 с |
+| `prettier --check` для `docs/*.md`                                                                              | OK (проверено на LF-копиях: рабочее дерево Windows использует CRLF через `core.autocrlf`) | —          |
+
+Блокеров нет: весь гейт зелёный, падений и флаки-тестов не было.
+
+## 2. Метрика
+
+Счётчик — `scripts/dedup_metrics.py`; он же источник чисел ниже. Product-строка — физическая строка product-файла, поэтому пустые строки и комментарии внутри product-кода считаются (как в оценках плана). Тестовый код считается отдельно и в product не входит:
+
+- файл под каталогом `tests/` — интеграционный тест, исключается целиком;
+- `mod name;`, объявленный под `#[cfg(test)]`, — тестовый модуль, его файл исключается целиком;
+- элемент с атрибутом ровно `#[cfg(test)]` исключается вместе со строками, которые занимает, включая строку атрибута. Условные атрибуты вида `#[cfg(any(target_os = "linux", test))]` — product-код на платформе, которую называют, поэтому тестовым считается только голый `#[cfg(test)]`.
+
+Считаются `.rs` в `core/crates`, `lib`, `desktop/src/pilot` и `.slint` в `desktop/ui`.
+
+**Проверка метода на базе плана.** Тот же скрипт на дереве `d7f9eb8e4` (`run-pilot`) воспроизводит числа плана: `core/crates` — 29 793 product-строк, `desktop/ui` — 8 542, `lib/src` — 64 019 физических строк, `transports/mock/src/virtual_device.rs` — 4 499. Это и есть сверка методики: числа плана получены той же границей «product против тестов».
+
+| Область             |  Файлов | Product-файлов | Тестовых файлов | Product-строк | Физических строк | Доля тестов | Максимальный product-файл                 |
+| ------------------- | ------: | -------------: | --------------: | ------------: | ---------------: | ----------: | ----------------------------------------- |
+| `core/crates`       |     112 |             49 |              63 |        29 793 |           93 945 |      68,3 % | `core/crates/models/src/lib.rs` — 8 110   |
+| `lib`               |     520 |            517 |               3 |        49 940 |           64 481 |      22,6 % | `lib/src/client/catalog.rs` — 2 784       |
+| `desktop/src/pilot` |      22 |             21 |               1 |        14 868 |           32 672 |      54,5 % | `desktop/src/pilot/app_wiring.rs` — 2 701 |
+| `desktop/ui`        |      24 |             24 |               0 |         8 532 |            8 532 |         0 % | `desktop/ui/pilot.slint` — 1 185          |
+| **Итого**           | **678** |        **611** |          **67** |   **103 133** |      **199 630** |  **48,3 %** | —                                         |
+
+Три крупнейших product-файла по областям:
+
+| Область             |                         1 |                                        2 |                                                   3 |
+| ------------------- | ------------------------: | ---------------------------------------: | --------------------------------------------------: |
+| `core/crates`       | `models/src/lib.rs` 8 110 |           `session/src/machine.rs` 3 725 |                      `session/src/command.rs` 2 830 |
+| `lib`               | `client/catalog.rs` 2 784 | `devices/soundcore/common/device.rs` 909 | `devices/soundcore/common/modules/equalizer.rs` 844 |
+| `desktop/src/pilot` |     `app_wiring.rs` 2 701 |                  `app_settings.rs` 2 032 |                              `app_library.rs` 1 097 |
+| `desktop/ui`        |       `pilot.slint` 1 185 |              `pages/equalizer.slint` 888 |                          `pages/overview.slint` 699 |
+
+Порог плана в 1 500 product-строк нарушают 6 файлов: `core/crates/models/src/lib.rs` (8 110), `session/src/machine.rs` (3 725), `session/src/command.rs` (2 830), `lib/src/client/catalog.rs` (2 784), `desktop/src/pilot/app_wiring.rs` (2 701), `desktop/src/pilot/app_settings.rs` (2 032). Вне четырёх областей тот же счётчик даёт `transports/mock/src/virtual_device.rs` — 4 499, как в плане.
+
+## 3. Паритет: гейт не построен
+
+Факты на ревизии baseline:
+
+- `docs/model-parity-1.2.json` — 11 000 строк, 40 моделей, 477 записей `coreCoverage` (422 со ссылкой на тест, 213 с полем `missing`), 180 `operationVariants`, 103 `moduleOperations`, 8 значений `result`. Виды доказательства: `protocolFixture` 300, `legacyFixture` 128, `legacy` 19, `captureReplay` 17, `acknowledgement` 13.
+- Измерения бэкенда и поверхности в матрице нет: ключей `backend`, `surface`, `desktop`, `android`, `cli` в JSON нет (строка `cli` встречается только внутри слова `client` в путях). Записи «модель × возможность × поверхность» отсутствуют, поэтому «зелёная матрица по 40 моделям и двум поверхностям» из критерия выхода плана не может быть посчитана.
+- `demoSettings` — единственный по-модельный список возможностей (information/controls/actions) — заполнен у всех 40 моделей, но `scripts/tests/test_model_parity.py` его не читает (0 упоминаний).
+- `test_model_parity.py` проверяет целостность цитат, а не покрытие: `assert_source_exists` — это `source.is_file()` плюс проверка подстроки, если в ссылке есть `::` (строки 20–25; 11 вызовов). У `legacyDriver` символ не указан ни у одной модели, поэтому для него проверяется только существование файла (строка 48). `coreCoverage` необязателен: обход идёт через `model.get("coreCoverage", [])` (строка 81). Тест не сравнивает набор возможностей legacy-драйвера с ядром и не читает список принятых исключений, поэтому возможность, которая есть в legacy-драйвере и отсутствует в ядре, проходит молча.
+
+**Вывод: parity-гейт не построен.** Для него остаётся:
+
+1. добавить в матрицу измерение поверхности и бэкенда: desktop (legacy ↔ `--desktop-pilot`) и CLI; Android исключён письменно (план, Q14);
+2. написать сравнивающий тест «модель × возможность × поверхность» с обязательным свидетельством с обеих сторон;
+3. вынести принятые исключения в markdown (по плану §2: 17 приняты, 10 пробелов, 10 неопределённых) — тест этого решить не может;
+4. получить зелёную матрицу 40 моделей × 2 поверхности и один UIA-прогон EN/RU на виртуальном A3954. UIA в baseline не запускался: evidence волны 4 уже есть.
+
+## 4. Расхождения с исходным планом
+
+План писался на `d7f9eb8e4` (волна 3); baseline — на `5f6984dbc` (волна 4: правки UI/пилота из #354/#355/#358). Между базами `core/crates` и `lib` не менялись, поэтому их числа совпадают; `desktop/ui` уменьшился на 10 строк, `desktop/src/pilot` вырос на 39 product-строк.
+
+| Метрика                                    |                                           План | На базе плана `d7f9eb8e4` |                     На baseline `5f6984dbc` | Комментарий                                                                                                                                                                                                                                   |
+| ------------------------------------------ | ---------------------------------------------: | ------------------------: | ------------------------------------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/crates`, product                     |                                         29 793 |                    29 793 |                                      29 793 | совпадает                                                                                                                                                                                                                                     |
+| `lib`, product                             | не публикуется (64 019 total; ≈9 615 после Ф0) |                    49 940 |                                      49 940 | 64 019 — физические строки `lib/src`, тесты включены; тем же счётчиком проверено. Product-числа текущего `lib` план не даёт; Ф0 в baseline не входит                                                                                          |
+| `desktop/src/pilot`, product               |                                        ≈11 465 |                    14 829 |                                      14 868 | 11 465 — оценка после снятия стенда (Ф3), а не текущий product: 14 829 − 3 243 (product-модули стенда: `audio.rs` 971, `settings.rs` 891, `mod.rs` 1 010, `connection.rs` 133, `diagnostics.rs` 238) = 11 586; остаток 121 не воспроизводится |
+| `desktop/ui`                               |                                          8 542 |                     8 542 |                                       8 532 | −10 строк от волны 4                                                                                                                                                                                                                          |
+| `models/src/lib.rs`                        |                                          8 110 |                     8 110 |                                       8 110 | совпадает                                                                                                                                                                                                                                     |
+| `session/src/machine.rs`                   |                                          3 725 |                     3 725 |                                       3 725 | совпадает                                                                                                                                                                                                                                     |
+| `session/src/command.rs`                   |                                          2 830 |                     2 830 |                                       2 830 | совпадает                                                                                                                                                                                                                                     |
+| `pilot/app_wiring.rs`                      |                                          2 684 |                     2 684 |                                       2 701 | +17 от волны 4                                                                                                                                                                                                                                |
+| `pilot/app_settings.rs`                    |                                          2 024 |                     2 024 |                                       2 032 | +8 от волны 4                                                                                                                                                                                                                                 |
+| `virtual_device.rs` (вне четырёх областей) |                                          4 499 |                     4 499 |                                       4 499 | совпадает                                                                                                                                                                                                                                     |
+| Виды доказательства `coreCoverage`         |                          4 вида: 300/128/17/13 |                         — |         5 видов: + `legacy` ×19 (всего 477) | план опустил `legacy` ×19; в `model-parity-1.2-acceptance.md` вид учтён                                                                                                                                                                       |
+| Файлы выше порога 1 500                    |                              4 в `core`/пилоте |                         — | те же 4 + `lib/src/client/catalog.rs` 2 784 | план не называет `catalog.rs`; он лежит в выживающем `client` и на baseline выше порога                                                                                                                                                       |
+
+Отдельно: редакция плана не закоммичена в `master` и отсутствует в worktree baseline (найдена только как untracked-файл в главном checkout `D:\Projects\OpenSCL4`), поэтому сверка идёт с переданной редакцией; сам план в PR baseline не включён.
+
+## 5. Воспроизведение
+
+```sh
+# Product-строки и файлы (числа раздела 2)
+python scripts/dedup_metrics.py
+python scripts/dedup_metrics.py --json
+
+# Методика счётчика
+python -m unittest scripts.tests.test_dedup_metrics -v
+
+# Гейт (CARGO_TARGET_DIR — любой чистый каталог)
+cargo fmt --all --check
+cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+cargo test --locked -p openscq30-lib -p openscq30-desktop
+cargo test --locked -p openscl4-models -p openscl4-session
+python -m unittest discover -s scripts/tests -v
+cargo build --locked -p openscq30-desktop --bin openscl4
+```
+
+Сверка с планом: `python scripts/dedup_metrics.py --root <дерево на d7f9eb8e4>`; получаются 29 793 для `core/crates` и 8 542 для `desktop/ui`.
