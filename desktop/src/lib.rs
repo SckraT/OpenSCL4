@@ -26,6 +26,8 @@ mod overview_layout;
 pub mod pilot;
 mod presentation;
 mod presets;
+#[cfg(test)]
+mod responsive_layout;
 mod rows;
 mod single_instance;
 mod system_settings;

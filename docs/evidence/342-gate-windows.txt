@@ -1,0 +1,104 @@
+#342 Windows gate and UI Automation evidence
+
+Revision `995c7f4f882867a52ac3045d0d00a54566ef774f` on `codex/342-device-card-scale`, the product tree of this
+evidence set (`3656d97ab` the scaled device-card grid and its headless test, `f03b30399` the phase's list returns,
+`995c7f4f8` the pilot scenario's second-row scroll; base `345b4ddc23b1ca78d6a967109db88c55cc1268cc`, master after
+wave 2, PR #340). The commits that follow add `docs/evidence/342-*` and `docs/images/342-*` only, so the product tree
+of the evidence commit is the verified tree.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 % (`HKCU\Control Panel\Desktop\WindowMetrics`
+`AppliedDPI` = 120). Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\342`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15. Binary used by the UI Automation runs:
+`debug/openscl4.exe`, 118,299,136 bytes, SHA-256
+`95355F80A12C5721E4D0179E5C70648A8D22AE7CA7F099ABB9F713B7C359DDBC`, built from this revision before the runs and not
+rebuilt afterwards.
+
+The gate and the two full UI Automation runs were made on 2026-12-11, 01:44-03:14 MSK, from this worktree.
+
+## Project gate
+
+```text
+$ cargo test --locked -p openscq30-desktop
+note: the desktop lib includes the three new #342 tests
+desktop lib: 399 passed
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+doc-tests openscq30_desktop: 0 passed
+exit 0
+
+$ cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 43.59s
+exit 0
+
+$ cargo fmt --all --check
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 4.464s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.64s
+exit 0
+```
+
+`openscq30-lib` was not changed by this ticket, so the lib tests and the Linux/Android CI paths are left to CI; the
+Windows gate covers the changed desktop crate only. `desktop/ui/UI_KIT.md` and `desktop/ui/SOURCE.md` pass the pinned
+Prettier 3.9.10 (`--end-of-line auto` on this CRLF checkout).
+
+## UI Automation
+
+Both languages ran the committed scenario from this worktree, on the binary above, with the debug-only test opener:
+
+```text
+$ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
+SUMMARY: PASS=590 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+PASSED: 590 checks; evidence in .local/pilot-app-check/en
+
+$ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
+SUMMARY: PASS=590 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+PASSED: 590 checks; evidence in .local/pilot-app-check/ru
+```
+
+Committed from those runs: `docs/evidence/342-app-check-{en,ru}-{checks,uia}.txt` and the 18 phase screenshots
+`docs/images/342-devices-*.png`. Every other screenshot the scenario saved keeps the other tickets' names and is not
+part of this set, as with `322-grid-*`.
+
+The new phase 10h measures, through UI Automation, the card's own `Group` landmark and the `Open`/`Connect` button
+inside it, at 1280 x 820 and at 800 x 700, with the application content scale seeded at 100/110/125 % (the system DPI
+is a separate 125 %). All checks passed in both languages; the same numbers appear in both logs because the geometry
+does not depend on the language:
+
+| Content scale | Cell height measured | Action height | Action inside the card (1280 x 820) |
+| ------------- | -------------------- | ------------- | ----------------------------------- |
+| 100 %         | 360.0 px             | 36.8 px       | Open and Connect, card 312.8 x 360.0, buttons at the card's bottom padding |
+| 110 %         | 396.0 px             | 40.0 px       | Open and Connect, card 302.4 x 396.0 |
+| 125 %         | 449.6 px             | 45.6 px       | Open and Connect, card 288.0 x 449.6 |
+
+(The 125 % cell reads 449.6 instead of 450 because UI Automation reports physical pixels and the 125 % display rounds
+them; the check allows the two-pixel conversion tolerance.)
+
+At the minimum 800 x 700 window the grid falls to two columns and the cards take three rows; the phase scrolls the
+Add card into the accessibility tree and checks the last card row and the Add cell: the Add card starts 18.4 px below
+the row (the grid's 18 px gap), keeps the 360/396/450 px cell height, and no card reaches it. At 125 % the saved
+Liberty 4 Pro card's `Connect` is invoked through `InvokePattern`: the record opens through the session, its card then
+offers `Open`, and the unused demo card shows `Demo device · Not connected`.
+
+The empty My devices state is not reachable from `--desktop-pilot` (its virtual entry is always offered), so it is
+covered by the headless component test instead; the UI Automation run covers the saved, connected and demo states.
+The four states' words were read from the accessibility tree, not only from the screenshots.
+
+## Limitations
+
+- The runs use the debug test opener and the virtual devices; they prove the window, the layout and the accessibility
+  tree, not Bluetooth or a physical device.
+- The host's display is 125 %; the application content scale was seeded as a setting. Other DPI/scale combinations on
+  a real display are not measured here.
+- The UI Automation tree excludes content the viewport clips; the phase scrolls the second row and the Add cell into
+  view instead of asserting them from a clipped tree.
+- Linux and Android are not part of this ticket; their CI runs the shared checks on the same revision.

@@ -97,6 +97,10 @@ component EqualizerChart inherits Rectangle {
         background: Theme.line.transparentize(65%);
     }
     for line in AppState.eq-lines: Rectangle {
+        // The guides take the plot's drawn edges from the same inset as the fill and the curve, so the grid never
+        // runs past the last band to the card's edge (#344).
+        x: root.width * AppState.eq-chart-inset;
+        width: root.width * (1 - 2 * AppState.eq-chart-inset);
         y: root.y-of(line.value);
         height: 1px;
         background: line.value == 0 ? Theme.line : Theme.line.transparentize(50%);

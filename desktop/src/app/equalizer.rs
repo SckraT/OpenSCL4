@@ -307,6 +307,7 @@ impl App {
         let (line, area) = eq_view::chart(&values, equalizer.min, equalizer.max);
         state.set_eq_chart_line(line.into());
         state.set_eq_chart_area(area.into());
+        state.set_eq_chart_inset(eq_view::chart_inset(values.len()));
         self.equalizer.draft = Some(values);
     }
 
@@ -420,6 +421,7 @@ impl App {
             let (line, area) = eq_view::chart(values, equalizer.min, equalizer.max);
             state.set_eq_chart_line(line.into());
             state.set_eq_chart_area(area.into());
+            state.set_eq_chart_inset(eq_view::chart_inset(values.len()));
         } else {
             state.set_eq_bands(ModelRc::default());
         }

@@ -136,27 +136,28 @@ A control declares the state it already draws. Slint publishes neither a checked
 the corresponding accessibility property is bound, so the binding is part of the component contract; the table below
 lists what each control currently declares.
 
-| Control                                                                          | Announcement                                                                                                                                                                   |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Button`, `IconButton`, `TextLink`, `MenuItem`                                   | role `button`, an accessible label and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                                  |
-| `Chip`, `ModeTile`, `Swatch`, `Segmented` option, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                            |
-| `Toggle`                                                                         | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                              |
-| `CheckRow`                                                                       | role `checkbox`, label, checkable and checked                                                                                                                                  |
-| `Select`                                                                         | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                          |
-| `RangeSlider`                                                                    | role `slider`, label, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag |
-| `TextField`                                                                      | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                       |
-| `ProgressBar`                                                                    | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                          |
-| `StatusIcon`                                                                     | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                         |
-| Battery tiles                                                                    | role `text` with label and value                                                                                                                                               |
-| Navigation item                                                                  | role `tab`, its page name and the selected state                                                                                                                               |
-| Device hero, quick-toggle panel                                                  | role `region` with its own label, so the hero and the toggles are separate landmarks                                                                                           |
+| Control                                                      | Announcement                                                                                                                                                                                                        |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`, `IconButton`, `TextLink`, `MenuItem`               | role `button`, an accessible label, `Button`'s `accessible-enabled` from `enabled`, and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                      |
+| `Chip`, `ModeTile`, `Swatch`, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                                                                 |
+| `Segmented`                                                  | role `groupbox` with its label; every option is a `button` with `accessible-enabled` from the control's `enabled`, `accessible-checkable` before `accessible-checked`                                               |
+| `Toggle`                                                     | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                                                                   |
+| `CheckRow`                                                   | role `checkbox`, label, checkable and checked                                                                                                                                                                       |
+| `Select`                                                     | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                                                               |
+| `RangeSlider`                                                | role `slider`, label, `accessible-enabled` from `enabled`, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag |
+| `TextField`                                                  | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                                                            |
+| `ProgressBar`                                                | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                                                               |
+| `StatusIcon`                                                 | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                                                              |
+| Battery tiles                                                | role `text` with label and value                                                                                                                                                                                    |
+| Navigation item                                              | role `tab`, its page name and the selected state                                                                                                                                                                    |
+| Device hero, quick-toggle panel, device card                 | role `region` with its own label, so the hero, the toggles and each card are separate landmarks                                                                                                                     |
 
 Visible states:
 
 - **Buttons:** `normal` is an outlined neutral action, `primary` the main action, `soft` an emphasised secondary
   action, `ghost` low-emphasis and `danger` destructive. Hover is a separate fill; keyboard focus draws a 2 px
-  accent ring outside the control. A disabled button keeps its wording at reduced opacity and fires from neither
-  pointer nor keyboard.
+  accent ring outside the control. A disabled button keeps its wording at reduced opacity, is announced disabled,
+  and fires from neither pointer nor keyboard.
 - **Chips:** `selected` describes the current value, `enabled` whether the user may act, `on-card` switches the
   foreground and border for a sage card. A quick-toggle cell that opens the chooser is not checkable; only a real
   toggle announces a checked state.
@@ -171,8 +172,9 @@ Visible states:
   done reply and error for every other typed end. Success and error only come from the result.
 - **Keyboard participation:** `Button`, `Select`, `RangeSlider`, `ModeTile`, `TextField`, `NavItem`, and — when
   `AppState.app-controls-focusable` is true — `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and
-  space/enter. The release window keeps its previous focus chain; the closed pilot opts in. `IconButton`, `TextLink`
-  and `MenuItem` are pointer and default-action controls.
+  space/enter. Both the release window and the closed pilot opt in, so the two entries present one keyboard chain;
+  the comparison stand (`ui/pilot.slint`) keeps its previous chain. `IconButton`, `TextLink` and `MenuItem` are
+  pointer and default-action controls.
 
 ## 5. Responsive layout and content scale
 
@@ -184,10 +186,10 @@ The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content sca
 | Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                            |
 | Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                         |
 | Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                 |
-| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px; the device section pages when it is more than 860 px                                                  |
+| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px × content scale; the device section pages when it is more than 860 px × content scale                  |
 | Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                       |
 | Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                          |
-| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 340 px high; the Add card is a cell in the same grid                                                                                                                                     |
+| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 360 px × content scale high, so the card's two-line name and action stay inside it at every scale; the Add card is a cell in the same grid                                               |
 | Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`                                                                                                                                                        |
 | Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                   |
 | Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                          |
@@ -199,6 +201,9 @@ Rules:
 
 - Wide and narrow arrangements render the same domain content in a different arrangement. A responsive branch
   changes arrangement, not what the device supports.
+- A two-column page's breakpoint grows with the content scale: the width the scaled main column and aside need is
+  the 100 % width times `Theme.content-scale`, so a raised scale folds the page into one column before its controls
+  leave the panel (the shell's `wide-page`/`wide-section` decisions in `app.slint`).
 - A settings row is a flow (`components/settings.slint`): the divider is the row's first layout child and the row's
   height comes from the content, so a wrapped label or a long unavailability reason grows its row instead of
   running over the next divider.

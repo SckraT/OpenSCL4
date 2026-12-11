@@ -14,6 +14,10 @@ component DeviceCardView inherits Rectangle {
     private property <bool> recovering: card.current && AppState.connection == Connection.recovering;
     border-radius: Theme.radius-panel;
     background: live ? Theme.sage : Theme.surface;
+    // a landmark for assistive technology and the window's UI Automation tree: the card is the device's own section,
+    // so its identity, state and action are read together instead of as loose page controls (#342)
+    accessible-role: region;
+    accessible-label: root.card.name;
     VerticalLayout {
         padding: 20px;
         spacing: 10px;
@@ -182,7 +186,9 @@ export component DevicesPage inherits VerticalLayout {
         private property <length> gap: 18px;
         private property <int> columns: max(1, floor((self.width + gap) / 270px));
         private property <length> cell-width: (self.width - (columns - 1) * gap) / columns;
-        private property <length> cell-height: 340px;
+        // Two-line names and the connected actions must stay inside at every content scale: the card's captions and
+        // action are theme dimensions, so the cell grows with them instead of clipping the action (#342).
+        private property <length> cell-height: 360px * Theme.content-scale;
         height: ceil((AppState.devices.length + 1) / columns) * (cell-height + gap) - gap;
         for card[index] in AppState.devices: DeviceCardView {
             card: card;

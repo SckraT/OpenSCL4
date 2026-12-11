@@ -694,6 +694,7 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
             }
             app.set_eq_chart_line(line.into());
             app.set_eq_chart_area(area.into());
+            app.set_eq_chart_inset(equalizer::chart_inset(values.len()));
             app.set_eq_curve(mini.into());
             app.set_eq_band_count(i32::try_from(values.len()).unwrap_or_default());
             app.set_eq_min(i32::from(equalizer.min));
@@ -718,6 +719,7 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
             }
             app.set_eq_chart_line("".into());
             app.set_eq_chart_area("".into());
+            app.set_eq_chart_inset(0.0);
             app.set_eq_curve("".into());
             app.set_eq_band_count(0);
             app.set_eq_min(i32::from(openscl4_models::EQUALIZER_MIN_GAIN));

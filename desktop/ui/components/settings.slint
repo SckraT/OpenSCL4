@@ -81,6 +81,8 @@ export component Segmented inherits Rectangle {
             drop-shadow-color: #30283b18;
             accessible-role: button;
             accessible-label: option;
+            // The option draws the control's disabled state, so it announces that state too.
+            accessible-enabled: root.enabled;
             accessible-checkable: true;
             accessible-checked: i == root.index;
             accessible-action-default => { root.chosen(i); }

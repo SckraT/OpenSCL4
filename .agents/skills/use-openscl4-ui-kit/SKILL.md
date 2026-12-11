@@ -68,7 +68,8 @@ read the whole component you are changing.
 3. Run the translation test (`cargo test --locked -p openscq30-desktop --test translations`); it lists every
    missing, empty, unused or mismatched source.
 4. Drive the changed screens through UI Automation in English and Russian:
-   `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` and the same
+   `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` for the closed
+   pilot, or the same command with `-ReleaseWindow` for the release window's default start, and the same
    with `-Language ru`. Read the checked/selected state in the accessibility tree, not only the screenshots.
 5. Regenerate the committed evidence on the merged tree when a screen changed:
    `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, plus the Windows

@@ -1,0 +1,139 @@
+# #343 Windows gate and UI Automation evidence
+
+Revision `3c4a0444169e3026c10f7f576fff24a6e68b5ac5` on `codex/343-breadcrumb-center`, the evidence commit.
+Its product tree is `b9d771471` (the breadcrumb layout fix, the headless geometric test, the pilot scenario's phase
+10h and the donor provenance record); the evidence commit that adds the run logs and the screenshots changes no
+product, script or test file, so the product tree of `3c4a04441` is the verified tree. Base
+`345b4ddc23b1ca78d6a967109db88c55cc1268cc` (master after wave 2, PR #340).
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 % (`HKCU\Control Panel\Desktop\WindowMetrics`
+`AppliedDPI` = 120). Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\343`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15. Binary used by the UI Automation runs:
+`debug/openscl4.exe`, 107,346,944 bytes, SHA-256
+`3C8B2E0EC058BAF2AE5196E2E25C7955CE33B52793E85F1706DB773172832128`, built from this revision before the runs and
+not rebuilt afterwards.
+
+The gate ran on 2026-12-11, 01:01-01:16 MSK and the UI Automation runs 02:06-02:25 MSK, from this worktree.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop: 398 passed (the wave-2 base's 397 plus the one breadcrumb test)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 41s
+exit 0
+
+$ python -m unittest discover -s scripts/tests
+Ran 64 tests in 4.702s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 47s
+exit 0
+```
+
+## The red -> green geometric test
+
+The test renders the real `PageHeading` in a headless window and reads the element tree Slint also publishes to an
+accessibility adapter. It sets the device name, the connection and the application content scale on the globals the
+heading reads, then asserts that the device-name text, the chevron and the section-name text keep one vertical
+centre (tolerance 1 px) at content scales 100, 110 and 125 % with the short `Liberty 4 Pro` name and with a name
+long enough to outgrow the row.
+
+On the base tree the chevron's coordinate formula fails the test at the first case, because the row's height used by
+the formula includes the row's 8 px bottom padding while the layout places children in the content box:
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib page_heading      # before the shell.slint change
+test accessibility::page_heading::the_breadcrumb_centres_the_name_chevron_and_section_at_every_content_scale ... FAILED
+the device name and the chevron at content scale 1 with the device name "Liberty 4 Pro":
+the vertical centres differ by 4.00 px (first 27.00, second 31.00)
+test result: FAILED. 0 passed; 1 failed
+```
+
+With `cross-axis-alignment: center` on the breadcrumb layout and no chevron `y` the same test passes, and it is one of
+the 398 desktop tests in the gate above:
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib page_heading      # with the change
+test accessibility::page_heading::the_breadcrumb_centres_the_name_chevron_and_section_at_every_content_scale ... ok
+test result: ok. 1 passed; 0 failed
+```
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet 343 -ExePath
+D:\OpenSCL4-target\343\debug\openscl4.exe -OutDir D:\OpenSCL4-target\343\evidence\<language>`, driving the real
+`--desktop-pilot` window of one process against the virtual Liberty 4 Pro, on a fresh configuration per run. The
+checks read the window's accessibility tree (element roles, names and bounding rectangles), not the screenshots.
+
+Phase 10h is the #343 phase: six runs per language on fresh configurations seeded with the language, the
+application content scale (100/110/125 %, not the system DPI) and the theme (light/dark). Each run opens the
+connected virtual Liberty 4 Pro from its card on My devices, checks that the Overview heading (no section) draws no
+breadcrumb, opens the Controls page from the sidebar with the keyboard and reads the breadcrumb's device-name link,
+the unnamed chevron image and the `Device`/`Устройство` section text. The acceptance allows one logical pixel between
+the three vertical centres.
+
+```text
+en: SUMMARY: PASS=566 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+ru: SUMMARY: PASS=566 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+```
+
+The wave-2 merged tree had 482 checks per language; phase 10h adds 14 checks per scale and theme (84 per language),
+so the set is the expected union. The breadcrumb numbers are the same in both languages (the layout decides the
+centres, the section label only changes the text width); the log prints the machine culture's decimal comma:
+
+| content scale | theme | device name | chevron | section name | largest difference |
+| ------------- | ----- | ----------- | ------- | ------------ | ------------------ |
+| 100 %         | light | 70.40       | 70.00   | 70.40        | 0.40 px            |
+| 110 %         | light | 70.80       | 70.80   | 70.80        | 0.00 px            |
+| 125 %         | light | 72.40       | 72.40   | 72.40        | 0.00 px            |
+| 100 %         | dark  | 70.40       | 70.00   | 70.40        | 0.40 px            |
+| 110 %         | dark  | 70.80       | 70.80   | 70.80        | 0.00 px            |
+| 125 %         | dark  | 72.40       | 72.40   | 72.40        | 0.00 px            |
+
+All centres are logical pixels from the top of the window. The 0.40 px of the 100 % runs is the host's UIA
+quantization: at the system's 125 % DPI a bounding rectangle is an integer number of physical pixels, i.e. 0.8
+logical px, so a centre falls in 0.4 px steps between the 12 px chevron and the 16 px text box; it is below the
+acceptance's 1 px and it is not a layout offset.
+
+The Overview heading drew no breadcrumb in all twelve runs: the section text is drawn only by the breadcrumb, and
+the check is case-sensitive so the sidebar's uppercase `DEVICE`/`УСТРОЙСТВО` group label cannot satisfy it.
+
+The screenshots are `docs/images/343-breadcrumb-{100,110,125}-{light,dark}-{en,ru}.png`; they were inspected at the
+three scales in both themes and languages: the chevron sits on the same line as `Liberty 4 Pro` and the section name,
+in light and dark. The run logs are `docs/evidence/343-app-check-<language>-{checks,uia}.txt`; they carry no absolute
+path and no MAC address, and the twelve `saved 343-breadcrumb-*.png` lines name the committed files.
+
+## What this run does not cover
+
+- A long device name in the real window: the window shows the model's own name (`Liberty 4 Pro`), so the long-name
+  case of the acceptance is covered by the headless geometric test above, which renders the same heading with a name
+  long enough to outgrow the row; the UI Automation run covers the real window's three centres at the three scales in
+  both languages and themes.
+- The 150 % content scale: the window offers 100/110/125 % only.
+- Linux: this host is Windows; the Linux gate and window scenario run in CI for the pushed revision.
+- Physical hardware and Bluetooth: the runs use the virtual Liberty 4 Pro over the test transport; a UI Automation
+  run or a screenshot does not prove a real device applied anything.
+
+## Docs formatting
+
+The only Prettier-gated Markdown file the branch changes is `desktop/ui/SOURCE.md`; `prettier --check
+--end-of-line auto` passes on it (the pre-commit hook checked it too). `docs/history/upstream.md` is outside the
+gated `docs/*.md` glob and keeps the file's existing wrapping. This evidence file is plain `.txt` and is not gated.

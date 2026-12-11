@@ -204,6 +204,9 @@ export component Button inherits Rectangle {
     opacity: enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: text;
+    // Slint publishes a disabled state only when it is bound: without this the assistive-technology client offers
+    // the action of a button the window draws as disabled.
+    accessible-enabled: enabled;
     accessible-action-default => { if enabled { clicked(); } }
     forward-focus: focus;
 

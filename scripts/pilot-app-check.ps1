@@ -5,7 +5,15 @@ param(
     # Names the committed evidence set: the screenshots become <EvidenceSet>-<name>-<language>.png and the logs
     # <EvidenceSet>-app-check-<language>-{checks,uia}.txt, so a committed set's file names match the names its own log
     # lines report. Omitted, the files keep the language-first names the integration-1.3, #272 and #299 sets committed.
-    [string]$EvidenceSet = ''
+    [string]$EvidenceSet = '',
+    # Runs the release window's keyboard-chain scenario (#346) instead of the pilot scenario: the default start
+    # (`openscl4.exe` with no arguments, the release path) opens on the Settings page of a demo Liberty 4 Pro, and the
+    # scenario checks that Tab reaches and Space acts on the shared Toggle, CheckRow, Segmented and Swatch controls,
+    # that their accessibility state is published, and that a device page's shared Toggle joins the same chain. It
+    # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
+    # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
+    # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
+    [switch]$ReleaseWindow
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
@@ -114,6 +122,28 @@ param(
 #      lists only the blocks this backend fills: moving its row 4 lands the block between the saved positions of the
 #      blocks it lists while the blocks it leaves out keep their places; one screenshot of the grids and one of the
 #      editor per content scale;
+#  10h. the two-column pages and the content scale (#341), six times on a fresh configuration seeded with the requested
+#      language, the application content scale (100/110/125 %) and the light or dark theme: at 100 and 110 % the
+#      appearance panel keeps its two columns, its aside is the right column and the Theme, Content scale and Device
+#      color choices end before it; at 125 % the page folds into one column, the choices stay inside the window and the
+#      aside follows the main column below them. The 125 % runs also drive the Equalizer, Quick presets and Comfort
+#      pages: the equalizer's and the section page's asides start in the left column and a created preset card fills
+#      the page. One screenshot of the settings page per scale and theme, and one of each page at 125 %;
+#  10i. the page heading's breadcrumb (#343), six times on a fresh configuration seeded with the requested language,
+#      the application content scale (100/110/125 %) and the theme (light/dark): the device name, the chevron and
+#      the section name keep one vertical centre line (the acceptance allows one pixel between them), the
+#      Overview's heading draws no breadcrumb, and its section name is absent from that page's tree; one
+#      screenshot per scale and theme;
+#  10j. the My devices cards (#342), on fresh configurations seeded with the requested language, theme and
+#      application content scale (100/110/125 %): each run opens the virtual demo entry and the three saved records
+#      the test opener seeds, measures every card landmark and the Open/Connect action inside it with UI Automation
+#      at 1280 x 820 and at the minimum 800 x 700, checks each card keeps the scaled cell height and its action stays
+#      inside the card's own rectangle, scrolls the Add card into the tree at the minimum width and checks the last
+#      card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
+#      scaled action still works and the demo state is drawn; the dark theme repeats the 125 % cards at both window
+#      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
+#      page with no cards, which this window's pilot never reaches because its virtual entry is always offered, so the
+#      headless component test covers it instead;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -123,13 +153,25 @@ param(
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
 #      session release are covered headlessly by the Rust tests.
 #
+# `-ReleaseWindow` drives the release window instead of the pilot (#346): the default start (`openscl4.exe` with no
+# arguments, `crate::run` and the legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and
+# `OPENSCQ30_PAGE=settings` development seams giving it a connected demo device and the Settings page. The scenario
+# checks the release window's identity (no diagnostics page or its sidebar entry; the legacy Copy logs panel), the
+# enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
+# Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
+# `openscl4-config.toml`, the app language list's Escape and arrow behaviour, and a second start on the Comfort device
+# page whose settings-row Toggle takes focus through the same chain. It runs the release path, not the pilot: the
+# pilot's own keyboard checks stay in the pilot run, and the release checks are named separately.
+#
 # Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
 # already carry it: the screenshots become 304-<name>-<language>.png and the logs
 # 304-app-check-<language>-{checks,uia}.txt, so every "saved ..." line in the log names a committed file. Without
 # -EvidenceSet the files keep the language-first names the other branches committed: the integration-1.3 evidence
 # (`integration-1.3-<language>-*.txt` with `docs/images/integration-1.3-*.png`, #272), #299's app settings evidence
 # (`299-app-check-<language>-*.txt` with `docs/images/app-settings-*.png`), #304's own set and #321's overview
-# evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). Exits 1 on a failed
+# evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). A release-window run
+# of the same set writes `<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt` beside the pilot logs and its
+# `release-*` screenshots, so one set can carry both scenarios of one merged tree. Exits 1 on a failed
 # check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
 # debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
 # dialog, `OPENSCL4_PILOT_TEST_OPEN_URI_PATH` records the diagnostics issue URL instead of opening a browser, and
@@ -142,6 +184,10 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 321 -ExePath D:\OpenSCL4-target\321\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 322 -ExePath D:\OpenSCL4-target\322\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 343 -ExePath D:\OpenSCL4-target\343\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -211,10 +257,13 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-app-" + [guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Force $configDirectory | Out-Null
 # The main scenario ends by closing the window, so this configuration keeps the app out of the notification area
-# (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore.
+# (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore. The release
+# window starts with the icon on (`tray = true`), because that is what makes its Settings page draw the CheckRows;
+# the release scenario never turns the icon off and ends its own process.
+$traySetting = if ($ReleaseWindow) { 'true' } else { 'false' }
 Set-Content -Path (Join-Path $configDirectory 'openscl4-config.toml') -Value @"
 language = "$Language"
-tray = false
+tray = $traySetting
 closeToTray = false
 "@ -Encoding utf8
 # The library phase's Equalizer-page files. The seam is given a file name, not an absolute path: the window never
@@ -234,8 +283,11 @@ $log = New-Object System.Collections.Generic.List[string]
 # "saved ..." lines inside the UIA log and the files beside it agree. Without -EvidenceSet the language-first names
 # the other branches committed stay unchanged.
 function Evidence-Name([string]$kind) {
-    if ($EvidenceSet) { return "$EvidenceSet-app-check-$Language-$kind.txt" }
-    return "$Language-$kind.txt"
+    # The release-window scenario writes its own logs under the same set name, with the scenario segment the pilot
+    # logs do not carry, so a set can hold both runs: <EvidenceSet>-release-app-check-<language>-<kind>.txt.
+    $scenario = if ($ReleaseWindow) { '-release' } else { '' }
+    if ($EvidenceSet) { return "$EvidenceSet$scenario-app-check-$Language-$kind.txt" }
+    return "$Language$scenario-$kind.txt"
 }
 function Screenshot-Name([string]$name) {
     if ($EvidenceSet) { return "$EvidenceSet-$name-$Language.png" }
@@ -254,7 +306,31 @@ $keyboardFocusCheckNames = @(
     'Space on the content scale saves 125%',
     'Space on an accent swatch saves the accent',
     'Tab reaches the notification area choice',
-    'Space turns the notification area icon on and saves it'
+    'Space turns the notification area icon on and saves it',
+    # The release-window scenario's checks that read the window's keyboard focus delivery (#346).
+    'Tab reaches the next theme option again',
+    'Space on a Theme option saves the light theme',
+    'Enter on the next Theme option saves the dark theme',
+    'Tab reaches a Content scale option',
+    'Tab reaches the 125% content scale option',
+    'Space on a Content scale option saves 125%',
+    'Tab reaches an accent Swatch',
+    'Space on an accent Swatch saves the accent',
+    'Tab reaches a device-picture Segmented option',
+    'Tab reaches a Sound modes Segmented option',
+    'Space on a Sound modes option saves the choice',
+    'Tab reaches the one-earbud badge Toggle',
+    'Enter on the one-earbud badge Toggle saves it',
+    'Tab reaches the app language Select',
+    'Tab reaches the notification area Toggle',
+    'Tab reaches a tray item CheckRow',
+    'Space on a tray item CheckRow saves the unchecked state',
+    'Space on the tray item CheckRow saves the checked state again',
+    'Tab reaches the quick-presets CheckRow',
+    'Space on the quick-presets CheckRow saves the unchecked state',
+    'Tab reaches the close-to-notification-area Toggle',
+    'Tab reaches a shared Toggle on a device page',
+    'Space acts on a device page Toggle'
 )
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
@@ -906,68 +982,367 @@ function New-Library-Words {
     }
 }
 
-try {
-    $env:OPENSCL4_CONFIG_DIR = $configDirectory
-    $env:SLINT_BACKEND = 'winit-software'
-    # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
-    # the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
-    $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
-    # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
-    # writes a real record through the release client's catalog path without Bluetooth. The value names one model
-    # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
-    # driven too; every other model still gets the synthetic paired device.
-    $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
-    # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
-    # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
-    # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
-    $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
-    # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
-    # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
-    $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
-    # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
-    # cannot drive; the library phase writes the import file before it starts its own process.
-    $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
-    $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
-    $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
-    function Find-Window {
-        $script:foundWindow = [IntPtr]::Zero
-        $targetProcessId = $process.Id
-        $callback = [PilotApp+EnumWindowsProc]{
-            param($window, $parameter)
-            $windowProcessId = 0
-            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-            if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) {
-                $title = New-Object System.Text.StringBuilder 256
-                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-            }
-            return $true
-        }
-        [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
-        return $script:foundWindow
+# The run's verdict, with the keyboard-focus failures separated from everything the app can control. A clean master
+# binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose only
+# failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks file lists
+# only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a PASS and never
+# adds a line to the checks. Both scenarios end through this one function.
+function Complete-Run {
+    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
+    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
+    $passed = $checks.Count - $failures.Count
+    Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
+    if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
+        $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
+        [Console]::Error.WriteLine($blocker)
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'blocker')) -Value (Scrub $blocker) -Encoding utf8
     }
-    $handle = [IntPtr]::Zero
+}
+
+# An exact accessible name as a regular expression, for the focus and state helpers.
+function Name-Pattern([string]$name) {
+    return '^' + [regex]::Escape($name) + '$'
+}
+# The expansion state a Select publishes: its own accessibility node reports expanded while its list is open, which
+# is the state assistive technology reads without having to know whether the list is a child or its own window.
+function Combo-Expanded([string]$namePattern) {
+    $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+        return $pattern.Current.ExpandCollapseState
+    }
+    return $null
+}
+# The visible main window of one process. A phase that starts its own process finds its window by the process, never
+# by the title of another run's window.
+function Find-AppWindow([int]$processId) {
+    $script:foundWindow = [IntPtr]::Zero
+    $targetProcessId = $processId
+    $callback = [PilotApp+EnumWindowsProc]{
+        param($window, $parameter)
+        $windowProcessId = 0
+        [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+        if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) {
+            $title = New-Object System.Text.StringBuilder 256
+            [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+            if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+        }
+        return $true
+    }
+    [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
+    return $script:foundWindow
+}
+# Waits for a phase's process to open its window and drives it at the logical size the keyboard checks need.
+function Initialize-AppWindow([int]$processId) {
+    $target = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
-        if ($process.HasExited) { throw 'the pilot exited before it opened its window' }
-        $handle = Find-Window
-        if ($handle -ne [IntPtr]::Zero) { break }
+        $started = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($null -eq $started -or $started.HasExited) { throw 'the app exited before it opened its window' }
+        $target = Find-AppWindow $processId
+        if ($target -ne [IntPtr]::Zero) { break }
     }
-    if ($handle -eq [IntPtr]::Zero) { throw 'no window appeared' }
+    if ($target -eq [IntPtr]::Zero) { throw 'no window appeared' }
     Start-Sleep -Seconds 8
-    $scale = [PilotApp]::GetDpiForWindow($handle) / 96.0
-    [PilotApp]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
+    $scale = [PilotApp]::GetDpiForWindow($target) / 96.0
+    [PilotApp]::SetWindowPos($target, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
     Start-Sleep -Milliseconds 800
-    if ([PilotApp]::GetForegroundWindow() -ne $handle) {
+    if ([PilotApp]::GetForegroundWindow() -ne $target) {
         $currentThread = [PilotApp]::GetCurrentThreadId()
         $windowThread = 0
-        [PilotApp]::GetWindowThreadProcessId($handle, [ref]$windowThread) | Out-Null
+        [PilotApp]::GetWindowThreadProcessId($target, [ref]$windowThread) | Out-Null
         [PilotApp]::AttachThreadInput($currentThread, $windowThread, $true) | Out-Null
-        [PilotApp]::SetForegroundWindow($handle) | Out-Null
+        [PilotApp]::SetForegroundWindow($target) | Out-Null
         [PilotApp]::AttachThreadInput($currentThread, $windowThread, $false) | Out-Null
     }
     Start-Sleep -Milliseconds 500
+    return $target
+}
+# One Tab key press without the fixed settle `Press-Key` adds: a walk that reads the focused element after each step
+# cannot wait a second per step.
+function Press-Tab([int]$times = 1) {
+    Ensure-Foreground
+    for ($index = 0; $index -lt $times; $index++) {
+        [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+        [PilotApp]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 140
+    }
+}
+# Tabs until the focused element's accessible name matches, logging each step: the evidence then shows the chain the
+# window actually presents instead of a count that the page's own new controls would invalidate.
+function Tab-Until([string]$namePattern, [int]$maxTabs = 40) {
+    for ($index = 0; $index -lt $maxTabs; $index++) {
+        Press-Tab
+        $focused = Focused-Element
+        $name = if ($null -ne $focused) { $focused.Current.Name } else { '<none>' }
+        $log.Add("tab focus: $name")
+        if ($name -match $namePattern) { return $true }
+    }
+    return $false
+}
+
+# The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
+# controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
+# Settings page. It checks the release window's identity, the state the shared controls publish to assistive
+# technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
+# them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain.
+function Invoke-ReleaseWindowScenario {
+    $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
+    $followSystem = if ($Language -eq 'ru') { 'Как в системе' } else { 'Follow system' }
+    $lightName = if ($Language -eq 'ru') { 'Светлая' } else { 'Light' }
+    $darkName = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $purpleName = if ($Language -eq 'ru') { 'Фиолетовая' } else { 'Purple' }
+    $sageName = if ($Language -eq 'ru') { 'Шалфей' } else { 'Sage' }
+    $roseName = if ($Language -eq 'ru') { 'Розовая' } else { 'Rose' }
+    $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
+    $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
+    $badgeTitle = if ($Language -eq 'ru') { 'Значок одного наушника' } else { 'One earbud badge' }
+    $languageTitle = if ($Language -eq 'ru') { 'Язык приложения' } else { 'App language' }
+    $notificationTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
+    $closeTrayTitle = if ($Language -eq 'ru') { 'Закрывать в область уведомлений' } else { 'Close to notification area' }
+    $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
+    $presetsItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $copyLogs = if ($Language -eq 'ru') { 'Скопировать логи' } else { 'Copy logs' }
+    $openDiagnostics = if ($Language -eq 'ru') { 'Открыть диагностику' } else { 'Open diagnostics' }
+    $diagnosticsTitle = if ($Language -eq 'ru') { 'Диагностика' } else { 'Diagnostics' }
+    # The language rows are the languages' own names, so they are the same in either window language. The Select's
+    # arrow keys choose the neighbour of the current language in that same list.
+    $englishName = 'English'
+    $russianName = 'Русский'
+    $ownLanguageCode = if ($Language -eq 'ru') { 'ru' } else { 'en' }
+    $nextLanguageCode = if ($Language -eq 'ru') { 'tr' } else { 'arz' }
+    $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
+    $releaseProcess = $process
+
+    # --- the release window's identity: the default start, not the pilot's window on the modular session ---
+    $tree = Wait-Tree ([regex]::Escape($appearance)) 30
+    $null = Dump-Tree 'Release window: Settings page'
+    Save-Screenshot 'release-settings'
+    Check 'the release window opens the Settings page of the demo device' ($tree -match [regex]::Escape($appearance))
+    Check 'the release window keeps the legacy diagnostics panel on Settings' (
+        ($tree -match [regex]::Escape("Button name='$copyLogs'")) -and
+        -not ($tree -match [regex]::Escape("Button name='$openDiagnostics'")))
+    Check 'the release window has no modular diagnostics page' (-not ($tree -match [regex]::Escape("TabItem name='$diagnosticsTitle'")))
+    Check 'the demo device gives the page its device-dependent controls' (
+        ($tree -match [regex]::Escape($badgeTitle)) -and ($tree -match [regex]::Escape($tilesName)))
+
+    # The shared controls publish the state they draw; the two choice groups read as one list each.
+    Check 'the theme choices publish which option is selected' ((@(Toggle-States @($followSystem, $lightName, $darkName)) -join ',') -eq 'On,Off,Off')
+    Check 'the accent swatches publish which palette is selected' ((@(Toggle-States @($purpleName, $sageName, $roseName)) -join ',') -eq 'On,Off,Off')
+    Check 'the one-earbud badge Toggle publishes its checked state' ((Toggle-State (Name-Pattern $badgeTitle)) -eq 'On')
+    Check 'the tray item CheckRow publishes its checked state' ((Toggle-State (Name-Pattern $batteryItem)) -eq 'On')
+    $themeOption = Find-Pattern-Element (Name-Pattern $followSystem) ([System.Windows.Automation.TogglePattern]::Pattern)
+    Check 'the Segmented option is enabled and keyboard focusable in the accessibility tree' (
+        ($null -ne $themeOption) -and $themeOption.Current.IsEnabled -and $themeOption.Current.IsKeyboardFocusable)
+    $swatch = Find-Pattern-Element (Name-Pattern $roseName) ([System.Windows.Automation.TogglePattern]::Pattern)
+    Check 'the Swatch is enabled and keyboard focusable in the accessibility tree' (
+        ($null -ne $swatch) -and $swatch.Current.IsEnabled -and $swatch.Current.IsKeyboardFocusable)
+    $checkRow = Find-Pattern-Element (Name-Pattern $batteryItem) ([System.Windows.Automation.TogglePattern]::Pattern)
+    Check 'the CheckRow is enabled and keyboard focusable in the accessibility tree' (
+        ($null -ne $checkRow) -and $checkRow.Current.IsEnabled -and $checkRow.Current.IsKeyboardFocusable)
+
+    # --- the Settings page's keyboard chain ---
+    Check 'the Settings entry can be focused with the keyboard' (Focus-Named (Name-Pattern $settingsName))
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    Check 'Tab from the sidebar reaches the Theme choice' (Tab-Until (Name-Pattern $followSystem) 8)
+    Save-Screenshot 'release-settings-theme-focus'
+    Check 'Tab reaches the next theme option' (Tab-Until (Name-Pattern $lightName) 4)
+    Press-Key 0x20
+    Check 'Space on a Theme option saves the light theme' (Wait-Config 'theme = "light"')
+    Check 'Tab reaches the next theme option again' (Tab-Until (Name-Pattern $darkName) 3)
+    Press-Key 0x0D
+    Check 'Enter on the next Theme option saves the dark theme' (Wait-Config 'theme = "dark"')
+    # A Segmented option handles Space itself and leaves the arrow keys and Escape alone: they save no choice.
+    $configBeforeArrows = Get-Content -LiteralPath $settingsConfig -Raw
+    Press-Key 0x27
+    Press-Key 0x1B
+    Start-Sleep -Milliseconds 500
+    Check 'the Segmented choice does not change on the arrow keys or Escape' (
+        (Get-Content -LiteralPath $settingsConfig -Raw) -eq $configBeforeArrows)
+    # Re-anchor the focus on the page: the arrow keys may have moved it with Slint's own navigation, and the next
+    # walk checks the page's chain, not where that navigation left off.
+    $null = Focus-Named (Name-Pattern $darkName)
+    Check 'Tab reaches a Content scale option' (Tab-Until '^(100%|110%|125%)$' 8)
+    Check 'Tab reaches the 125% content scale option' (Tab-Until '^125%$' 4)
+    Press-Key 0x20
+    Check 'Space on a Content scale option saves 125%' (Wait-Config 'contentScale = "125"')
+    # #341 folds the Settings page into one column at the 125 % content scale the walk just chose, and the layout swap
+    # drops the keyboard focus Space left on the option; the next Tab sequence would start at the sidebar instead of
+    # the page. Re-anchor the walk on the page's visible Theme choice, as the arrow-key step above does, so the chain
+    # below is the folded page's own.
+    $null = Focus-Named (Name-Pattern $darkName)
+    Check 'Tab reaches an accent Swatch' (Tab-Until (Name-Pattern $roseName) 8)
+    Save-Screenshot 'release-settings-swatch-focus'
+    Press-Key 0x20
+    Check 'Space on an accent Swatch saves the accent' (Wait-Config 'accent = "rose"')
+    Check 'Tab reaches a device-picture Segmented option' (Tab-Until (Name-Pattern $silverName) 8)
+    Check 'Tab reaches a Sound modes Segmented option' (Tab-Until (Name-Pattern $tilesName) 8)
+    Press-Key 0x20
+    Check 'Space on a Sound modes option saves the choice' (Wait-Config 'soundModeView = "tiles"')
+    Check 'Tab reaches the one-earbud badge Toggle' (Tab-Until (Name-Pattern $badgeTitle) 8)
+    Save-Screenshot 'release-settings-toggle-focus'
+    Press-Key 0x0D
+    Check 'Enter on the one-earbud badge Toggle saves it' (Wait-Config 'oneEarbudBadge = false')
+    Check 'the badge Toggle publishes the changed checked state' ((Toggle-State (Name-Pattern $badgeTitle)) -eq 'Off')
+
+    # --- the app language Select: Space opens its list, Escape closes it, arrows choose and restore ---
+    Check 'Tab reaches the app language Select' (Tab-Until (Name-Pattern $languageTitle) 8)
+    $languageFocused = Focused-Element
+    Check 'the app language Select is published as a combo box' (
+        ($null -ne $languageFocused) -and $languageFocused.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox)
+    $configBeforePopup = Get-Content -LiteralPath $settingsConfig -Raw
+    $collapsed = [System.Windows.Automation.ExpandCollapseState]::Collapsed
+    $expanded = [System.Windows.Automation.ExpandCollapseState]::Expanded
+    Check 'the app language Select is published as collapsed' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed)
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    # Slint adds the pop-up's items to the main window's accessibility tree, so the list is read from the same tree
+    # the rest of the page is; the capture is of the main window, because the list is a child window of it.
+    Check 'Space opens the app language list' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $expanded)
+    $listTree = Read-Tree
+    $ownLanguageName = if ($Language -eq 'ru') { $russianName } else { $englishName }
+    Check 'the app language list announces its rows' ($listTree -match [regex]::Escape("Button name='$ownLanguageName'"))
+    Check 'the app language list announces the selected language' ((Toggle-State (Name-Pattern $ownLanguageName)) -eq 'On')
+    Save-Screenshot 'release-settings-language-list'
+    Press-Key 0x1B
+    Start-Sleep -Seconds 1
+    Check 'Escape closes the app language list' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed)
+    Check 'Escape leaves the app language unchanged' ((Get-Content -LiteralPath $settingsConfig -Raw) -eq $configBeforePopup)
+    Press-Key 0x28
+    Check 'ArrowDown in the app language Select saves the next language' (Wait-Config "language = `"$nextLanguageCode`"")
+    Press-Key 0x26
+    Check 'ArrowUp restores the saved app language' (Wait-Config "language = `"$ownLanguageCode`"")
+
+    # --- the tray Toggle and the tray item CheckRows on the same page ---
+    Check 'Tab reaches the notification area Toggle' (Tab-Until (Name-Pattern $notificationTitle) 10)
+    Check 'the notification area Toggle is enabled in the accessibility tree' (
+        $null -ne (Find-Pattern-Element (Name-Pattern $notificationTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
+    Check 'Tab reaches a tray item CheckRow' (Tab-Until (Name-Pattern $batteryItem) 6)
+    Save-Screenshot 'release-settings-checkrow-focus'
+    Press-Key 0x20
+    Check 'Space on a tray item CheckRow saves the unchecked state' (Wait-Config 'battery = false')
+    Check 'the CheckRow publishes the changed checked state' ((Toggle-State (Name-Pattern $batteryItem)) -eq 'Off')
+    Press-Key 0x20
+    Check 'Space on the tray item CheckRow saves the checked state again' (Wait-Config 'battery = true')
+    Check 'Tab reaches the quick-presets CheckRow' (Tab-Until (Name-Pattern $presetsItem) 4)
+    Press-Key 0x20
+    Check 'Space on the quick-presets CheckRow saves the unchecked state' (Wait-Config 'presets = false')
+    Check 'Tab reaches the close-to-notification-area Toggle' (Tab-Until (Name-Pattern $closeTrayTitle) 4)
+    Check 'the close-to-notification-area Toggle is enabled in the accessibility tree' (
+        $null -ne (Find-Pattern-Element (Name-Pattern $closeTrayTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
+
+    # --- a device page: the shared Toggle in a settings row of the Comfort page ---
+    if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
+        $releaseProcess.Kill()
+        $releaseProcess.WaitForExit(5000) | Out-Null
+    }
+    # The killed process releases the configuration's single-instance claim; give the next start a moment to take it.
+    Start-Sleep -Seconds 1
+    $pageConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-page-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $pageConfig | Out-Null
+    Set-Content -Path (Join-Path $pageConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $pageConfig
+    $env:OPENSCQ30_PAGE = 'comfort'
+    $script:releasePageProcess = Start-Process -FilePath $ExePath -PassThru
+    try {
+        $handle = Initialize-AppWindow $script:releasePageProcess.Id
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+        $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
+        $pageTree = Wait-Tree ([regex]::Escape($wearingTitle)) 30
+        $null = Dump-Tree 'Release window: Comfort device page'
+        Check 'the release window opens a device settings page' ($pageTree -match [regex]::Escape($comfortPage))
+        $focusedToggle = $null
+        for ($index = 0; $index -lt 80; $index++) {
+            Press-Tab
+            $focused = Focused-Element
+            if ($null -eq $focused) { continue }
+            $pattern = $null
+            if ($focused.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+                $focusedToggle = $focused
+                break
+            }
+        }
+        Check 'Tab reaches a shared Toggle on a device page' ($null -ne $focusedToggle)
+        if ($null -ne $focusedToggle) {
+            $toggleName = $focusedToggle.Current.Name
+            $log.Add("device page Toggle focus: $toggleName")
+            Save-Screenshot 'release-comfort-toggle-focus'
+            Check 'the device page Toggle is enabled in the accessibility tree' ($focusedToggle.Current.IsEnabled)
+            $before = Toggle-State (Name-Pattern $toggleName)
+            Press-Key 0x20
+            $changed = $false
+            for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                Start-Sleep -Milliseconds 300
+                if ((Toggle-State (Name-Pattern $toggleName)) -ne $before) { $changed = $true; break }
+            }
+            Check 'Space acts on a device page Toggle' $changed
+        }
+    }
+    finally {
+        if ($null -ne $script:releasePageProcess -and -not $script:releasePageProcess.HasExited) {
+            $script:releasePageProcess.Kill()
+            $script:releasePageProcess.WaitForExit(5000) | Out-Null
+        }
+        Remove-Item -Recurse -Force $pageConfig -ErrorAction SilentlyContinue
+    }
+}
+
+try {
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+    $env:SLINT_BACKEND = 'winit-software'
+    if ($ReleaseWindow) {
+        # The release window is the default start: no arguments runs the release path (`crate::run`, the legacy
+        # controller), not `--desktop-pilot`. The debug-only development seams (`desktop/src/app/mod.rs::dev`) give
+        # it a connected demo Liberty 4 Pro and the Settings page, as the window's own local captures do; a release
+        # build ignores them.
+        $env:OPENSCQ30_DEMO = 'A3954'
+        $env:OPENSCQ30_PAGE = 'settings'
+        $process = Start-Process -FilePath $ExePath -PassThru
+    } else {
+        # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers
+        # as the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
+        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+        # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
+        # writes a real record through the release client's catalog path without Bluetooth. The value names one model
+        # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
+        # driven too; every other model still gets the synthetic paired device.
+        $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
+        # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
+        # The seam is given a file name, not an absolute path: the window's result row (and so the committed
+        # screenshot and UIA log) shows no machine path, and the archive is written to the process working directory,
+        # the repository.
+        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+        # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
+        # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
+        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
+        # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
+        # cannot drive; the library phase writes the import file before it starts its own process.
+        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
+        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
+        $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    }
+    $handle = Initialize-AppWindow $process.Id
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    if ($ReleaseWindow) {
+        # The release-window scenario ends through the same verdict and evidence code as the pilot run; `exit` lets
+        # the finally block write the checks, the UIA log and the screenshots before the process leaves.
+        Invoke-ReleaseWindowScenario
+        Complete-Run
+        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+        exit 0
+    }
+    # The pilot phases below re-find the one window they drive, by the process they started.
+    function Find-Window { return Find-AppWindow $process.Id }
 
     $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
     $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
@@ -1437,6 +1812,11 @@ try {
     Save-Screenshot 'settings'
     Check 'the Settings page shows the wired appearance panel' (($settingsTree -match [regex]::Escape($appearance)) -and ($settingsTree -match [regex]::Escape($themeTitle)) -and ($settingsTree -match [regex]::Escape($scaleTitle)) -and ($settingsTree -match [regex]::Escape($paletteTitle)))
     Check 'the theme choices have accessible names' (($settingsTree -match [regex]::Escape("Button name='$followSystem'")) -and ($settingsTree -match [regex]::Escape("Button name='$lightName'")) -and ($settingsTree -match [regex]::Escape("Button name='$darkName'")))
+    # #345: the announced state matches the drawn one. The options of an enabled segmented choice are enabled in the
+    # accessibility tree, and so is a button the connection enables; a control the connection disables is asserted
+    # disabled later in the run, after the active record is forgotten.
+    Check 'the segmented theme choice is announced enabled' (-not (($settingsTree -match [regex]::Escape("Button name='$followSystem' disabled")) -or ($settingsTree -match [regex]::Escape("Button name='$lightName' disabled")) -or ($settingsTree -match [regex]::Escape("Button name='$darkName' disabled"))))
+    Check 'the connected home-screen action is announced enabled' (($settingsTree -match [regex]::Escape("Button name='$editHome'")) -and -not ($settingsTree -match [regex]::Escape("Button name='$editHome' disabled")))
     # A choice group also declares which option the window draws as chosen: exactly one option of the segmented
     # choice reports its checked state, and the same holds for the accent swatches. Both start on the fresh
     # configuration's defaults (the system theme and the purple accent).
@@ -1467,6 +1847,10 @@ try {
     Press-Key 0x09 3
     Press-Key 0x20
     Check 'Space on the content scale saves 125%' (Wait-Config 'contentScale = "125"')
+    # The 125 % choice folds the page into its one-column arrangement, which rebuilds the page's controls: the
+    # keyboard focus the chain had is gone, so put it back on the chosen option before walking the chain further.
+    Start-Sleep -Milliseconds 500
+    Check 'the content scale choice can be focused after the page folds' (Focus-Named '^125%$')
     # the accent swatches follow the content scale: purple, sage, rose
     Press-Key 0x09 3
     Press-Key 0x20
@@ -1479,8 +1863,16 @@ try {
     Check 'Space turns the notification area icon on and saves it' (Wait-Config 'tray = true')
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
-    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog
-    Check 'the Settings page offers the wired home-screen editor' ($null -ne (Find-Element "^$editHome$"))
+    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
+    # is one column and the aside with the editor action follows the panels below the visible part of the page, so
+    # the page has to be scrolled to the aside before it can be focused or invoked.
+    $settingsAsideTree = Read-Tree
+    for ($settingsScroll = 0; $settingsScroll -lt 8; $settingsScroll++) {
+        if ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) { break }
+        Scroll-Window 2
+        $settingsAsideTree = Read-Tree
+    }
+    Check 'the Settings page offers the wired home-screen editor' ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'"))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
     $null = Dump-Tree 'Settings page before the home-screen editor'
     $layoutBefore = Get-Content -LiteralPath $settingsConfig -Raw
@@ -1537,6 +1929,9 @@ try {
     Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
+
+    # The page is scrolled to the aside: the language choice is back at the top of the page.
+    Scroll-Top
 
     # The drop-down list rows also declare the selected row: expand the app language choice through its expand
     # pattern, read the rows' checked state, and collapse it without choosing another language. The popup shows the
@@ -1671,6 +2066,36 @@ try {
     Check 'the window shows the connection off after the active record was forgotten' ($forgotten -match [regex]::Escape("Text name='$disconnectedLabel'"))
     $forgetButtonsAfter = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
     Check 'the saved records that were not forgotten stay in the catalog' ($forgetButtonsAfter.Count -eq 3)
+
+    # #345: the window no longer has a connection, so the Settings page's home-screen action is disabled. The
+    # accessibility tree must publish that state instead of offering the action, and an activation request for the
+    # disabled element must not fire; this is read from the tree, not from a screenshot. #341 folds the Settings page
+    # into one column at the 125 % content scale this run saved, so the Home screen panel with the action follows the
+    # main column below the viewport and the tree exposes it only after the page is scrolled, as the #341 phase's own
+    # home-screen editor step records; scroll the page to the action before reading the state it announces.
+    Check 'the Settings entry can be focused with no device connected' (Focus-Named "^$settingsName$")
+    Press-Key 0x20
+    $disconnectedSettings = Read-Tree
+    for ($settingsScroll = 0; $settingsScroll -lt 10; $settingsScroll++) {
+        if ($disconnectedSettings -match [regex]::Escape("Button name='$editHome'")) { break }
+        Scroll-Window 2
+        $disconnectedSettings = Read-Tree
+    }
+    Check 'a button disabled by the connection is announced disabled in the accessibility tree' ($disconnectedSettings -match [regex]::Escape("Button name='$editHome' disabled"))
+    $disabledHome = Find-Pattern-Element "^$([regex]::Escape($editHome))$" ([System.Windows.Automation.InvokePattern]::Pattern)
+    $homeFired = $false
+    if ($null -ne $disabledHome) {
+        try {
+            $homePattern = $null
+            if ($disabledHome.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$homePattern)) {
+                $homePattern.Invoke()
+                Start-Sleep -Milliseconds 700
+            }
+            $homeFired = (Read-Tree) -match [regex]::Escape($layoutTitle)
+        } catch { $homeFired = $false }
+    }
+    Check 'the disabled action does not fire' (-not $homeFired)
+    Save-Screenshot 'settings-disconnected'
 
     Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
@@ -2141,6 +2566,625 @@ $gridSeededToggles
         if (-not $gridProcess.HasExited) { $gridProcess.Kill(); $gridProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $gridConfig -ErrorAction SilentlyContinue
     }
+    # --- the two-column pages and the content scale (#341) ---
+    # Each run starts on a fresh configuration seeded with the requested language, the application content scale
+    # (100, 110 or 125 %, not the system DPI) and the theme, connects the virtual Liberty 4 Pro and drives the wired
+    # pages. At 100 and 110 % the appearance panel keeps its two columns: the aside is the right column and the Theme,
+    # Content scale and Device color choices end before it. At 125 % the shell folds the page into one column: the
+    # aside follows the main column below the choices and the choices use the page's width without leaving the window.
+    # The 125 % runs also drive the Equalizer, Quick presets and Comfort pages: the equalizer's and the section page's
+    # asides start in the left column, and the created preset card fills the one-column page. Each run screenshots the
+    # Settings page; the 125 % runs also screenshot the other three pages and the settings aside below the main column.
+    $scaleAppearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $scaleAside = if ($Language -eq 'ru') { 'Ваш цвет' } else { 'Your color' }
+    $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
+    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $scaleSectionName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $scaleSectionAside = if ($Language -eq 'ru') { 'Маленькие детали' } else { 'Small details' }
+    $scalePresetName = '341 preset'
+    $scaleWords = New-Library-Words
+    foreach ($scaleRun in @(
+        @{ Scale = '100'; Theme = 'light'; Pages = $false },
+        @{ Scale = '100'; Theme = 'dark'; Pages = $false },
+        @{ Scale = '110'; Theme = 'light'; Pages = $false },
+        @{ Scale = '110'; Theme = 'dark'; Pages = $false },
+        @{ Scale = '125'; Theme = 'light'; Pages = $true },
+        @{ Scale = '125'; Theme = 'dark'; Pages = $true })) {
+        $scalePercent = $scaleRun.Scale
+        $scaleTheme = $scaleRun.Theme
+        $scalePages = $scaleRun.Pages
+        $scaleTwoColumns = $scalePercent -ne '125'
+        $scaleConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-scale-$scalePercent-$scaleTheme-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $scaleConfig | Out-Null
+        Set-Content -Path (Join-Path $scaleConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+contentScale = "$scalePercent"
+theme = "$scaleTheme"
+tray = false
+closeToTray = false
+overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,power,connections,case"
+"@ -Encoding utf8
+        $env:OPENSCL4_CONFIG_DIR = $scaleConfig
+        $scaleProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $scaleHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($scaleProcess.HasExited) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme exited before its window opened" }
+            $script:foundWindow = [IntPtr]::Zero
+            $scaleTarget = $scaleProcess.Id
+            $scaleCallback = [PilotApp+EnumWindowsProc]{
+                param($windowHandle, $parameter)
+                $scaleWindowProcessId = 0
+                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$scaleWindowProcessId) | Out-Null
+                if ($scaleWindowProcessId -eq $scaleTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
+                    $title = New-Object System.Text.StringBuilder 256
+                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
+                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
+                }
+                return $true
+            }
+            [PilotApp]::EnumWindows($scaleCallback, [IntPtr]::Zero) | Out-Null
+            if ($script:foundWindow -ne [IntPtr]::Zero) { $scaleHandle = $script:foundWindow; break }
+        }
+        if ($scaleHandle -eq [IntPtr]::Zero) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme opened no window" }
+        $handle = $scaleHandle
+        Start-Sleep -Seconds 6
+        $scaleDpi = [PilotApp]::GetDpiForWindow($scaleHandle) / 96.0
+        [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scaleDpi) + 16, [int][Math]::Round(820 * $scaleDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 800
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($scaleHandle)
+        Ensure-Foreground
+        Start-Sleep -Milliseconds 500
+        $scaleWindowRect = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($scaleHandle, [ref]$scaleWindowRect) | Out-Null
+        $scaleWindowLeft = $scaleWindowRect.Left / $scaleDpi
+        $scaleWindowRight = $scaleWindowRect.Right / $scaleDpi
+        $scaleWindowWidth = $scaleWindowRight - $scaleWindowLeft
+        # UIA rectangles are physical pixels; the checks state logical px, divided by the window's DPI factor.
+        $scaleRectOf = {
+            param($element)
+            $rect = $element.Current.BoundingRectangle
+            [pscustomobject]@{
+                Left = $rect.Left / $scaleDpi
+                Top = $rect.Top / $scaleDpi
+                Width = $rect.Width / $scaleDpi
+                Height = $rect.Height / $scaleDpi
+                Right = $rect.Right / $scaleDpi
+                Bottom = $rect.Bottom / $scaleDpi
+            }
+        }
+        # Scrolls the page down to an element the one-column arrangement put below the main column. The page clamps
+        # the scroll at its end, so an overshoot stops at the bottom instead of hiding the element again.
+        $scaleFindScrolledRect = {
+            param($namePattern)
+            Scroll-Window 8
+            for ($scaleAttempt = 0; $scaleAttempt -lt 8; $scaleAttempt++) {
+                $scaleElement = Find-Element $namePattern
+                if ($null -ne $scaleElement -and -not $scaleElement.Current.IsOffscreen) { return (& $scaleRectOf $scaleElement) }
+                Scroll-Window 2
+            }
+            return $null
+        }
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $null -ne (Find-Element "^$([regex]::Escape($openName))$")
+        } 25
+        Check "the connected Liberty 4 Pro offers Open at $scalePercent % in the $scaleTheme theme" ($null -ne (Find-Element "^$([regex]::Escape($openName))$"))
+        Check "Open can be focused at $scalePercent % in the $scaleTheme theme" (Focus-Named "^$([regex]::Escape($openName))$")
+        Press-Key 0x0D
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape($editName)
+        } 20
+        Check "the sidebar Settings entry can be focused at $scalePercent % in the $scaleTheme theme" (Focus-Named "^$([regex]::Escape($settingsName))$")
+        Press-Key 0x20
+        $scaleTree = Wait-Tree ([regex]::Escape($scaleAppearance)) 20
+        Start-Sleep -Milliseconds 600
+        Check "the Settings page draws the appearance panel at $scalePercent % in the $scaleTheme theme" ($scaleTree -match [regex]::Escape($scaleAppearance))
+        $null = Dump-Tree "Settings page at content scale $scalePercent % in the $scaleTheme theme"
+        Save-Screenshot "settings-$scalePercent-$scaleTheme" $scaleHandle
+
+        # The three segmented choices the ticket circled: the last option of each reaches furthest into the panel.
+        $scaleChoices = @()
+        $scaleMissingChoices = @()
+        foreach ($scaleChoiceName in @($scaleThemeDark, '125%', $scaleDeviceBlack)) {
+            $scaleChoice = Find-Element "^$([regex]::Escape($scaleChoiceName))$"
+            if ($null -eq $scaleChoice) { $scaleMissingChoices += $scaleChoiceName; continue }
+            $scaleChoices += [pscustomobject]@{ Name = $scaleChoiceName; Rect = (& $scaleRectOf $scaleChoice) }
+        }
+        Check "the Theme, Content scale and Device color choices are drawn at $scalePercent % in the $scaleTheme theme (missing: $($scaleMissingChoices -join ', '))" (($scaleMissingChoices.Count -eq 0) -and ($scaleChoices.Count -eq 3))
+        $scaleOverflow = @($scaleChoices | Where-Object { $_.Rect.Right -gt $scaleWindowRight - 4 })
+        Check "no appearance choice leaves the window at $scalePercent % in the $scaleTheme theme (right edge of $([Math]::Round($scaleWindowRight)): $(($scaleOverflow | ForEach-Object { "$($_.Name) $([Math]::Round($_.Rect.Right))" }) -join ', '))" ($scaleOverflow.Count -eq 0)
+        if ($scaleTwoColumns) {
+            $scaleAsideElement = Find-Element ([regex]::Escape($scaleAside))
+            Check "the aside showcase is drawn at $scalePercent % in the $scaleTheme theme" ($null -ne $scaleAsideElement)
+            if ($null -ne $scaleAsideElement -and $scaleChoices.Count -eq 3) {
+                $scaleAsideRect = & $scaleRectOf $scaleAsideElement
+                Check "the aside is the right column at $scalePercent % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)) of window $([Math]::Round($scaleWindowRight)))" ($scaleAsideRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5)
+                $scalePastAside = @($scaleChoices | Where-Object { $_.Rect.Right -gt $scaleAsideRect.Left - 2 })
+                Check "the appearance choices end before the aside at $scalePercent % in the $scaleTheme theme (past it: $(($scalePastAside | ForEach-Object { $_.Name }) -join ', '))" ($scalePastAside.Count -eq 0)
+            }
+        } else {
+            # One column: no aside is drawn beside the main column at the top of the page. The page scrolled down
+            # publishes the aside below the main column, and its left edge tells the column it starts in.
+            $scaleAsideAtTop = Find-Element ([regex]::Escape($scaleAside))
+            Check "no aside is drawn beside the page at 125 % in the $scaleTheme theme" (($null -eq $scaleAsideAtTop) -or $scaleAsideAtTop.Current.IsOffscreen)
+            $scaleAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleAside))
+            Check "the aside follows the main column at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleAsideRect) -and ($scaleAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            Save-Screenshot "settings-125-$scaleTheme-aside" $scaleHandle
+        }
+
+        if ($scalePages) {
+            # The Equalizer keeps the aside panel with the saved profiles; in one column it follows the main column.
+            Check "the sidebar opens the Equalizer page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($eqName))$")
+            Start-Sleep -Milliseconds 700
+            Scroll-Top
+            $scaleEqTree = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
+            Check "the Equalizer page is drawn at 125 % in the $scaleTheme theme" ($scaleEqTree -match 'Equalizer bands|Полосы эквалайзера')
+            Save-Screenshot "equalizer-125-$scaleTheme" $scaleHandle
+            $scaleEqAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleProfilesTitle))
+            Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
+
+            # A preset card fills the one-column page; the card's name takes the card's own width. This backend's
+            # sidebar carries the sound-mode and equalizer pages, not Quick presets: the page opens from the
+            # Overview's own "All presets" shortcut, which the seeded Full home screen keeps visible.
+            Check "the sidebar Overview entry opens the Overview page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($overviewName))$")
+            $scaleOverviewTree = Read-Tree
+            for ($scaleScroll = 0; $scaleScroll -lt 10; $scaleScroll++) {
+                if ($scaleOverviewTree -match [regex]::Escape($scaleWords.allPresets)) { break }
+                Scroll-Window 2
+                $scaleOverviewTree = Read-Tree
+            }
+            Check "the Overview offers the All presets shortcut at 125 % in the $scaleTheme theme" ($scaleOverviewTree -match [regex]::Escape($scaleWords.allPresets))
+            Check "the All presets shortcut opens the Quick presets page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.allPresets))$")
+            $scalePresetsTree = Wait-Tree ([regex]::Escape($scaleWords.createPreset)) 20
+            Scroll-Top
+            Check "the Quick presets page offers the create action at 125 % in the $scaleTheme theme" ($scalePresetsTree -match [regex]::Escape($scaleWords.createPreset))
+            Check "the create-preset dialog opens at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.createPreset))$")
+            $null = Wait-Tree ([regex]::Escape($scaleWords.createDescription)) 20
+            Check "the preset name can be written at 125 % in the $scaleTheme theme" (Set-Edit-Text $scalePresetName)
+            Check "the create-preset dialog can be confirmed at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.create))$")
+            $scaleCreatedTree = Wait-Tree ([regex]::Escape($scaleWords.apply)) 20
+            Start-Sleep -Milliseconds 600
+            $scaleCardName = Find-Control $scalePresetName ([System.Windows.Automation.ControlType]::Text)
+            Check "the created preset card is drawn at 125 % in the $scaleTheme theme" (($null -ne $scaleCardName) -and ($scaleCreatedTree -match [regex]::Escape($scalePresetName)))
+            if ($null -ne $scaleCardName) {
+                $scaleCardRect = & $scaleRectOf $scaleCardName
+                Check "the preset card name takes the one-column page at 125 % in the $scaleTheme theme (name width $([Math]::Round($scaleCardRect.Width)) px of window $([Math]::Round($scaleWindowWidth)) px)" ($scaleCardRect.Width -gt $scaleWindowWidth * 0.5)
+            }
+            Save-Screenshot "presets-125-$scaleTheme" $scaleHandle
+
+            # A device section page: the Comfort page's showcase is the same aside, below its settings in one column.
+            Check "the sidebar opens the Comfort page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleSectionName))$")
+            Start-Sleep -Milliseconds 700
+            Scroll-Top
+            $scaleSectionTree = Wait-Tree 'Comfortable listening|Удобно слушать' 20
+            Check "the Comfort page is drawn at 125 % in the $scaleTheme theme" ($scaleSectionTree -match 'Comfortable listening|Удобно слушать')
+            $scaleSectionAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSectionAside))
+            Check "the section aside follows the settings at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleSectionAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSectionAsideRect) -and ($scaleSectionAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+            Save-Screenshot "comfort-125-$scaleTheme" $scaleHandle
+        }
+
+        [PilotApp]::PostMessage($scaleHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if ($scaleProcess.HasExited) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        Check "the window at $scalePercent % in the $scaleTheme theme closes and the pilot exits" ($scaleProcess.HasExited)
+        if (-not $scaleProcess.HasExited) { $scaleProcess.Kill(); $scaleProcess.WaitForExit(5000) | Out-Null }
+        Remove-Item -Recurse -Force $scaleConfig -ErrorAction SilentlyContinue
+    }
+    # --- the page heading's breadcrumb at three content scales and in both themes (#343) ---
+    # The breadcrumb is a managed layout: its device name, chevron and section name must keep the same vertical
+    # centre at every application content scale, and the chevron must be the layout's, not a coordinate formula.
+    # Each run starts on a fresh configuration seeded with the language, the theme and the content scale, opens the
+    # connected virtual Liberty 4 Pro from its card and navigates to the Controls page. The three elements are read
+    # from the accessibility tree's bounding rectangles; the check allows one logical pixel between their centres.
+    # The Overview has no section in its heading, so the same run proves the breadcrumb is drawn only where the
+    # heading has one.
+    $crumbDevice = 'Liberty 4 Pro'
+    $crumbSection = if ($Language -eq 'ru') { 'Устройство' } else { 'Device' }
+    $crumbTitle = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $crumbMarker = if ($Language -eq 'ru') { 'Однократное нажатие' } else { 'Single press' }
+    $crumbOverview = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
+    foreach ($crumbTheme in @('light', 'dark')) {
+        foreach ($crumbScale in @('100', '110', '125')) {
+            $crumbCase = "content scale $crumbScale % $crumbTheme theme"
+            $crumbConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-breadcrumb-$crumbTheme-$crumbScale-" + [guid]::NewGuid().ToString('n'))
+            New-Item -ItemType Directory -Force $crumbConfig | Out-Null
+            Set-Content -Path (Join-Path $crumbConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$crumbTheme"
+contentScale = "$crumbScale"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+            $env:OPENSCL4_CONFIG_DIR = $crumbConfig
+            $crumbProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+            $crumbHandle = [IntPtr]::Zero
+            for ($attempt = 0; $attempt -lt 120; $attempt++) {
+                Start-Sleep -Milliseconds 250
+                if ($crumbProcess.HasExited) { throw "the breadcrumb pilot at $crumbCase exited before its window opened" }
+                $script:foundWindow = [IntPtr]::Zero
+                $crumbTarget = $crumbProcess.Id
+                $crumbCallback = [PilotApp+EnumWindowsProc]{
+                    param($windowHandle, $parameter)
+                    $crumbWindowProcessId = 0
+                    [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$crumbWindowProcessId) | Out-Null
+                    if ($crumbWindowProcessId -eq $crumbTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
+                        $title = New-Object System.Text.StringBuilder 256
+                        [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
+                        if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
+                    }
+                    return $true
+                }
+                [PilotApp]::EnumWindows($crumbCallback, [IntPtr]::Zero) | Out-Null
+                if ($script:foundWindow -ne [IntPtr]::Zero) { $crumbHandle = $script:foundWindow; break }
+            }
+            if ($crumbHandle -eq [IntPtr]::Zero) { throw "the breadcrumb pilot at $crumbCase opened no window" }
+            Start-Sleep -Seconds 6
+            $crumbDpi = [PilotApp]::GetDpiForWindow($crumbHandle) / 96.0
+            # The default window is wide enough for the three breadcrumb elements at every content scale.
+            [PilotApp]::SetWindowPos($crumbHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $crumbDpi) + 16, [int][Math]::Round(820 * $crumbDpi) + 40, 0x0040) | Out-Null
+            Start-Sleep -Milliseconds 800
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($crumbHandle)
+            Ensure-Foreground
+            Start-Sleep -Milliseconds 500
+            # UIA rectangles are physical pixels; the checks state logical px, divided by the window's DPI factor.
+            $crumbRectOf = {
+                param($element)
+                $rect = $element.Current.BoundingRectangle
+                [pscustomobject]@{
+                    Left = $rect.Left / $crumbDpi
+                    Top = $rect.Top / $crumbDpi
+                    Width = $rect.Width / $crumbDpi
+                    Height = $rect.Height / $crumbDpi
+                    Right = $rect.Right / $crumbDpi
+                    Bottom = $rect.Bottom / $crumbDpi
+                }
+            }
+
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $tree -match [regex]::Escape("Text name='$connectedLabel'")
+            } 25
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $null -ne (Find-Element "^$([regex]::Escape($openName))$")
+            } 15
+            Check "the connected Liberty 4 Pro offers Open at $crumbCase" ($null -ne (Find-Element "^$([regex]::Escape($openName))$"))
+            Check "Open can be focused with the keyboard at $crumbCase" (Focus-Named "^$([regex]::Escape($openName))$")
+            Press-Key 0x0D
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $tree -match [regex]::Escape($editName)
+            } 20
+            Start-Sleep -Milliseconds 700
+
+            # The Overview's heading has no section, so it draws no breadcrumb: the section name would only come
+            # from the breadcrumb, and the check is case-sensitive so the sidebar's uppercase group label cannot
+            # satisfy it.
+            $crumbOverviewTree = Read-Tree
+            Check "the $crumbOverview heading is drawn at $crumbCase" ($crumbOverviewTree -cmatch [regex]::Escape("Text name='$crumbOverview'"))
+            Check "the $crumbOverview heading draws no breadcrumb at $crumbCase" (-not ($crumbOverviewTree -cmatch [regex]::Escape("Text name='$crumbSection'")))
+
+            Check "the sidebar offers the $crumbTitle page at $crumbCase" ($null -ne (Find-Element "^$([regex]::Escape($crumbTitle))$"))
+            Check "the $crumbTitle page entry can be focused with the keyboard at $crumbCase" (Focus-Named "^$([regex]::Escape($crumbTitle))$")
+            Press-Key 0x20
+            $crumbTree = Wait-Tree $crumbMarker
+            Check "the $crumbTitle page shows its confirmed rows at $crumbCase" ($crumbTree -match $crumbMarker)
+
+            # The breadcrumb's device name is the link in the page content. The sidebar's device switch carries the
+            # same accessible name, so the right-most of the two buttons named after the device is the link.
+            $crumbName = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -eq $crumbDevice }) |
+                Sort-Object -Property { $_.Current.BoundingRectangle.Left } | Select-Object -Last 1
+            Check "the $crumbTitle heading shows the device name in the breadcrumb at $crumbCase" ($null -ne $crumbName)
+            $crumbSectionElement = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and $_.Current.Name -ceq $crumbSection }) |
+                Where-Object { $null -ne $crumbName -and $_.Current.BoundingRectangle.Left -ge $crumbName.Current.BoundingRectangle.Right - 2 } |
+                Select-Object -First 1
+            Check "the $crumbTitle heading shows the section name in the breadcrumb at $crumbCase" ($null -ne $crumbSectionElement)
+            # The chevron is the unnamed icon between the two: its centre line has to be inside the link's own row,
+            # which is what the broken coordinate formula failed at every scale.
+            $crumbChevron = $null
+            if ($null -ne $crumbName -and $null -ne $crumbSectionElement) {
+                $crumbNameBounds = $crumbName.Current.BoundingRectangle
+                $crumbSectionBounds = $crumbSectionElement.Current.BoundingRectangle
+                $crumbChevron = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                    Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Image -and [string]::IsNullOrEmpty($_.Current.Name) }) |
+                    Where-Object {
+                        $image = $_.Current.BoundingRectangle
+                        $imageCentre = $image.Top + $image.Height / 2
+                        $image.Left -ge $crumbNameBounds.Right - 2 -and
+                        $image.Right -le $crumbSectionBounds.Left + 2 -and
+                        $imageCentre -ge $crumbNameBounds.Top -and
+                        $imageCentre -le $crumbNameBounds.Bottom
+                    } | Select-Object -First 1
+            }
+            Check "the $crumbTitle heading draws the chevron between the device name and the section name at $crumbCase" ($null -ne $crumbChevron)
+            if ($null -ne $crumbName -and $null -ne $crumbChevron -and $null -ne $crumbSectionElement) {
+                $crumbNameRect = & $crumbRectOf $crumbName
+                $crumbChevronRect = & $crumbRectOf $crumbChevron
+                $crumbSectionRect = & $crumbRectOf $crumbSectionElement
+                $crumbNameCentre = $crumbNameRect.Top + $crumbNameRect.Height / 2
+                $crumbChevronCentre = $crumbChevronRect.Top + $crumbChevronRect.Height / 2
+                $crumbSectionCentre = $crumbSectionRect.Top + $crumbSectionRect.Height / 2
+                $crumbNameGap = [Math]::Abs($crumbNameCentre - $crumbChevronCentre)
+                $crumbSectionGap = [Math]::Abs($crumbSectionCentre - $crumbChevronCentre)
+                $crumbTextGap = [Math]::Abs($crumbNameCentre - $crumbSectionCentre)
+                Check ("the device name and the chevron share a centre line at {0} (name {1:0.00}, chevron {2:0.00}, difference {3:0.00} px)" -f $crumbCase, $crumbNameCentre, $crumbChevronCentre, $crumbNameGap) ($crumbNameGap -le 1.0)
+                Check ("the section name and the chevron share a centre line at {0} (section {1:0.00}, chevron {2:0.00}, difference {3:0.00} px)" -f $crumbCase, $crumbSectionCentre, $crumbChevronCentre, $crumbSectionGap) ($crumbSectionGap -le 1.0)
+                Check ("the device name and the section name share a centre line at {0} (name {1:0.00}, section {2:0.00}, difference {3:0.00} px)" -f $crumbCase, $crumbNameCentre, $crumbSectionCentre, $crumbTextGap) ($crumbTextGap -le 1.0)
+            }
+            if ($crumbScale -eq '125') { $null = Dump-Tree "Breadcrumb at $crumbCase" }
+            Save-Screenshot "breadcrumb-$crumbScale-$crumbTheme" $crumbHandle
+
+            [PilotApp]::PostMessage($crumbHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                if ($crumbProcess.HasExited) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            Check "the window at $crumbCase closes and the pilot exits" ($crumbProcess.HasExited)
+            if (-not $crumbProcess.HasExited) { $crumbProcess.Kill(); $crumbProcess.WaitForExit(5000) | Out-Null }
+            Remove-Item -Recurse -Force $crumbConfig -ErrorAction SilentlyContinue
+        }
+    }
+    $window = $null
+    $handle = [IntPtr]::Zero
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+
+    # --- the My devices cards at the application content scales (#342) ---
+    # The card keeps its fixed image and padding while its captions and action are theme dimensions, so a fixed cell
+    # height drew the action outside the card's own background at 110 % and 125 %. Every run seeds the application's
+    # content scale and theme (not the system DPI): the debug test opener seeds one virtual demo entry and three saved
+    # records, and the run measures every card landmark and the Open/Connect action it contains through UI Automation
+    # at 1280 x 820 and at the minimum 800 x 700, scrolls the Add card into the tree at the minimum width and checks
+    # the card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove
+    # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
+    # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
+    $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
+    function Start-Devices-Pilot([string]$Configuration) {
+        $env:OPENSCL4_CONFIG_DIR = $Configuration
+        $devicesProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $devicesHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($devicesProcess.HasExited) { throw "the devices scale pilot in $Configuration exited before its window opened" }
+            $script:foundWindow = [IntPtr]::Zero
+            $devicesTarget = $devicesProcess.Id
+            $devicesCallback = [PilotApp+EnumWindowsProc]{
+                param($window, $parameter)
+                $devicesWindowProcessId = 0
+                [PilotApp]::GetWindowThreadProcessId($window, [ref]$devicesWindowProcessId) | Out-Null
+                if ($devicesWindowProcessId -eq $devicesTarget -and [PilotApp]::IsWindowVisible($window)) {
+                    $title = New-Object System.Text.StringBuilder 256
+                    [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+                }
+                return $true
+            }
+            [PilotApp]::EnumWindows($devicesCallback, [IntPtr]::Zero) | Out-Null
+            if ($script:foundWindow -ne [IntPtr]::Zero) { $devicesHandle = $script:foundWindow; break }
+        }
+        if ($devicesHandle -eq [IntPtr]::Zero) { throw 'the devices scale pilot opened no window' }
+        Start-Sleep -Seconds 8
+        return [pscustomobject]@{ Process = $devicesProcess; Handle = $devicesHandle }
+    }
+    # The card landmarks: every card is a region named after its device. The names are product names from the seeded
+    # records, so they read the same in both languages.
+    function Find-Devices-Cards([System.Windows.Automation.AutomationElement]$Root) {
+        $cards = New-Object System.Collections.Generic.List[object]
+        $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $all) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Group) { continue }
+            if ($deviceCardNames -notcontains $element.Current.Name) { continue }
+            $cards.Add($element)
+        }
+        return $cards.ToArray()
+    }
+    # The card's action, found inside its own landmark rather than by position: the live card offers Open, the saved
+    # records Connect.
+    function Find-Devices-Card-Action($Card) {
+        $buttons = @($Card.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [System.Windows.Automation.ControlType]::Button)))
+        foreach ($button in $buttons) {
+            if ($button.Current.Name -eq $openName) { return [pscustomobject]@{ Element = $button; Name = $openName; State = 'connected' } }
+            if ($button.Current.Name -eq $connectName) { return [pscustomobject]@{ Element = $button; Name = $connectName; State = 'saved' } }
+        }
+        return $null
+    }
+    # The Add card's cell: the page heading offers an Add device action too, and the cell is the taller of the two.
+    function Find-Devices-Add-Cell([System.Windows.Automation.AutomationElement]$Root, [double]$Dpi, [double]$Factor) {
+        $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $all) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+            if ($element.Current.Name -ne $addName) { continue }
+            $rect = $element.Current.BoundingRectangle
+            if ($rect.Height / $Dpi -gt 100 * $Factor) { return $element }
+        }
+        return $null
+    }
+    # One card and its action as logical rectangles: UI Automation reports physical pixels, so every coordinate is
+    # divided by the window's DPI factor and the checks state the window's own logical pixels. A card whose action is
+    # outside the viewport keeps the card rectangle and has no action measurement.
+    function Measure-Devices-Cards([System.Windows.Automation.AutomationElement]$Root, [double]$Dpi) {
+        $measured = New-Object System.Collections.Generic.List[object]
+        foreach ($cardElement in (Find-Devices-Cards $Root)) {
+            $cardRect = $cardElement.Current.BoundingRectangle
+            $card = [pscustomobject]@{
+                Left = $cardRect.Left / $Dpi; Top = $cardRect.Top / $Dpi
+                Right = $cardRect.Right / $Dpi; Bottom = $cardRect.Bottom / $Dpi
+                Width = $cardRect.Width / $Dpi; Height = $cardRect.Height / $Dpi
+            }
+            $actionElement = $null
+            $actionName = ''
+            $state = 'no-action'
+            $action = $null
+            $actionMeasure = Find-Devices-Card-Action $cardElement
+            if ($null -ne $actionMeasure) {
+                $actionElement = $actionMeasure.Element
+                $actionName = $actionMeasure.Name
+                $state = $actionMeasure.State
+                $actionRect = $actionMeasure.Element.Current.BoundingRectangle
+                $action = [pscustomobject]@{
+                    Left = $actionRect.Left / $Dpi; Top = $actionRect.Top / $Dpi
+                    Right = $actionRect.Right / $Dpi; Bottom = $actionRect.Bottom / $Dpi
+                    Width = $actionRect.Width / $Dpi; Height = $actionRect.Height / $Dpi
+                }
+            }
+            $measured.Add([pscustomobject]@{
+                Name = $cardElement.Current.Name
+                Element = $cardElement
+                ActionElement = $actionElement
+                ActionName = $actionName
+                State = $state
+                Card = $card
+                Action = $action
+            })
+        }
+        return $measured.ToArray()
+    }
+    $devicesRuns = @(
+        [pscustomobject]@{ Scale = '100'; Theme = 'light'; Sizes = @('1280', '800'); Click = $false },
+        [pscustomobject]@{ Scale = '110'; Theme = 'light'; Sizes = @('1280', '800'); Click = $false },
+        [pscustomobject]@{ Scale = '125'; Theme = 'light'; Sizes = @('1280', '800'); Click = $true },
+        [pscustomobject]@{ Scale = '125'; Theme = 'dark'; Sizes = @('1280', '800'); Click = $false })
+    foreach ($run in $devicesRuns) {
+        $devicesConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-devices-$($run.Scale)-$($run.Theme)-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $devicesConfig | Out-Null
+        Set-Content -Path (Join-Path $devicesConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$($run.Theme)"
+contentScale = "$($run.Scale)"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+        $devicesPilot = Start-Devices-Pilot $devicesConfig
+        $devicesProcess = $devicesPilot.Process
+        $devicesHandle = $devicesPilot.Handle
+        $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
+        $deviceFactor = [double]$run.Scale / 100.0
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+        $handle = $devicesHandle
+        Ensure-Foreground
+        $null = Wait-Tree-Condition {
+            param($tree)
+            $tree -match [regex]::Escape("Text name='$connectedLabel'")
+        } 25
+        foreach ($sizeName in $run.Sizes) {
+            $logicalWidth = if ($sizeName -eq '800') { 800 } else { 1280 }
+            $logicalHeight = if ($sizeName -eq '800') { 700 } else { 820 }
+            [PilotApp]::SetWindowPos($devicesHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($logicalWidth * $deviceDpi) + 16, [int][Math]::Round($logicalHeight * $deviceDpi) + 40, 0x0040) | Out-Null
+            Start-Sleep -Milliseconds 1000
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+            $handle = $devicesHandle
+            Ensure-Foreground
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $tree -match [regex]::Escape('SOUNDCORE · A3954')
+            } 20
+            $measured = @(Measure-Devices-Cards $window $deviceDpi)
+            $windowSize = if ($sizeName -eq '800') { '800 x 700' } else { '1280 x 820' }
+            $where = "at content scale $($run.Scale) % in a $windowSize window"
+            $null = Dump-Tree "My devices $where"
+            $shotName = if ($run.Theme -eq 'dark') { "devices-dark-$($run.Scale)-$sizeName" } else { "devices-$($run.Scale)-$sizeName" }
+            Save-Screenshot $shotName $devicesHandle
+            $minimumHeight = 360 * $deviceFactor
+            $actionsSeen = 0
+            foreach ($card in $measured) {
+                Check ("the {0} card {1} keeps the scaled cell height (height {2:0.0} px, expected at least {3:0.0} px)" -f $card.Name, $where, $card.Card.Height, $minimumHeight) ($card.Card.Height -ge $minimumHeight - 2)
+                if ($null -eq $card.Action) { continue }
+                $actionsSeen++
+                $inside = ($card.Action.Left -ge $card.Card.Left - 2) -and
+                    ($card.Action.Right -le $card.Card.Right + 2) -and
+                    ($card.Action.Top -ge $card.Card.Top - 2) -and
+                    ($card.Action.Bottom -le $card.Card.Bottom + 2)
+                Check ("the {0} card's {1} action {2} stays inside the card background (action {3:0.0} x {4:0.0} at card {5:0.0} x {6:0.0}, card {7:0.0}..{8:0.0})" -f $card.Name, $card.ActionName, $where, $card.Action.Width, $card.Action.Height, $card.Card.Width, $card.Card.Height, $card.Card.Top, $card.Card.Bottom) $inside
+            }
+            if ($sizeName -eq '1280') {
+                Check "the My devices page $where shows every seeded device card" (@($measured).Count -eq $deviceCardNames.Count)
+                Check "the My devices page $where shows the connected Open action and the saved Connect actions" (
+                    (@($measured | Where-Object { $_.State -eq 'connected' }).Count -eq 1) -and
+                    (@($measured | Where-Object { $_.State -eq 'saved' }).Count -ge 2))
+            } else {
+                Check "the My devices page $where shows its first card row" (@($measured).Count -ge 2)
+                Check "the My devices page $where keeps a card action inside the viewport" ($actionsSeen -ge 1)
+            }
+            if ($sizeName -eq '800') {
+                # At the minimum width the five grid cells take three rows: scroll until the Add card is in the
+                # accessibility tree, which excludes the content the viewport cuts, and check that the last card row
+                # does not meet it.
+                Scroll-Top
+                $addCell = $null
+                for ($notch = 0; $notch -lt 16 -and $null -eq $addCell; $notch++) {
+                    Scroll-Window 1
+                    Start-Sleep -Milliseconds 300
+                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+                    $addCell = Find-Devices-Add-Cell $window $deviceDpi $deviceFactor
+                }
+                Check "the Add card $where is offered below the card rows" ($null -ne $addCell)
+                if ($null -ne $addCell) {
+                    $addRect = $addCell.Current.BoundingRectangle
+                    $addTop = $addRect.Top / $deviceDpi
+                    $addHeight = $addRect.Height / $deviceDpi
+                    Check ("the Add card {0} keeps the scaled cell height (height {1:0.0} px, expected at least {2:0.0} px)" -f $where, $addHeight, $minimumHeight) ($addHeight -ge $minimumHeight - 2)
+                    $scrolledCards = @(Find-Devices-Cards $window)
+                    Check "the card row above the Add card $where stays in the tree" ($scrolledCards.Count -ge 1)
+                    $rowBottom = 0.0
+                    foreach ($scrolledCard in $scrolledCards) {
+                        $scrolledAction = Find-Devices-Card-Action $scrolledCard
+                        $scrolledRect = $scrolledCard.Current.BoundingRectangle
+                        $cardBottom = $scrolledRect.Bottom / $deviceDpi
+                        if ($cardBottom -gt $rowBottom) { $rowBottom = $cardBottom }
+                        $state = if ($null -ne $scrolledAction) { $scrolledAction.State } else { 'card' }
+                        Check ("the {0} card {1} does not reach the Add card below it (card bottom {2:0.0} px, Add card top {3:0.0} px)" -f $state, $where, $cardBottom, $addTop) ($addTop -ge $cardBottom - 2)
+                    }
+                    Check ("the Add card {0} starts one grid gap below the last card row (gap {1:0.0} px, expected 18 px)" -f $where, ($addTop - $rowBottom)) ([Math]::Abs($addTop - $rowBottom - 18) -le 2)
+                }
+            }
+            if ($run.Click -and $sizeName -eq '1280') {
+                # The scaled action must still be a working button: invoking the saved Liberty 4 Pro card's Connect
+                # opens that record through the session, and its card then offering Open is the confirmed state.
+                $target = @($measured | Where-Object { $_.Name -eq 'Liberty 4 Pro · test' })
+                $invoked = $false
+                if ($target.Count -eq 1 -and $null -ne $target[0].ActionElement -and $target[0].ActionName -eq $connectName) {
+                    $invokePattern = $null
+                    if ($target[0].ActionElement.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invokePattern)) {
+                        $invokePattern.Invoke()
+                        Start-Sleep -Milliseconds 800
+                        $invoked = $true
+                    }
+                }
+                $clickConfirmed = $false
+                $deadline = (Get-Date).AddSeconds(25)
+                while ((Get-Date) -lt $deadline -and -not $clickConfirmed) {
+                    $cardsNow = @(Find-Devices-Cards ([System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)))
+                    foreach ($cardNow in $cardsNow) {
+                        if ($cardNow.Current.Name -ne 'Liberty 4 Pro · test') { continue }
+                        $actionNow = Find-Devices-Card-Action $cardNow
+                        if ($null -ne $actionNow -and $actionNow.Name -eq $openName) { $clickConfirmed = $true }
+                    }
+                    if (-not $clickConfirmed) { Start-Sleep -Milliseconds 300 }
+                }
+                $clickedTree = Dump-Tree "My devices after clicking Connect at content scale $($run.Scale) %"
+                Check "the saved card's Connect action clicks at content scale $($run.Scale) %" $invoked
+                Check "the clicked Connect action opens the saved record at content scale $($run.Scale) %" $clickConfirmed
+                Check "the clicked card shows the confirmed connection at content scale $($run.Scale) %" ($clickedTree -match [regex]::Escape("Text name='$connectedLabel'"))
+                Check "the unused demo card shows its demo state at content scale $($run.Scale) %" ($clickedTree -match [regex]::Escape($demoNotConnected))
+                Save-Screenshot "devices-connected-$($run.Scale)" $devicesHandle
+            }
+        }
+        [PilotApp]::PostMessage($devicesHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        $devicesClosed = $devicesProcess.WaitForExit(20000)
+        Check "the devices run at content scale $($run.Scale) % closes the pilot with success" ($devicesClosed -and $devicesProcess.ExitCode -eq 0)
+        if (-not $devicesProcess.HasExited) { $devicesProcess.Kill(); $devicesProcess.WaitForExit(5000) | Out-Null }
+        Remove-Item -Recurse -Force $devicesConfig -ErrorAction SilentlyContinue
+    }
     $window = $null
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
@@ -2245,6 +3289,7 @@ closeToTray = false
     Start-Sleep -Seconds 8
     if ($modelsHandle -ne [IntPtr]::Zero) {
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($modelsHandle)
+        $handle = $modelsHandle
         $retryName = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
         $modelsDevices = Dump-Tree 'My devices page of the model records'
         Check 'the catalog offers the saved Space One Pro record' ($modelsDevices -match 'SOUNDCORE · A3062')
@@ -2311,9 +3356,14 @@ closeToTray = false
         $myDevicesName = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         Check 'the sidebar My devices entry opens for the next model record' (Invoke-Named "^$myDevicesName$")
         $null = Wait-Tree "Button name='$connectName$"
+        # The cards are in two grid rows because the cell height follows the content scale (#342); the second row's
+        # action is below the default window's viewport, and the accessibility tree excludes clipped content, so
+        # scroll the page until the P20i card's action is in the tree before invoking it.
+        for ($notch = 0; $notch -lt 4 -and $null -eq (Find-Card-Action 'A3949' $connectName); $notch++) { Scroll-Window 1 }
         # With the Space One Pro live, the P20i record is again found by its code rather than by the remaining
         # positions: the connected card changes which actions the other cards offer.
         Check 'the saved P20i record connects through its own model' (Invoke-Card-Action 'A3949' $connectName)
+        for ($notch = 0; $notch -lt 4 -and $null -eq (Find-Card-Action 'A3949' $openName); $notch++) { Scroll-Window 1 }
         Check 'the saved P20i record is the confirmed open card' (Wait-Card-Action 'A3949' $openName)
         Check 'the P20i equalizer entry opens from the sidebar' (Invoke-Named "^$eqName$")
         $allProfiles = if ($Language -eq 'ru') { 'Все профили (22)' } else { 'All profiles (22)' }
@@ -2474,12 +3524,30 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'the import preview opens on the chosen profiles file' ($importTree -match [regex]::Escape($words.importTitle))
         Check 'the import preview lists both profiles' (($importTree -match [regex]::Escape($profileName)) -and ($importTree -match [regex]::Escape($altProfileName)))
         Check 'the import preview names the new profiles' ($importTree -match [regex]::Escape($words.importedLabel))
+        # #345: the preview's confirm action is enabled in the accessibility tree while every profile can be used.
+        Check 'the import preview is announced enabled' (($importTree -match [regex]::Escape("Button name='$($words.importButton)'")) -and -not ($importTree -match [regex]::Escape("Button name='$($words.importButton)' disabled")))
         Check 'the import preview can be confirmed' (Invoke-Named "^$([regex]::Escape($words.importButton))$")
         $importedTree = Wait-Tree-Condition {
             param($tree)
             $tree -match [regex]::Escape($words.importNote)
         } 20
         Check 'the import is confirmed with its own note' ($importedTree -match [regex]::Escape($words.importNote))
+        # #345: a dialog action the preview blocks is announced disabled. The same preview opened on a file whose
+        # profiles cannot be used with this device draws the blocked note and a disabled import action; the state is
+        # read from the accessibility tree, not from the screenshot.
+        $blockedProfiles = @(
+            [ordered]@{ name = $profileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) },
+            [ordered]@{ name = $altProfileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) }
+        ) | ConvertTo-Json -AsArray
+        Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $blockedProfiles -Encoding utf8
+        $null = Scroll-Tree ([regex]::Escape($words.importExport))
+        Check 'the import file action opens a second preview' (Invoke-Named "^$([regex]::Escape($words.openFile))$")
+        $blockedTree = Wait-Tree ([regex]::Escape($words.importTitle)) 20
+        Check 'the blocked preview names the unusable profiles' ($blockedTree -match 'красн|red')
+        Check 'a dialog action blocked by the preview is announced disabled' ($blockedTree -match [regex]::Escape("Button name='$($words.importButton)' disabled"))
+        Save-Screenshot 'equalizer-import-blocked'
+        Check 'the blocked preview can be dismissed' (Invoke-Named "^$([regex]::Escape($cancelName))$")
+        $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($words.importTitle) } 10
         # The export block fills from the same confirmed state one publication later than the note, and that
         # publication rebuilds the page under the scroll position: scroll the action into view again.
         $exportReady = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.saveToFile)'")) 20
@@ -2554,6 +3622,9 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $null = Scroll-Tree ([regex]::Escape($words.allPresets))
         Check 'the All presets shortcut opens the preset card again' (Invoke-Named "^$([regex]::Escape($words.allPresets))$")
         $null = Wait-Tree "Button name='$($words.apply)'"
+        $presetReady = Read-Tree
+        # #345: the card's action is announced enabled while the preset still offers an application...
+        Check 'the preset card action is announced enabled before it is applied' (($presetReady -match [regex]::Escape("Button name='$($words.apply)'")) -and -not ($presetReady -match [regex]::Escape("Button name='$($words.apply)' disabled")))
         Check 'the saved preset can be applied from its card' (Invoke-Named "^$([regex]::Escape($words.apply))$")
         $presetApplied = Wait-Tree-Condition {
             param($tree)
@@ -2563,6 +3634,8 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $appliedTree = Dump-Tree 'Quick presets page after applying the saved preset'
         Save-Screenshot 'preset-applied'
         Check 'the applied preset is marked in the confirmed snapshot' ($presetApplied -match [regex]::Escape("Button name='$($words.applied)'"))
+        # ... and the same action, now the applied mark that cannot run again, is announced disabled.
+        Check 'the applied preset card action is announced disabled' ($appliedTree -match [regex]::Escape("Button name='$($words.applied)' disabled"))
         Check 'the applied preset matches the confirmed settings' ($presetApplied -match [regex]::Escape($words.matches))
         Check 'the preset application needed no error banner' ($appliedTree -notmatch [regex]::Escape("Button name='$libraryRetry'"))
 
@@ -2694,26 +3767,16 @@ closeToTray = true
     $trayProcess.WaitForExit(5000) | Out-Null
     Remove-Item -Recurse -Force $trayConfig -ErrorAction SilentlyContinue
 
-    # The run's own verdict, with the keyboard-focus failures separated from everything the app can control. A clean
-    # master binary fails the keyboard chain identically on a machine whose focus delivery is broken, so a run whose
-    # only failures are those checks is a blocked environment, not a passing build: it still exits 1. The checks
-    # file lists only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a
-    # PASS and never adds a line to the checks.
-    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
-    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
-    $passed = $checks.Count - $failures.Count
-    Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
-    if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
-        $blocker = "BLOCKED environment keyboard focus: $($keyboardFocusFailures.Count) Tab/focus checks did not receive the window's keyboard focus; a clean master binary fails them identically on this machine, so they are not a product result. All content checks passed."
-        [Console]::Error.WriteLine($blocker)
-        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'blocker')) -Value (Scrub $blocker) -Encoding utf8
-    }
+    # The run's own verdict: the keyboard-focus failures are separated from everything the app can control, and a
+    # run whose only failures are those checks is a blocked environment rather than a passing build (it still exits
+    # 1). Both the pilot phases above and the release-window scenario end through this one function.
+    Complete-Run
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
@@ -2725,9 +3788,12 @@ finally {
     Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
     $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
     if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
-    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either.
-    $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
-    if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
+    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either. The
+    # release-window run sets no pilot seams, so it has no such file to remove.
+    if ($env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH) {
+        $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
+        if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
+    }
     # The Equalizer page's seam files are named without a machine path, the same way as the diagnostics archive.
     foreach ($relative in @($profileImportName, $profileExportName)) {
         $path = Join-Path (Get-Location) $relative

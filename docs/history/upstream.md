@@ -88,6 +88,30 @@ The flow change of the same wave is the window's own: `SettingRowView` lays the 
 and takes its height from the content instead of a fixed minimum and an absolutely positioned divider, so a
 wrapped label or a long unavailability reason grows the row and the row's control stays inside it.
 
+### Disabled state of the shared controls (#345)
+
+The #316 wave declared the selected state of the controls the window draws; their disabled state follows the
+donor's later commit `25717bbbd9d7d12e759ef21cbd0dd97fe7ddd7a4` ("Accept the Windows client on the demo device and
+fix what it found", 2026-11-23), under the same GPL-3.0-or-later terms and copyright as the donor revision above.
+Slint publishes a disabled state only when the element binds `accessible-enabled`, so a disabled action was
+announced as available and an assistive-technology client still offered it:
+
+- `desktop/ui/components/basics.slint`: `Button` binds `accessible-enabled: enabled;` next to its role, label and
+  default action. The default action stays gated by `enabled`, so an activation requested for a disabled button
+  reaches nothing;
+- `desktop/ui/components/settings.slint`: every `Segmented` option binds `accessible-enabled: root.enabled;` next to
+  its checkable/checked state, so a disabled choice is announced disabled as a whole;
+- `desktop/ui/components/range_slider.slint`: `RangeSlider` binds `accessible-enabled: enabled;`. The slider is the
+  control of a settings row whose setting the device or the connection can make read-only, so its disabled form is
+  the common one there.
+
+`Chip`, `Toggle` and `Select` already declared `accessible-enabled` with their state in #316; `ModeTile`, `Swatch`
+and the pointer-only controls (`IconButton`, `TextLink`, `MenuItem`, `CheckRow`) draw no disabled state and have no
+`enabled` property, so they are unchanged. No visual, callback or device behaviour changed. The headless
+accessibility tests in `desktop/src/accessibility.rs` read the enabled and disabled element tree of the real
+components, and the UI Automation scenario (`scripts/pilot-app-check.ps1`) reads the announced state in English and
+Russian instead of a screenshot.
+
 ### Message catalog and typed message keys (#317)
 
 The #317 wave adapts the donor's runtime message catalog (`desktop/ui/messages.slint`), its typed key module
@@ -205,6 +229,22 @@ the block-and-shortcut vocabulary only, and the stored `overviewLayout`/`quickTo
   position; the blocks the backend leaves out keep the places the saved order gave them. The saved document is not
   rewritten by a start, and the format is unchanged.
 
+### My devices card grid (#342)
+
+The My devices card grid adapts the donor's `desktop/ui/pages/devices.slint` from the same revision
+(`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, `v2.0.0`; donor GPL-3.0-or-later, Copyright (C) 2026 Soundcore research
+contributors, as recorded above). The donor's own acceptance fix (`25717bb`) is the reference for the cell height: two
+lines of device name and the card's connected action must stay inside the card at every content scale.
+
+- the grid cell height follows the application content scale as it does in the donor (`360 px * Theme.content-scale`):
+  360 px at 100 %, 396 px at 110 % and 450 px at 125 %. The port had kept a fixed 340 px cell, so at a raised scale the
+  card's scaled captions and action no longer fitted inside the card's background (#342). The card's image and padding
+  stay at their fixed sizes; the theme's dimensional captions and action are what grow, and the grid takes the same
+  cell height for every row, so the next row never starts inside the previous card;
+- each card publishes an `accessible-role: region` landmark named after the device. The landmark is this window's own
+  addition, not the donor's: it groups the card's identity, state and action for assistive technology, and the UI
+  Automation check measures the card's own rectangle instead of inferring it from the action's position.
+
 ### Contract documents and the agent skill (#323)
 
 The UI-kit contract documents are this project's own and adapt the donor's corresponding documents from the same
@@ -227,6 +267,17 @@ Soundcore research contributors, as recorded above):
 
 The adapted documents keep the donor attribution in the file text and in this section; no donor-only component,
 screen or tool is presented as part of this window.
+
+### Breadcrumb centring (#343)
+
+The page heading's breadcrumb follows the donor's later commit `08a3d1b0a263ee9a80845ad4a238f4e7cd3554ab`
+("Lay out the breadcrumb and setting rows in flow", 2026-11-23), under the same GPL-3.0-or-later terms and
+copyright as the donor revision above: the device name, the arrow and the section name are centred by the
+breadcrumb `HorizontalLayout` with `cross-axis-alignment: center`, and the arrow no longer carries a manual `y`.
+OpenSCL4's `PageHeading` keeps its own title, slogan, description and action column; the same donor commit's
+setting-row flow and Diagnostics changes are not part of this adaptation (the setting-row flow came with #316 and
+the diagnostics page is #320's own page). The headless geometric test in `desktop/src/accessibility.rs` and the UI
+Automation phase in `scripts/pilot-app-check.ps1` pin the three centres on one line.
 
 ## Current identity and support
 

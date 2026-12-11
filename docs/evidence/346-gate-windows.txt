@@ -1,0 +1,88 @@
+# #346 release-window keyboard focus chain: Windows gate and UI Automation evidence
+
+Branch `codex/346-release-focus`, base `345b4ddc23b1ca78d6a967109db88c55cc1268cc`; the code and test revision
+this gate ran on is `6fc6c8f9fbf9301a7e30cee048cf9fa80f21488e`, the pull request's state before this evidence commit.
+The evidence commit adds the files this document and the two UI Automation runs name; no product or test file differs
+from that revision.
+
+Host: Microsoft Windows 11 Pro 10.0.26300, PowerShell 7. Rust 1.99.1 and cargo 1.99.1 (pinned by
+`rust-toolchain.toml`), Python 3.11.15 (64-bit), Prettier 3.9.10. Build environment: `CARGO_TARGET_DIR=<target>`,
+debug profile. The gate ran on 2026-12-11, 04:33 MSK; the UI Automation runs on the same date, 04:25–04:31 MSK, in
+this worktree. The device in both runs is the debug build's demo Liberty 4 Pro over the virtual transport: the runs
+prove the window's keyboard chain and accessibility tree, not a physical-device write.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.15s
+exit 0
+
+$ cargo test --locked -p openscq30-desktop
+desktop lib: 398 passed; 0 failed; 0 ignored
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+main.rs: 0 passed
+doc-tests openscq30_desktop: 0 passed
+exit 0
+
+$ python -m unittest discover -s scripts/tests
+Ran 64 tests in 1.736s
+OK
+exit 0
+
+$ prettier --check --end-of-line auto docs/development.md desktop/ui/UI_KIT.md
+Checking formatting...
+All matched files use Prettier code style!
+exit 0
+```
+
+## Release-window UI Automation, English and Russian
+
+Run one language at a time; the harness needs the machine's window focus and refuses to start beside another running
+OpenSCL4 process.
+
+```powershell
+pwsh scripts/pilot-app-check.ps1 -ReleaseWindow -Language en -EvidenceSet 346 -ExePath <target>/debug/openscl4.exe
+pwsh scripts/pilot-app-check.ps1 -ReleaseWindow -Language ru -EvidenceSet 346 -ExePath <target>/debug/openscl4.exe
+```
+
+Both runs start the release window through the default launch (`openscl4.exe` without arguments: `crate::run` and the
+legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and `OPENSCQ30_PAGE=settings` development seams giving
+it a connected demo Liberty 4 Pro and its Settings page. The checks that fail when the platform's keyboard focus
+delivery is broken are labelled `(keyboard-focus)`; neither run reported one.
+
+| Run     | Checks | Failed | Summary                                                     |
+| ------- | ------ | ------ | ----------------------------------------------------------- |
+| English | 53     | 0      | `SUMMARY: PASS=53 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` |
+| Russian | 53     | 0      | `SUMMARY: PASS=53 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` |
+
+The checks cover, in both languages:
+
+- the release window's identity: the default-start Settings page of the demo device, the legacy Copy logs diagnostics
+  panel on Settings, and no modular diagnostics page or sidebar entry;
+- the accessibility tree before any change: the theme and palette choice groups announce their selected option, the
+  one-earbud badge Toggle and the tray item CheckRows announce their checked state, and the Segmented option, Swatch
+  and CheckRow are enabled and keyboard focusable (`IsKeyboardFocusable`); the Toggle is published with UIA's toggle
+  pattern and the Tab walk below proves its focus, because the accessibility node does not flag it as focusable;
+- Tab reaches the page's shared controls and Space/Enter acts on them: Theme (Space picks the light theme, Enter the
+  dark theme), Content scale 125 %, the rose accent Swatch, the device-picture and Sound modes Segmented choices, and
+  the one-earbud badge Toggle (Enter); each choice lands in `openscl4-config.toml` and the focused control draws its
+  focus ring in the committed screenshot;
+- the tray Toggle and the tray item CheckRows: the notification-area and close-to-notification-area Toggles are Tab
+  stops in the accessibility tree, Space on the Battery and Quick presets CheckRows saves the unchecked state and the
+  row announces the changed checked state;
+- the app language Select: it announces its collapsed/expanded state, its list announces the rows and the selected
+  language, Escape closes the list without saving, and ArrowDown/ArrowUp choose and restore the saved language;
+- a second start of the release window on the Comfort device page: Tab reaches the settings row's shared Toggle, and
+  Space changes its accessibility state after the controller confirms the write.
+
+Committed evidence: `docs/evidence/346-app-check-<language>-{checks,uia}.txt` with the `docs/images/346-*.png`
+screenshots the logs name. The UIA log records the focused element of every Tab step and the saved screenshot names;
+it carries no absolute path, MAC address or serial number.

@@ -1668,6 +1668,11 @@ mod tests {
                 app.navigate(Page::Equalizer);
                 let bands = state.get_eq_bands();
                 assert_eq!(bands.row_data(0).unwrap().value, 0);
+                assert_eq!(
+                    0.5,
+                    state.get_eq_chart_inset(),
+                    "a one-band chart keeps its drawn region in the middle (#344)"
+                );
                 app.navigate(Page::Overview);
                 let Connection::Connected(snapshot) = &mut app.connection else {
                     panic!("expected a connected demo device");
@@ -2033,6 +2038,121 @@ mod tests {
             ),
             WriteFailure::Now(_)
         ));
+    }
+
+    /// Dispatches one key press, as a user's keyboard gives it to the window.
+    fn press_key(window: &AppWindow, text: &str) {
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.into() });
+    }
+
+    /// The release window includes the same shared controls in its keyboard chain as the closed pilot (#346).
+    ///
+    /// This is the release entry (`start_with_dispatch`), not the pilot backend: its settings page draws the same
+    /// `Segmented`, `Swatch`, `Toggle` and `CheckRow` components, and with `app-controls-focusable` published the
+    /// Tab key reaches them and Space acts on them, exactly as the rest of the page's controls already do.
+    #[test]
+    fn the_release_window_puts_the_shared_controls_on_the_keyboard_chain() {
+        with_headless_window(|window, events| {
+            // A software window needs its size before its layout makes the page's controls focusable, as a shown
+            // window has one. The window is wide enough that #341's content-scale fold never moves the page's rows
+            // out of the two-column arrangement during the walk: the walk changes the content scale as it presses
+            // Space on the choices it finds, and a window at the 1280 px default would fold the page into one column
+            // at 125 %. The fold itself is covered by `responsive_layout` and by the UI Automation #341 phase.
+            window.show().expect("the headless window shows");
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(1600.0, 900.0));
+            let state = window.global::<AppState>();
+            assert!(
+                state.get_app_controls_focusable(),
+                "the release window includes the shared controls in its keyboard chain (#346)"
+            );
+            let actions = window.global::<Actions>();
+            let wait = |description: &str, ready: &dyn Fn() -> bool| {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while !ready() {
+                    let event = events
+                        .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                        .unwrap_or_else(|err| panic!("waiting for {description}: {err}"));
+                    with_app(|app| app.on_event(event));
+                }
+            };
+            // The demo Liberty 4 Pro gives the settings page the shared controls a device adds: the one-earbud
+            // badge Toggle and the sound-mode Segmented choice.
+            actions.invoke_open_add_device();
+            actions.invoke_set_demo(true);
+            actions.invoke_choose_model("A3954".into());
+            wait("the demo device", &|| {
+                state.get_paired_options().row_count() > 0
+            });
+            let mac = state
+                .get_paired_options()
+                .row_data(0)
+                .expect("the demo device")
+                .mac;
+            actions.invoke_pair(mac, "".into());
+            wait("the demo connection", &|| {
+                state.get_connection() == ConnectionView::Connected
+            });
+            assert!(
+                state.get_one_earbud_badge_applies(),
+                "the demo Liberty 4 Pro offers the one-earbud badge Toggle"
+            );
+            actions.invoke_navigate(Page::Settings);
+
+            // Tab walks the page's shared controls and Space acts on each: the window draws the changed choice and
+            // saves it through the control's own action. The window does not publish which element holds the focus,
+            // so the test watches the state each control writes.
+            let snapshot = || {
+                (
+                    state.get_app_theme(),
+                    state.get_app_content_scale(),
+                    state.get_app_palette(),
+                    state.get_app_device_color(),
+                    state.get_show_one_earbud_badge(),
+                )
+            };
+            let mut changed = [false; 5];
+            for _ in 0..64 {
+                if state.get_page() != Page::Settings {
+                    actions.invoke_navigate(Page::Settings);
+                }
+                press_key(window, "\t");
+                let before = snapshot();
+                press_key(window, " ");
+                let after = snapshot();
+                changed[0] |= before.0 != after.0;
+                changed[1] |= before.1 != after.1;
+                changed[2] |= before.2 != after.2;
+                changed[3] |= before.3 != after.3;
+                changed[4] |= before.4 != after.4;
+                if changed.iter().all(|changed| *changed) {
+                    break;
+                }
+            }
+            assert!(
+                changed[0],
+                "Tab reaches the Theme Segmented choice and Space changes it"
+            );
+            assert!(
+                changed[1],
+                "Tab reaches the Content scale Segmented choice and Space changes it"
+            );
+            assert!(
+                changed[2],
+                "Tab reaches a Palette Swatch and Space changes it"
+            );
+            assert!(
+                changed[3],
+                "Tab reaches the device picture colour Segmented choice and Space changes it"
+            );
+            assert!(
+                changed[4],
+                "Tab reaches the one-earbud badge Toggle and Space changes it"
+            );
+        });
     }
 }
 
