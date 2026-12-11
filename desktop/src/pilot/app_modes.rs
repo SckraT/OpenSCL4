@@ -44,6 +44,7 @@ use openscq30_i18n::Translate;
 use openscq30_lib::{
     client::{
         catalog::displayed_option,
+        groups::SettingGroup,
         sound_mode::{ambient_mode_choices, ambient_mode_label},
     },
     settings::SettingId,
@@ -236,17 +237,26 @@ pub(super) fn page_supported(confirmed: Option<&DeviceState>) -> bool {
     })
 }
 
-/// The window's Sound pages for the confirmed state, in the sidebar's order.
+/// The window's Sound pages for the confirmed state and the groups the settings pages fill, in the sidebar's order.
 ///
 /// The Equalizer page is this backend's own surface and stays listed; the Sound modes page joins it only when the
-/// confirmed state reports a mode this window can write, so a model without one is not offered an empty page.
-pub(super) fn sound_pages(confirmed: Option<&DeviceState>) -> Vec<crate::Page> {
-    let mut pages = Vec::new();
+/// confirmed state reports a mode this window can write, so a model without one is not offered an empty page. The
+/// Sound and effects page joins them when the settings catalog fills it, and Quick presets closes the section. The
+/// section's membership and order are [`crate::view::sound_section`], the rule the release window publishes too
+/// (#358), so one device presents one navigation through either entry.
+pub(super) fn sound_pages(
+    confirmed: Option<&DeviceState>,
+    groups: &[SettingGroup],
+) -> Vec<crate::Page> {
+    let mut present = Vec::new();
     if page_supported(confirmed) {
-        pages.push(crate::Page::SoundModes);
+        present.push(SettingGroup::SoundModes);
     }
-    pages.push(crate::Page::Equalizer);
-    pages
+    present.push(SettingGroup::Equalizer);
+    if groups.contains(&SettingGroup::SoundEffects) {
+        present.push(SettingGroup::SoundEffects);
+    }
+    crate::view::sound_section(&present)
 }
 
 /// The Sound modes page's actions and publication, tied to the active session and the window's banner.
@@ -437,13 +447,17 @@ pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
     app.set_airplane_index(-1);
 }
 
-/// Publishes the sidebar's Sound pages for the confirmed state.
+/// Publishes the sidebar's SOUND pages for the confirmed state and the groups the settings pages fill.
 ///
-/// `app_settings` publishes the device pages and this backend's own Equalizer entry; the Sound modes page joins the
-/// list only while the confirmed state offers a mode this window can write, so a model without one keeps the list it
-/// had instead of gaining an empty page.
-pub(super) fn publish_sound_pages(window: &AppWindow, confirmed: Option<&DeviceState>) {
-    let pages = sound_pages(confirmed);
+/// `app_settings` publishes the device pages; the sound-mode page joins the list only while the confirmed state
+/// offers a mode this window can write, so a model without one keeps the list it had instead of gaining an empty
+/// page, and the Sound and effects page joins it only while that page's catalog rows exist.
+pub(super) fn publish_sound_pages(
+    window: &AppWindow,
+    confirmed: Option<&DeviceState>,
+    groups: &[SettingGroup],
+) {
+    let pages = sound_pages(confirmed, groups);
     let app = window.global::<AppState>();
     if let Some(model) = crate::models::updated(&app.get_sound_pages(), pages) {
         app.set_sound_pages(model);
@@ -456,7 +470,16 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView) {
     let mut state = ModesState::default();
     state.apply_view(view);
     publish_modes(window, &state);
-    publish_sound_pages(window, view.last_confirmed.as_ref());
+    let groups = view
+        .last_confirmed
+        .as_ref()
+        .map_or_else(Vec::new, |confirmed| {
+            super::app_settings::page_groups(
+                confirmed,
+                &openscq30_lib::client::catalog::Readout::default(),
+            )
+        });
+    publish_sound_pages(window, view.last_confirmed.as_ref(), &groups);
 }
 
 #[cfg(test)]
@@ -474,6 +497,16 @@ mod tests {
     use openscq30_lib::client::sound_mode::ambient_transparency_mode_label;
 
     use super::*;
+
+    /// The groups the settings binding passes to the live sound-page publication for a confirmed state, without a
+    /// readout: the shared catalog's groups plus the About page the window fills from the confirmed identity.
+    fn settings_page_groups(state: &DeviceState) -> Vec<SettingGroup> {
+        crate::pilot::app_settings::page_groups(
+            state,
+            &openscq30_lib::client::catalog::Readout::default(),
+        )
+    }
+
     fn state_from_fixture(model: ModelDriver, bytes: &[u8]) -> DeviceState {
         let mut decoder = FrameDecoder::default();
         decoder.push(bytes);
@@ -556,8 +589,13 @@ mod tests {
         assert!(modes.rows().is_empty());
         assert!(page_supported(Some(&a3954_state())));
         assert_eq!(
-            vec![crate::Page::SoundModes, crate::Page::Equalizer],
-            sound_pages(Some(&a3954_state()))
+            vec![
+                crate::Page::SoundModes,
+                crate::Page::Equalizer,
+                crate::Page::Effects,
+                crate::Page::Presets
+            ],
+            sound_pages(Some(&a3954_state()), &settings_page_groups(&a3954_state()))
         );
     }
 
@@ -584,8 +622,14 @@ mod tests {
         );
         assert_eq!(2, index, "the confirmed Normal mode is selected");
         assert_eq!(
-            vec![crate::Page::SoundModes, crate::Page::Equalizer],
-            sound_pages(Some(&state))
+            vec![
+                crate::Page::SoundModes,
+                crate::Page::Equalizer,
+                crate::Page::Effects,
+                crate::Page::Presets
+            ],
+            sound_pages(Some(&state), &settings_page_groups(&state)),
+            "the pages this model fills are listed in the shared SOUND order"
         );
     }
 
@@ -595,9 +639,13 @@ mod tests {
         assert_eq!(None, state.sound_mode);
         assert!(!page_supported(Some(&state)));
         assert_eq!(
-            vec![crate::Page::Equalizer],
-            sound_pages(Some(&state)),
-            "the equalizer page stays the only sound page"
+            vec![
+                crate::Page::Equalizer,
+                crate::Page::Effects,
+                crate::Page::Presets
+            ],
+            sound_pages(Some(&state), &settings_page_groups(&state)),
+            "the equalizer and gaming-mode pages stay listed, and Quick presets closes SOUND"
         );
         let mut modes = ModesState::default();
         modes.apply_view(&ready(state));
@@ -632,7 +680,11 @@ mod tests {
             !page_supported(Some(&state)),
             "no page without a sound mode to draw"
         );
-        assert_eq!(vec![crate::Page::Equalizer], sound_pages(Some(&state)));
+        assert_eq!(
+            vec![crate::Page::Equalizer, crate::Page::Presets],
+            sound_pages(Some(&state), &settings_page_groups(&state)),
+            "the flagged model fills no Sound and effects page, and Quick presets is in SOUND"
+        );
         let mut modes = ModesState::default();
         modes.apply_view(&ready(state));
         assert!(
@@ -801,9 +853,21 @@ mod tests {
         let handle =
             SessionRunner::start_with_policy(VirtualA3949, target(), ReconnectPolicy::External);
         let view = confirmed_view(&handle).await;
+        let confirmed = view.last_confirmed;
         assert_eq!(
-            vec![crate::Page::Equalizer],
-            sound_pages(view.last_confirmed.as_ref())
+            vec![
+                crate::Page::Equalizer,
+                crate::Page::Effects,
+                crate::Page::Presets
+            ],
+            sound_pages(
+                confirmed.as_ref(),
+                confirmed
+                    .as_ref()
+                    .map_or_else(Vec::new, settings_page_groups)
+                    .as_slice()
+            ),
+            "no sound-mode page is invented; the gaming-mode page and Quick presets stay"
         );
         handle.close().await.expect("close the virtual link");
     }

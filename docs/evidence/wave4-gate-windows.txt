@@ -1,0 +1,85 @@
+# Wave 4 integration: Windows gate on the merged tree
+
+Merged-tree revision `f5176bb10874e0e1c1e634516f1ad8538efd779b` (branch `codex/wave4-integration`, base
+`d7f9eb8e4678f243882412131ed7e72c27e59c11`, `origin/master`, the wave-3 merge, PR #353) — the tree after the three
+wave-4 pull requests: #358 (`333198119`, sidebar SOUND/DEVICE parity) → #354 (`de7c0fc2a`, segmented focus ring) →
+#355 (`3793316b9`, section pages take their content height, the Sound mode aside). The evidence commit adds the files
+this document, `docs/evidence/wave4-acceptance.md` and the UI Automation runs name; no product or test file differs from
+`f5176bb10`. The branch was merged locally in this worktree; no pull-request branch and no `master` was changed.
+
+Host: Microsoft Windows 11 Pro 10.0.26300, one 2560×1440 display at 125 % (`AppliedDPI` = 120), PowerShell 7.7.1.
+Toolchain: rustc 1.99.1 and cargo 1.99.1 (pinned by `rust-toolchain.toml`); Python 3.11.15 (64-bit). The build used a
+debug profile and a separate build directory outside the worktree. The gate ran on 2026-12-11, 14:52–15:09 MSK, from
+this worktree. All device results are virtual-transport results; no physical device is part of this integration.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop src/lib.rs: 417 passed
+desktop src/main.rs: 0 passed
+desktop tests/build_resources.rs: 2 passed
+desktop tests/device_art.rs: 1 passed
+desktop tests/entrypoint.rs: 6 passed
+desktop tests/translations.rs: 21 passed
+desktop tests/windows_console.rs: 1 passed
+lib src/lib.rs: 394 passed
+lib tests/profile_migration.rs: 10 passed
+lib doc-tests: 1 passed, 2 ignored
+desktop doc-tests: 0 passed
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 13s
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 2.254s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 06s
+exit 0
+```
+
+The gate steps took 2.9 s (fmt), 8 m 48 s (test), 3 m 13 s (clippy), 2.8 s (Python) and 4 m 06 s (build) on a cold
+build directory; every command exited 0 and Clippy printed no warning. The debug `openscl4.exe` the UI Automation runs
+drove is the binary this gate built: 118,141,952 bytes, SHA-256
+`5C24BBAAE40206DB4A76606BA128B65F3BACA796A81EA73458DD5C0829DAE07E`.
+
+## What the gate covers
+
+- The merged tree carries every wave-4 change: the three branch tips are ancestors of `f5176bb10`, and the only file
+  that conflicted during the merges is `scripts/pilot-app-check.ps1`; see `docs/evidence/wave4-acceptance.md` for the
+  resolution and the check-count union.
+- `openscq30-desktop` has 417 tests, the wave-3 409 plus the eight the wave-4 tickets add: the four
+  `section_page_layout` tests (#355), the SOUND/DEVICE sidebar parity tests `view::the_sidebar_lists_the_sound_and_device_sections_in_the_shared_order`,
+  `view::the_one_earbud_equalizer_page_stays_in_sound_after_the_sound_groups` and
+  `pilot::app_wiring::the_pilot_and_the_release_window_publish_the_same_liberty_4_pro_navigation` (#358), and the
+  `accessibility::segmented_focus_ring` test (#354); `tests/translations.rs` 21 tests still hold the translation rules.
+- `openscq30-lib` (394 tests), the ten profile-migration tests and the Python suite (64 tests) are unchanged from the
+  wave-3 tree: no wave-4 ticket changes `lib/`, `core/`, `transports/` or `cli/`.
+- The wave-4 product diff is `desktop/src/lib.rs`, `desktop/src/section_page_layout.rs` (new),
+  `desktop/src/accessibility.rs`, `desktop/src/view.rs`, `desktop/src/pilot/app_modes.rs`,
+  `desktop/src/pilot/app_settings.rs`, `desktop/src/pilot/app_wiring.rs`, `desktop/ui/components/settings.slint`,
+  `desktop/ui/pages/sections.slint`, `desktop/ui/GUIDE.md`, `desktop/ui/UI_KIT.md`, the shared scenario
+  `scripts/pilot-app-check.ps1` and the per-ticket `docs/evidence/354-*`, `355-*`, `358-*` and `docs/images/` files.
+- The gate ran once on the final merged revision after the last merge (#355) and before any evidence file was added;
+  the UI Automation runs drove the binary that gate step built.
+
+## Limitations
+
+- Virtual transport only: the UI Automation opener reproduces the Liberty 4 Pro responder, and the battery and
+  charging probes report their typed `timeout` instead of an answer. Physical-device acceptance stays with the
+  platform owners (#275/#277).
+- The release-window UI Automation scenario starts the release path with the debug-only `OPENSCQ30_DEMO` /
+  `OPENSCQ30_PAGE` development seams (a connected demo Liberty 4 Pro on a named page); a release build ignores them.
+- Linux and Android host checks are CI's; this file is the Windows release-client gate. The Android package was
+  covered by the host Clippy run above, not by Gradle unit tests.
+- The UI Automation scenario drives English and Russian; the other thirteen languages are covered by the translation
+  completeness test, not by the scenario.
+

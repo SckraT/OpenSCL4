@@ -1,0 +1,59 @@
+PASS the release window opens the Settings page of the demo device
+PASS the release window keeps the legacy diagnostics panel on Settings
+PASS the release window has no modular diagnostics page
+PASS the demo device gives the page its device-dependent controls
+PASS the theme choices publish which option is selected
+PASS the accent swatches publish which palette is selected
+PASS the one-earbud badge Toggle publishes its checked state
+PASS the tray item CheckRow publishes its checked state
+PASS the Segmented option is enabled and keyboard focusable in the accessibility tree
+PASS the Swatch is enabled and keyboard focusable in the accessibility tree
+PASS the CheckRow is enabled and keyboard focusable in the accessibility tree
+PASS the Settings entry can be focused with the keyboard
+PASS Tab from the sidebar reaches the Theme choice
+PASS Tab reaches the next theme option
+PASS Space on a Theme option saves the light theme
+PASS Tab reaches the next theme option again
+PASS Enter on the next Theme option saves the dark theme
+PASS the Segmented choice does not change on the arrow keys or Escape
+PASS Tab reaches a Content scale option
+PASS Tab reaches the 125% content scale option
+PASS Space on a Content scale option saves 125%
+PASS Tab reaches an accent Swatch
+PASS Space on an accent Swatch saves the accent
+PASS Tab reaches a device-picture Segmented option
+PASS Tab reaches a Sound modes Segmented option
+PASS Space on a Sound modes option saves the choice
+PASS Tab reaches the one-earbud badge Toggle
+PASS Enter on the one-earbud badge Toggle saves it
+PASS the badge Toggle publishes the changed checked state
+PASS Tab reaches the app language Select
+PASS the app language Select is published as a combo box
+PASS the app language Select is published as collapsed
+PASS Space opens the app language list
+PASS the app language list announces its rows
+PASS the app language list announces the selected language
+PASS Escape closes the app language list
+PASS Escape leaves the app language unchanged
+PASS ArrowDown in the app language Select saves the next language
+PASS ArrowUp restores the saved app language
+PASS Tab reaches the notification area Toggle
+PASS the notification area Toggle is enabled in the accessibility tree
+PASS Tab reaches a tray item CheckRow
+PASS Space on a tray item CheckRow saves the unchecked state
+PASS the CheckRow publishes the changed checked state
+PASS Space on the tray item CheckRow saves the checked state again
+PASS Tab reaches the quick-presets CheckRow
+PASS Space on the quick-presets CheckRow saves the unchecked state
+PASS Tab reaches the close-to-notification-area Toggle
+PASS the close-to-notification-area Toggle is enabled in the accessibility tree
+PASS the release window opens a device settings page
+PASS Tab reaches a shared Toggle on a device page
+PASS the device page Toggle is enabled in the accessibility tree
+PASS Space acts on a device page Toggle
+PASS the release window opens the Sound mode page
+PASS the release window draws the Sound mode aside title, explanation and three tips (missing: )
+PASS every release-window Sound mode aside line is inside the window (outside: )
+PASS the release window draws the Sound mode aside last line on screen
+PASS the minimum release window scrolls to the Sound mode aside last line (bottom 878 of window 925)
+PASS the minimum release window reaches every Sound mode aside line (unreachable: )

@@ -88,17 +88,17 @@ Rules:
 
 ### Controls
 
-| Component     | Responsibility                              | Properties                                                                                               |
-| ------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `Button`      | one action, pointer and keyboard            | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`; `clicked` |
-| `IconButton`  | icon-only action                            | `icon`, `label`, `tint`; `clicked`                                                                       |
-| `TextLink`    | inline navigation action                    | `text`, `chevron`; `clicked`                                                                             |
-| `Chip`        | compact selection or immediate action       | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                  |
-| `Toggle`      | one boolean setting                         | `checked`, `enabled`, `label`; `toggled(bool)`                                                           |
-| `CheckRow`    | one checked row in a list                   | `text`, `checked`; `toggled(bool)`                                                                       |
-| `Segmented`   | a choice between options shown side by side | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                    |
-| `Select`      | a drop-down choice                          | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                            |
-| `RangeSlider` | a value sent once, on release               | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                     |
+| Component     | Responsibility                                                                           | Properties                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Button`      | one action, pointer and keyboard                                                         | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`; `clicked` |
+| `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                       |
+| `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                             |
+| `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                  |
+| `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`; `toggled(bool)`                                                           |
+| `CheckRow`    | one checked row in a list                                                                | `text`, `checked`; `toggled(bool)`                                                                       |
+| `Segmented`   | a choice between options shown side by side; the focused option draws its own focus ring | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                    |
+| `Select`      | a drop-down choice                                                                       | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                            |
+| `RangeSlider` | a value sent once, on release                                                            | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                     |
 
 ### Structure, feedback and status
 
@@ -158,6 +158,10 @@ Visible states:
   action, `ghost` low-emphasis and `danger` destructive. Hover is a separate fill; keyboard focus draws a 2 px
   accent ring outside the control. A disabled button keeps its wording at reduced opacity, is announced disabled,
   and fires from neither pointer nor keyboard.
+- **Focus rings:** a keyboard ring belongs to the control that holds the focus, never to a group that contains it.
+  It is sized from that control's own layout cell, so Tab from one choice to the next moves the ring instead of
+  stretching it: the `Segmented` option's ring wraps the focused option and stays inside the row, and the next
+  option's ring is a new ring around that option. A ring is not drawn from a page, panel or group width.
 - **Chips:** `selected` describes the current value, `enabled` whether the user may act, `on-card` switches the
   foreground and border for a sage card. A quick-toggle cell that opens the chooser is not checkable; only a real
   toggle announces a checked state.
@@ -181,21 +185,21 @@ Visible states:
 The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content scale); the saved value reaches
 `Theme.content-scale`, and every dimensional token already includes it.
 
-| Decision               | Rule                                                                                                                                                                                                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                            |
-| Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                         |
-| Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                 |
-| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px × content scale; the device section pages when it is more than 860 px × content scale                  |
-| Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                       |
-| Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                          |
-| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 360 px × content scale high, so the card's two-line name and action stay inside it at every scale; the Add card is a cell in the same grid                                               |
-| Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`                                                                                                                                                        |
-| Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                   |
-| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                          |
-| Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                  |
-| Dialogs                | the card is at most `dialog-width` (680 px default, 520–600 px where a dialog sets its own) and at most the window minus 48 px; its height is at most the window minus 60 px, and a dialog whose content can grow gives that content its own `ScrollArea` |
-| Overflow               | the window's page content is inside `ScrollArea`; content width binds to `visible-width`. The bar owns a 12 px gutter, so it never covers a card                                                                                                          |
+| Decision               | Rule                                                                                                                                                                                                                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                                                               |
+| Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                                                            |
+| Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                                                    |
+| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px × content scale; the device section pages when it is more than 860 px × content scale                                                     |
+| Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                                                          |
+| Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                                                             |
+| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 360 px × content scale high, so the card's two-line name and action stay inside it at every scale; the Add card is a cell in the same grid                                                                                  |
+| Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`                                                                                                                                                                                           |
+| Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                                                      |
+| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                                                             |
+| Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                                                     |
+| Dialogs                | the card is at most `dialog-width` (680 px default, 520–600 px where a dialog sets its own) and at most the window minus 48 px; its height is at most the window minus 60 px, and a dialog whose content can grow gives that content its own `ScrollArea`                                    |
+| Overflow               | the window's page content is inside the window's `ScrollArea`; content width binds to `visible-width`. A page, its panels and its aside take their height from their content, and the window's scroll alone owns the page's overflow. The bar owns a 12 px gutter, so it never covers a card |
 
 Rules:
 
@@ -207,6 +211,12 @@ Rules:
 - A settings row is a flow (`components/settings.slint`): the divider is the row's first layout child and the row's
   height comes from the content, so a wrapped label or a long unavailability reason grows its row instead of
   running over the next divider.
+- A page, its panels and its aside take their height from their content, and the window's `ScrollArea` owns the
+  page's overflow (`app.slint`). A page does not put its content in a second `ScrollArea` whose height is the
+  preferred height of that same content: the two heights depend on each other, the layout settles a line short, and
+  the last line of the card is drawn outside the page and cannot be scrolled to (the Sound mode aside, #355). A long
+  aside is checked at 100/110/125 %: its card's last line stays inside the card, and the window scrolls it into view
+  at the minimum size.
 - Use layout alignment (`alignment`, `cross-axis-alignment`) instead of assigning a child's `x`/`y` in a managed
   layout; the layout overrides the coordinates and the compiler warns.
 - Give grid children explicit cell dimensions and derive the column count from the available width. The count is
@@ -260,7 +270,9 @@ Rules:
 ## 7. Screens
 
 The release window (`AppWindow`) draws these pages. The device pages appear only while the connected model reports
-the settings they hold; the sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**.
+the settings they hold; the sidebar groups the sound pages under **SOUND** and the rest under **DEVICE**. The closed
+pilot draws the same pages with the same grouping; the two entries' deliberate differences are in
+[Release window and closed pilot](#release-window-and-closed-pilot).
 
 | Page                                                     | Composition                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -283,6 +295,28 @@ move and visibility controls and the Minimal/Standard/Full sets), Quick toggles,
 Import profiles, Create preset, Preset editor, Load current settings into a preset, Delete preset. Toasts report
 short results (copied, saved, imported, applied); the error banner above the page carries the failed-change message
 with Retry and Close, and the recovering-link banner quotes the typed reason.
+
+### Release window and closed pilot
+
+`openscl4.exe` (the release window, legacy controller) and `openscl4.exe --desktop-pilot` (the closed pilot, modular
+session) open this same `AppWindow`. Their navigation is one rule: `desktop/src/view.rs` (`sound_section` and
+`device_section`) decides which page belongs under **SOUND** and which under **DEVICE**, and both entries publish it
+into the same sidebar models (#358). For one device the two lists are identical — with the Liberty 4 Pro:
+**SOUND** = Sound mode, Equalizer, Sound and effects, Quick presets; **DEVICE** = Controls, Comfort, Power and
+prompts, Connections, Case, About the device. Quick presets is a sidebar page in both entries; the Overview's "All
+presets" shortcut is an additional way to the same page, not a second page.
+
+The closed pilot's deliberate differences are the ones in this table; anything else on this page is the same window
+and is expected to look and behave the same in either entry.
+
+| Surface                | Release window                                                                                   | Closed pilot                                                                                                         | Why                                                                                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings → diagnostics | The legacy **Diagnostics** card with **Copy logs** and its capture controls on the Settings page | One compact **Open diagnostics** row that opens the separate **Diagnostics** page (Device → Capture → Review → Done) | The modular core owns the diagnostics capture and its page (#320); the pilot presents that one entry, while the legacy controller keeps its existing panel and has no second capture UI                           |
+| Settings → Sound modes | The **Tiles/Scale** choice is offered and saves the preferred sound-mode presentation            | The row is hidden                                                                                                    | The pilot draws the one control the confirmed model offers — the A3954's 1–11 scale, the ambient models' tiles — so a saved Tiles/Scale preference has nothing to switch (`desktop/src/pilot/app_preferences.rs`) |
+| Sidebar → Diagnostics  | No Diagnostics entry                                                                             | A **Diagnostics** entry                                                                                              | The same #320 split: the modular window's page is reachable from its sidebar, the legacy release path has no such page                                                                                            |
+
+Language, theme, content scale, device colour, home-screen order, the tray and the device pages are the same window
+in both entries; the app-language and sound-mode values they save are the same settings document.
 
 ## 8. What this kit does not include
 

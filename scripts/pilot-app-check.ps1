@@ -13,7 +13,13 @@ param(
     # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
     # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
     # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
-    [switch]$ReleaseWindow
+    [switch]$ReleaseWindow,
+    # Drives only the pilot window's Settings page (#354): the other entry path into the same window renders the same
+    # shared Settings page through the modular backend (#358), so the segmented focus rings, their Space/Enter
+    # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
+    # <language>-{checks,uia}.txt` with `<set>-<screenshot>-<language>.png`, so a set such as `354-pilot` holds it
+    # beside the release-window set of the same ticket.
+    [switch]$PilotSettings
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
@@ -47,6 +53,10 @@ param(
 #      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
 #      times: the scale returns to 11 and names the noise-canceling strength;
 #   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
+#   7a. read the sidebar's SOUND and DEVICE order and compare it with the release window's canon (#358): SOUND holds
+#      Sound mode, Equalizer, Sound and effects and Quick presets, and DEVICE holds Controls, Comfort, Power and
+#      prompts, Connections, Case and About the device; then open Quick presets from the sidebar itself, so the
+#      entry that used to be reachable only through the Overview is a real sidebar navigation;
 #   8. check the page shows the confirmed eight-band curve, the range and the wired saved-profile panel with the
 #      Save profile action; take the page and band screenshots;
 #   8a. open each wired device page in the same window and check its rows: Controls (gestures, earbud side, Reset),
@@ -144,6 +154,11 @@ param(
 #      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
 #      page with no cards, which this window's pilot never reaches because its virtual entry is always offered, so the
 #      headless component test covers it instead;
+#  10k. the Sound mode aside (#355), in the same six seeded runs as 10h: the aside card draws its title, its
+#      explanation and the three mode tips from its own text, every line is inside the window, the card is the right
+#      column in the two-column arrangement and follows the one-column page at 125 %, and the window's own scroll
+#      reaches the card's last line. The 800 x 700 minimum window repeats the scroll at every content scale and
+#      checks every line is reached there too; one screenshot per run at each window size;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -157,11 +172,24 @@ param(
 # arguments, `crate::run` and the legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and
 # `OPENSCQ30_PAGE=settings` development seams giving it a connected demo device and the Settings page. The scenario
 # checks the release window's identity (no diagnostics page or its sidebar entry; the legacy Copy logs panel), the
+# SOUND and DEVICE sidebar order and opening Sound and effects and Quick presets from that sidebar (the same canon the
+# pilot run checks, #358), the
 # enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
 # Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
 # `openscl4-config.toml`, the app language list's Escape and arrow behaviour, and a second start on the Comfort device
-# page whose settings-row Toggle takes focus through the same chain. It runs the release path, not the pilot: the
-# pilot's own keyboard checks stay in the pilot run, and the release checks are named separately.
+# page whose settings-row Toggle takes focus through the same chain. The Theme, Content scale and Device color
+# Segmented rows are then read on fresh configurations at every content scale and in both themes: the focused option's
+# rectangle stays one option inside its group and Tab moves the ring from option to option, with one screenshot per
+# scale and theme (#354). A third start on the Sound mode page checks the paragraph the section pages share with the
+# pilot (#355). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot run, and the
+# release checks are named separately.
+#
+# `-PilotSettings` runs only the pilot window's Settings page (#354): the closed pilot is the other entry path into the
+# same window and renders the same shared Settings page through the modular backend (#358), so the Theme, Content scale
+# and Device color Segmented rows are read there too — one group per choice, separate option rectangles inside it, the
+# focused option's rectangle inside the group, Tab moving the ring from option to option, Space and Enter choosing, and
+# one screenshot per focused choice. It needs no device session and writes the pilot-named evidence
+# (<set>-app-check-<language>-{checks,uia}.txt with <set>-<screenshot>-<language>.png).
 #
 # Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
 # already carry it: the screenshots become 304-<name>-<language>.png and the logs
@@ -188,6 +216,7 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 354-pilot -PilotSettings -ExePath D:\OpenSCL4-target\354\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -332,6 +361,20 @@ $keyboardFocusCheckNames = @(
     'Tab reaches a shared Toggle on a device page',
     'Space acts on a device page Toggle'
 )
+# A check whose name carries its own case still reads the window's keyboard focus delivery: the release window's
+# possible-failures list is fixed, and the per-scale and per-theme geometry runs (#354) name their case in the check.
+$keyboardFocusCheckPatterns = @(
+    '^Focus reaches the first .* option at content scale ',
+    '^Tab reaches the .* option at content scale ',
+    '^Tab moves the focus ring to the next .* option at content scale ',
+    '^the focused .* option is one option inside its group at content scale ',
+    # The pilot window's Settings focus-ring pass (#354) names its entry path in every keyboard check.
+    '^Focus reaches the first .* option in the pilot window$',
+    '^Tab moves the focus ring to the next .* option in the pilot window$',
+    '^the focused .* option is one option inside its group in the pilot window$',
+    '^(Space|Enter) on a (Theme|Content scale|Device color) option .* in the pilot window$',
+    '^Enter on the theme-following Device color option .* in the pilot window$'
+)
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
 function Scrub([string]$text) {
@@ -350,9 +393,16 @@ function Scrub([string]$text) {
     }
     return $result
 }
+function Is-Keyboard-Focus-Check([string]$name) {
+    if ($keyboardFocusCheckNames -contains $name) { return $true }
+    foreach ($pattern in $keyboardFocusCheckPatterns) {
+        if ($name -match $pattern) { return $true }
+    }
+    return $false
+}
 function Check([string]$name, [bool]$condition) {
     if ($condition) { $checks.Add("PASS $name"); Write-Output "PASS $name" }
-    elseif ($keyboardFocusCheckNames -contains $name) {
+    elseif (Is-Keyboard-Focus-Check $name) {
         $checks.Add("FAIL(keyboard-focus) $name"); $failures.Add($name); Write-Output "FAIL(keyboard-focus) $name"
     }
     else { $checks.Add("FAIL $name"); $failures.Add($name); Write-Output "FAIL $name" }
@@ -441,6 +491,23 @@ function Find-Control([string]$name, $controlType) {
 }
 function Find-Group([string]$name) {
     return (Find-Control $name ([System.Windows.Automation.ControlType]::Group))
+}
+# A UIA element's rectangle in the window's logical pixels: UI Automation reports physical pixels at the window's DPI.
+function Logical-Rect($element, [double]$dpi) {
+    $bounds = $element.Current.BoundingRectangle
+    [pscustomobject]@{
+        Left = $bounds.Left / $dpi
+        Top = $bounds.Top / $dpi
+        Width = $bounds.Width / $dpi
+        Height = $bounds.Height / $dpi
+        Right = $bounds.Right / $dpi
+        Bottom = $bounds.Bottom / $dpi
+    }
+}
+# Whether a drawn rectangle stays inside another one, allowing the element tree's whole-pixel rounding.
+function Test-Rect-Contains($outer, $inner) {
+    ($inner.Left -ge $outer.Left - 2) -and ($inner.Right -le $outer.Right + 2) -and
+    ($inner.Top -ge $outer.Top - 2) -and ($inner.Bottom -le $outer.Bottom + 2)
 }
 function Focus-Named([string]$namePattern) {
     Ensure-Foreground
@@ -988,8 +1055,8 @@ function New-Library-Words {
 # only checks, so the environment verdict goes to stderr and to its own blocker file; it is never a PASS and never
 # adds a line to the checks. Both scenarios end through this one function.
 function Complete-Run {
-    $keyboardFocusFailures = @($failures | Where-Object { $keyboardFocusCheckNames -contains $_ })
-    $otherFailures = @($failures | Where-Object { $keyboardFocusCheckNames -notcontains $_ })
+    $keyboardFocusFailures = @($failures | Where-Object { Is-Keyboard-Focus-Check $_ })
+    $otherFailures = @($failures | Where-Object { -not (Is-Keyboard-Focus-Check $_) })
     $passed = $checks.Count - $failures.Count
     Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) KEYBOARD-FOCUS-FAIL=$($keyboardFocusFailures.Count) OTHER-FAIL=$($otherFailures.Count)"
     if ($keyboardFocusFailures.Count -gt 0 -and $otherFailures.Count -eq 0) {
@@ -1013,6 +1080,17 @@ function Combo-Expanded([string]$namePattern) {
         return $pattern.Current.ExpandCollapseState
     }
     return $null
+}
+# Whether the accessibility tree lists the given patterns in this order, each one after the previous (#358: the
+# sidebar's SOUND and DEVICE groups are read from the tree's own order, not from a second expectation list).
+function Sidebar-In-Order([string]$tree, [string[]]$patterns) {
+    $previous = -1
+    foreach ($pattern in $patterns) {
+        $index = $tree.IndexOf($pattern)
+        if ($index -lt 0 -or $index -le $previous) { return $false }
+        $previous = $index
+    }
+    return $true
 }
 # The visible main window of one process. A phase that starts its own process finds its window by the process, never
 # by the title of another run's window.
@@ -1083,11 +1161,77 @@ function Tab-Until([string]$namePattern, [int]$maxTabs = 40) {
     return $false
 }
 
+# The segmented choices' keyboard focus ring as the accessibility tree reports it (#354). A choice publishes one
+# group and one rectangle per option; the focused option's rectangle is one option inside the group, and Tab moves
+# the focus to the next option's rectangle, which is the rectangle the headless test pins the ring to. The ring's own
+# extent is not in the accessibility tree, so this measures the geometry the ring is drawn from and the screenshot
+# shows the drawn ring around that option.
+function Assert-SegmentedRingGeometry {
+    param(
+        [string]$Title,
+        [string[]]$Options,
+        [string]$Case,
+        [double]$Dpi,
+        [string]$Screenshot = ''
+    )
+    $group = Find-Group $Title
+    $elements = @($Options | ForEach-Object { Find-Pattern-Element (Name-Pattern $_) ([System.Windows.Automation.TogglePattern]::Pattern) })
+    $missing = @($elements | Where-Object { $null -eq $_ }).Count
+    Check "the $Title choice publishes one group of separate options $Case" (($null -ne $group) -and ($missing -eq 0))
+    if ($null -eq $group -or $missing -gt 0) { return }
+    $groupRect = Logical-Rect $group $Dpi
+    $optionRects = @($elements | ForEach-Object { Logical-Rect $_ $Dpi })
+    $insideCount = @($optionRects | Where-Object { Test-Rect-Contains $groupRect $_ }).Count
+    $narrowCount = @($optionRects | Where-Object { $_.Width -lt ($groupRect.Width - 8) }).Count
+    $overlap = $false
+    for ($index = 0; $index -lt $optionRects.Count - 1; $index++) {
+        if ($optionRects[$index].Right -gt ($optionRects[$index + 1].Left + 2)) { $overlap = $true }
+    }
+    Check "the $Title options are separate rectangles inside their group $Case" (
+        ($insideCount -eq $optionRects.Count) -and ($narrowCount -eq $optionRects.Count) -and (-not $overlap))
+    # A page republish can drop the focus a moment after it is set, so a focus step re-anchors and retries instead of
+    # trusting one key.
+    $focused = $null
+    $focusedRect = $null
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        if (-not (Focus-Named (Name-Pattern $Options[0]))) { continue }
+        Start-Sleep -Milliseconds 250
+        $candidate = Focused-Element
+        if ($null -ne $candidate -and $candidate.Current.Name -eq $Options[0]) {
+            $focused = $candidate
+            $focusedRect = Logical-Rect $candidate $Dpi
+            break
+        }
+    }
+    Check "Focus reaches the first $Title option $Case" ($null -ne $focused)
+    Check "the focused $Title option is one option inside its group $Case" (
+        ($null -ne $focusedRect) -and (Test-Rect-Contains $groupRect $focusedRect) -and
+        ($focusedRect.Width -lt ($groupRect.Width - 8)))
+    $nextRect = $null
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        $null = Focus-Named (Name-Pattern $Options[0])
+        Press-Tab
+        Start-Sleep -Milliseconds 250
+        $candidate = Focused-Element
+        if ($null -ne $candidate -and $candidate.Current.Name -eq $Options[1]) {
+            $nextRect = Logical-Rect $candidate $Dpi
+            break
+        }
+    }
+    Check "Tab moves the focus ring to the next $Title option $Case" (
+        ($null -ne $nextRect) -and (Test-Rect-Contains $groupRect $nextRect) -and
+        ([Math]::Abs($nextRect.Left - $optionRects[1].Left) -le 2))
+    if ($Screenshot -ne '' -and $null -ne $nextRect) {
+        Save-Screenshot $Screenshot $handle
+    }
+}
+
 # The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
 # controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
 # Settings page. It checks the release window's identity, the state the shared controls publish to assistive
 # technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
-# them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain.
+# them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain, and
+# once more on the Sound mode page to check the shared section page's aside (#355).
 function Invoke-ReleaseWindowScenario {
     $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
@@ -1100,6 +1244,12 @@ function Invoke-ReleaseWindowScenario {
     $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
     $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
     $badgeTitle = if ($Language -eq 'ru') { 'Значок одного наушника' } else { 'One earbud badge' }
+    # The three Segmented rows the focus-ring phase drives (#354), by the labels the window draws.
+    $themeTitle = if ($Language -eq 'ru') { 'Тема' } else { 'Theme' }
+    $contentScaleTitle = if ($Language -eq 'ru') { 'Масштаб содержимого' } else { 'Content scale' }
+    $deviceColorTitle = if ($Language -eq 'ru') { 'Цвет устройства на рисунках' } else { 'Device color in pictures' }
+    $asThemeName = if ($Language -eq 'ru') { 'Как тема' } else { 'As the theme' }
+    $blackName = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
     $languageTitle = if ($Language -eq 'ru') { 'Язык приложения' } else { 'App language' }
     $notificationTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
     $closeTrayTitle = if ($Language -eq 'ru') { 'Закрывать в область уведомлений' } else { 'Close to notification area' }
@@ -1235,6 +1385,53 @@ function Invoke-ReleaseWindowScenario {
     Check 'the close-to-notification-area Toggle is enabled in the accessibility tree' (
         $null -ne (Find-Pattern-Element (Name-Pattern $closeTrayTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
 
+    # --- #358: the release window's SOUND and DEVICE layout is the same canon the pilot publishes ---
+    $releaseSoundGroup = if ($Language -eq 'ru') { 'ЗВУК' } else { 'SOUND' }
+    $releaseDeviceGroup = if ($Language -eq 'ru') { 'УСТРОЙСТВО' } else { 'DEVICE' }
+    $releaseSoundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+    $releaseEqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
+    $releaseEffectsName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+    $releasePresetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $releaseControlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $releaseComfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $releasePowerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
+    $releaseConnectionsName = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
+    $releaseCaseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
+    $releaseAboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
+    $releaseSidebarTree = Read-Tree
+    Check 'the release window groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+        Sidebar-In-Order $releaseSidebarTree @(
+            "Text name='$releaseSoundGroup'",
+            "TabItem name='$releaseSoundModeName'",
+            "TabItem name='$releaseEqName'",
+            "TabItem name='$releaseEffectsName'",
+            "TabItem name='$releasePresetsName'",
+            "Text name='$releaseDeviceGroup'"
+        ))
+    Check 'the release window groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+        Sidebar-In-Order $releaseSidebarTree @(
+            "Text name='$releaseDeviceGroup'",
+            "TabItem name='$releaseControlsName'",
+            "TabItem name='$releaseComfortName'",
+            "TabItem name='$releasePowerName'",
+            "TabItem name='$releaseConnectionsName'",
+            "TabItem name='$releaseCaseName'",
+            "TabItem name='$releaseAboutName'"
+        ))
+    Check 'the release window sidebar offers Sound and effects in SOUND' (Focus-Named "^$([regex]::Escape($releaseEffectsName))$")
+    Press-Key 0x20
+    $releaseEffectsTree = Wait-Tree 'LDAC' 20
+    Check 'the release window opens Sound and effects from SOUND (#358)' (
+        ($releaseEffectsTree -match [regex]::Escape($releaseEffectsName)) -and ($releaseEffectsTree -match 'LDAC'))
+    Save-Screenshot 'release-effects'
+    $releaseCreatePreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    Check 'the release window sidebar offers Quick presets in SOUND' (Focus-Named "^$([regex]::Escape($releasePresetsName))$")
+    Press-Key 0x20
+    $releasePresetsTree = Wait-Tree ([regex]::Escape($releaseCreatePreset)) 20
+    Check 'the release window opens Quick presets from SOUND (#358)' (
+        ($releasePresetsTree -match [regex]::Escape($releasePresetsName)) -and ($releasePresetsTree -match [regex]::Escape($releaseCreatePreset)))
+    Save-Screenshot 'release-quick-presets'
+
     # --- a device page: the shared Toggle in a settings row of the Comfort page ---
     if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
         $releaseProcess.Kill()
@@ -1294,6 +1491,235 @@ closeToTray = false
         }
         Remove-Item -Recurse -Force $pageConfig -ErrorAction SilentlyContinue
     }
+
+    # --- the Segmented focus ring follows the focused option at every content scale and in both themes (#354) ---
+    # The ring is drawn around the option the layout sizes, not around the group (components/settings.slint). Each run
+    # starts on a fresh configuration seeded with the language, the theme and the application content scale, because
+    # the 125 % page folds and the appearance rows have to be read at their own layout. The geometry comes from the
+    # accessibility tree: every choice publishes one group, its options are separate rectangles inside it, and Tab
+    # moves the focus from one option rectangle to the next, so the ring wrapped by the headless test is the focused
+    # option's own rectangle. One screenshot per scale and theme shows it around the option.
+    # The device-page phase above leaves the development seam on the Comfort page; these runs start on Settings.
+    $env:OPENSCQ30_PAGE = 'settings'
+    $ringRows = @(
+        @{ Title = $themeTitle; Options = @($followSystem, $lightName, $darkName) },
+        @{ Title = $contentScaleTitle; Options = @('100%', '110%', '125%') },
+        @{ Title = $deviceColorTitle; Options = @($asThemeName, $silverName, $blackName) }
+    )
+    foreach ($ringTheme in @('light', 'dark')) {
+        foreach ($ringScale in @('100', '110', '125')) {
+            $ringCase = "at content scale $ringScale % $ringTheme theme"
+            $ringConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-focus-ring-$ringTheme-$ringScale-" + [guid]::NewGuid().ToString('n'))
+            New-Item -ItemType Directory -Force $ringConfig | Out-Null
+            Set-Content -Path (Join-Path $ringConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$ringTheme"
+contentScale = "$ringScale"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+            $env:OPENSCL4_CONFIG_DIR = $ringConfig
+            # The previous run releases the app's single-instance claim as it leaves; give the next start its moment.
+            Start-Sleep -Milliseconds 800
+            $ringHandle = [IntPtr]::Zero
+            $ringProcess = Start-Process -FilePath $ExePath -PassThru
+            try {
+                $ringHandle = Initialize-AppWindow $ringProcess.Id
+                $handle = $ringHandle
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($ringHandle)
+                $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
+                # The demo session connects after the window opens and republishes the page, which drops a focus set
+                # before it: wait for the connected state and let that layout pass settle before reading geometry.
+                $null = Wait-Tree ([regex]::Escape("Text name='$connectedLabel'")) 30
+                Start-Sleep -Milliseconds 1500
+                $null = Scroll-Top
+                # The lowest of the three rows is the readiness marker: when it is in the tree, all three are drawn.
+                $ringTree = Wait-Tree ([regex]::Escape("Group name='$deviceColorTitle'")) 20
+                if (-not ($ringTree -match [regex]::Escape("Group name='$deviceColorTitle'"))) {
+                    Scroll-Window 1
+                    $null = Wait-Tree ([regex]::Escape("Group name='$deviceColorTitle'")) 10
+                }
+                foreach ($ringRow in $ringRows) {
+                    # One screenshot per scale and theme, with the ring on the Theme choice's second option.
+                    $ringScreenshot = if ($ringRow.Title -eq $themeTitle) { "release-segmented-focus-$ringScale-$ringTheme" } else { '' }
+                    Assert-SegmentedRingGeometry -Title $ringRow.Title -Options $ringRow.Options -Case $ringCase -Dpi $ringDpi -Screenshot $ringScreenshot
+                }
+            }
+            finally {
+                if ($null -ne $ringProcess -and -not $ringProcess.HasExited) {
+                    if ($ringHandle -ne [IntPtr]::Zero) {
+                        [PilotApp]::PostMessage($ringHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+                        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                            if ($ringProcess.HasExited) { break }
+                            Start-Sleep -Milliseconds 250
+                        }
+                    }
+                    if (-not $ringProcess.HasExited) { $ringProcess.Kill(); $ringProcess.WaitForExit(5000) | Out-Null }
+                }
+                Remove-Item -Recurse -Force $ringConfig -ErrorAction SilentlyContinue
+                $env:OPENSCL4_CONFIG_DIR = $configDirectory
+            }
+        }
+    }
+
+    # --- the Sound mode page in the release window (#355) ---
+    # The section pages are shared by both windows: the release controller publishes the same device pages, so the
+    # Sound mode aside is checked here as the pilot run checks it in its content-scale phase. The page opens from the
+    # debug-only start-page seam; every line of the aside card has to be inside the window, and at the minimum
+    # 800 x 700 window the window's own scroll has to reach the card's last line.
+    if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
+        $releaseProcess.Kill()
+        $releaseProcess.WaitForExit(5000) | Out-Null
+    }
+    Start-Sleep -Seconds 1
+    $soundConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-sound-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $soundConfig | Out-Null
+    Set-Content -Path (Join-Path $soundConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $soundConfig
+    $env:OPENSCQ30_PAGE = 'modes'
+    $script:releaseSoundProcess = Start-Process -FilePath $ExePath -PassThru
+    try {
+        $handle = Initialize-AppWindow $script:releaseSoundProcess.Id
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $soundTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
+        $soundExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
+        $soundNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
+        $soundTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
+        $soundNormal = if ($Language -eq 'ru') { 'Без обработки окружающего звука.' } else { 'No processing of ambient sound.' }
+        $soundLines = @($soundTitle, $soundExplanation, $soundNoise, $soundTransparency, $soundNormal)
+        $soundDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+        $soundTree = Wait-Tree ([regex]::Escape($soundTitle)) 30
+        $null = Dump-Tree 'Release window: Sound mode page'
+        Check 'the release window opens the Sound mode page' (($soundTree -match [regex]::Escape($soundMode)) -and ($soundTree -match [regex]::Escape($soundTitle)))
+        $soundWindow = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($handle, [ref]$soundWindow) | Out-Null
+        $soundMissing = @()
+        $soundOutside = @()
+        foreach ($soundLine in $soundLines) {
+            $null = Scroll-Tree ([regex]::Escape($soundLine)) 20
+            $soundElement = Find-Element ([regex]::Escape($soundLine))
+            if ($null -eq $soundElement) { $soundMissing += $soundLine; continue }
+            $soundRect = $soundElement.Current.BoundingRectangle
+            if ($soundElement.Current.IsOffscreen -or $soundRect.Left -lt $soundWindow.Left - 1 -or $soundRect.Right -gt $soundWindow.Right + 1 -or $soundRect.Top -lt $soundWindow.Top - 1 -or $soundRect.Bottom -gt $soundWindow.Bottom + 1) {
+                $soundOutside += "$soundLine at $([Math]::Round($soundRect.Left))..$([Math]::Round($soundRect.Right)) x $([Math]::Round($soundRect.Top))..$([Math]::Round($soundRect.Bottom))"
+            }
+        }
+        Check "the release window draws the Sound mode aside title, explanation and three tips (missing: $($soundMissing -join ', '))" ($soundMissing.Count -eq 0)
+        Check "every release-window Sound mode aside line is inside the window (outside: $($soundOutside -join '; '))" ($soundOutside.Count -eq 0)
+        $soundLastElement = $null
+        Scroll-Top
+        for ($soundScroll = 0; $soundScroll -lt 20; $soundScroll++) {
+            $soundLastElement = Find-Element ([regex]::Escape($soundNormal))
+            if ($null -ne $soundLastElement -and -not $soundLastElement.Current.IsOffscreen) { break }
+            Scroll-Window 1
+        }
+        Check 'the release window draws the Sound mode aside last line on screen' (($null -ne $soundLastElement) -and -not $soundLastElement.Current.IsOffscreen)
+        Save-Screenshot 'release-sound-mode'
+
+        # The minimum 800 x 700 window: one column, and the window's own scroll reaches the card's last line.
+        [PilotApp]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $soundDpi) + 16, [int][Math]::Round(700 * $soundDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 900
+        $soundMinWindow = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($handle, [ref]$soundMinWindow) | Out-Null
+        $soundMinLast = $null
+        Scroll-Top
+        for ($soundScroll = 0; $soundScroll -lt 24; $soundScroll++) {
+            $soundMinLast = Find-Element ([regex]::Escape($soundNormal))
+            if ($null -ne $soundMinLast -and -not $soundMinLast.Current.IsOffscreen) { break }
+            Scroll-Window 1
+        }
+        $soundMinLastBottom = if ($null -eq $soundMinLast) { 'absent' } else { [Math]::Round($soundMinLast.Current.BoundingRectangle.Bottom) }
+        Check "the minimum release window scrolls to the Sound mode aside last line (bottom $soundMinLastBottom of window $($soundMinWindow.Bottom))" (($null -ne $soundMinLast) -and ($soundMinLast.Current.BoundingRectangle.Bottom -le $soundMinWindow.Bottom))
+        $soundMinMissing = @()
+        foreach ($soundLine in $soundLines) {
+            $null = Scroll-Tree ([regex]::Escape($soundLine)) 24
+            $soundMinElement = Find-Element ([regex]::Escape($soundLine))
+            if ($null -eq $soundMinElement) { $soundMinMissing += $soundLine; continue }
+            $soundMinRect = $soundMinElement.Current.BoundingRectangle
+            if ($soundMinElement.Current.IsOffscreen -or $soundMinRect.Left -lt $soundMinWindow.Left - 1 -or $soundMinRect.Right -gt $soundMinWindow.Right + 1 -or $soundMinRect.Top -lt $soundMinWindow.Top - 1 -or $soundMinRect.Bottom -gt $soundMinWindow.Bottom + 1) { $soundMinMissing += "$soundLine outside the window" }
+        }
+        Check "the minimum release window reaches every Sound mode aside line (unreachable: $($soundMinMissing -join '; '))" ($soundMinMissing.Count -eq 0)
+        Save-Screenshot 'release-sound-mode-800x700'
+    }
+    finally {
+        if ($null -ne $script:releaseSoundProcess -and -not $script:releaseSoundProcess.HasExited) {
+            $script:releaseSoundProcess.Kill()
+            $script:releaseSoundProcess.WaitForExit(5000) | Out-Null
+        }
+        Remove-Item -Recurse -Force $soundConfig -ErrorAction SilentlyContinue
+    }
+}
+
+# The pilot window's Settings page and its segmented focus rings (#354). The pilot is the other entry path into the
+# same window: it renders the same shared Settings page through the modular backend (#358), so the ring is measured on
+# it as well — Theme, Content scale and Device color — including Space/Enter on each choice and one screenshot of each
+# focused option. The app's own appearance settings need no device session, so this run starts the window on a fresh
+# configuration without one.
+function Invoke-PilotSettingsRingScenario {
+    $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
+    $themeTitle = if ($Language -eq 'ru') { 'Тема' } else { 'Theme' }
+    $scaleTitle = if ($Language -eq 'ru') { 'Масштаб содержимого' } else { 'Content scale' }
+    $deviceColorTitle = if ($Language -eq 'ru') { 'Цвет устройства на рисунках' } else { 'Device color in pictures' }
+    $followSystem = if ($Language -eq 'ru') { 'Как в системе' } else { 'Follow system' }
+    $lightName = if ($Language -eq 'ru') { 'Светлая' } else { 'Light' }
+    $darkName = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $asThemeName = if ($Language -eq 'ru') { 'Как тема' } else { 'As the theme' }
+    $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
+    $blackName = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
+    $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
+    $pilotCase = 'in the pilot window'
+
+    $tree = Wait-Tree ([regex]::Escape("TabItem name='$settingsName'")) 30
+    $null = Dump-Tree 'Pilot window: the first page'
+    Check 'the pilot window offers the Settings page' ($tree -match [regex]::Escape("TabItem name='$settingsName'"))
+    Check 'the pilot Settings entry can be focused with the keyboard' (Focus-Named (Name-Pattern $settingsName))
+    Press-Key 0x20
+    $null = Wait-Tree ([regex]::Escape($appearance)) 20
+    # The navigation's layout swap can drop a focus set with it: let the page settle before the ring walk.
+    Start-Sleep -Milliseconds 1200
+    $null = Scroll-Top
+    $pilotTree = Dump-Tree 'Pilot window: Settings page'
+    Check 'the pilot Settings page shows the appearance panel' (
+        ($pilotTree -match [regex]::Escape($appearance)) -and ($pilotTree -match [regex]::Escape($themeTitle)) -and
+        ($pilotTree -match [regex]::Escape($scaleTitle)) -and ($pilotTree -match [regex]::Escape($deviceColorTitle)))
+    $pilotDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+    Assert-SegmentedRingGeometry -Title $themeTitle -Options @($followSystem, $lightName, $darkName) -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-theme'
+    Assert-SegmentedRingGeometry -Title $scaleTitle -Options @('100%', '110%', '125%') -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-scale'
+    Assert-SegmentedRingGeometry -Title $deviceColorTitle -Options @($asThemeName, $silverName, $blackName) -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-device-color'
+
+    # Space and Enter still choose the option the ring is on, and the run leaves the configuration in the defaults the
+    # other phases expect (dark theme, 125 %, the theme-following colour).
+    $null = Focus-Named (Name-Pattern $lightName)
+    Press-Key 0x20
+    Check 'Space on a Theme option saves the light theme in the pilot window' (Wait-Config 'theme = "light"')
+    $null = Focus-Named (Name-Pattern $darkName)
+    Press-Key 0x0D
+    Check 'Enter on a Theme option saves the dark theme in the pilot window' (Wait-Config 'theme = "dark"')
+    $null = Focus-Named '^100%$'
+    Press-Key 0x20
+    Check 'Space on a Content scale option saves 100% in the pilot window' (Wait-Config 'contentScale = "100"')
+    Start-Sleep -Milliseconds 800
+    $null = Focus-Named '^125%$'
+    Press-Key 0x0D
+    Check 'Enter on a Content scale option saves 125% in the pilot window' (Wait-Config 'contentScale = "125"')
+    Start-Sleep -Milliseconds 800
+    $null = Focus-Named (Name-Pattern $silverName)
+    Press-Key 0x20
+    Check 'Space on a Device color option saves the silver colour in the pilot window' (Wait-Config 'earbudsColor = "silver"')
+    $null = Focus-Named (Name-Pattern $asThemeName)
+    Press-Key 0x0D
+    $cleared = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if (-not ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'earbudsColor')) { $cleared = $true; break }
+        Start-Sleep -Milliseconds 250
+    }
+    Check 'Enter on the theme-following Device color option clears the chosen colour in the pilot window' $cleared
 }
 
 try {
@@ -1307,6 +1733,10 @@ try {
         $env:OPENSCQ30_DEMO = 'A3954'
         $env:OPENSCQ30_PAGE = 'settings'
         $process = Start-Process -FilePath $ExePath -PassThru
+    } elseif ($PilotSettings) {
+        # The focus-ring pass reads the app's own appearance settings, which need no device session: the window starts
+        # on its fresh configuration's library and navigates to Settings on the keyboard.
+        $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     } else {
         # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers
         # as the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
@@ -1336,6 +1766,14 @@ try {
         # The release-window scenario ends through the same verdict and evidence code as the pilot run; `exit` lets
         # the finally block write the checks, the UIA log and the screenshots before the process leaves.
         Invoke-ReleaseWindowScenario
+        Complete-Run
+        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+        exit 0
+    }
+    if ($PilotSettings) {
+        # The pilot window's own focus-ring pass (#354): the same shared Settings page through the modular backend.
+        Invoke-PilotSettingsRingScenario
         Complete-Run
         if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
         Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
@@ -1527,6 +1965,46 @@ try {
         Check 'the restored band value is confirmed again' ($restoredEcho -and $null -ne $restored -and [math]::Abs($restored - $initial) -lt 0.01)
         Save-Screenshot 'equalizer-restored'
     }
+
+    # --- #358: the sidebar's SOUND and DEVICE layout is the release window's ---
+    $soundGroup = if ($Language -eq 'ru') { 'ЗВУК' } else { 'SOUND' }
+    $deviceGroup = if ($Language -eq 'ru') { 'УСТРОЙСТВО' } else { 'DEVICE' }
+    $soundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+    $effectsName = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+    $presetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $controlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $comfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
+    $powerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
+    $connectionsName = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
+    $caseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
+    $aboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
+    $sidebarTree = Read-Tree
+    Check 'the pilot sidebar groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+        Sidebar-In-Order $sidebarTree @(
+            "Text name='$soundGroup'",
+            "TabItem name='$soundModeName'",
+            "TabItem name='$eqName'",
+            "TabItem name='$effectsName'",
+            "TabItem name='$presetsName'",
+            "Text name='$deviceGroup'"
+        ))
+    Check 'the pilot sidebar groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+        Sidebar-In-Order $sidebarTree @(
+            "Text name='$deviceGroup'",
+            "TabItem name='$controlsName'",
+            "TabItem name='$comfortName'",
+            "TabItem name='$powerName'",
+            "TabItem name='$connectionsName'",
+            "TabItem name='$caseName'",
+            "TabItem name='$aboutName'"
+        ))
+    Check 'the pilot sidebar offers Quick presets in SOUND' ($null -ne (Find-Element "^$([regex]::Escape($presetsName))$"))
+    Check 'the Quick presets entry is a sidebar navigation' (Focus-Named "^$([regex]::Escape($presetsName))$")
+    Press-Key 0x20
+    $createPresetName = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    $sidebarPresets = Wait-Tree ([regex]::Escape($createPresetName)) 20
+    Check 'the sidebar opens the Quick presets page (#358)' (($sidebarPresets -match [regex]::Escape($presetsName)) -and ($sidebarPresets -match [regex]::Escape($createPresetName)))
+    Save-Screenshot 'sidebar-quick-presets'
 
     # --- the wired device settings pages, in the same window and on the same one session ---
     $pageText = @{
@@ -2727,9 +3205,9 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
             Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
 
-            # A preset card fills the one-column page; the card's name takes the card's own width. This backend's
-            # sidebar carries the sound-mode and equalizer pages, not Quick presets: the page opens from the
-            # Overview's own "All presets" shortcut, which the seeded Full home screen keeps visible.
+            # A preset card fills the one-column page; the card's name takes the card's own width. The sidebar
+            # carries Quick presets in SOUND since #358; the Overview's own "All presets" shortcut stays an
+            # additional path to the same page, which the seeded Full home screen keeps visible.
             Check "the sidebar Overview entry opens the Overview page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($overviewName))$")
             $scaleOverviewTree = Read-Tree
             for ($scaleScroll = 0; $scaleScroll -lt 10; $scaleScroll++) {
@@ -2766,6 +3244,84 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             Check "the section aside follows the settings at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleSectionAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSectionAsideRect) -and ($scaleSectionAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
             Save-Screenshot "comfort-125-$scaleTheme" $scaleHandle
         }
+
+        # --- the Sound mode aside (#355) ---
+        # The right column of the Sound mode page draws its card from its own text: a title, an explanation and the
+        # three mode tips. Every line has to be inside the window, the card has to be the right column while the page
+        # keeps two and follow the main column when the page folds into one, and the window's own scroll has to reach
+        # the card's last line: the page's height is its content's, not a nested viewport's. The minimum 800 x 700
+        # window repeats the scroll at every content scale, because that is the smallest size the ticket names.
+        $scaleSoundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $scaleSoundAsideTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
+        $scaleSoundAsideExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
+        $scaleSoundAsideNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
+        $scaleSoundAsideTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
+        $scaleSoundAsideNormal = if ($Language -eq 'ru') { 'Без обработки окружающего звука.' } else { 'No processing of ambient sound.' }
+        $scaleSoundAsideLines = @($scaleSoundAsideTitle, $scaleSoundAsideExplanation, $scaleSoundAsideNoise, $scaleSoundAsideTransparency, $scaleSoundAsideNormal)
+        $scaleSoundWindowTop = $scaleWindowRect.Top / $scaleDpi
+        $scaleSoundWindowBottom = $scaleWindowRect.Bottom / $scaleDpi
+        Check "the sidebar opens the Sound mode page at $scalePercent % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleSoundMode))$")
+        Start-Sleep -Milliseconds 700
+        Scroll-Top
+        $scaleSoundTree = Scroll-Tree ([regex]::Escape($scaleSoundAsideNormal)) 20
+        Check "the Sound mode aside draws its last line at $scalePercent % in the $scaleTheme theme" ($scaleSoundTree -match [regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundMissing = @()
+        $scaleSoundOutside = @()
+        foreach ($scaleSoundLine in $scaleSoundAsideLines) {
+            # Walk the page from its top for every line: in one column the card sits below the settings, and a line
+            # has to be reached the way a reader reaches it.
+            $null = Scroll-Tree ([regex]::Escape($scaleSoundLine)) 20
+            $scaleSoundElement = Find-Element ([regex]::Escape($scaleSoundLine))
+            if ($null -eq $scaleSoundElement) { $scaleSoundMissing += $scaleSoundLine; continue }
+            $scaleSoundRect = & $scaleRectOf $scaleSoundElement
+            if ($scaleSoundElement.Current.IsOffscreen -or ($scaleSoundRect.Top -lt $scaleSoundWindowTop - 1) -or ($scaleSoundRect.Bottom -gt $scaleSoundWindowBottom + 1) -or ($scaleSoundRect.Left -lt $scaleWindowLeft - 1) -or ($scaleSoundRect.Right -gt $scaleWindowRight + 1)) {
+                $scaleSoundOutside += "$scaleSoundLine at $([Math]::Round($scaleSoundRect.Left))..$([Math]::Round($scaleSoundRect.Right)) x $([Math]::Round($scaleSoundRect.Top))..$([Math]::Round($scaleSoundRect.Bottom))"
+            }
+        }
+        Check "the Sound mode aside draws its title, explanation and three tips at $scalePercent % in the $scaleTheme theme (missing: $($scaleSoundMissing -join ', '))" ($scaleSoundMissing.Count -eq 0)
+        Check "every Sound mode aside line is inside the window at $scalePercent % in the $scaleTheme theme (outside: $($scaleSoundOutside -join '; '))" ($scaleSoundOutside.Count -eq 0)
+        Scroll-Top
+        if ($scaleTwoColumns) {
+            $scaleSoundTitleElement = Find-Element ([regex]::Escape($scaleSoundAsideTitle))
+            $scaleSoundTitleRect = if ($null -eq $scaleSoundTitleElement) { $null } else { & $scaleRectOf $scaleSoundTitleElement }
+            $scaleSoundTitleLeft = if ($null -eq $scaleSoundTitleRect) { 'absent' } else { [Math]::Round($scaleSoundTitleRect.Left) }
+            Check "the Sound mode aside is the right column at $scalePercent % in the $scaleTheme theme (left $scaleSoundTitleLeft of window $([Math]::Round($scaleWindowRight)))" (($null -ne $scaleSoundTitleRect) -and ($scaleSoundTitleRect.Left -gt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+        } else {
+            $scaleSoundTitleRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideTitle))
+            $scaleSoundTitleLeft = if ($null -eq $scaleSoundTitleRect) { 'absent' } else { [Math]::Round($scaleSoundTitleRect.Left) }
+            Check "the Sound mode aside follows the one-column page at 125 % in the $scaleTheme theme (left $scaleSoundTitleLeft, window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSoundTitleRect) -and ($scaleSoundTitleRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
+        }
+        $scaleSoundLastRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundLastBottom = if ($null -eq $scaleSoundLastRect) { 'absent' } else { [Math]::Round($scaleSoundLastRect.Bottom) }
+        Check "the Sound mode aside's last line is on screen at $scalePercent % in the $scaleTheme theme (bottom $scaleSoundLastBottom of window $([Math]::Round($scaleSoundWindowBottom)))" (($null -ne $scaleSoundLastRect) -and ($scaleSoundLastRect.Bottom -le $scaleSoundWindowBottom - 4))
+        Save-Screenshot "sound-mode-$scalePercent-$scaleTheme" $scaleHandle
+
+        # The ticket's minimum window 800 x 700: the page is one column at every content scale, and the window's own
+        # scroll reaches the card's last line and every line above it.
+        [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $scaleDpi) + 16, [int][Math]::Round(700 * $scaleDpi) + 40, 0x0040) | Out-Null
+        Start-Sleep -Milliseconds 900
+        $scaleSoundMinWindowRect = New-Object PilotApp+Rect
+        [PilotApp]::GetWindowRect($scaleHandle, [ref]$scaleSoundMinWindowRect) | Out-Null
+        $scaleSoundMinLeft = $scaleSoundMinWindowRect.Left / $scaleDpi
+        $scaleSoundMinRight = $scaleSoundMinWindowRect.Right / $scaleDpi
+        $scaleSoundMinTop = $scaleSoundMinWindowRect.Top / $scaleDpi
+        $scaleSoundMinBottom = $scaleSoundMinWindowRect.Bottom / $scaleDpi
+        Scroll-Top
+        $scaleSoundMinLastRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSoundAsideNormal))
+        $scaleSoundMinLastBottom = if ($null -eq $scaleSoundMinLastRect) { 'absent' } else { [Math]::Round($scaleSoundMinLastRect.Bottom) }
+        Check "the minimum window scrolls to the Sound mode aside's last line at $scalePercent % in the $scaleTheme theme (bottom $scaleSoundMinLastBottom of window $([Math]::Round($scaleSoundMinBottom)))" (($null -ne $scaleSoundMinLastRect) -and ($scaleSoundMinLastRect.Top -ge $scaleSoundMinTop - 1) -and ($scaleSoundMinLastRect.Bottom -le $scaleSoundMinBottom - 1))
+        $scaleSoundMinMissing = @()
+        foreach ($scaleSoundLine in $scaleSoundAsideLines) {
+            $null = Scroll-Tree ([regex]::Escape($scaleSoundLine)) 24
+            $scaleSoundMinElement = Find-Element ([regex]::Escape($scaleSoundLine))
+            if ($null -eq $scaleSoundMinElement) { $scaleSoundMinMissing += "${scaleSoundLine}: absent"; continue }
+            $scaleSoundMinRect = & $scaleRectOf $scaleSoundMinElement
+            if ($scaleSoundMinElement.Current.IsOffscreen -or ($scaleSoundMinRect.Left -lt $scaleSoundMinLeft - 1) -or ($scaleSoundMinRect.Right -gt $scaleSoundMinRight + 1) -or ($scaleSoundMinRect.Top -lt $scaleSoundMinTop - 1) -or ($scaleSoundMinRect.Bottom -gt $scaleSoundMinBottom + 1)) {
+                $scaleSoundMinMissing += "$scaleSoundLine at $([Math]::Round($scaleSoundMinRect.Left))..$([Math]::Round($scaleSoundMinRect.Right)) x $([Math]::Round($scaleSoundMinRect.Top))..$([Math]::Round($scaleSoundMinRect.Bottom))"
+            }
+        }
+        Check "the minimum window reaches every Sound mode aside line at $scalePercent % in the $scaleTheme theme (unreachable: $($scaleSoundMinMissing -join '; '))" ($scaleSoundMinMissing.Count -eq 0)
+        Save-Screenshot "sound-mode-800x700-$scalePercent-$scaleTheme" $scaleHandle
 
         [PilotApp]::PostMessage($scaleHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         for ($attempt = 0; $attempt -lt 40; $attempt++) {
@@ -3776,7 +4332,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()

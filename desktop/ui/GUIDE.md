@@ -90,12 +90,18 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
   over the next divider.
 - In a managed layout, use `alignment`/`cross-axis-alignment` instead of assigning a child's `x`/`y`; the layout
   overrides manual coordinates.
+- A keyboard focus ring is sized by the control it indicates, not by a group that contains it: take its width and
+  height from the control's own cell, never from the component root. The `Segmented` ring wraps the focused option
+  (#354), so Tab moves it from option to option; a ring that spans the whole row is the regression this rule
+  prevents.
 - Give grid children explicit cell dimensions and derive the column count from the available width. Long labels
   elide or wrap inside the cell; a label shrinks before an action does.
 - Keep wide and narrow branches on the same domain model: a responsive branch changes the arrangement, not what the
   device supports.
 - Use `ScrollArea` for content that can overflow and bind the content width to `visible-width`. A dialog list owns
-  its own overflow.
+  its own overflow; a page, its panels and its aside do not — they take their height from their content, and the
+  window's own scroll owns the page's overflow. Never size a second `ScrollArea` by the preferred height of the same
+  content it holds: the layout settles a line short and clips the last line of the last card (#355).
 - Check the change at the minimum window (800×600), the default window (1280×820), both themes and the
   100/110/125 % content scales, in the longest translation you can produce (Russian is maintained here).
 
@@ -141,8 +147,9 @@ UI change is not done while one of them fails or is unaccounted for:
    not implement stays hidden.
 2. **Headless accessibility tests** (`desktop/src/accessibility.rs`): they read the real components' accessibility
    properties through the testing backend — a label on the shared field, the checked state of a segmented choice and
-   a drop-down row, the slider's set-value bounds and step, and a settings row that grows with its content. A
-   screenshot cannot prove a missing binding.
+   a drop-down row, the slider's set-value bounds and step, a settings row that grows with its content, and the
+   segmented choice's focus ring, which the test drives with Tab and measures against the focused option at every
+   content scale. A screenshot cannot prove a missing binding.
 3. **Translation completeness** (`desktop/tests/translations.rs`): every `@tr` source in each language its file
    requires, every model key with a branch and a non-empty Russian translation, no unused entry, matching
    placeholders, line breaks, plural forms and operating-system names.
@@ -158,7 +165,9 @@ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet <issue-number> -ExePa
 
 The scenario runs the modular `--desktop-pilot` backend; the same `AppWindow` is the release window, so a state only
 the legacy backend publishes needs its own check. It reads the checked/selected state from the accessibility tree, so
-it also catches a missing `accessible-*` binding.
+it also catches a missing `accessible-*` binding. Both entries share one sidebar rule (#358): the scenario reads the
+SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
+with `-ReleaseWindow`, in the release window, and the two runs must agree.
 
 **Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
 `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same
