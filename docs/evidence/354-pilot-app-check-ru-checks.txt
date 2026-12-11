@@ -1,0 +1,24 @@
+PASS the pilot window offers the Settings page
+PASS the pilot Settings entry can be focused with the keyboard
+PASS the pilot Settings page shows the appearance panel
+PASS the Тема choice publishes one group of separate options in the pilot window
+PASS the Тема options are separate rectangles inside their group in the pilot window
+PASS Focus reaches the first Тема option in the pilot window
+PASS the focused Тема option is one option inside its group in the pilot window
+PASS Tab moves the focus ring to the next Тема option in the pilot window
+PASS the Масштаб содержимого choice publishes one group of separate options in the pilot window
+PASS the Масштаб содержимого options are separate rectangles inside their group in the pilot window
+PASS Focus reaches the first Масштаб содержимого option in the pilot window
+PASS the focused Масштаб содержимого option is one option inside its group in the pilot window
+PASS Tab moves the focus ring to the next Масштаб содержимого option in the pilot window
+PASS the Цвет устройства на рисунках choice publishes one group of separate options in the pilot window
+PASS the Цвет устройства на рисунках options are separate rectangles inside their group in the pilot window
+PASS Focus reaches the first Цвет устройства на рисунках option in the pilot window
+PASS the focused Цвет устройства на рисунках option is one option inside its group in the pilot window
+PASS Tab moves the focus ring to the next Цвет устройства на рисунках option in the pilot window
+PASS Space on a Theme option saves the light theme in the pilot window
+PASS Enter on a Theme option saves the dark theme in the pilot window
+PASS Space on a Content scale option saves 100% in the pilot window
+PASS Enter on a Content scale option saves 125% in the pilot window
+PASS Space on a Device color option saves the silver colour in the pilot window
+PASS Enter on the theme-following Device color option clears the chosen colour in the pilot window
