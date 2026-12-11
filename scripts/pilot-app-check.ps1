@@ -1326,6 +1326,8 @@ closeToTray = false
     # accessibility tree: every choice publishes one group, its options are separate rectangles inside it, and Tab
     # moves the focus from one option rectangle to the next, so the ring wrapped by the headless test is the focused
     # option's own rectangle. One screenshot per scale and theme shows it around the option.
+    # The device-page phase above leaves the development seam on the Comfort page; these runs start on Settings.
+    $env:OPENSCQ30_PAGE = 'settings'
     $ringRows = @(
         @{ Title = $themeTitle; Options = @($followSystem, $lightName, $darkName) },
         @{ Title = $contentScaleTitle; Options = @('100%', '110%', '125%') },
