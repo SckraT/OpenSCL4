@@ -68,7 +68,9 @@ The pilot runs drove the ordinary `openscl4 --desktop-pilot` window of one proce
 the debug-only virtual opener; no Bluetooth and no physical device were involved. The release-window runs drove the
 default start (the release window, not the pilot) with the debug-only `OPENSCQ30_DEMO`/`OPENSCQ30_PAGE` development
 seams through the same script with `-ReleaseWindow`. The pilot's own Settings pass ran with `-PilotSettings` on a fresh
-configuration without a device session, because the appearance settings need none.
+configuration without a device session, because the appearance settings need none; its scenario writes the pilot log
+names, so the committed copies take a `pilot-settings` segment (`wave4-pilot-settings-app-check-<language>-{checks,uia}.txt`)
+while the ring screenshots keep the set's `wave4-settings-ring-*` names.
 
 | Run                    | Checks | Passed | Failed | Keyboard-focus failures | Other failures | Screenshots |
 | ---------------------- | ------ | ------ | ------ | ----------------------- | -------------- | ----------- |
@@ -154,5 +156,6 @@ its branch.
 - Linux and Android host checks are CI's; `docs/evidence/wave4-gate-windows.txt` is the Windows release-client gate.
 - UI Automation reads rectangles and announced states; the screenshots were reviewed for clipping and overlap, but
   the runs do not prove hardware rendering on every display or DPI.
+
 
 
