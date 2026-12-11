@@ -1,0 +1,92 @@
+# #312 wave 3 integration: Windows gate on the merged tree
+
+Merged-tree revision `1262187e5` (branch `codex/wave3-integration`, base `345b4ddc23b1ca78d6a967109db88c55cc1268cc`,
+origin/master) — the tree after the six wave-3 pull requests: #344 (`41bbd962a`, PR #348) → #341 (`aaef6ee1b`, PR #347)
+→ #345 (`d2531f20e`, PR #352) → #346 (`9acd84dbd`, PR #351) → #343 (`1fadd74cb`, PR #349) → #342 (`57aadd4fb`,
+PR #350), plus the four integration fix commits `09b200095`, `2ea7233da`, `3a1ea923e` and `1262187e5`. The evidence
+commit adds the files this document and the UI Automation runs name; no product or test file differs from `1262187e5`.
+
+Host: Microsoft Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 % (`GetDpiForSystem` = 120), PowerShell 7.7.1.
+Toolchain: rustc 1.99.1 and cargo 1.99.1 (pinned by `rust-toolchain.toml`); Python 3.11.15 (64-bit); Prettier 3.9.10.
+Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\wave3-integration`, debug profile. The gate ran on 2026-12-11,
+07:30–07:35 MSK, from this worktree. All device results are virtual-transport results; no physical device is part of
+this ticket.
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.4s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop lib: 409 passed
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 1.773s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.9s
+exit 0
+
+$ cargo test --locked -p openscq30-cli --test device
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+exit 0
+```
+
+The debug `openscl4.exe` the UI Automation runs drove was built from the same Rust sources at `2ea7233da` (the three
+later integration commits change only `scripts/pilot-app-check.ps1` and documentation): SHA-256
+`6C5A2B69933286FDE2EBA71E1F2D185F0449AEFE5F08B782818E6D1484AD07D6`, 118,313,984 bytes. The final gate rebuilt the
+binary from the same sources (a rebuild changes the PE timestamp, so the byte hash differs from the driven one).
+
+## What the gate covers
+
+- The merged tree carries every wave-3 change: the six branch tips are ancestors of `1262187e5`, and the only product
+  files the integration changed while merging are the three conflicted files (`desktop/src/accessibility.rs`,
+  `desktop/ui/UI_KIT.md`, `scripts/pilot-app-check.ps1`); see `docs/evidence/wave3-acceptance.md` for the resolutions.
+- `openscq30-desktop` 409 tests are the wave-2 397 plus the twelve the wave-3 tickets add: the three
+  `responsive_layout` tests (#341), `accessibility::page_heading` (#343), the three `accessibility::device_cards`
+  tests (#342), the three disabled-state `accessibility` tests (#345), the release-window keyboard-chain test (#346)
+  and the two chart-bound `equalizer` tests (#344); `tests/translations.rs` 21 tests still hold the translation rules.
+- `openscq30-lib` 394 tests, the ten profile-migration tests and the CLI `device` suite (30 tests) are unchanged from
+  the wave-2 tree: no branch of this wave changes `lib/`, `core/`, `transports/` or `cli/`.
+- `09b200095` repairs a semantic conflict the text merge could not see: #342 and #346 each append their own process
+  name to the shared scenario's cleanup array, and the merged file carried two `foreach` headers (a parse error)
+  until the array became one list. The same commit names the release-window UI Automation logs under
+  `<set>-release-*`, so one evidence set can hold both scenarios of a merged tree.
+- The other three integration commits adapt the shared scenario and its headless tests to #341's content-scale fold,
+  which none of the wave-3 branches saw alone: `2ea7233da` keeps #346's headless keyboard walk off the fold in a
+  1600 x 900 test window; `3a1ea923e` scrolls the folded Settings page before #345's disabled-state read; `1262187e5`
+  re-anchors the release-window UI Automation keyboard walk after the 125 % fold. No product code changed in any of
+  them, and no check was removed or weakened.
+- The gate ran on the merged tree several times while those interactions were being found; the run above is the
+  final revision and the one the UI Automation evidence was produced with (its Rust sources are the ones the driven
+  binary was built from).
+
+## Limitations
+
+- Virtual transport only: the UI Automation opener reproduces the Liberty 4 Pro responder, and the battery and
+  charging probes report their typed `timeout` instead of an answer. Physical-device acceptance stays with the
+  platform owners (#275/#277).
+- The release-window UI Automation scenario starts the release path with the debug-only `OPENSCQ30_DEMO` /
+  `OPENSCQ30_PAGE` development seams (a connected demo Liberty 4 Pro on its Settings page); a release build ignores
+  them.
+- Linux and Android host checks are CI's; this file is the Windows release-client gate. The Android package was
+  covered by the host Clippy run above, not by Gradle unit tests.
+- The UIA scenario drives English and Russian; the other thirteen languages are covered by the translation
+  completeness test, not by the scenario.
