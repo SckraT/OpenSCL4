@@ -7,7 +7,9 @@
 //! segmented choice and a drop-down row announce that they are checkable and which one is checked, the range slider
 //! sets its value within the same step and bounds as dragging, a disabled button, choice and slider announce that they
 //! are disabled while their enabled form stays enabled, and a settings row grows with its content so its action stays
-//! inside the row.
+//! inside the row. The same tree reports the geometry the managed layouts produce, so the page heading's breadcrumb
+//! test reads the vertical centres of the device-name link, the chevron and the section name instead of trusting a
+//! coordinate formula to keep them on one line.
 
 #[cfg(test)]
 mod headless {
@@ -598,5 +600,163 @@ mod settings_row {
                 && position.x + size.width <= probe.get_row_right() + 1.0,
             "the label and the reason do not push the toggle out of the row"
         );
+    }
+}
+
+#[cfg(test)]
+mod page_heading {
+    use i_slint_backend_testing::{ElementHandle, ElementQuery};
+
+    use super::headless::install_platform;
+
+    // The real page heading, not a copy of its markup: the probe supplies the page and reads back the element
+    // tree the heading publishes; the test sets the device name, the connection and the content scale on the
+    // globals the heading reads.
+    slint::slint! {
+        import { PageHeading } from "../ui/shell.slint";
+        import { AppState, Connection, Page } from "../ui/types.slint";
+        import { Theme } from "../ui/theme.slint";
+
+        export { AppState, Connection, Page, Theme }
+
+        export component HeadingProbe inherits Window {
+            width: 720px;
+            height: 360px;
+            VerticalLayout {
+                padding: 20px;
+                alignment: start;
+                PageHeading { page: Page.controls; }
+            }
+        }
+    }
+
+    /// A connected device's name, and a name long enough to outgrow the breadcrumb row: the centres must
+    /// agree for both.
+    const SHORT_NAME: &str = "Liberty 4 Pro";
+    const LONG_NAME: &str = "Liberty 4 Pro — наушники с очень длинным именем устройства";
+
+    /// The acceptance of #343 allows one pixel between the vertical centres.
+    const TOLERANCE: f32 = 1.0;
+
+    fn centre_y(element: &ElementHandle) -> f32 {
+        element.absolute_position().y + element.size().height / 2.0
+    }
+
+    /// Every element of the probe's tree, so a missing breadcrumb failure names what was drawn instead of only
+    /// that a query found nothing.
+    fn tree(probe: &HeadingProbe) -> String {
+        ElementQuery::from_root(probe)
+            .match_predicate(|_| true)
+            .find_all()
+            .iter()
+            .map(|element| {
+                let position = element.absolute_position();
+                let size = element.size();
+                format!(
+                    "{:?} name={:?} at ({:.1}, {:.1}) {:.1}x{:.1}",
+                    element.type_name(),
+                    element.accessible_label(),
+                    position.x,
+                    position.y,
+                    size.width,
+                    size.height,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The breadcrumb's device-name text and section name, and the chevron between them. The name is the text
+    /// left of the chevron in its row; the section name is the text right of it. The title and the slogan below
+    /// the breadcrumb are outside the row band the chevron sets.
+    fn breadcrumb(probe: &HeadingProbe) -> Option<(ElementHandle, ElementHandle, ElementHandle)> {
+        let chevron = ElementQuery::from_root(probe)
+            .match_type_name("Icon")
+            .find_first()?;
+        let chevron_centre = centre_y(&chevron);
+        let chevron_left = chevron.absolute_position().x;
+        let chevron_right = chevron_left + chevron.size().width;
+        let in_row = |text: &&ElementHandle| {
+            (centre_y(text) - chevron_centre).abs() <= chevron.size().height
+        };
+        let texts: Vec<ElementHandle> = ElementQuery::from_root(probe)
+            .match_type_name("Text")
+            .find_all();
+        let name = texts
+            .iter()
+            .filter(in_row)
+            .filter(|text| text.absolute_position().x < chevron_left)
+            .max_by(|left, right| {
+                left.absolute_position()
+                    .x
+                    .total_cmp(&right.absolute_position().x)
+            })
+            .cloned()?;
+        let section = texts
+            .iter()
+            .filter(in_row)
+            .filter(|text| text.absolute_position().x >= chevron_right)
+            .min_by(|left, right| {
+                left.absolute_position()
+                    .x
+                    .total_cmp(&right.absolute_position().x)
+            })
+            .cloned()?;
+        Some((name, chevron, section))
+    }
+
+    fn assert_centres_agree(label: &str, first: &ElementHandle, second: &ElementHandle) {
+        let first_centre = centre_y(first);
+        let second_centre = centre_y(second);
+        let difference = (first_centre - second_centre).abs();
+        assert!(
+            difference <= TOLERANCE,
+            "{label}: the vertical centres differ by {difference:.2} px (first {first_centre:.2}, second {second_centre:.2})"
+        );
+    }
+
+    /// #343: the device name, the chevron and the section name are placed on one line by the breadcrumb layout,
+    /// not by a coordinate formula. The row's own height includes its bottom padding while the layout places
+    /// children in the content box, so a formula measured against the row's height cannot hit the content
+    /// centre. This test therefore measures the drawn centres at the three content scales, and with a device name
+    /// long enough that the row cannot rely on its short default width.
+    #[test]
+    fn the_breadcrumb_centres_the_name_chevron_and_section_at_every_content_scale() {
+        install_platform();
+        let probe = HeadingProbe::new().expect("the probe window opens in tests");
+        let state = probe.global::<AppState>();
+        state.set_connection(Connection::Connected);
+        let theme = probe.global::<Theme>();
+        probe.show().expect("the probe window shows");
+        for scale in [1.0_f32, 1.1, 1.25] {
+            theme.set_content_scale(scale);
+            for name in [SHORT_NAME, LONG_NAME] {
+                state.set_device_name(name.into());
+                probe.show().expect("the probe window relayouts");
+                i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+                let (device, chevron, section) = breadcrumb(&probe).unwrap_or_else(|| {
+                    panic!(
+                        "the heading draws no breadcrumb at content scale {scale} with the device name {name:?}\n{}",
+                        tree(&probe)
+                    )
+                });
+                let case = format!("at content scale {scale} with the device name {name:?}");
+                assert_centres_agree(
+                    &format!("the device name and the chevron {case}"),
+                    &device,
+                    &chevron,
+                );
+                assert_centres_agree(
+                    &format!("the section name and the chevron {case}"),
+                    &section,
+                    &chevron,
+                );
+                assert_centres_agree(
+                    &format!("the device name and the section name {case}"),
+                    &device,
+                    &section,
+                );
+            }
+        }
     }
 }

@@ -127,6 +127,11 @@ param(
 #      aside follows the main column below them. The 125 % runs also drive the Equalizer, Quick presets and Comfort
 #      pages: the equalizer's and the section page's asides start in the left column and a created preset card fills
 #      the page. One screenshot of the settings page per scale and theme, and one of each page at 125 %;
+#  10i. the page heading's breadcrumb (#343), six times on a fresh configuration seeded with the requested language,
+#      the application content scale (100/110/125 %) and the theme (light/dark): the device name, the chevron and
+#      the section name keep one vertical centre line (the acceptance allows one pixel between them), the
+#      Overview's heading draws no breadcrumb, and its section name is absent from that page's tree; one
+#      screenshot per scale and theme;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
@@ -165,6 +170,7 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 321 -ExePath D:\OpenSCL4-target\321\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 322 -ExePath D:\OpenSCL4-target\322\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 343 -ExePath D:\OpenSCL4-target\343\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -2736,6 +2742,162 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         Check "the window at $scalePercent % in the $scaleTheme theme closes and the pilot exits" ($scaleProcess.HasExited)
         if (-not $scaleProcess.HasExited) { $scaleProcess.Kill(); $scaleProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $scaleConfig -ErrorAction SilentlyContinue
+    }
+    # --- the page heading's breadcrumb at three content scales and in both themes (#343) ---
+    # The breadcrumb is a managed layout: its device name, chevron and section name must keep the same vertical
+    # centre at every application content scale, and the chevron must be the layout's, not a coordinate formula.
+    # Each run starts on a fresh configuration seeded with the language, the theme and the content scale, opens the
+    # connected virtual Liberty 4 Pro from its card and navigates to the Controls page. The three elements are read
+    # from the accessibility tree's bounding rectangles; the check allows one logical pixel between their centres.
+    # The Overview has no section in its heading, so the same run proves the breadcrumb is drawn only where the
+    # heading has one.
+    $crumbDevice = 'Liberty 4 Pro'
+    $crumbSection = if ($Language -eq 'ru') { 'Устройство' } else { 'Device' }
+    $crumbTitle = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
+    $crumbMarker = if ($Language -eq 'ru') { 'Однократное нажатие' } else { 'Single press' }
+    $crumbOverview = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
+    foreach ($crumbTheme in @('light', 'dark')) {
+        foreach ($crumbScale in @('100', '110', '125')) {
+            $crumbCase = "content scale $crumbScale % $crumbTheme theme"
+            $crumbConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-breadcrumb-$crumbTheme-$crumbScale-" + [guid]::NewGuid().ToString('n'))
+            New-Item -ItemType Directory -Force $crumbConfig | Out-Null
+            Set-Content -Path (Join-Path $crumbConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$crumbTheme"
+contentScale = "$crumbScale"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+            $env:OPENSCL4_CONFIG_DIR = $crumbConfig
+            $crumbProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+            $crumbHandle = [IntPtr]::Zero
+            for ($attempt = 0; $attempt -lt 120; $attempt++) {
+                Start-Sleep -Milliseconds 250
+                if ($crumbProcess.HasExited) { throw "the breadcrumb pilot at $crumbCase exited before its window opened" }
+                $script:foundWindow = [IntPtr]::Zero
+                $crumbTarget = $crumbProcess.Id
+                $crumbCallback = [PilotApp+EnumWindowsProc]{
+                    param($windowHandle, $parameter)
+                    $crumbWindowProcessId = 0
+                    [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$crumbWindowProcessId) | Out-Null
+                    if ($crumbWindowProcessId -eq $crumbTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
+                        $title = New-Object System.Text.StringBuilder 256
+                        [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
+                        if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
+                    }
+                    return $true
+                }
+                [PilotApp]::EnumWindows($crumbCallback, [IntPtr]::Zero) | Out-Null
+                if ($script:foundWindow -ne [IntPtr]::Zero) { $crumbHandle = $script:foundWindow; break }
+            }
+            if ($crumbHandle -eq [IntPtr]::Zero) { throw "the breadcrumb pilot at $crumbCase opened no window" }
+            Start-Sleep -Seconds 6
+            $crumbDpi = [PilotApp]::GetDpiForWindow($crumbHandle) / 96.0
+            # The default window is wide enough for the three breadcrumb elements at every content scale.
+            [PilotApp]::SetWindowPos($crumbHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $crumbDpi) + 16, [int][Math]::Round(820 * $crumbDpi) + 40, 0x0040) | Out-Null
+            Start-Sleep -Milliseconds 800
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($crumbHandle)
+            Ensure-Foreground
+            Start-Sleep -Milliseconds 500
+            # UIA rectangles are physical pixels; the checks state logical px, divided by the window's DPI factor.
+            $crumbRectOf = {
+                param($element)
+                $rect = $element.Current.BoundingRectangle
+                [pscustomobject]@{
+                    Left = $rect.Left / $crumbDpi
+                    Top = $rect.Top / $crumbDpi
+                    Width = $rect.Width / $crumbDpi
+                    Height = $rect.Height / $crumbDpi
+                    Right = $rect.Right / $crumbDpi
+                    Bottom = $rect.Bottom / $crumbDpi
+                }
+            }
+
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $tree -match [regex]::Escape("Text name='$connectedLabel'")
+            } 25
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $null -ne (Find-Element "^$([regex]::Escape($openName))$")
+            } 15
+            Check "the connected Liberty 4 Pro offers Open at $crumbCase" ($null -ne (Find-Element "^$([regex]::Escape($openName))$"))
+            Check "Open can be focused with the keyboard at $crumbCase" (Focus-Named "^$([regex]::Escape($openName))$")
+            Press-Key 0x0D
+            $null = Wait-Tree-Condition {
+                param($tree)
+                $tree -match [regex]::Escape($editName)
+            } 20
+            Start-Sleep -Milliseconds 700
+
+            # The Overview's heading has no section, so it draws no breadcrumb: the section name would only come
+            # from the breadcrumb, and the check is case-sensitive so the sidebar's uppercase group label cannot
+            # satisfy it.
+            $crumbOverviewTree = Read-Tree
+            Check "the $crumbOverview heading is drawn at $crumbCase" ($crumbOverviewTree -cmatch [regex]::Escape("Text name='$crumbOverview'"))
+            Check "the $crumbOverview heading draws no breadcrumb at $crumbCase" (-not ($crumbOverviewTree -cmatch [regex]::Escape("Text name='$crumbSection'")))
+
+            Check "the sidebar offers the $crumbTitle page at $crumbCase" ($null -ne (Find-Element "^$([regex]::Escape($crumbTitle))$"))
+            Check "the $crumbTitle page entry can be focused with the keyboard at $crumbCase" (Focus-Named "^$([regex]::Escape($crumbTitle))$")
+            Press-Key 0x20
+            $crumbTree = Wait-Tree $crumbMarker
+            Check "the $crumbTitle page shows its confirmed rows at $crumbCase" ($crumbTree -match $crumbMarker)
+
+            # The breadcrumb's device name is the link in the page content. The sidebar's device switch carries the
+            # same accessible name, so the right-most of the two buttons named after the device is the link.
+            $crumbName = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -eq $crumbDevice }) |
+                Sort-Object -Property { $_.Current.BoundingRectangle.Left } | Select-Object -Last 1
+            Check "the $crumbTitle heading shows the device name in the breadcrumb at $crumbCase" ($null -ne $crumbName)
+            $crumbSectionElement = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and $_.Current.Name -ceq $crumbSection }) |
+                Where-Object { $null -ne $crumbName -and $_.Current.BoundingRectangle.Left -ge $crumbName.Current.BoundingRectangle.Right - 2 } |
+                Select-Object -First 1
+            Check "the $crumbTitle heading shows the section name in the breadcrumb at $crumbCase" ($null -ne $crumbSectionElement)
+            # The chevron is the unnamed icon between the two: its centre line has to be inside the link's own row,
+            # which is what the broken coordinate formula failed at every scale.
+            $crumbChevron = $null
+            if ($null -ne $crumbName -and $null -ne $crumbSectionElement) {
+                $crumbNameBounds = $crumbName.Current.BoundingRectangle
+                $crumbSectionBounds = $crumbSectionElement.Current.BoundingRectangle
+                $crumbChevron = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                    Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Image -and [string]::IsNullOrEmpty($_.Current.Name) }) |
+                    Where-Object {
+                        $image = $_.Current.BoundingRectangle
+                        $imageCentre = $image.Top + $image.Height / 2
+                        $image.Left -ge $crumbNameBounds.Right - 2 -and
+                        $image.Right -le $crumbSectionBounds.Left + 2 -and
+                        $imageCentre -ge $crumbNameBounds.Top -and
+                        $imageCentre -le $crumbNameBounds.Bottom
+                    } | Select-Object -First 1
+            }
+            Check "the $crumbTitle heading draws the chevron between the device name and the section name at $crumbCase" ($null -ne $crumbChevron)
+            if ($null -ne $crumbName -and $null -ne $crumbChevron -and $null -ne $crumbSectionElement) {
+                $crumbNameRect = & $crumbRectOf $crumbName
+                $crumbChevronRect = & $crumbRectOf $crumbChevron
+                $crumbSectionRect = & $crumbRectOf $crumbSectionElement
+                $crumbNameCentre = $crumbNameRect.Top + $crumbNameRect.Height / 2
+                $crumbChevronCentre = $crumbChevronRect.Top + $crumbChevronRect.Height / 2
+                $crumbSectionCentre = $crumbSectionRect.Top + $crumbSectionRect.Height / 2
+                $crumbNameGap = [Math]::Abs($crumbNameCentre - $crumbChevronCentre)
+                $crumbSectionGap = [Math]::Abs($crumbSectionCentre - $crumbChevronCentre)
+                $crumbTextGap = [Math]::Abs($crumbNameCentre - $crumbSectionCentre)
+                Check ("the device name and the chevron share a centre line at {0} (name {1:0.00}, chevron {2:0.00}, difference {3:0.00} px)" -f $crumbCase, $crumbNameCentre, $crumbChevronCentre, $crumbNameGap) ($crumbNameGap -le 1.0)
+                Check ("the section name and the chevron share a centre line at {0} (section {1:0.00}, chevron {2:0.00}, difference {3:0.00} px)" -f $crumbCase, $crumbSectionCentre, $crumbChevronCentre, $crumbSectionGap) ($crumbSectionGap -le 1.0)
+                Check ("the device name and the section name share a centre line at {0} (name {1:0.00}, section {2:0.00}, difference {3:0.00} px)" -f $crumbCase, $crumbNameCentre, $crumbSectionCentre, $crumbTextGap) ($crumbTextGap -le 1.0)
+            }
+            if ($crumbScale -eq '125') { $null = Dump-Tree "Breadcrumb at $crumbCase" }
+            Save-Screenshot "breadcrumb-$crumbScale-$crumbTheme" $crumbHandle
+
+            [PilotApp]::PostMessage($crumbHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                if ($crumbProcess.HasExited) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            Check "the window at $crumbCase closes and the pilot exits" ($crumbProcess.HasExited)
+            if (-not $crumbProcess.HasExited) { $crumbProcess.Kill(); $crumbProcess.WaitForExit(5000) | Out-Null }
+            Remove-Item -Recurse -Force $crumbConfig -ErrorAction SilentlyContinue
+        }
     }
     $window = $null
     $handle = [IntPtr]::Zero

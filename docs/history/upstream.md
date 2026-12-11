@@ -252,6 +252,17 @@ Soundcore research contributors, as recorded above):
 The adapted documents keep the donor attribution in the file text and in this section; no donor-only component,
 screen or tool is presented as part of this window.
 
+### Breadcrumb centring (#343)
+
+The page heading's breadcrumb follows the donor's later commit `08a3d1b0a263ee9a80845ad4a238f4e7cd3554ab`
+("Lay out the breadcrumb and setting rows in flow", 2026-11-23), under the same GPL-3.0-or-later terms and
+copyright as the donor revision above: the device name, the arrow and the section name are centred by the
+breadcrumb `HorizontalLayout` with `cross-axis-alignment: center`, and the arrow no longer carries a manual `y`.
+OpenSCL4's `PageHeading` keeps its own title, slogan, description and action column; the same donor commit's
+setting-row flow and Diagnostics changes are not part of this adaptation (the setting-row flow came with #316 and
+the diagnostics page is #320's own page). The headless geometric test in `desktop/src/accessibility.rs` and the UI
+Automation phase in `scripts/pilot-app-check.ps1` pin the three centres on one line.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).
