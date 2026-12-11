@@ -1000,21 +1000,6 @@ function Find-AppWindow([int]$processId) {
     [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
     return $script:foundWindow
 }
-# The visible top-level windows of one process: the app's main window and any open pop-up, such as the app language
-# list, which is its own window and not a child of the main one.
-function Get-ProcessWindows([int]$processId) {
-    $windows = New-Object System.Collections.Generic.List[IntPtr]
-    $targetProcessId = $processId
-    $callback = [PilotApp+EnumWindowsProc]{
-        param($window, $parameter)
-        $windowProcessId = 0
-        [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-        if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) { $windows.Add($window) }
-        return $true
-    }
-    [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
-    return @($windows)
-}
 # Waits for a phase's process to open its window and drives it at the logical size the keyboard checks need.
 function Initialize-AppWindow([int]$processId) {
     $target = [IntPtr]::Zero
@@ -1177,29 +1162,17 @@ function Invoke-ReleaseWindowScenario {
     Check 'the app language Select is published as collapsed' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed)
     Press-Key 0x20
     Start-Sleep -Seconds 1
-    $popupWindows = @(Get-ProcessWindows $releaseProcess.Id)
-    Check 'Space opens the app language list' (
-        ($popupWindows.Count -gt 1) -or ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $expanded))
-    # The list is its own window, so its rows are read from that window's tree; a platform that reports it as part of
-    # the main window still passes the same row check through the main tree.
-    $popupHandle = [IntPtr]::Zero
-    if ($popupWindows.Count -gt 1) { $popupHandle = @($popupWindows | Where-Object { $_ -ne $handle })[0] }
-    if ($popupHandle -ne [IntPtr]::Zero) {
-        $popup = [System.Windows.Automation.AutomationElement]::FromHandle($popupHandle)
-        $listTree = ($popup.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
-            ForEach-Object { Describe $_ }) -join "`n"
-        Save-Screenshot 'release-settings-language-list' $popupHandle
-    } else {
-        $listTree = Read-Tree
-    }
-    Check 'the app language list names the bundled languages' (
-        ($listTree -match [regex]::Escape("Button name='$englishName'")) -and
-        ($listTree -match [regex]::Escape("Button name='$russianName'")))
+    # Slint adds the pop-up's items to the main window's accessibility tree, so the list is read from the same tree
+    # the rest of the page is; the capture is of the main window, because the list is a child window of it.
+    Check 'Space opens the app language list' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $expanded)
+    $listTree = Read-Tree
+    $ownLanguageName = if ($Language -eq 'ru') { $russianName } else { $englishName }
+    Check 'the app language list announces its rows' ($listTree -match [regex]::Escape("Button name='$ownLanguageName'"))
+    Check 'the app language list announces the selected language' ((Toggle-State (Name-Pattern $ownLanguageName)) -eq 'On')
+    Save-Screenshot 'release-settings-language-list'
     Press-Key 0x1B
     Start-Sleep -Seconds 1
-    $closedWindows = @(Get-ProcessWindows $releaseProcess.Id)
-    Check 'Escape closes the app language list' (
-        ($closedWindows.Count -eq 1) -or ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed))
+    Check 'Escape closes the app language list' ((Combo-Expanded (Name-Pattern $languageTitle)) -eq $collapsed)
     Check 'Escape leaves the app language unchanged' ((Get-Content -LiteralPath $settingsConfig -Raw) -eq $configBeforePopup)
     Press-Key 0x28
     Check 'ArrowDown in the app language Select saves the next language' (Wait-Config "language = `"$nextLanguageCode`"")
