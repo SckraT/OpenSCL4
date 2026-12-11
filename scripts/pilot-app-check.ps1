@@ -2200,6 +2200,7 @@ contentScale = "$scalePercent"
 theme = "$scaleTheme"
 tray = false
 closeToTray = false
+overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,power,connections,case"
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $scaleConfig
         $scaleProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
@@ -2314,17 +2315,27 @@ closeToTray = false
         if ($scalePages) {
             # The Equalizer keeps the aside panel with the saved profiles; in one column it follows the main column.
             Check "the sidebar opens the Equalizer page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($eqName))$")
-            $scaleEqTree = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
             Start-Sleep -Milliseconds 700
             Scroll-Top
+            $scaleEqTree = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
             Check "the Equalizer page is drawn at 125 % in the $scaleTheme theme" ($scaleEqTree -match 'Equalizer bands|Полосы эквалайзера')
             Save-Screenshot "equalizer-125-$scaleTheme" $scaleHandle
             $scaleEqAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleProfilesTitle))
             Check "the saved-profile aside follows the equalizer at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleEqAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleEqAsideRect) -and ($scaleEqAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
             Save-Screenshot "equalizer-125-$scaleTheme-aside" $scaleHandle
 
-            # A preset card fills the one-column page; the card's name takes the card's own width.
-            Check "the sidebar opens the Quick presets page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.quickPresets))$")
+            # A preset card fills the one-column page; the card's name takes the card's own width. This backend's
+            # sidebar carries the sound-mode and equalizer pages, not Quick presets: the page opens from the
+            # Overview's own "All presets" shortcut, which the seeded Full home screen keeps visible.
+            Check "the sidebar Overview entry opens the Overview page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($overviewName))$")
+            $scaleOverviewTree = Read-Tree
+            for ($scaleScroll = 0; $scaleScroll -lt 10; $scaleScroll++) {
+                if ($scaleOverviewTree -match [regex]::Escape($scaleWords.allPresets)) { break }
+                Scroll-Window 2
+                $scaleOverviewTree = Read-Tree
+            }
+            Check "the Overview offers the All presets shortcut at 125 % in the $scaleTheme theme" ($scaleOverviewTree -match [regex]::Escape($scaleWords.allPresets))
+            Check "the All presets shortcut opens the Quick presets page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.allPresets))$")
             $scalePresetsTree = Wait-Tree ([regex]::Escape($scaleWords.createPreset)) 20
             Scroll-Top
             Check "the Quick presets page offers the create action at 125 % in the $scaleTheme theme" ($scalePresetsTree -match [regex]::Escape($scaleWords.createPreset))
@@ -2344,8 +2355,9 @@ closeToTray = false
 
             # A device section page: the Comfort page's showcase is the same aside, below its settings in one column.
             Check "the sidebar opens the Comfort page at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleSectionName))$")
-            $scaleSectionTree = Wait-Tree 'Comfortable listening|Удобно слушать' 20
+            Start-Sleep -Milliseconds 700
             Scroll-Top
+            $scaleSectionTree = Wait-Tree 'Comfortable listening|Удобно слушать' 20
             Check "the Comfort page is drawn at 125 % in the $scaleTheme theme" ($scaleSectionTree -match 'Comfortable listening|Удобно слушать')
             $scaleSectionAsideRect = & $scaleFindScrolledRect ([regex]::Escape($scaleSectionAside))
             Check "the section aside follows the settings at 125 % in the $scaleTheme theme (left $([Math]::Round($scaleSectionAsideRect.Left)), window centre $([Math]::Round($scaleWindowLeft + $scaleWindowWidth * 0.5)))" (($null -ne $scaleSectionAsideRect) -and ($scaleSectionAsideRect.Left -lt $scaleWindowLeft + $scaleWindowWidth * 0.5))
