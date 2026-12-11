@@ -1,11 +1,12 @@
 //! Accessibility invariants of the shared primitives.
 //!
 //! The window publishes an element to assistive technology from its own accessibility properties: the role, the
-//! value, the value's minimum and maximum, the selected state. The tests below read those properties from the real
-//! components in a headless element tree instead of trusting the stylesheet to keep them bound, and they read them
-//! through the same traversal an accessibility adapter uses: the shared input field announces its label, a segmented
-//! choice and a drop-down row announce that they are checkable and which one is checked, the range slider sets its
-//! value within the same step and bounds as dragging, and a settings row grows with its content so its action stays
+//! value, the value's minimum and maximum, the selected and the disabled state. The tests below read those properties
+//! from the real components in a headless element tree instead of trusting the stylesheet to keep them bound, and they
+//! read them through the same traversal an accessibility adapter uses: the shared input field announces its label, a
+//! segmented choice and a drop-down row announce that they are checkable and which one is checked, the range slider
+//! sets its value within the same step and bounds as dragging, a disabled button, choice and slider announce that they
+//! are disabled while their enabled form stays enabled, and a settings row grows with its content so its action stays
 //! inside the row.
 
 #[cfg(test)]
@@ -156,6 +157,75 @@ mod shared_input {
 }
 
 #[cfg(test)]
+mod button {
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+
+    use super::headless::install_platform;
+
+    slint::slint! {
+        import { Button } from "../ui/components/basics.slint";
+
+        export component ButtonProbe inherits Window {
+            in property <bool> button-enabled: true;
+            out property <int> clicks;
+            button := Button {
+                text: "Start capture";
+                enabled: root.button-enabled;
+                clicked => { root.clicks += 1; }
+            }
+        }
+    }
+
+    fn button(probe: &ButtonProbe) -> ElementHandle {
+        ElementQuery::from_root(probe)
+            .match_accessible_role(AccessibleRole::Button)
+            .find_first()
+            .expect("the button is one button in the accessibility tree")
+    }
+
+    #[test]
+    fn a_disabled_button_announces_its_disabled_state() {
+        install_platform();
+        let probe = ButtonProbe::new().expect("the probe window opens in tests");
+        probe.show().expect("the probe window shows");
+
+        // The drawn state is the announced state: the enabled button is enabled and performs its action...
+        let enabled = button(&probe);
+        assert_eq!(
+            Some("Start capture"),
+            enabled.accessible_label().as_deref(),
+            "the button announces the word it draws"
+        );
+        assert_eq!(
+            Some(true),
+            enabled.accessible_enabled(),
+            "an enabled button reports enabled"
+        );
+        enabled.invoke_accessible_default_action();
+        assert_eq!(
+            1,
+            probe.get_clicks(),
+            "an enabled button performs its default action"
+        );
+
+        // ... and a disabled button reports disabled and reaches no callback.
+        probe.set_button_enabled(false);
+        let disabled = button(&probe);
+        assert_eq!(
+            Some(false),
+            disabled.accessible_enabled(),
+            "a disabled button reports disabled instead of offering the action"
+        );
+        disabled.invoke_accessible_default_action();
+        assert_eq!(
+            1,
+            probe.get_clicks(),
+            "the default action of a disabled button does nothing"
+        );
+    }
+}
+
+#[cfg(test)]
 mod segmented_choice {
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 
@@ -166,7 +236,9 @@ mod segmented_choice {
 
         export component SegmentedProbe inherits Window {
             in-out property <int> index;
+            in property <bool> options-enabled: true;
             choice := Segmented {
+                enabled: root.options-enabled;
                 options: ["Weekly", "Monthly"];
                 index: root.index;
                 label: "Report";
@@ -202,6 +274,11 @@ mod segmented_choice {
             weekly.accessible_checked(),
             "the option that is not chosen reports the drawn state"
         );
+        assert_eq!(
+            Some(true),
+            weekly.accessible_enabled(),
+            "an option of an enabled choice reports enabled"
+        );
 
         let monthly = option(&probe, "Monthly");
         assert_eq!(Some(true), monthly.accessible_checkable());
@@ -210,6 +287,31 @@ mod segmented_choice {
             monthly.accessible_checked(),
             "the chosen option reports the drawn state"
         );
+    }
+
+    #[test]
+    fn a_disabled_segmented_choice_announces_its_disabled_state() {
+        install_platform();
+        let probe = SegmentedProbe::new().expect("the probe window opens in tests");
+        probe.show().expect("the probe window shows");
+        probe.set_options_enabled(false);
+        for label in ["Weekly", "Monthly"] {
+            assert_eq!(
+                Some(false),
+                option(&probe, label).accessible_enabled(),
+                "the option {label} of a disabled choice reports disabled"
+            );
+        }
+        // The drawn state is the announced one in both directions, so enabling the choice again
+        // makes the same options report enabled.
+        probe.set_options_enabled(true);
+        for label in ["Weekly", "Monthly"] {
+            assert_eq!(
+                Some(true),
+                option(&probe, label).accessible_enabled(),
+                "the option {label} of the enabled choice reports enabled again"
+            );
+        }
     }
 }
 
@@ -283,6 +385,7 @@ mod range_slider {
 
         export component SliderProbe inherits Window {
             in-out property <int> value;
+            in property <bool> slider-enabled: true;
             out property <int> committed;
             out property <int> commits;
 
@@ -291,6 +394,7 @@ mod range_slider {
                 maximum: 10;
                 step: 2;
                 value: root.value;
+                enabled: root.slider-enabled;
                 label: "Level";
                 committed(v) => {
                     root.committed = v;
@@ -361,6 +465,24 @@ mod range_slider {
         assert_eq!(2, probe.get_committed());
         slider.invoke_accessible_decrement_action();
         assert_eq!(0, probe.get_committed());
+        assert_eq!(
+            Some(true),
+            slider.accessible_enabled(),
+            "an enabled slider reports enabled"
+        );
+    }
+
+    #[test]
+    fn a_disabled_range_slider_announces_its_disabled_state() {
+        install_platform();
+        let probe = SliderProbe::new().expect("the probe window opens in tests");
+        probe.show().expect("the probe window shows");
+        probe.set_slider_enabled(false);
+        assert_eq!(
+            Some(false),
+            slider(&probe).accessible_enabled(),
+            "a disabled slider reports disabled instead of offering its value"
+        );
     }
 
     #[test]
