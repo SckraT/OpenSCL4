@@ -1492,9 +1492,14 @@ try {
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
     # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
     # is one column and the aside with the editor action follows the panels below the visible part of the page, so
-    # the tree has to be scrolled to it before it can be focused or invoked.
-    $settingsAsideTree = Scroll-Until-Tree ([regex]::Escape($editHome))
-    Check 'the Settings page offers the wired home-screen editor' (($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) -or ($null -ne (Find-Element "^$editHome$")))
+    # the page has to be scrolled to the aside before it can be focused or invoked.
+    $settingsAsideTree = Read-Tree
+    for ($settingsScroll = 0; $settingsScroll -lt 8; $settingsScroll++) {
+        if ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'")) { break }
+        Scroll-Window 2
+        $settingsAsideTree = Read-Tree
+    }
+    Check 'the Settings page offers the wired home-screen editor' ($settingsAsideTree -match [regex]::Escape("Button name='$editHome'"))
     Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
     $null = Dump-Tree 'Settings page before the home-screen editor'
     $layoutBefore = Get-Content -LiteralPath $settingsConfig -Raw
