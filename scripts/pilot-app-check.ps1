@@ -1133,7 +1133,6 @@ function Invoke-ReleaseWindowScenario {
     Check 'Tab from the sidebar reaches the Theme choice' (Tab-Until (Name-Pattern $followSystem) 8)
     Save-Screenshot 'release-settings-theme-focus'
     Check 'Tab reaches the next theme option' (Tab-Until (Name-Pattern $lightName) 4)
-    Save-Screenshot 'release-settings-light-focus'
     Press-Key 0x20
     Check 'Space on a Theme option saves the light theme' (Wait-Config 'theme = "light"')
     Check 'Tab reaches the next theme option again' (Tab-Until (Name-Pattern $darkName) 3)
@@ -1146,9 +1145,11 @@ function Invoke-ReleaseWindowScenario {
     Start-Sleep -Milliseconds 500
     Check 'the Segmented choice does not change on the arrow keys or Escape' (
         (Get-Content -LiteralPath $settingsConfig -Raw) -eq $configBeforeArrows)
+    # Re-anchor the focus on the page: the arrow keys may have moved it with Slint's own navigation, and the next
+    # walk checks the page's chain, not where that navigation left off.
+    $null = Focus-Named (Name-Pattern $darkName)
     Check 'Tab reaches a Content scale option' (Tab-Until '^(100%|110%|125%)$' 8)
     Check 'Tab reaches the 125% content scale option' (Tab-Until '^125%$' 4)
-    Save-Screenshot 'release-settings-scale-focus'
     Press-Key 0x20
     Check 'Space on a Content scale option saves 125%' (Wait-Config 'contentScale = "125"')
     Check 'Tab reaches an accent Swatch' (Tab-Until (Name-Pattern $roseName) 8)
@@ -1207,7 +1208,6 @@ function Invoke-ReleaseWindowScenario {
 
     # --- the tray Toggle and the tray item CheckRows on the same page ---
     Check 'Tab reaches the notification area Toggle' (Tab-Until (Name-Pattern $notificationTitle) 10)
-    Save-Screenshot 'release-settings-notification-focus'
     Check 'the notification area Toggle is enabled in the accessibility tree' (
         $null -ne (Find-Pattern-Element (Name-Pattern $notificationTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
     Check 'Tab reaches a tray item CheckRow' (Tab-Until (Name-Pattern $batteryItem) 6)
@@ -1229,6 +1229,8 @@ function Invoke-ReleaseWindowScenario {
         $releaseProcess.Kill()
         $releaseProcess.WaitForExit(5000) | Out-Null
     }
+    # The killed process releases the configuration's single-instance claim; give the next start a moment to take it.
+    Start-Sleep -Seconds 1
     $pageConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-page-" + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Force $pageConfig | Out-Null
     Set-Content -Path (Join-Path $pageConfig 'openscl4-config.toml') -Value @"
