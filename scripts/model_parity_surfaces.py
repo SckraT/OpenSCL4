@@ -41,13 +41,30 @@ MATRIX_PATH = ROOT / "docs/model-parity-1.2.json"
 EXCEPTIONS_PATH = ROOT / "docs/model-parity-exceptions.md"
 
 MATRIX_RELATIVE = "docs/model-parity-1.2.json"
+EXCEPTIONS_RELATIVE = "docs/model-parity-exceptions.md"
 SURFACES = ("release-desktop", "desktop-pilot", "cli")
 APPLICATION_SURFACES = ("release-desktop", "desktop-pilot")
+APPLICATION_CAPABILITIES = (
+    "app:quick-presets-page",
+    "app:profile-migration",
+    "app:diagnostics-page",
+    "app:device-identifier-privacy",
+    "app:overview-comfort-power-cards",
+)
 STATUSES = ("verified", "missing", "exception", "unknown")
 FAILING_STATUSES = ("unknown", "missing")
 EVIDENCE_KINDS = ("matrix", "source", "test", "doc", "run", "fixture")
 EXCEPTION_ID = re.compile(r"^EXC-\d{3}$")
 ANDROID_REASON = "android"
+GATE_POLICY = {
+    "accepting": ["verified", "exception"],
+    "blocking": ["missing", "unknown"],
+    "command": "python scripts/model_parity_surfaces.py --check",
+}
+RUN_EVIDENCE_PATH = re.compile(
+    r"^docs/evidence/[A-Za-z0-9._/-]+(?:-checks\.txt|-uia\.txt|-gate-windows\.txt|\.log)$"
+)
+RUN_EVIDENCE_ANCHOR = re.compile(r"^(?:PASS|FAIL)(?:\([^)]*\))? ")
 
 SCHEMA_VERSION = 1
 
@@ -158,10 +175,6 @@ def _root_of(path: Path) -> Path:
     return path.parent
 
 
-def load_matrix(path: Path) -> dict:
-    return load_json(path)
-
-
 def iter_capabilities(data: dict):
     """Yield ``(scope, model, capability, cells)`` for every row group."""
     models = data.get("models")
@@ -248,8 +261,27 @@ def _check_header(self: Gate) -> None:
     version = data.get("schemaVersion")
     if version != SCHEMA_VERSION:
         self.errors.append(f"schemaVersion must be {SCHEMA_VERSION}, found {version!r}")
+    if data.get("matrix") != MATRIX_RELATIVE:
+        self.errors.append(f"matrix must be {MATRIX_RELATIVE!r}")
+    if data.get("exceptions") != EXCEPTIONS_RELATIVE:
+        self.errors.append(f"exceptions must be {EXCEPTIONS_RELATIVE!r}")
     if tuple(data.get("surfaces", ())) != SURFACES:
         self.errors.append(f"surfaces must be exactly {list(SURFACES)}")
+    policy = data.get("gatePolicy")
+    if not isinstance(policy, dict):
+        self.errors.append("gatePolicy must be an object")
+    else:
+        for key, expected in GATE_POLICY.items():
+            if policy.get(key) != expected:
+                self.errors.append(f"gatePolicy.{key} must be {expected!r}")
+        accepting = set(policy.get("accepting") or [])
+        blocking = set(policy.get("blocking") or [])
+        if accepting & blocking:
+            self.errors.append("gatePolicy accepting and blocking overlap")
+        if accepting | blocking != set(STATUSES):
+            self.errors.append(
+                "gatePolicy accepting and blocking together must cover every status"
+            )
     android = data.get("android")
     if not isinstance(android, dict) or android.get("status") != "excluded":
         self.errors.append("android must be documented as {status: excluded, reason: ...}")
@@ -379,7 +411,7 @@ def _check_application(self: Gate) -> None:
     if not isinstance(application, list):
         self.errors.append("application must be a list")
         return
-    seen = set()
+    seen = []
     for capability in application:
         if not isinstance(capability, dict) or not isinstance(capability.get("id"), str):
             self.errors.append("every application capability needs a string id")
@@ -389,8 +421,20 @@ def _check_application(self: Gate) -> None:
             self.errors.append(f"{capability_id}: application ids start with app:")
         if capability_id in seen:
             self.errors.append(f"duplicate application capability {capability_id}")
-        seen.add(capability_id)
+        seen.append(capability_id)
         self._check_cells(None, capability, APPLICATION_SURFACES)
+    missing = [
+        capability_id
+        for capability_id in APPLICATION_CAPABILITIES
+        if capability_id not in seen
+    ]
+    extra = [
+        capability_id for capability_id in seen if capability_id not in APPLICATION_CAPABILITIES
+    ]
+    if missing:
+        self.errors.append(f"application inventory is missing: {', '.join(missing)}")
+    if extra:
+        self.errors.append(f"unexpected application capabilities: {', '.join(extra)}")
 
 
 def _check_cells(self: Gate, code: str | None, capability: dict, surfaces: tuple) -> None:
@@ -464,11 +508,37 @@ def _resolve_evidence(self: Gate, reference: str, code: str | None, capability_i
     if kind == "matrix":
         return self._resolve_matrix_evidence(rest, code, capability_id)
     path_text, _, anchor = rest.partition("::")
+    if kind == "run":
+        return self._resolve_run_evidence(path_text, anchor)
     path = self.root / path_text
     if not path.is_file():
         return f"evidence target {path_text} does not exist"
     if not anchor:
         return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return f"evidence target {path_text} is unreadable: {error}"
+    if anchor not in text:
+        return f"evidence target {path_text} does not contain {anchor!r}"
+    return None
+
+
+def _resolve_run_evidence(self: Gate, path_text: str, anchor: str) -> str | None:
+    """A run reference must point at a committed run log line, not at a summary."""
+    if not RUN_EVIDENCE_PATH.match(path_text):
+        return (
+            f"run evidence {path_text!r} must point at a committed run log under "
+            "docs/evidence/ (*-checks.txt, *-uia.txt, *-gate-windows.txt or *.log)"
+        )
+    if not anchor or not RUN_EVIDENCE_ANCHOR.match(anchor):
+        return (
+            f"run evidence {path_text!r} needs a PASS/FAIL log line after ::, "
+            "not a whole file or a summary"
+        )
+    path = self.root / path_text
+    if not path.is_file():
+        return f"evidence target {path_text} does not exist"
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
@@ -627,6 +697,7 @@ for _method_name in (
     "_check_cells",
     "_check_cell",
     "_resolve_evidence",
+    "_resolve_run_evidence",
     "_resolve_matrix_evidence",
     "_check_exceptions_registry",
     "_check_exception_usage",
@@ -657,7 +728,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def print_report(gate: Gate, report: dict, max_gaps: int) -> None:
+def print_report(report: dict, max_gaps: int) -> None:
     totals = report["byStatus"]
     total = report["rows"]
     acceptable = totals["verified"] + totals["exception"]
@@ -726,7 +797,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(json.dumps(report, ensure_ascii=False, indent=1))
         else:
-            print_report(gate, report, args.max_gaps)
+            print_report(report, args.max_gaps)
         return 0
     blocking = len(report["gaps"])
     if blocking:

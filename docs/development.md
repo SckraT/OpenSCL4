@@ -542,7 +542,10 @@ cargo test --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
 cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
 cargo fmt --all --check
 python3 -m unittest discover -s scripts/tests -v
+python3 scripts/model_parity_surfaces.py --report
 ```
+
+The model parity surface gate prints the current gaps and readiness with `--report`; `--check` is the gate policy command and exits 1 until the matrix is green. [Parity surface gate](dedup-parity-gate.md)
 
 For modular core, transport, protocol fixture and CLI pilot changes, follow the core checks on Windows and Linux. For device writes and vendored skills, use the repository review rules. [Core and pilot checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-pilot-gate) · [Review standards](agents/review-standards.md)
 

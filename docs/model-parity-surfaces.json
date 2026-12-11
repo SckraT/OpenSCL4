@@ -940,7 +940,7 @@
      "id": "presetEqualizerProfile",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]},
-     "desktop-pilot": {"status": "verified", "evidence": ["run:docs/evidence/304-appwindow-coverage.md::chips заводских пресетов"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_factory_preset_tables_are_the_core_tables_and_every_preset_is_writable"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3116_equalizer_presets_and_the_custom_curve_keep_the_legacy_scale"]}
     },
     {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
@@ -2831,7 +2831,10 @@
      "id": "ambientSoundMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]},
-     "desktop-pilot": {"status": "verified", "evidence": ["run:docs/evidence/304-appwindow-coverage.md::UIA основной сценарий"]},
+     "desktop-pilot": {
+      "status": "verified",
+      "evidence": ["run:docs/evidence/304-app-check-en-checks.txt::PASS the existing 1-11 sound-mode scale is shown with the confirmed position", "run:docs/evidence/304-app-check-en-checks.txt::PASS the confirmed snapshot reports the Normal position after the keyboard change"]
+     },
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "test:cli/tests/device.rs::a3954_write_and_restore_are_confirmed_by_fresh_reads"]}
     },
     {"id": "airplaneMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},

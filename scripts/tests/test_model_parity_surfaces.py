@@ -8,8 +8,10 @@ exception registry (declared vs used), plus the report/check exit codes.
 import copy
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -135,6 +137,18 @@ class ValidDocumentTest(unittest.TestCase):
             self.assertEqual(
                 matrix_model.get("variants", []), model["backend"]["variants"]
             )
+
+    def test_top_level_references_match_the_constants(self):
+        self.assertEqual(surfaces.MATRIX_RELATIVE, self.gate.data["matrix"])
+        self.assertEqual(surfaces.EXCEPTIONS_RELATIVE, self.gate.data["exceptions"])
+        self.assertEqual(surfaces.GATE_POLICY, self.gate.data["gatePolicy"])
+        self.assertEqual(list(surfaces.SURFACES), self.gate.data["surfaces"])
+
+    def test_application_inventory_is_fixed(self):
+        ids = [capability["id"] for capability in self.gate.data["application"]]
+        self.assertEqual(5, len(ids))
+        self.assertEqual(list(surfaces.APPLICATION_CAPABILITIES), ids)
+
     def test_android_is_explicitly_excluded(self):
         android = self.gate.data["android"]
         self.assertEqual("excluded", android["status"])
@@ -320,6 +334,119 @@ class InvalidDocumentTest(unittest.TestCase):
         model = _model(self.gate.data, "A3004")
         model["backend"]["operations"] = ["identify"]
         self.assertIn("backend.operations diverge", self.errors())
+
+    def test_application_removal_is_reported(self):
+        self.gate.data["application"].pop()
+        self.assertIn("application inventory is missing", self.errors())
+
+    def test_extra_application_is_reported(self):
+        self.gate.data["application"].append(
+            {
+                "id": "app:unexpected",
+                "release-desktop": "unknown",
+                "desktop-pilot": "unknown",
+            }
+        )
+        self.assertIn("unexpected application capabilities", self.errors())
+
+    def test_top_level_matrix_mismatch_is_reported(self):
+        self.gate.data["matrix"] = "docs/other-matrix.json"
+        self.assertIn("matrix must be", self.errors())
+
+    def test_top_level_exceptions_mismatch_is_reported(self):
+        self.gate.data["exceptions"] = "docs/other-exceptions.md"
+        self.assertIn("exceptions must be", self.errors())
+
+    def test_gate_policy_mismatch_is_reported(self):
+        self.gate.data["gatePolicy"]["accepting"] = ["verified"]
+        self.assertIn("gatePolicy.accepting", self.errors())
+        self.assertIn("must cover every status", self.errors())
+
+    def test_run_evidence_must_be_a_run_log(self):
+        model = _model(self.gate.data, "A3004")
+        capability = next(
+            entry
+            for entry in model["capabilities"]
+            if entry["id"] == "exportCustomEqualizerProfilesOutput"
+        )
+        capability["cli"] = {
+            "status": "verified",
+            "evidence": ["run:docs/development.md::PASS anything"],
+        }
+        self.assertIn("committed run log", self.errors())
+
+    def test_run_evidence_rejects_a_summary_document(self):
+        model = _model(self.gate.data, "A3004")
+        capability = next(
+            entry
+            for entry in model["capabilities"]
+            if entry["id"] == "exportCustomEqualizerProfilesOutput"
+        )
+        capability["cli"] = {
+            "status": "verified",
+            "evidence": [
+                "run:docs/evidence/304-appwindow-coverage.md::PASS the scale is checked"
+            ],
+        }
+        self.assertIn("committed run log", self.errors())
+
+    def test_run_evidence_needs_a_log_line(self):
+        model = _model(self.gate.data, "A3004")
+        capability = next(
+            entry
+            for entry in model["capabilities"]
+            if entry["id"] == "exportCustomEqualizerProfilesOutput"
+        )
+        capability["cli"] = {
+            "status": "verified",
+            "evidence": ["run:docs/evidence/304-app-check-en-checks.txt"],
+        }
+        self.assertIn("PASS/FAIL log line", self.errors())
+
+
+class BrokenDocumentDriverTest(unittest.TestCase):
+    """A broken gate exits 2 in both modes so a malformed document never looks green."""
+
+    def make_root(self, directory, corrupt_json=False, schema_version=1):
+        docs = Path(directory) / "docs"
+        docs.mkdir()
+        for name in (
+            "model-parity-1.2.json",
+            "model-parity-exceptions.md",
+            "model-parity-surfaces.json",
+        ):
+            shutil.copyfile(ROOT / "docs" / name, docs / name)
+        data_path = docs / "model-parity-surfaces.json"
+        if corrupt_json:
+            data_path.write_text('{"schemaVersion": 1,', encoding="utf-8")
+        else:
+            data = json.loads(data_path.read_text(encoding="utf-8"))
+            data["schemaVersion"] = schema_version
+            data_path.write_text(json.dumps(data), encoding="utf-8")
+        return Path(directory)
+
+    def run_gate(self, root, *arguments):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(root), *arguments],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_corrupt_json_exits_two(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, corrupt_json=True)
+            result = self.run_gate(root, "--report")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("not valid JSON", result.stderr)
+
+    def test_invalid_schema_exits_two(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, schema_version=99)
+            result = self.run_gate(root, "--check")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("structural error", result.stderr)
 
 
 if __name__ == "__main__":
