@@ -2056,11 +2056,14 @@ mod tests {
     fn the_release_window_puts_the_shared_controls_on_the_keyboard_chain() {
         with_headless_window(|window, events| {
             // A software window needs its size before its layout makes the page's controls focusable, as a shown
-            // window has one.
+            // window has one. The window is wide enough that #341's content-scale fold never moves the page's rows
+            // out of the two-column arrangement during the walk: the walk changes the content scale as it presses
+            // Space on the choices it finds, and a window at the 1280 px default would fold the page into one column
+            // at 125 %. The fold itself is covered by `responsive_layout` and by the UI Automation #341 phase.
             window.show().expect("the headless window shows");
             window
                 .window()
-                .set_size(slint::LogicalSize::new(1280.0, 820.0));
+                .set_size(slint::LogicalSize::new(1600.0, 900.0));
             let state = window.global::<AppState>();
             assert!(
                 state.get_app_controls_focusable(),
