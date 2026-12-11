@@ -525,6 +525,13 @@ The window's translatable text is the `@tr("…")` sources under `desktop/ui/`; 
 
 Every entry present in a `.po` document is also checked for the source's placeholders and line breaks, the operating systems it names, its number of non-empty plural forms against the document's `Plural-Forms` header, and whether the window still uses it. A model-sourced catalog file is added to `CATALOG_FILES` in the test so its strings follow the Russian-only rule.
 
+## Library translations
+
+The library's messages are the `fl!` identifiers and the `#[translate]` variants, translated in `lib/i18n/<language>/openscq30-lib.ftl`. Fluent falls back to the `en` message when a language lacks one, so an incomplete catalog is invisible at runtime; `cargo test -p openscq30-lib --test i18n` makes the state of the catalogs explicit.
+
+- **Completeness.** Every language defines no message `en` does not, and misses no more messages than its recorded gap in the test's `KNOWN_MISSING` table. The dedup plan's Ф5 names the largest gaps (`pl` translates 2 of the 303 `en` messages, `bn` 8, `fr` 33); the table pins the measured number for every language, so a new message without translations, a dropped translation or an extra identifier fails. Translate the messages and lower the number in the same change. On `682dde797` the gaps are `pl` 301, `bn` 295, `fr` 270, `arz` 227, `ja` 180, `de` 167, `it` 136, `he` 124, `uk` 104, `ko` 69, `id` 68, `tr` 62, `pt-BR` 45, `es` 23 and `ru` 4 missing of 303.
+- **Russian dictionary parity.** The library's `ru` dictionary and the window's `ru` gettext catalog both translate the model-supplied setting names. Every concept whose English text the two catalogs share (an `en` Fluent value that is also a `.po` `msgid`) must read the same in Russian; the five recorded divergences (`Podcast`, `Charging`, `Fixed`, `Breathing`, `Flash`) are listed in `KNOWN_DIFFERENT_WORDING`. On `682dde797` the catalogs share 151 concepts, above the plan's floor of 103. The rule compares plain sentences: a shared concept with a placeholder or a plural gettext source is reported instead of compared, while the window catalog's own placeholders and plural forms stay covered by the desktop translations test above.
+
 ## Desktop UI kit
 
 `desktop/ui/UI_KIT.md` is the normative contract for the Slint window: the theme tokens, the shared components, the
