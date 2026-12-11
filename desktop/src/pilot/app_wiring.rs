@@ -4879,11 +4879,13 @@ mod tests {
             .set_size(slint::LogicalSize::new(1280.0, 820.0));
         let actions = window.global::<Actions>();
         let state = window.global::<AppState>();
-        // The closed pilot opts in; the release window leaves the property at its default, false.
+        // Both AppWindow entries opt in: the release window publishes the property with the rest of its app state
+        // (#346) and the closed pilot sets it here.
         assert!(state.get_app_controls_focusable());
 
-        // A window that does not opt in keeps its previous focus chain: the Theme options are not Tab stops, so
-        // Space cannot reach or change them. This is what the release window does while it does not opt in.
+        // A window that does not set the property keeps its previous focus chain: the Theme options are not Tab
+        // stops, so Space cannot reach or change them. The comparison stand, which is not an AppWindow page entry,
+        // is such a window.
         state.set_app_controls_focusable(false);
         actions.invoke_navigate(Page::Settings);
         for _ in 0..24 {

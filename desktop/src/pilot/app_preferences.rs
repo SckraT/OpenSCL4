@@ -190,8 +190,8 @@ impl Preferences {
         state.set_tray_ldac(settings.tray_items.ldac);
         // The menu's sections stay with #268: the page does not offer choices the pilot has no menu for.
         state.set_app_tray_items_available(false);
-        // The shared controls take keyboard focus in this window: the release window keeps its previous focus chain
-        // until its own keyboard pass opts in (`app-controls-focusable`).
+        // The shared Toggle, CheckRow, Segmented option and Swatch controls are part of this window's keyboard
+        // chain, as in the release window (#346). The comparison stand keeps the property at its default, false.
         state.set_app_controls_focusable(true);
     }
 

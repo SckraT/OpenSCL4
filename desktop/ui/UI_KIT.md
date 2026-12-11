@@ -172,8 +172,9 @@ Visible states:
   done reply and error for every other typed end. Success and error only come from the result.
 - **Keyboard participation:** `Button`, `Select`, `RangeSlider`, `ModeTile`, `TextField`, `NavItem`, and — when
   `AppState.app-controls-focusable` is true — `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and
-  space/enter. The release window keeps its previous focus chain; the closed pilot opts in. `IconButton`, `TextLink`
-  and `MenuItem` are pointer and default-action controls.
+  space/enter. Both the release window and the closed pilot opt in, so the two entries present one keyboard chain;
+  the comparison stand (`ui/pilot.slint`) keeps its previous chain. `IconButton`, `TextLink` and `MenuItem` are
+  pointer and default-action controls.
 
 ## 5. Responsive layout and content scale
 
