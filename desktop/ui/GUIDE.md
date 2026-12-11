@@ -90,6 +90,10 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
   over the next divider.
 - In a managed layout, use `alignment`/`cross-axis-alignment` instead of assigning a child's `x`/`y`; the layout
   overrides manual coordinates.
+- A keyboard focus ring is sized by the control it indicates, not by a group that contains it: take its width and
+  height from the control's own cell, never from the component root. The `Segmented` ring wraps the focused option
+  (#354), so Tab moves it from option to option; a ring that spans the whole row is the regression this rule
+  prevents.
 - Give grid children explicit cell dimensions and derive the column count from the available width. Long labels
   elide or wrap inside the cell; a label shrinks before an action does.
 - Keep wide and narrow branches on the same domain model: a responsive branch changes the arrangement, not what the
@@ -141,8 +145,9 @@ UI change is not done while one of them fails or is unaccounted for:
    not implement stays hidden.
 2. **Headless accessibility tests** (`desktop/src/accessibility.rs`): they read the real components' accessibility
    properties through the testing backend — a label on the shared field, the checked state of a segmented choice and
-   a drop-down row, the slider's set-value bounds and step, and a settings row that grows with its content. A
-   screenshot cannot prove a missing binding.
+   a drop-down row, the slider's set-value bounds and step, a settings row that grows with its content, and the
+   segmented choice's focus ring, which the test drives with Tab and measures against the focused option at every
+   content scale. A screenshot cannot prove a missing binding.
 3. **Translation completeness** (`desktop/tests/translations.rs`): every `@tr` source in each language its file
    requires, every model key with a branch and a non-empty Russian translation, no unused entry, matching
    placeholders, line breaks, plural forms and operating-system names.
