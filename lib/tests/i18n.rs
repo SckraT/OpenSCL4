@@ -3,16 +3,17 @@
 //! `lib/i18n/<language>/openscq30-lib.ftl` is the catalog behind `fl!` and the `#[translate]` derive. Fluent
 //! falls back to the `en` message when a language lacks one, so an incomplete catalog is invisible at runtime.
 //! The first test pins the gaps measured on `682dde797` in [`KNOWN_MISSING`] and fails when a language misses
-//! more messages than recorded or defines one no `en` catalog has.
+//! more messages than recorded or no longer matches the recorded count (a closed gap lowers it in the same
+//! change), as well as when a language defines a message no `en` catalog has.
 //!
 //! The library and the window translate the same device concepts: the setting names, the factory preset names
 //! and the other model-supplied option values appear in both the library's `ru` dictionary and the window's
 //! `ru` gettext catalog. The second test pins that duplication: every concept whose English text the two
 //! catalogs share (an `en` Fluent value that is also a gettext `msgid`) must have the same Russian wording,
-//! apart from the recorded [`KNOWN_DIFFERENT_WORDING`] exceptions. The rule compares plain sentences, so a
-//! shared concept that carried a placeholder or was a plural source would be reported instead of silently
-//! compared; neither happens today. The placeholders and plural forms of the window catalog itself stay
-//! checked by `desktop/tests/translations.rs`.
+//! apart from the recorded [`KNOWN_DIFFERENT_WORDING`] exceptions, and the recorded number of shared concepts
+//! is exact. The rule compares plain sentences, so a shared concept that carried a placeholder or was a plural
+//! source would be reported instead of silently compared; neither happens today. The placeholders and plural
+//! forms of the window catalog itself stay checked by `desktop/tests/translations.rs`.
 //!
 //! The window's Russian `.po` document is read from the sibling `desktop` crate. It is the maintained Russian
 //! translation of the `@tr` sources (the other languages fall back to the English source for the model-sourced
@@ -34,11 +35,12 @@ const RUSSIAN_LANGUAGE: &str = "ru";
 /// The window's maintained Russian catalog, relative to the workspace root.
 const WINDOW_CATALOG: &str = "desktop/translations/ru/LC_MESSAGES/openscq30-desktop.po";
 
-/// The number of messages each language may still miss, measured on `682dde797` before this test existed. The
+/// The number of messages each language still misses, measured on `682dde797` before this test existed. The
 /// dedup plan (Ф5, Q9=a) names the largest gaps (`pl` translates 2 of the 303 `en` messages, `bn` 8, `fr` 33);
-/// this table records the measurement for every language. A language that misses more than its number fails the
-/// test, and a language without an entry must be complete. Translate the messages and lower the number in the
-/// same change; never raise one without recording the new gap here.
+/// this table records the measurement for every language. The count is exact: a language that misses more fails
+/// on the new gap, and a language that closes part of its gap fails until the number is lowered, so the table
+/// never keeps room for a future regression. Translate the messages and lower the number in the same change;
+/// never raise one without recording the new gap here.
 const KNOWN_MISSING: &[(&str, usize)] = &[
     ("arz", 227),
     ("bn", 295),
@@ -60,13 +62,14 @@ const KNOWN_MISSING: &[(&str, usize)] = &[
 /// The shared concepts whose Russian wording already differs between the two catalogs, so the identity test
 /// fails only on a new divergence. The difference is the catalogs' wording of one concept, not two concepts:
 /// the preset name `Podcast`, the battery state `Charging`, the spatial-audio scene `Fixed` and the light modes
-/// `Breathing` and `Flash`. Unifying the wording is the catalogs' work; fixing a divergence removes its entry.
+/// `Breathing` and `Flash`. A divergence that disappears makes its exception stale and fails the test; unifying
+/// the wording removes the entry in the same change.
 const KNOWN_DIFFERENT_WORDING: &[&str] = &["breathing", "charging", "fixed", "flash", "podcast"];
 
-/// The floor the dedup plan gives for the concepts the two Russian catalogs share (Ф5, Q9=a); the catalogs share
-/// 151 today, measured on `682dde797`. The floor is the plan's number rather than the measured one, so the test
-/// checks the required parity while the current count stays recorded here and in `docs/development.md`.
-const MIN_SHARED_CONCEPTS: usize = 103;
+/// The number of concepts the two Russian catalogs share, measured on `682dde797`. The dedup plan's floor was
+/// 103 (Ф5, Q9=a); the test pins the measured count so losing a shared concept fails, and a new shared concept
+/// raises the number in the same change. `docs/development.md` records the same count.
+const SHARED_CONCEPTS: usize = 151;
 
 /// This crate's source directory.
 fn manifest_dir() -> &'static Path {
@@ -246,14 +249,16 @@ fn catalog_messages(catalogs: &[(String, PathBuf)], language: &str) -> BTreeMap<
     fluent_messages(&read(path))
 }
 
-/// The problems one language catalog has against the reference: messages `en` does not define, and more missing
-/// messages than the recorded gap allows. The recorded gap is a count, so a language that is already incomplete
-/// reports only how far it grew; a language that must stay complete names the messages it misses.
+/// The problems one language catalog has against the reference: messages `en` does not define, and a missing
+/// count other than the recorded one. The recorded count is exact, so a language that grew a gap and a language
+/// that closed one are both reported: the first needs the message translated, the second needs the number
+/// lowered. Since the record is a count, a language that grew a gap reports only how far it grew; a language
+/// that must stay complete names the messages it misses.
 fn catalog_problems(
     language: &str,
     reference: &BTreeSet<&str>,
     messages: &BTreeSet<&str>,
-    allowed: usize,
+    recorded: usize,
 ) -> Vec<String> {
     let mut problems = Vec::new();
     let extra: Vec<&str> = messages.difference(reference).copied().collect();
@@ -263,10 +268,17 @@ fn catalog_problems(
         ));
     }
     let missing: Vec<&str> = reference.difference(messages).copied().collect();
-    if missing.len() <= allowed {
+    if missing.len() == recorded {
         return problems;
     }
-    if allowed == 0 {
+    if missing.len() < recorded {
+        problems.push(format!(
+            "{language} misses only {} of {} messages while the recorded gap is {recorded}; lower the number to \
+             keep the recorded gap exact",
+            missing.len(),
+            reference.len()
+        ));
+    } else if recorded == 0 {
         problems.push(format!(
             "{language} must be complete but misses {} of {} messages: {missing:?}",
             missing.len(),
@@ -274,11 +286,11 @@ fn catalog_problems(
         ));
     } else {
         problems.push(format!(
-            "{language} misses {} of {} messages, {} more than the recorded gap {allowed}; translate the new \
+            "{language} misses {} of {} messages, {} more than the recorded gap {recorded}; translate the new \
              messages or record the larger gap",
             missing.len(),
             reference.len(),
-            missing.len() - allowed
+            missing.len() - recorded
         ));
     }
     problems
@@ -288,8 +300,9 @@ fn catalog_problems(
 ///
 /// A concept is shared when the `en` Fluent value is also a gettext `msgid`; the tuple carries the message
 /// identifier, the English source and the window's Russian wording. A divergence is a problem unless its
-/// identifier is a recorded exception. A shared concept with a placeholder or a plural gettext source is
-/// reported as well: the rule compares plain sentences, and such a concept needs a rule of its own.
+/// identifier is a recorded exception, and an exception whose divergence has disappeared is stale and a
+/// problem too. A shared concept with a placeholder or a plural gettext source is reported as well: the rule
+/// compares plain sentences, and such a concept needs a rule of its own.
 fn identity_problems<'a>(
     reference: &'a BTreeMap<String, String>,
     russian: &BTreeMap<String, String>,
@@ -327,7 +340,15 @@ fn identity_problems<'a>(
             // The completeness test owns the messages the Russian catalog misses.
             continue;
         };
-        if library_wording == window_wording || exceptions.contains(identifier) {
+        if exceptions.contains(identifier) {
+            if library_wording == window_wording {
+                problems.push(format!(
+                    "the wording exception {identifier:?} is stale: both catalogs read {library_wording:?}"
+                ));
+            }
+            continue;
+        }
+        if library_wording == window_wording {
             continue;
         }
         problems.push(format!(
@@ -411,20 +432,26 @@ mod tests {
         assert!(!entries[0].plural);
     }
 
-    /// A gap larger than the recorded one is reported, while the recorded gap accepts the current one.
+    /// The recorded gap is exact: a larger gap and a smaller one are both reported, so the table cannot keep room
+    /// for a future gap and never lies about a closed one.
     #[test]
-    fn a_new_missing_message_is_reported() {
+    fn a_changed_gap_is_reported() {
         let reference: BTreeSet<&str> = ["bass-up", "volume"].into_iter().collect();
         let messages: BTreeSet<&str> = ["bass-up"].into_iter().collect();
         assert_eq!(
             catalog_problems("pl", &reference, &messages, 1),
             Vec::<String>::new(),
-            "the recorded gap accepts the one missing message"
+            "the recorded gap matches the missing message"
         );
         let problems = catalog_problems("pl", &reference, &messages, 0);
         assert!(
             problems.iter().any(|problem| problem.contains("volume")),
-            "{problems:#?}"
+            "a new gap is reported: {problems:#?}"
+        );
+        let problems = catalog_problems("pl", &reference, &messages, 2);
+        assert!(
+            problems.iter().any(|problem| problem.contains("lower")),
+            "a closed gap asks for the recorded number to be lowered: {problems:#?}"
         );
     }
 
@@ -440,8 +467,8 @@ mod tests {
         );
     }
 
-    /// A divergence between the catalogs is reported unless it is a recorded exception, and an exception for a
-    /// concept the catalogs no longer share is stale.
+    /// A divergence between the catalogs is reported unless it is a recorded exception; an exception for a
+    /// concept the catalogs no longer share, and an exception whose divergence has disappeared, are both stale.
     #[test]
     fn a_new_wording_divergence_is_reported() {
         let reference = BTreeMap::from([("bass-up".to_owned(), "Bass Up".to_owned())]);
@@ -474,6 +501,14 @@ mod tests {
             problems,
             Vec::<String>::new(),
             "a recorded exception accepts the divergence"
+        );
+
+        let aligned = BTreeMap::from([("bass-up".to_owned(), "Бас громче".to_owned())]);
+        let (_, problems) =
+            identity_problems(&reference, &aligned, &window, &plural_sources, &exceptions);
+        assert!(
+            problems.iter().any(|problem| problem.contains("stale")),
+            "an exception whose divergence disappeared is stale: {problems:#?}"
         );
 
         let stale: BTreeSet<&str> = ["retired"].into_iter().collect();
@@ -528,7 +563,7 @@ mod tests {
         );
     }
 
-    /// Every language covers the messages `en` defines, up to the recorded gap.
+    /// Every language covers the messages `en` defines, exactly up to the recorded gap.
     #[test]
     fn every_language_covers_the_messages_en_defines() {
         let catalogs = catalogs(manifest_dir());
@@ -556,8 +591,13 @@ mod tests {
             }
             let messages = fluent_messages(&read(path));
             let keys: BTreeSet<&str> = messages.keys().map(String::as_str).collect();
-            let allowed = recorded.get(language.as_str()).copied().unwrap_or(0);
-            problems.extend(catalog_problems(language, &reference_keys, &keys, allowed));
+            let recorded_missing = recorded.get(language.as_str()).copied().unwrap_or(0);
+            problems.extend(catalog_problems(
+                language,
+                &reference_keys,
+                &keys,
+                recorded_missing,
+            ));
         }
         let stale: Vec<&str> = recorded
             .keys()
@@ -603,9 +643,11 @@ mod tests {
 
         let (shared, problems) =
             identity_problems(&reference, &russian, &window, &plural_sources, &exceptions);
-        assert!(
-            shared.len() >= MIN_SHARED_CONCEPTS,
-            "the two Russian catalogs share only {} concepts; the plan requires at least {MIN_SHARED_CONCEPTS}",
+        assert_eq!(
+            shared.len(),
+            SHARED_CONCEPTS,
+            "the two Russian catalogs share {} concepts while the recorded count is {SHARED_CONCEPTS}; update the \
+             count in the same change",
             shared.len()
         );
         assert!(
