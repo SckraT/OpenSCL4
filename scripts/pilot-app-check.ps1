@@ -1444,6 +1444,11 @@ try {
     Save-Screenshot 'settings'
     Check 'the Settings page shows the wired appearance panel' (($settingsTree -match [regex]::Escape($appearance)) -and ($settingsTree -match [regex]::Escape($themeTitle)) -and ($settingsTree -match [regex]::Escape($scaleTitle)) -and ($settingsTree -match [regex]::Escape($paletteTitle)))
     Check 'the theme choices have accessible names' (($settingsTree -match [regex]::Escape("Button name='$followSystem'")) -and ($settingsTree -match [regex]::Escape("Button name='$lightName'")) -and ($settingsTree -match [regex]::Escape("Button name='$darkName'")))
+    # #345: the announced state matches the drawn one. The options of an enabled segmented choice are enabled in the
+    # accessibility tree, and so is a button the connection enables; a control the connection disables is asserted
+    # disabled later in the run, after the active record is forgotten.
+    Check 'the segmented theme choice is announced enabled' (-not (($settingsTree -match [regex]::Escape("Button name='$followSystem' disabled")) -or ($settingsTree -match [regex]::Escape("Button name='$lightName' disabled")) -or ($settingsTree -match [regex]::Escape("Button name='$darkName' disabled"))))
+    Check 'the connected home-screen action is announced enabled' (($settingsTree -match [regex]::Escape("Button name='$editHome'")) -and -not ($settingsTree -match [regex]::Escape("Button name='$editHome' disabled")))
     # A choice group also declares which option the window draws as chosen: exactly one option of the segmented
     # choice reports its checked state, and the same holds for the accent swatches. Both start on the fresh
     # configuration's defaults (the system theme and the purple accent).
@@ -1693,6 +1698,28 @@ try {
     Check 'the window shows the connection off after the active record was forgotten' ($forgotten -match [regex]::Escape("Text name='$disconnectedLabel'"))
     $forgetButtonsAfter = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
     Check 'the saved records that were not forgotten stay in the catalog' ($forgetButtonsAfter.Count -eq 3)
+
+    # #345: the window no longer has a connection, so the Settings page's home-screen action is disabled. The
+    # accessibility tree must publish that state instead of offering the action, and an activation request for the
+    # disabled element must not fire; this is read from the tree, not from a screenshot.
+    Check 'the Settings entry can be focused with no device connected' (Focus-Named "^$settingsName$")
+    Press-Key 0x20
+    $disconnectedSettings = Wait-Tree ([regex]::Escape($editHome)) 20
+    Check 'a button disabled by the connection is announced disabled in the accessibility tree' ($disconnectedSettings -match [regex]::Escape("Button name='$editHome' disabled"))
+    $disabledHome = Find-Pattern-Element "^$([regex]::Escape($editHome))$" ([System.Windows.Automation.InvokePattern]::Pattern)
+    $homeFired = $false
+    if ($null -ne $disabledHome) {
+        try {
+            $homePattern = $null
+            if ($disabledHome.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$homePattern)) {
+                $homePattern.Invoke()
+                Start-Sleep -Milliseconds 700
+            }
+            $homeFired = (Read-Tree) -match [regex]::Escape($layoutTitle)
+        } catch { $homeFired = $false }
+    }
+    Check 'the disabled action does not fire' (-not $homeFired)
+    Save-Screenshot 'settings-disconnected'
 
     Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
@@ -2707,12 +2734,30 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'the import preview opens on the chosen profiles file' ($importTree -match [regex]::Escape($words.importTitle))
         Check 'the import preview lists both profiles' (($importTree -match [regex]::Escape($profileName)) -and ($importTree -match [regex]::Escape($altProfileName)))
         Check 'the import preview names the new profiles' ($importTree -match [regex]::Escape($words.importedLabel))
+        # #345: the preview's confirm action is enabled in the accessibility tree while every profile can be used.
+        Check 'the import preview is announced enabled' (($importTree -match [regex]::Escape("Button name='$($words.importButton)'")) -and -not ($importTree -match [regex]::Escape("Button name='$($words.importButton)' disabled")))
         Check 'the import preview can be confirmed' (Invoke-Named "^$([regex]::Escape($words.importButton))$")
         $importedTree = Wait-Tree-Condition {
             param($tree)
             $tree -match [regex]::Escape($words.importNote)
         } 20
         Check 'the import is confirmed with its own note' ($importedTree -match [regex]::Escape($words.importNote))
+        # #345: a dialog action the preview blocks is announced disabled. The same preview opened on a file whose
+        # profiles cannot be used with this device draws the blocked note and a disabled import action; the state is
+        # read from the accessibility tree, not from the screenshot.
+        $blockedProfiles = @(
+            [ordered]@{ name = $profileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) },
+            [ordered]@{ name = $altProfileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) }
+        ) | ConvertTo-Json -AsArray
+        Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $blockedProfiles -Encoding utf8
+        $null = Scroll-Tree ([regex]::Escape($words.importExport))
+        Check 'the import file action opens a second preview' (Invoke-Named "^$([regex]::Escape($words.openFile))$")
+        $blockedTree = Wait-Tree ([regex]::Escape($words.importTitle)) 20
+        Check 'the blocked preview names the unusable profiles' ($blockedTree -match 'красн|red')
+        Check 'a dialog action blocked by the preview is announced disabled' ($blockedTree -match [regex]::Escape("Button name='$($words.importButton)' disabled"))
+        Save-Screenshot 'equalizer-import-blocked'
+        Check 'the blocked preview can be dismissed' (Invoke-Named "^$([regex]::Escape($cancelName))$")
+        $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($words.importTitle) } 10
         # The export block fills from the same confirmed state one publication later than the note, and that
         # publication rebuilds the page under the scroll position: scroll the action into view again.
         $exportReady = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.saveToFile)'")) 20
@@ -2787,6 +2832,9 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $null = Scroll-Tree ([regex]::Escape($words.allPresets))
         Check 'the All presets shortcut opens the preset card again' (Invoke-Named "^$([regex]::Escape($words.allPresets))$")
         $null = Wait-Tree "Button name='$($words.apply)'"
+        $presetReady = Read-Tree
+        # #345: the card's action is announced enabled while the preset still offers an application...
+        Check 'the preset card action is announced enabled before it is applied' (($presetReady -match [regex]::Escape("Button name='$($words.apply)'")) -and -not ($presetReady -match [regex]::Escape("Button name='$($words.apply)' disabled")))
         Check 'the saved preset can be applied from its card' (Invoke-Named "^$([regex]::Escape($words.apply))$")
         $presetApplied = Wait-Tree-Condition {
             param($tree)
@@ -2796,6 +2844,8 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $appliedTree = Dump-Tree 'Quick presets page after applying the saved preset'
         Save-Screenshot 'preset-applied'
         Check 'the applied preset is marked in the confirmed snapshot' ($presetApplied -match [regex]::Escape("Button name='$($words.applied)'"))
+        # ... and the same action, now the applied mark that cannot run again, is announced disabled.
+        Check 'the applied preset card action is announced disabled' ($appliedTree -match [regex]::Escape("Button name='$($words.applied)' disabled"))
         Check 'the applied preset matches the confirmed settings' ($presetApplied -match [regex]::Escape($words.matches))
         Check 'the preset application needed no error banner' ($appliedTree -notmatch [regex]::Escape("Button name='$libraryRetry'"))
 

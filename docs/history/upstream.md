@@ -88,6 +88,30 @@ The flow change of the same wave is the window's own: `SettingRowView` lays the 
 and takes its height from the content instead of a fixed minimum and an absolutely positioned divider, so a
 wrapped label or a long unavailability reason grows the row and the row's control stays inside it.
 
+### Disabled state of the shared controls (#345)
+
+The #316 wave declared the selected state of the controls the window draws; their disabled state follows the
+donor's later commit `25717bbbd9d7d12e759ef21cbd0dd97fe7ddd7a4` ("Accept the Windows client on the demo device and
+fix what it found", 2026-11-23), under the same GPL-3.0-or-later terms and copyright as the donor revision above.
+Slint publishes a disabled state only when the element binds `accessible-enabled`, so a disabled action was
+announced as available and an assistive-technology client still offered it:
+
+- `desktop/ui/components/basics.slint`: `Button` binds `accessible-enabled: enabled;` next to its role, label and
+  default action. The default action stays gated by `enabled`, so an activation requested for a disabled button
+  reaches nothing;
+- `desktop/ui/components/settings.slint`: every `Segmented` option binds `accessible-enabled: root.enabled;` next to
+  its checkable/checked state, so a disabled choice is announced disabled as a whole;
+- `desktop/ui/components/range_slider.slint`: `RangeSlider` binds `accessible-enabled: enabled;`. The slider is the
+  control of a settings row whose setting the device or the connection can make read-only, so its disabled form is
+  the common one there.
+
+`Chip`, `Toggle` and `Select` already declared `accessible-enabled` with their state in #316; `ModeTile`, `Swatch`
+and the pointer-only controls (`IconButton`, `TextLink`, `MenuItem`, `CheckRow`) draw no disabled state and have no
+`enabled` property, so they are unchanged. No visual, callback or device behaviour changed. The headless
+accessibility tests in `desktop/src/accessibility.rs` read the enabled and disabled element tree of the real
+components, and the UI Automation scenario (`scripts/pilot-app-check.ps1`) reads the announced state in English and
+Russian instead of a screenshot.
+
 ### Message catalog and typed message keys (#317)
 
 The #317 wave adapts the donor's runtime message catalog (`desktop/ui/messages.slint`), its typed key module

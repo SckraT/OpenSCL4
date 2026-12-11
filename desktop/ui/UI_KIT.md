@@ -136,27 +136,28 @@ A control declares the state it already draws. Slint publishes neither a checked
 the corresponding accessibility property is bound, so the binding is part of the component contract; the table below
 lists what each control currently declares.
 
-| Control                                                                          | Announcement                                                                                                                                                                   |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Button`, `IconButton`, `TextLink`, `MenuItem`                                   | role `button`, an accessible label and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                                  |
-| `Chip`, `ModeTile`, `Swatch`, `Segmented` option, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                            |
-| `Toggle`                                                                         | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                              |
-| `CheckRow`                                                                       | role `checkbox`, label, checkable and checked                                                                                                                                  |
-| `Select`                                                                         | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                          |
-| `RangeSlider`                                                                    | role `slider`, label, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag |
-| `TextField`                                                                      | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                       |
-| `ProgressBar`                                                                    | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                          |
-| `StatusIcon`                                                                     | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                         |
-| Battery tiles                                                                    | role `text` with label and value                                                                                                                                               |
-| Navigation item                                                                  | role `tab`, its page name and the selected state                                                                                                                               |
-| Device hero, quick-toggle panel                                                  | role `region` with its own label, so the hero and the toggles are separate landmarks                                                                                           |
+| Control                                                      | Announcement                                                                                                                                                                                                        |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`, `IconButton`, `TextLink`, `MenuItem`               | role `button`, an accessible label, `Button`'s `accessible-enabled` from `enabled`, and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                      |
+| `Chip`, `ModeTile`, `Swatch`, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                                                                 |
+| `Segmented`                                                  | role `groupbox` with its label; every option is a `button` with `accessible-enabled` from the control's `enabled`, `accessible-checkable` before `accessible-checked`                                               |
+| `Toggle`                                                     | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                                                                   |
+| `CheckRow`                                                   | role `checkbox`, label, checkable and checked                                                                                                                                                                       |
+| `Select`                                                     | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                                                               |
+| `RangeSlider`                                                | role `slider`, label, `accessible-enabled` from `enabled`, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag |
+| `TextField`                                                  | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                                                            |
+| `ProgressBar`                                                | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                                                               |
+| `StatusIcon`                                                 | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                                                              |
+| Battery tiles                                                | role `text` with label and value                                                                                                                                                                                    |
+| Navigation item                                              | role `tab`, its page name and the selected state                                                                                                                                                                    |
+| Device hero, quick-toggle panel                              | role `region` with its own label, so the hero and the toggles are separate landmarks                                                                                                                                |
 
 Visible states:
 
 - **Buttons:** `normal` is an outlined neutral action, `primary` the main action, `soft` an emphasised secondary
   action, `ghost` low-emphasis and `danger` destructive. Hover is a separate fill; keyboard focus draws a 2 px
-  accent ring outside the control. A disabled button keeps its wording at reduced opacity and fires from neither
-  pointer nor keyboard.
+  accent ring outside the control. A disabled button keeps its wording at reduced opacity, is announced disabled,
+  and fires from neither pointer nor keyboard.
 - **Chips:** `selected` describes the current value, `enabled` whether the user may act, `on-card` switches the
   foreground and border for a sage card. A quick-toggle cell that opens the chooser is not checkable; only a real
   toggle announces a checked state.
