@@ -2064,10 +2064,18 @@ try {
 
     # #345: the window no longer has a connection, so the Settings page's home-screen action is disabled. The
     # accessibility tree must publish that state instead of offering the action, and an activation request for the
-    # disabled element must not fire; this is read from the tree, not from a screenshot.
+    # disabled element must not fire; this is read from the tree, not from a screenshot. #341 folds the Settings page
+    # into one column at the 125 % content scale this run saved, so the Home screen panel with the action follows the
+    # main column below the viewport and the tree exposes it only after the page is scrolled, as the #341 phase's own
+    # home-screen editor step records; scroll the page to the action before reading the state it announces.
     Check 'the Settings entry can be focused with no device connected' (Focus-Named "^$settingsName$")
     Press-Key 0x20
-    $disconnectedSettings = Wait-Tree ([regex]::Escape($editHome)) 20
+    $disconnectedSettings = Read-Tree
+    for ($settingsScroll = 0; $settingsScroll -lt 10; $settingsScroll++) {
+        if ($disconnectedSettings -match [regex]::Escape("Button name='$editHome'")) { break }
+        Scroll-Window 2
+        $disconnectedSettings = Read-Tree
+    }
     Check 'a button disabled by the connection is announced disabled in the accessibility tree' ($disconnectedSettings -match [regex]::Escape("Button name='$editHome' disabled"))
     $disabledHome = Find-Pattern-Element "^$([regex]::Escape($editHome))$" ([System.Windows.Automation.InvokePattern]::Pattern)
     $homeFired = $false
