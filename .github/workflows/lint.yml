@@ -47,6 +47,11 @@ jobs:
           persist-credentials: false
       - name: Check documentation, protocol fixtures and release tooling
         run: python3 -m unittest discover -s scripts/tests -v
+      # Advisory: the parity matrix is intentionally red until the parity work lands.
+      # The command always exits 0 on a structurally valid document; only a broken
+      # document or matrix drift fails this step. See docs/dedup-parity-gate.md.
+      - name: Report the dedup parity surface gate (advisory)
+        run: python3 scripts/model_parity_surfaces.py --report
 
   format-check:
     runs-on: ubuntu-latest

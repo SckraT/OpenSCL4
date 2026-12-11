@@ -74,12 +74,24 @@
 - `demoSettings` — единственный по-модельный список возможностей (information/controls/actions) — заполнен у всех 40 моделей, но `scripts/tests/test_model_parity.py` его не читает (0 упоминаний).
 - `test_model_parity.py` проверяет целостность цитат, а не покрытие: `assert_source_exists` — это `source.is_file()` плюс проверка подстроки, если в ссылке есть `::` (строки 20–25; 10 вызовов). У `legacyDriver` символ не указан ни у одной модели, поэтому для него проверяется только существование файла (строка 48). В основном обходе `coreCoverage` необязателен (`model.get("coreCoverage", [])`, строка 81), но два отдельных теста индексируют `model["coreCoverage"]` напрямую (строки 108 и 799). Тест не сравнивает набор возможностей legacy-драйвера с ядром и не читает список принятых исключений, поэтому возможность, которая есть в legacy-драйвере и отсутствует в ядре, проходит молча.
 
-**Вывод: parity-гейт не построен.** Для него остаётся:
+**Вывод baseline: parity-гейт не построен.** Для него остаётся:
 
 1. добавить в матрицу измерение поверхности и бэкенда: desktop (legacy ↔ `--desktop-pilot`) и CLI; Android исключён письменно (план, Q14);
 2. написать сравнивающий тест «модель × возможность × поверхность» с обязательным свидетельством с обеих сторон;
 3. вынести принятые исключения в markdown (по плану §2: 17 приняты, 10 пробелов, 10 неопределённых) — тест этого решить не может;
 4. получить зелёную матрицу 40 моделей × 2 поверхности и один UIA-прогон EN/RU на виртуальном A3954. UIA в baseline не запускался: evidence волны 4 уже есть.
+
+### Обновление Phase 0.2: гейт паритета построен
+
+Гейт из пунктов 1–3 выше добавлен отдельным PR (Phase 0.2, `Refs #312`); baseline-факты этого
+раздела остаются историческими для ревизии `5f6984dbc`. Гейт — это
+[`dedup-parity-gate.md`](dedup-parity-gate.md) с матрицей
+[`model-parity-surfaces.json`](model-parity-surfaces.json) и реестром
+[`model-parity-exceptions.md`](model-parity-exceptions.md). На снимке `682dde797` `--check` красный
+честно: 3403 строки (40 моделей × 3 поверхности + 5 прикладных возможностей), из них 1494
+`verified`, 126 `exception`, 113 `missing`, 1670 `unknown`; готовность 47,6 %. Android исключён
+письменно в JSON и в документе гейта; UIA EN/RU остаётся отдельным критерием выхода. Пункт 4
+закрывается parity-работой R1–R8/Ф0, а не baseline-PR.
 
 ## 4. Расхождения с исходным планом
 
@@ -111,6 +123,12 @@ python scripts/dedup_metrics.py --json
 
 # Методика счётчика
 python -m unittest scripts.tests.test_dedup_metrics -v
+
+# Parity/surface-гейт Phase 0.2 (см. dedup-parity-gate.md)
+python scripts/model_parity_surfaces.py --report
+python -m unittest scripts.tests.test_model_parity_surfaces -v
+# функция гейта: exit 1, пока матрица не зелёная
+python scripts/model_parity_surfaces.py --check
 
 # Гейт (CARGO_TARGET_DIR — любой чистый каталог)
 cargo fmt --all --check
