@@ -1170,6 +1170,11 @@ function Invoke-ReleaseWindowScenario {
     Check 'Tab reaches the 125% content scale option' (Tab-Until '^125%$' 4)
     Press-Key 0x20
     Check 'Space on a Content scale option saves 125%' (Wait-Config 'contentScale = "125"')
+    # #341 folds the Settings page into one column at the 125 % content scale the walk just chose, and the layout swap
+    # drops the keyboard focus Space left on the option; the next Tab sequence would start at the sidebar instead of
+    # the page. Re-anchor the walk on the page's visible Theme choice, as the arrow-key step above does, so the chain
+    # below is the folded page's own.
+    $null = Focus-Named (Name-Pattern $darkName)
     Check 'Tab reaches an accent Swatch' (Tab-Until (Name-Pattern $roseName) 8)
     Save-Screenshot 'release-settings-swatch-focus'
     Press-Key 0x20
