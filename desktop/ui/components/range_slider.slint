@@ -25,6 +25,9 @@ export component RangeSlider inherits Rectangle {
     opacity: enabled ? 1 : 0.45;
     accessible-role: slider;
     accessible-label: label;
+    // Slint publishes a disabled state only when it is bound: a read-only setting row draws the slider disabled,
+    // and the assistive-technology client must not offer its value.
+    accessible-enabled: enabled;
     accessible-value: shown;
     accessible-value-minimum: minimum;
     accessible-value-maximum: maximum;
