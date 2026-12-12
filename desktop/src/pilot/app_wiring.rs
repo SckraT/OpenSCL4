@@ -2713,7 +2713,10 @@ mod tests {
         SessionHandle, SessionRunner, SessionView,
     };
     use openscl4_transport::{ConnectTarget, LinkRx, LinkTx, TransportLink, TransportProvider};
-    use openscl4_transport_mock::VirtualSoundcoreDevice;
+    use openscl4_transport_mock::{
+        VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
+        VirtualA3033, VirtualA3116, VirtualSoundcoreDevice,
+    };
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
 
@@ -10176,6 +10179,99 @@ mod tests {
             opener.opens(),
             "the multipoint command runs in the one session, not a new one"
         );
+        super::stop();
+    }
+
+    /// The batch-2 single-battery families publish their confirmed identity the way the Liberty 4 Pro does: the
+    /// Overview battery card carries the model's own confirmed percentage and the About card the confirmed
+    /// firmware. Every state comes from that model's virtual responder, so the expected values are its own.
+    #[test]
+    fn the_single_state_families_publish_their_confirmed_battery_and_firmware() {
+        fn confirmed_state(
+            runtime: &tokio::runtime::Runtime,
+            provider: impl TransportProvider,
+        ) -> DeviceState {
+            runtime.block_on(async {
+                let handle = SessionRunner::start_with_policy(
+                    provider,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::External,
+                );
+                let mut views = handle.subscribe();
+                let state = loop {
+                    let current = views.borrow_and_update().clone();
+                    if matches!(current.connection, ConnectionState::Ready(_))
+                        && let Some(state) = current.last_confirmed
+                    {
+                        break state;
+                    }
+                    views
+                        .changed()
+                        .await
+                        .expect("the virtual session stays open");
+                };
+                handle.close().await.expect("close the virtual link");
+                state
+            })
+        }
+
+        let runtime = build_runtime().expect("the test runtime starts");
+        let states = [
+            confirmed_state(&runtime, VirtualA3004),
+            confirmed_state(&runtime, VirtualA3005),
+            confirmed_state(&runtime, VirtualA3033),
+            confirmed_state(&runtime, VirtualA3027),
+            confirmed_state(&runtime, VirtualA3028),
+            confirmed_state(&runtime, VirtualA3029),
+            confirmed_state(&runtime, VirtualA3030),
+            confirmed_state(&runtime, VirtualA3116),
+        ];
+        let expected = [
+            (ModelDriver::A3004, "80%", "00.26"),
+            (ModelDriver::A3005, "80%", "01.21"),
+            (ModelDriver::A3033, "80%", "01.21"),
+            (ModelDriver::A3027, "100%", "01.20"),
+            (ModelDriver::A3028, "100%", "02.30"),
+            (ModelDriver::A3029, "100%", "02.30"),
+            (ModelDriver::A3030, "100%", "01.20"),
+            (ModelDriver::A3116, "100%", "38.39"),
+        ];
+
+        let window = headless_window();
+        for (state, (model, battery, firmware)) in states.into_iter().zip(expected) {
+            assert_eq!(model, state.model, "the responder names its own model");
+            publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
+            let app = window.global::<AppState>();
+            assert_eq!(
+                model.code(),
+                app.get_device_code().as_str(),
+                "the card names the confirmed model"
+            );
+            let batteries = app.get_batteries();
+            assert_eq!(
+                1,
+                batteries.row_count(),
+                "{model:?} shows the single confirmed battery"
+            );
+            let tile = batteries.row_data(0).expect("the battery tile");
+            assert_eq!(battery, tile.value.as_str(), "{model:?} battery");
+            let percent: f32 = battery
+                .trim_end_matches('%')
+                .parse()
+                .expect("a battery percentage");
+            assert!(
+                (tile.progress - percent / 100.0).abs() < f32::EPSILON,
+                "{model:?} battery progress"
+            );
+            assert_eq!(
+                firmware,
+                app.get_device_firmware().as_str(),
+                "{model:?} firmware"
+            );
+        }
         super::stop();
     }
 }

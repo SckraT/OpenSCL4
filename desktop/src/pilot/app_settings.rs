@@ -2036,6 +2036,9 @@ mod tests {
     use std::sync::{Arc, mpsc};
 
     use openscl4_models::ModelDriver;
+    use openscl4_session::{ReconnectPolicy, SessionRunner};
+    use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
+    use openscl4_transport_mock::{VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3033};
 
     use super::*;
     use crate::pilot::{Dispatch, build_runtime, lifecycle};
@@ -2099,6 +2102,100 @@ mod tests {
         ModelDriver::A3954
             .decode_state(&frame.body)
             .expect("the measured state is valid for the A3954 driver")
+    }
+
+    /// The confirmed state of one virtual model's session, with the link closed after the snapshot.
+    fn confirmed_state(
+        runtime: &tokio::runtime::Runtime,
+        provider: impl TransportProvider,
+    ) -> DeviceState {
+        runtime.block_on(async {
+            let handle = SessionRunner::start_with_policy(
+                provider,
+                ConnectTarget {
+                    mac: RedactedMac::from_octets([0; 6]),
+                    service: None,
+                },
+                ReconnectPolicy::External,
+            );
+            let mut views = handle.subscribe();
+            let state = loop {
+                let current = views.borrow_and_update().clone();
+                if matches!(current.connection, ConnectionState::Ready(_))
+                    && let Some(state) = current.last_confirmed
+                {
+                    break state;
+                }
+                views
+                    .changed()
+                    .await
+                    .expect("the virtual session stays open");
+            };
+            handle.close().await.expect("close the virtual link");
+            state
+        })
+    }
+
+    /// The group and setting ids one model's settings pages must publish after the batch-2 fill.
+    type PageExpectations = Vec<(SettingGroup, Vec<&'static str>)>;
+
+    /// The batch-2 single-battery families publish the shared settings pages the release window has: the Q11i's
+    /// dual connections and auto power off, and the wearing detection of the A3033/A3027/A3030. The test reads the
+    /// same catalog-to-page rule the pages are built from, so the ids it names are the rows those pages draw.
+    #[test]
+    fn the_single_state_families_publish_their_comfort_power_and_connection_pages() {
+        let runtime = build_runtime().expect("the session runtime");
+        let cases: Vec<(DeviceState, PageExpectations)> = vec![
+            (
+                confirmed_state(&runtime, VirtualA3005),
+                vec![
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::Power, vec!["autoPowerOff"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3033),
+                vec![(SettingGroup::Comfort, vec!["wearingDetection"])],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3027),
+                vec![(SettingGroup::Comfort, vec!["wearingDetection"])],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3030),
+                vec![(SettingGroup::Comfort, vec!["wearingDetection"])],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let grouped = catalog_groups(&state, &Readout::default());
+            let pages = page_groups(&state, &Readout::default());
+            for (group, ids) in expected {
+                let listed: Vec<&'static str> = grouped
+                    .iter()
+                    .find(|(known, _)| *known == group)
+                    .map(|(_, settings)| {
+                        settings
+                            .iter()
+                            .map(|id| {
+                                let name: &'static str = (*id).into();
+                                name
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    assert!(
+                        listed.contains(&id),
+                        "{model:?} publishes {id} on the {group:?} page: {listed:?}"
+                    );
+                }
+                assert!(
+                    pages.contains(&group),
+                    "{model:?} offers the {group:?} page: {pages:?}"
+                );
+            }
+        }
     }
 
     /// The overview shows the shared client's default quick toggle from the confirmed state: LDAC, marked as the
