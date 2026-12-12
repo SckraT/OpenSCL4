@@ -2715,7 +2715,8 @@ mod tests {
     use openscl4_transport::{ConnectTarget, LinkRx, LinkTx, TransportLink, TransportProvider};
     use openscl4_transport_mock::{
         VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
-        VirtualA3033, VirtualA3116, VirtualSoundcoreDevice,
+        VirtualA3031, VirtualA3033, VirtualA3116, VirtualA3909, VirtualA3926, VirtualA3930,
+        VirtualA3944, VirtualA3949, VirtualD1301, VirtualSoundcoreDevice,
     };
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
@@ -10270,6 +10271,122 @@ mod tests {
                 firmware,
                 app.get_device_firmware().as_str(),
                 "{model:?} firmware"
+            );
+        }
+        super::stop();
+    }
+
+    /// The remaining families publish their confirmed identity the way the Liberty 4 Pro does: the Overview
+    /// battery tiles carry each model's own confirmed percentages (the missing earbud's dash included) and the
+    /// About card the confirmed firmware pair. Every state comes from that model's virtual responder, so the
+    /// expected values are its own captured ones.
+    #[test]
+    fn the_remaining_families_publish_their_confirmed_batteries_and_firmware() {
+        fn confirmed_state(
+            runtime: &tokio::runtime::Runtime,
+            provider: impl TransportProvider,
+        ) -> DeviceState {
+            runtime.block_on(async {
+                let handle = SessionRunner::start_with_policy(
+                    provider,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::External,
+                );
+                let mut views = handle.subscribe();
+                let state = loop {
+                    let current = views.borrow_and_update().clone();
+                    if matches!(current.connection, ConnectionState::Ready(_))
+                        && let Some(state) = current.last_confirmed
+                    {
+                        break state;
+                    }
+                    views
+                        .changed()
+                        .await
+                        .expect("the virtual session stays open");
+                };
+                handle.close().await.expect("close the virtual link");
+                state
+            })
+        }
+
+        let runtime = build_runtime().expect("the test runtime starts");
+        let states = [
+            confirmed_state(&runtime, VirtualA3031),
+            confirmed_state(&runtime, VirtualA3909),
+            confirmed_state(&runtime, VirtualA3926),
+            confirmed_state(&runtime, VirtualA3930),
+            confirmed_state(&runtime, VirtualA3944),
+            confirmed_state(&runtime, VirtualA3949),
+            confirmed_state(&runtime, VirtualD1301),
+        ];
+        // The left and right battery tiles and the About card's confirmed firmware pair, per model.
+        let expected = [
+            (
+                ModelDriver::A3031,
+                [(0, "100%"), (1, "80%")],
+                "01.10 / 01.20",
+            ),
+            (ModelDriver::A3909, [(0, "—"), (1, "100%")], "01.28 / 01.28"),
+            (
+                ModelDriver::A3926,
+                [(0, "60%"), (1, "80%")],
+                "01.60 / 01.60",
+            ),
+            (
+                ModelDriver::A3930,
+                [(0, "80%"), (1, "100%")],
+                "01.70 / 01.70",
+            ),
+            (
+                ModelDriver::A3944,
+                [(0, "100%"), (1, "100%")],
+                "02.27 / 02.27",
+            ),
+            (
+                ModelDriver::A3949,
+                [(0, "100%"), (1, "80%")],
+                "14.43 / 14.43",
+            ),
+            (
+                ModelDriver::D1301,
+                [(0, "100%"), (1, "100%")],
+                "01.91 / 01.91",
+            ),
+        ];
+
+        let window = headless_window();
+        for (state, (model, batteries, firmware)) in states.into_iter().zip(expected) {
+            assert_eq!(model, state.model, "the responder names its own model");
+            publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
+            let app = window.global::<AppState>();
+            assert_eq!(
+                model.code(),
+                app.get_device_code().as_str(),
+                "the card names the confirmed model"
+            );
+            let shown = app.get_batteries();
+            assert_eq!(
+                batteries.len(),
+                shown.row_count(),
+                "{model:?} shows the confirmed battery tiles"
+            );
+            for (index, &(label, value)) in batteries.iter().enumerate() {
+                let tile = shown.row_data(index).expect("the battery tile");
+                assert_eq!(label, tile.label, "{model:?} tile {index} side");
+                assert_eq!(
+                    value,
+                    tile.value.as_str(),
+                    "{model:?} tile {index} confirmed value"
+                );
+            }
+            assert_eq!(
+                firmware,
+                app.get_device_firmware().as_str(),
+                "{model:?} firmware pair"
             );
         }
         super::stop();

@@ -2,10 +2,11 @@
 
 **Фаза:** 0.2 плана дедупликации ([#312](https://github.com/SckraT/OpenSCL4/issues/312), план §2).
 **Снимок:** `origin/master` `682dde797` (baseline дедупликации), 2026-12-11; после заполнения
-A3954 — база `bbcd022e8`, после batch 2 — база `029fab46f` (см. §8).
+A3954 — база `bbcd022e8`, после batch 2 — база `029fab46f`, после batch 3 — база `074510ccd`
+(см. §8).
 **Статус:** гейт построен, схема и тесты зелёные, `--check` **красный** — это честный baseline,
 а не ошибка. Матрица заполнена не полностью: `unknown` — нормальное стартовое состояние;
-первая модель разобрана по существующим доказательствам — [A3954](model-parity-fill-a3954.md).
+разобраны пример A3954, batch 2 (восемь моделей) и batch 3 (семь моделей, 171 клетка).
 
 Гейт отвечает на один вопрос на каждую строку матрицы: **возможность модели доступна на
 поверхности, и где доказательство?** Продуктовый PR дедупликации (Ф0/R1–R8) не начинается, пока
@@ -163,7 +164,9 @@ Android (`compose`/`UniFFI`) в гейт не входит: у него собс
    A3954, 56 клеток на `desktop-pilot`/`cli`, только существующие `test:`/`run:`
    доказательства, остаток `unknown` с причинами. Второй пример — заполнение batch 2 на восьми
    моделях одним паттерном ([`model-parity-fill-batch2.md`](model-parity-fill-batch2.md)):
-   семейные тесты пилота и `cli/tests/device.rs`, 94 клетки. Повторяйте структуру и таблицы оттуда.
+   семейные тесты пилота и `cli/tests/device.rs`, 94 клетки. Третий — batch 3 на семи моделях
+   трёх семейств ([`model-parity-fill-batch3.md`](model-parity-fill-batch3.md)): separate
+   identity, dual state и Sleep A30, 171 клетка. Повторяйте структуру и таблицы оттуда.
 
 Чего не делать: не ставить `verified` по чтению кода для `desktop-pilot`/`cli`; не писать
 `unknown` со ссылками «на всякий случай»; не заводить исключение ради зелёного гейта без решения
@@ -194,32 +197,35 @@ python -m unittest scripts.tests.test_model_parity_surfaces -v
 
 ## 8. Текущий отчёт
 
-На базе `029fab46f` после заполнения batch 2
-([`model-parity-fill-batch2.md`](model-parity-fill-batch2.md), `Refs #312`); до него — заполнение
-A3954 ([`model-parity-fill-a3954.md`](model-parity-fill-a3954.md)):
+На базе `074510ccd` после заполнения batch 3
+([`model-parity-fill-batch3.md`](model-parity-fill-batch3.md), `Refs #312`); до него — batch 2
+([`model-parity-fill-batch2.md`](model-parity-fill-batch2.md)) и заполнение A3954
+([`model-parity-fill-a3954.md`](model-parity-fill-a3954.md)):
 
 | Метрика                               |                                  Значение |
 | ------------------------------------- | ----------------------------------------: |
 | Моделей / возможностей                | 40 / 1136 (1131 настройка + 5 прикладных) |
 | Строк (возможность × поверхность)     |                                      3403 |
-| `verified`                            |                             1644 (48,3 %) |
+| `verified`                            |                             1815 (53,3 %) |
 | `exception`                           |                               126 (3,7 %) |
 | `missing`                             |                               113 (3,3 %) |
-| `unknown`                             |                             1520 (44,7 %) |
-| Готовность (`verified` + `exception`) |                  1770 / 3403 = **52,0 %** |
+| `unknown`                             |                             1349 (39,6 %) |
+| Готовность (`verified` + `exception`) |                  1941 / 3403 = **57,0 %** |
 
 По поверхностям:
 
 | Поверхность       | verified | missing | exception | unknown |
 | ----------------- | -------: | ------: | --------: | ------: |
 | `release-desktop` |     1134 |       0 |         2 |       0 |
-| `desktop-pilot`   |      259 |      62 |        62 |     753 |
-| `cli`             |      251 |      51 |        62 |     767 |
+| `desktop-pilot`   |      337 |      62 |        62 |     675 |
+| `cli`             |      344 |      51 |        62 |     674 |
 
 Исторические точки: снимок `682dde797` (до заполнения A3954) — 1494 `verified`, 126 `exception`,
 113 `missing`, 1670 `unknown`, готовность 47,6 %; по поверхностям `desktop-pilot` 195/62/62/817,
 `cli` 165/51/62/853. База `bbcd022e8` (после A3954) — 1550 `verified`, 1614 `unknown`, готовность
-49,3 %; `desktop-pilot` 213/62/62/799, `cli` 203/51/62/815.
+49,3 %; `desktop-pilot` 213/62/62/799, `cli` 203/51/62/815. База `029fab46f` (после batch 2) —
+1644 `verified`, 1520 `unknown`, готовность 52,0 %; `desktop-pilot` 259/62/62/753, `cli`
+251/51/62/767.
 
 Batch 2 заполнил **94 клетки** на восьми single-state моделях: A3004, A3005, A3033 (singleState /
 singleWithPeers), A3027, A3028, A3029, A3030 (ambient family) и A3116 (preset table) — 46 на
@@ -229,13 +235,26 @@ singleWithPeers), A3027, A3028, A3029, A3030 (ambient family) и A3116 (preset t
 A3028/A3029, 2 клетки пользовательской кривой A3116 на пилоте и 14 `missing`
 `presetEqualizerProfile`; причины — в [`model-parity-fill-batch2.md`](model-parity-fill-batch2.md) §4.
 
+Batch 3 заполнил **171 клетку** на семи моделях трёх семейств: separate-identity A3031, A3909,
+A3926, A3930, dual-state A3944, A3949 и Sleep A30 D1301 — 78 на `desktop-pilot` и 93 на `cli`.
+Все клетки — `verified` по `test:`-доказательствам: пяти семейным test-only тестам CLI и
+четырём test-only тестам пилота, добавленным этим PR, плюс уже существующим тестам, где они
+называют модель (A3909 preset, D1301 alarms/timer/prompts); продукт не менялся, исключений не
+добавлено. Остаток семи моделей — 49 клеток: 24 `isCharging` (шесть моделей, флаг не декодируется),
+5 `twsStatus` на пилоте (окно не рисует information-строку TWS), 7 `hostDevice` (5 на пилоте,
+2 на CLI у A3926/A3930 — shared-декодер ставит `None`), 2 `batteryLevelLeft` A3909, по 1
+`presetEqualizerProfile` и `volumeAdjustments` A3909 на пилоте (нет имён пресетов в ядре; пара
+захвачена disconnected) и 9 `missing` (8 `presetEqualizerProfile` + 1 `noiseCanceling` D1301);
+причины — в [`model-parity-fill-batch3.md`](model-parity-fill-batch3.md) §4.
+
 `missing` по причинам: `presetEqualizerProfile` без core-таблицы — 72 строки (по 36 моделям на
 CLI и пилоте), sub-поля режимов, не декодированные как настройки, — 37, расширенные sub-режимы
 без строк на странице пилота — 2, флаг `noiseCanceling` D1301 — 1, карточки Comfort/Power в
 обзоре пилота — 1. `unknown` — это в основном модельные настройки, у которых ещё нет
 `test:`/`run:` на `desktop-pilot`/`cli`, и information-id, по которым решение не принято;
-примеры разобранного остатка — в [`model-parity-fill-a3954.md`](model-parity-fill-a3954.md) §4 и
-[`model-parity-fill-batch2.md`](model-parity-fill-batch2.md) §4.
+примеры разобранного остатка — в [`model-parity-fill-a3954.md`](model-parity-fill-a3954.md) §4,
+[`model-parity-fill-batch2.md`](model-parity-fill-batch2.md) §4 и
+[`model-parity-fill-batch3.md`](model-parity-fill-batch3.md) §4.
 
 ## 9. Почему гейт блокирует R1–R8 и Ф0
 
@@ -245,7 +264,7 @@ CLI и пилоте), sub-поля режимов, не декодированн
   кода — это молчаливое удаление пользовательских возможностей ради метрики product-строк.
 - План §3 разрешает до закрытия гейта только то, чья нейтральность доказывается существующими
   golden/parity-тестами: снятие стенда, разрезание god-файлов, извлечение UI, общие фикстуры,
-  слияния внутри `core`, Ф0. Для 1614 строк нейтральность сейчас не доказана — гейт не даёт
+  слияния внутри `core`, Ф0. Для 1349 строк нейтральность сейчас не доказана — гейт не даёт
   превратить «нет доказательства» в «наверное, нейтрально».
 - `release-desktop` колонка фиксирует референс. `missing` в пилоте/CLI — это конкретные
   возможности, которые после слияния клиентов исчезнут у пользователя. `exception` — явно
@@ -280,6 +299,8 @@ CLI и пилоте), sub-поля режимов, не декодированн
 - [Пример заполнения A3954](model-parity-fill-a3954.md) — методика, доказательства, остаток.
 - [Пример заполнения batch 2](model-parity-fill-batch2.md) — восемь моделей, семейные тесты,
   готовность 52,0 %.
+- [Пример заполнения batch 3](model-parity-fill-batch3.md) — семь моделей трёх семейств,
+  171 клетка, готовность 57,0 %.
 - [Матрица переноса моделей](model-parity-1.2.json) · [описание](model-parity-1.2.md).
 - [Приёмка паритета 40 моделей](model-parity-1.2-acceptance.md).
 - [Принятые исключения](model-parity-exceptions.md).
