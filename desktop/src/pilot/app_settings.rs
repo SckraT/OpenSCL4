@@ -2041,8 +2041,9 @@ mod tests {
     use openscl4_transport_mock::{
         VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3031, VirtualA3033, VirtualA3035,
         VirtualA3040, VirtualA3062, VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909,
-        VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3935, VirtualA3944, VirtualA3945,
-        VirtualA3948, VirtualA3949, VirtualA3951, VirtualD1101, VirtualD1301,
+        VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936,
+        VirtualA3939, VirtualA3944, VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951,
+        VirtualA3953, VirtualA3959, VirtualA3968, VirtualD1101, VirtualD1301,
     };
 
     use super::*;
@@ -2911,6 +2912,183 @@ mod tests {
                         vec!["autoPowerOff", "voicePrompt", "lowBatteryPrompt"],
                     ),
                     (SettingGroup::SoundEffects, vec!["ldac"]),
+                ],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let grouped = catalog_groups(&state, &Readout::default());
+            let pages = page_groups(&state, &Readout::default());
+            for (group, ids) in expected {
+                let listed: Vec<&'static str> = grouped
+                    .iter()
+                    .find(|(known, _)| *known == group)
+                    .map(|(_, settings)| {
+                        settings
+                            .iter()
+                            .map(|id| {
+                                let name: &'static str = (*id).into();
+                                name
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    assert!(
+                        listed.contains(&id),
+                        "{model:?} publishes {id} on the {group:?} page: {listed:?}"
+                    );
+                }
+                assert!(
+                    pages.contains(&group),
+                    "{model:?} offers the {group:?} page: {pages:?}"
+                );
+            }
+        }
+    }
+
+    /// The batch-6 families publish the shared settings pages for the controls their confirmed state reports: the
+    /// Life Note 3/Life P3 DRC families' six-button block, mode cycle, touch tone and reset, the Liberty 4's six
+    /// press-sensitive buttons, cycle, spatial audio, prompts, wear and power rows, the Space A40/Sport X20 dual
+    /// six-byte block with multipoint and surround sound, and the P30i's eight-button block, cycle and its own sound
+    /// effects. The Sound modes page's tile and sub-mode rows are the `app_modes` contract, so this test reads the
+    /// same catalog-to-page rule the other pages are built from: the ids it names are the rows those pages draw.
+    #[test]
+    fn the_batch_six_families_publish_their_confirmed_settings_pages() {
+        let runtime = build_runtime().expect("the session runtime");
+        let six_button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let eight_button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftTriplePress",
+            "rightTriplePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let cycle_block = [
+            "normalModeInCycle",
+            "transparencyModeInCycle",
+            "noiseCancelingModeInCycle",
+        ];
+        let dual_state_controls: Vec<&'static str> = ["resetButtonsToDefault", "touchTone"]
+            .into_iter()
+            .chain(cycle_block)
+            .chain(six_button_block)
+            .collect();
+        let six_byte_controls: Vec<&'static str> = ["touchTone"]
+            .into_iter()
+            .chain(cycle_block)
+            .chain(six_button_block)
+            .collect();
+        let p30_controls: Vec<&'static str> = ["resetButtonsToDefault", "touchTone"]
+            .into_iter()
+            .chain(cycle_block)
+            .chain(eight_button_block)
+            .collect();
+        let cases: Vec<(DeviceState, PageExpectations)> = vec![
+            (
+                confirmed_state(&runtime, VirtualA3933),
+                vec![
+                    (SettingGroup::Controls, dual_state_controls.clone()),
+                    (SettingGroup::SoundEffects, vec!["gamingMode"]),
+                    (SettingGroup::Comfort, vec!["wearingDetection"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3939),
+                vec![
+                    (SettingGroup::Controls, dual_state_controls),
+                    (SettingGroup::SoundEffects, vec!["gamingMode"]),
+                    (SettingGroup::Comfort, vec!["wearingDetection"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3953),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        vec![
+                            "resetButtonsToDefault",
+                            "normalModeInCycle",
+                            "transparencyModeInCycle",
+                            "noiseCancelingModeInCycle",
+                            "leftSinglePress",
+                            "rightSinglePress",
+                            "leftDoublePress",
+                            "rightDoublePress",
+                            "leftTriplePress",
+                            "rightTriplePress",
+                        ],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (
+                        SettingGroup::Comfort,
+                        vec!["wearingDetection", "wearingTone"],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (
+                        SettingGroup::Other,
+                        vec!["ambientSoundPrompt", "pressSensitivity"],
+                    ),
+                    (
+                        SettingGroup::SoundEffects,
+                        vec![
+                            "spatialAudio",
+                            "spatialAudioMode",
+                            "spatialAudioMusicMode",
+                            "ldac",
+                        ],
+                    ),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3968),
+                vec![
+                    (SettingGroup::Controls, six_byte_controls.clone()),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::Power, vec!["autoPowerOff"]),
+                    (SettingGroup::SoundEffects, vec!["surroundSound"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3959),
+                vec![
+                    (SettingGroup::Controls, p30_controls),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (
+                        SettingGroup::SoundEffects,
+                        vec!["gamingMode", "surroundSound"],
+                    ),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3936),
+                vec![
+                    (SettingGroup::Controls, six_byte_controls),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::Power, vec!["autoPowerOff"]),
+                    (SettingGroup::SoundEffects, vec!["gamingMode", "ldac"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
                 ],
             ),
         ];
