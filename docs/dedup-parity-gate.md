@@ -3,11 +3,11 @@
 **Фаза:** 0.2 плана дедупликации ([#312](https://github.com/SckraT/OpenSCL4/issues/312), план §2).
 **Снимок:** `origin/master` `682dde797` (baseline дедупликации), 2026-12-11; после заполнения
 A3954 — база `bbcd022e8`, после batch 2 — база `029fab46f`, после batch 3 — база `074510ccd`,
-после batch 4 — база `78f3ed851` (см. §8).
+после batch 4 — база `78f3ed851`, после batch 5 — база `5229bc741` (см. §8).
 **Статус:** гейт построен, схема и тесты зелёные, `--check` **красный** — это честный baseline,
 а не ошибка. Матрица заполнена не полностью: `unknown` — нормальное стартовое состояние;
-разобраны пример A3954, batch 2 (восемь моделей), batch 3 (семь моделей, 171 клетка) и batch 4
-(шесть моделей, 174 клетки).
+разобраны пример A3954, batch 2 (восемь моделей), batch 3 (семь моделей, 171 клетка), batch 4
+(шесть моделей, 174 клетки) и batch 5 (шесть моделей, 216 клеток).
 
 Гейт отвечает на один вопрос на каждую строку матрицы: **возможность модели доступна на
 поверхности, и где доказательство?** Продуктовый PR дедупликации (Ф0/R1–R8) не начинается, пока
@@ -170,7 +170,10 @@ Android (`compose`/`UniFFI`) в гейт не входит: у него собс
    identity, dual state и Sleep A30, 171 клетка. Четвёртый — batch 4 на шести моделях четырёх
    семейств ([`model-parity-fill-batch4.md`](model-parity-fill-batch4.md)): paired A3388,
    single-with-peers A3040, dual-state A3948/A3945 и DRC separate-identity A3931/A3935,
-   174 клетки. Повторяйте структуру и таблицы оттуда.
+   174 клетки. Пятый — batch 5 на шести моделях трёх семейств
+   ([`model-parity-fill-batch5.md`](model-parity-fill-batch5.md)): dual-with-peers
+   A3330/A3876/D1101, separate-identity A3951 и single-with-peers A3035/A3062, 216 клеток.
+   Повторяйте структуру и таблицы оттуда.
 
 Чего не делать: не ставить `verified` по чтению кода для `desktop-pilot`/`cli`; не писать
 `unknown` со ссылками «на всякий случай»; не заводить исключение ради зелёного гейта без решения
@@ -201,8 +204,9 @@ python -m unittest scripts.tests.test_model_parity_surfaces -v
 
 ## 8. Текущий отчёт
 
-На базе `78f3ed851` после заполнения batch 4
-([`model-parity-fill-batch4.md`](model-parity-fill-batch4.md), `Refs #312`); до него — batch 3
+На базе `5229bc741` после заполнения batch 5
+([`model-parity-fill-batch5.md`](model-parity-fill-batch5.md), `Refs #312`); до него — batch 4
+([`model-parity-fill-batch4.md`](model-parity-fill-batch4.md)), batch 3
 ([`model-parity-fill-batch3.md`](model-parity-fill-batch3.md)), batch 2
 ([`model-parity-fill-batch2.md`](model-parity-fill-batch2.md)) и заполнение A3954
 ([`model-parity-fill-a3954.md`](model-parity-fill-a3954.md)):
@@ -211,19 +215,19 @@ python -m unittest scripts.tests.test_model_parity_surfaces -v
 | ------------------------------------- | ----------------------------------------: |
 | Моделей / возможностей                | 40 / 1136 (1131 настройка + 5 прикладных) |
 | Строк (возможность × поверхность)     |                                      3403 |
-| `verified`                            |                             1989 (58,4 %) |
+| `verified`                            |                             2205 (64,8 %) |
 | `exception`                           |                               126 (3,7 %) |
 | `missing`                             |                               113 (3,3 %) |
-| `unknown`                             |                             1175 (34,5 %) |
-| Готовность (`verified` + `exception`) |                  2115 / 3403 = **62,2 %** |
+| `unknown`                             |                              959 (28,2 %) |
+| Готовность (`verified` + `exception`) |                  2331 / 3403 = **68,5 %** |
 
 По поверхностям:
 
 | Поверхность       | verified | missing | exception | unknown |
 | ----------------- | -------: | ------: | --------: | ------: |
 | `release-desktop` |     1134 |       0 |         2 |       0 |
-| `desktop-pilot`   |      419 |      62 |        62 |     593 |
-| `cli`             |      436 |      51 |        62 |     582 |
+| `desktop-pilot`   |      524 |      62 |        62 |     488 |
+| `cli`             |      547 |      51 |        62 |     471 |
 
 Исторические точки: снимок `682dde797` (до заполнения A3954) — 1494 `verified`, 126 `exception`,
 113 `missing`, 1670 `unknown`, готовность 47,6 %; по поверхностям `desktop-pilot` 195/62/62/817,
@@ -231,7 +235,9 @@ python -m unittest scripts.tests.test_model_parity_surfaces -v
 49,3 %; `desktop-pilot` 213/62/62/799, `cli` 203/51/62/815. База `029fab46f` (после batch 2) —
 1644 `verified`, 1520 `unknown`, готовность 52,0 %; `desktop-pilot` 259/62/62/753, `cli`
 251/51/62/767. База `074510ccd` (после batch 3) — 1815 `verified`, 1349 `unknown`, готовность
-57,0 %; `desktop-pilot` 337/62/62/675, `cli` 344/51/62/674.
+57,0 %; `desktop-pilot` 337/62/62/675, `cli` 344/51/62/674. База `78f3ed851` (после batch 4) —
+1989 `verified`, 1175 `unknown`, готовность 62,2 %; `desktop-pilot` 419/62/62/593, `cli`
+436/51/62/582.
 
 Batch 2 заполнил **94 клетки** на восьми single-state моделях: A3004, A3005, A3033 (singleState /
 singleWithPeers), A3027, A3028, A3029, A3030 (ambient family) и A3116 (preset table) — 46 на
@@ -263,6 +269,17 @@ test-only тестам CLI и трём test-only тестам пилота, до
 manual-уровня A3040, 5 `twsStatus` на пилоте) и 18 `missing` (12 `presetEqualizerProfile` +
 6 A3040 sub-полей); причины — в [`model-parity-fill-batch4.md`](model-parity-fill-batch4.md) §4.
 
+Batch 5 заполнил **216 клеток** на шести моделях трёх семейств: dual-with-peers A3330, A3876 и
+D1101, separate-identity A3951, single-with-peers A3035 и A3062 — 105 на `desktop-pilot` и 111 на
+`cli`. Все клетки — `verified` по `test:`-доказательствам: трём test-only тестам CLI и трём
+test-only тестам пилота, добавленным этим PR; продукт не менялся, исключений не добавлено.
+Остаток шести моделей — 68 клеток: 48 `unknown` (8 `hostDevice`, 4 `twsStatus` на пилоте, 2
+`touchTone` A3330, 6 флагов зарядки A3951/A3062, 6 суб-настроек sound modes A3951, 8 manual-уровней
+A3035/A3062, 4 `adaptiveNoiseCanceling`, 4 `singlePress`, 2 `autoPlayPause` A3035 и 4
+`dolbyAudio`/`sideTone` A3062) и 20 `missing` (12 `presetEqualizerProfile` + 8
+`noiseCancelingMode`/`windNoiseSuppression` A3035/A3062); причины — в
+[`model-parity-fill-batch5.md`](model-parity-fill-batch5.md) §4.
+
 `missing` по причинам: `presetEqualizerProfile` без core-таблицы — 72 строки (по 36 моделям на
 CLI и пилоте), sub-поля режимов, не декодированные как настройки, — 37, расширенные sub-режимы
 без строк на странице пилота — 2, флаг `noiseCanceling` D1301 — 1, карточки Comfort/Power в
@@ -270,8 +287,9 @@ CLI и пилоте), sub-поля режимов, не декодированн
 `test:`/`run:` на `desktop-pilot`/`cli`, и information-id, по которым решение не принято;
 примеры разобранного остатка — в [`model-parity-fill-a3954.md`](model-parity-fill-a3954.md) §4,
 [`model-parity-fill-batch2.md`](model-parity-fill-batch2.md) §4,
-[`model-parity-fill-batch3.md`](model-parity-fill-batch3.md) §4 и
-[`model-parity-fill-batch4.md`](model-parity-fill-batch4.md) §4.
+[`model-parity-fill-batch3.md`](model-parity-fill-batch3.md) §4,
+[`model-parity-fill-batch4.md`](model-parity-fill-batch4.md) §4 и
+[`model-parity-fill-batch5.md`](model-parity-fill-batch5.md) §4.
 
 ## 9. Почему гейт блокирует R1–R8 и Ф0
 
@@ -281,7 +299,7 @@ CLI и пилоте), sub-поля режимов, не декодированн
   кода — это молчаливое удаление пользовательских возможностей ради метрики product-строк.
 - План §3 разрешает до закрытия гейта только то, чья нейтральность доказывается существующими
   golden/parity-тестами: снятие стенда, разрезание god-файлов, извлечение UI, общие фикстуры,
-  слияния внутри `core`, Ф0. Для 1175 строк нейтральность сейчас не доказана — гейт не даёт
+  слияния внутри `core`, Ф0. Для 959 строк нейтральность сейчас не доказана — гейт не даёт
   превратить «нет доказательства» в «наверное, нейтрально».
 - `release-desktop` колонка фиксирует референс. `missing` в пилоте/CLI — это конкретные
   возможности, которые после слияния клиентов исчезнут у пользователя. `exception` — явно
@@ -320,6 +338,8 @@ CLI и пилоте), sub-поля режимов, не декодированн
   171 клетка, готовность 57,0 %.
 - [Пример заполнения batch 4](model-parity-fill-batch4.md) — шесть моделей четырёх семейств,
   174 клетки, готовность 62,2 %.
+- [Пример заполнения batch 5](model-parity-fill-batch5.md) — шесть моделей трёх семейств,
+  216 клеток, готовность 68,5 %.
 - [Матрица переноса моделей](model-parity-1.2.json) · [описание](model-parity-1.2.md).
 - [Приёмка паритета 40 моделей](model-parity-1.2-acceptance.md).
 - [Принятые исключения](model-parity-exceptions.md).
