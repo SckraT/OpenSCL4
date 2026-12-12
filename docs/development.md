@@ -570,6 +570,8 @@ CI runs for pull requests and pushes to `master`. A concurrency group covers one
 
 ## Documentation and model catalog
 
+Use the [architecture evolution plan](architecture-evolution.md) when planning shared device settings, transport metadata, client scenarios or changes to the internals of the modular core.
+
 `README.md.in` and `README.ru.md.in` are the sources of the prose in `README.md` and `README.ru.md`. Change the templates first. From the repository root, regenerate both catalogs and READMEs with:
 
 ```sh
