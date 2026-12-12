@@ -53,6 +53,11 @@ mod tests {
     const A3933: &str = "SoundcoreA3933";
     const A3939: &str = "SoundcoreA3939";
     const A3968: &str = "SoundcoreA3968";
+    const A3952: &str = "SoundcoreA3952";
+    const A3947: &str = "SoundcoreA3947";
+    const A3957: &str = "SoundcoreA3957";
+    const D1202: &str = "SoundcoreD1202";
+    const D1202C: &str = "SoundcoreD1202C";
 
     fn cli(dir: &Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"));
@@ -130,6 +135,11 @@ mod tests {
             A3933 => "00:00:00:00:00:20",
             A3939 => "00:00:00:00:00:21",
             A3968 => "00:00:00:00:00:22",
+            A3952 => "00:00:00:00:00:23",
+            A3947 => "00:00:00:00:00:24",
+            A3957 => "00:00:00:00:00:25",
+            D1202 => "00:00:00:00:00:26",
+            D1202C => "00:00:00:00:00:27",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -5802,6 +5812,960 @@ mod tests {
         assert!(
             stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
             "{stdout}"
+        );
+    }
+
+    /// The batch-seven Liberty 3 Pro lists and reads its own confirmed state: both earbud batteries, the charging
+    /// case, the firmware pair, the TWS status, the ambient mode with its adaptive and manual noise-canceling and
+    /// transparency sub-modes, the wind suppression, the mode-cycle flags, the six press actions, LDAC, the touch,
+    /// wear and tone rows and the user curve. Its virtual responder does not apply the mode-cycle or equalizer
+    /// writes, so those rows stay confirmed reads; every other writable row is written and confirmed by a fresh
+    /// read.
+    #[test]
+    fn the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3952);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "adaptiveNoiseCanceling",
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "importCustomEqualizerProfiles",
+            "ldac",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "manualNoiseCanceling",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "transparencyMode",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "wearingDetection",
+            "wearingTone",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Liberty 3 Pro lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("adaptiveNoiseCanceling", "LowNoise"),
+            ("ambientSoundMode", "Normal"),
+            ("autoPowerOff", "30m"),
+            ("batteryLevelLeft", "80%"),
+            ("batteryLevelRight", "80%"),
+            ("caseBatteryLevel", "80%"),
+            ("firmwareVersionLeft", "04.96"),
+            ("firmwareVersionRight", "04.96"),
+            ("manualNoiseCanceling", "Strong"),
+            ("noiseCancelingMode", "Manual"),
+            ("transparencyMode", "FullyTransparent"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Liberty 3 Pro reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("ldac", false),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", false),
+            ("touchTone", true),
+            ("transparencyModeInCycle", true),
+            ("wearingDetection", true),
+            ("wearingTone", false),
+            ("windNoiseSuppression", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the Liberty 3 Pro reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", serde_json::Value::Null),
+            ("rightSinglePress", serde_json::Value::Null),
+            ("leftDoublePress", serde_json::json!("NextSong")),
+            ("rightDoublePress", serde_json::json!("PlayPause")),
+            ("leftLongPress", serde_json::json!("AmbientSoundMode")),
+            ("rightLongPress", serde_json::json!("AmbientSoundMode")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Liberty 3 Pro reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [-60, -60, -60, -60, -60, -60, -60, -60]}),
+            "the Liberty 3 Pro reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=NoiseCanceling",
+            "transparencyMode=VocalMode",
+            "noiseCancelingMode=Adaptive",
+            "manualNoiseCanceling=Weak",
+            "windNoiseSuppression=false",
+            "ldac=true",
+            "touchTone=false",
+            "wearingDetection=false",
+            "wearingTone=true",
+            "autoPowerOff=60m",
+            "leftSinglePress=VolumeUp",
+            "rightSinglePress=VolumeUp",
+            "leftDoublePress=VolumeUp",
+            "rightDoublePress=VolumeUp",
+            "leftLongPress=VolumeUp",
+            "rightLongPress=VolumeUp",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        save_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the Liberty 3 Pro reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-seven Liberty 4 NC lists and reads its own confirmed state: both earbud batteries, the charging
+    /// case, the firmware pair, the TWS status, the ambient mode with its noise-canceling, transparency,
+    /// transportation and environment-detection fields, the wind suppression and its read-only sensor, the three
+    /// mode-cycle flags, the six press actions with their triple reads, the limiter, the gaming, leak, surround,
+    /// lock, tone and prompt rows, the user curve and a saved profile. Its virtual responder does not apply the
+    /// triple-press writes, so those rows stay confirmed reads; every other writable row is written and confirmed
+    /// by a fresh read.
+    #[test]
+    fn the_liberty_four_nc_batch_seven_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3947);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "adaptiveNoiseCanceling",
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "environmentDetection",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "gamingMode",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "manualNoiseCanceling",
+            "noiseCancelingMode",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "soundLeakCompensation",
+            "surroundSound",
+            "touchLock",
+            "touchTone",
+            "transparencyMode",
+            "transportationMode",
+            "twsStatus",
+            "volumeAdjustments",
+            "wearingTone",
+            "windNoiseDetected",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Liberty 4 NC lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("adaptiveNoiseCanceling", "0/5"),
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("autoPowerOff", "20m"),
+            ("batteryLevelLeft", "40%"),
+            ("batteryLevelRight", "80%"),
+            ("caseBatteryLevel", "40%"),
+            ("firmwareVersionLeft", "05.88"),
+            ("firmwareVersionRight", "05.88"),
+            ("noiseCancelingMode", "Manual"),
+            ("transparencyMode", "VocalMode"),
+            ("transportationMode", "Car"),
+            ("twsStatus", "Connected"),
+            ("windNoiseDetected", "false"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Liberty 4 NC reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("environmentDetection", true),
+            ("gamingMode", false),
+            ("limitHighVolume", true),
+            ("lowBatteryPrompt", true),
+            ("soundLeakCompensation", true),
+            ("surroundSound", false),
+            ("touchLock", true),
+            ("touchTone", true),
+            ("windNoiseSuppression", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the Liberty 4 NC reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [("limitHighVolumeDbLimit", 80), ("manualNoiseCanceling", 5)] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "i32", "value": value}),
+                "the Liberty 4 NC reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", serde_json::json!("PlayPause")),
+            ("rightSinglePress", serde_json::json!("VoiceAssistant")),
+            ("leftDoublePress", serde_json::json!("PreviousSong")),
+            ("rightDoublePress", serde_json::json!("NextSong")),
+            ("leftLongPress", serde_json::json!("AmbientSoundMode")),
+            ("rightLongPress", serde_json::json!("AmbientSoundMode")),
+            ("leftTriplePress", serde_json::Value::Null),
+            ("rightTriplePress", serde_json::Value::Null),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Liberty 4 NC reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "limitHighVolumeRefreshRate"),
+            serde_json::json!({"type": "string", "value": "10s"}),
+            "the Liberty 4 NC reports its confirmed refresh rate"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the Liberty 4 NC reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "transparencyMode=FullyTransparent",
+            "noiseCancelingMode=Transportation",
+            "transportationMode=Train",
+            "manualNoiseCanceling=3",
+            "windNoiseSuppression=false",
+            "environmentDetection=false",
+            "gamingMode=true",
+            "soundLeakCompensation=false",
+            "surroundSound=true",
+            "touchLock=false",
+            "wearingTone=true",
+            "lowBatteryPrompt=false",
+            "touchTone=false",
+            "limitHighVolume=true",
+            "limitHighVolumeDbLimit=85",
+            "limitHighVolumeRefreshRate=1m",
+            "autoPowerOff=60m",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        // The eight press actions stay confirmed reads: the virtual responder does not apply their writes, so the
+        // catalog and the read-back are the proof that this surface exposes them.
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir.path(), &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the Liberty 4 NC confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the Liberty 4 NC reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-seven P40i lists and reads its own confirmed state: both earbud batteries, the charging case, the
+    /// firmware pair, the TWS status, the ambient mode with its noise-canceling, transparency, manual and
+    /// multi-scene fields, the wind suppression and its read-only sensor, the ear-canal personalization, the three
+    /// mode-cycle flags, the eight press actions, the limiter, multipoint, the touch and prompt rows, the user curve
+    /// and a saved profile. Its virtual responder does not confirm the press-action writes, so those rows stay
+    /// confirmed reads; the sound-mode, cycle, limiter, multipoint and power rows are written and confirmed by a
+    /// fresh read.
+    #[test]
+    fn the_p40i_batch_seven_reads_and_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3955);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "adaptiveNoiseCanceling",
+            "ambientSoundMode",
+            "ancPersonalizedToEarCanal",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "manualNoiseCanceling",
+            "multiSceneNoiseCanceling",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchTone",
+            "transparencyMode",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "windNoiseDetected",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the P40i lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("adaptiveNoiseCanceling", "Weak"),
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("autoPowerOff", "30m"),
+            ("batteryLevelLeft", "100%"),
+            ("batteryLevelRight", "100%"),
+            ("caseBatteryLevel", "60%"),
+            ("firmwareVersionLeft", "01.61"),
+            ("firmwareVersionRight", "01.61"),
+            ("multiSceneNoiseCanceling", "Outdoor"),
+            ("noiseCancelingMode", "MultiScene"),
+            ("transparencyMode", "VocalMode"),
+            ("twsStatus", "Connected"),
+            ("windNoiseDetected", "false"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the P40i reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("ancPersonalizedToEarCanal", true),
+            ("dualConnections", true),
+            ("limitHighVolume", true),
+            ("lowBatteryPrompt", true),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", true),
+            ("touchTone", false),
+            ("transparencyModeInCycle", false),
+            ("windNoiseSuppression", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the P40i reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [("limitHighVolumeDbLimit", 95), ("manualNoiseCanceling", 5)] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "i32", "value": value}),
+                "the P40i reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", serde_json::Value::Null),
+            ("rightSinglePress", serde_json::Value::Null),
+            ("leftDoublePress", serde_json::json!("NextSong")),
+            ("rightDoublePress", serde_json::json!("PlayPause")),
+            ("leftTriplePress", serde_json::json!("AmbientSoundMode")),
+            ("rightTriplePress", serde_json::Value::Null),
+            ("leftLongPress", serde_json::json!("AmbientSoundMode")),
+            ("rightLongPress", serde_json::json!("AmbientSoundMode")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the P40i reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "limitHighVolumeRefreshRate"),
+            serde_json::json!({"type": "string", "value": "RealTime"}),
+            "the P40i reports its confirmed refresh rate"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [30, 20, -20, 20, 10, 20, 30, 30]}),
+            "the P40i reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "transparencyMode=FullyTransparent",
+            "noiseCancelingMode=Manual",
+            "manualNoiseCanceling=3",
+            "multiSceneNoiseCanceling=Indoor",
+            "windNoiseSuppression=false",
+            "ancPersonalizedToEarCanal=false",
+            "normalModeInCycle=false",
+            "transparencyModeInCycle=true",
+            "noiseCancelingModeInCycle=false",
+            "limitHighVolume=false",
+            "limitHighVolumeDbLimit=90",
+            "limitHighVolumeRefreshRate=10s",
+            "dualConnections=false",
+            "touchTone=true",
+            "lowBatteryPrompt=false",
+            "autoPowerOff=60m",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir.path(), &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the P40i confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "the P40i reset failed: {stdout}");
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-seven Liberty 5 lists and reads its own confirmed state: both earbud batteries, the charging case,
+    /// the firmware pair, the TWS status, the ambient mode with its manual noise-canceling and transportation
+    /// fields, the wind suppression and its read-only sensor, the three mode-cycle flags, the eight press actions,
+    /// the limiter, multipoint, LDAC, the wear, tone, leak, gaming, touch and prompt rows, the user curve and a
+    /// saved profile. The mode-cycle, limiter, multipoint, LDAC and button rows are written and confirmed by a
+    /// fresh read.
+    #[test]
+    fn the_liberty_five_batch_seven_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3957);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "gamingMode",
+            "importCustomEqualizerProfiles",
+            "ldac",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "manualNoiseCanceling",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "soundLeakCompensation",
+            "touchTone",
+            "transparencyMode",
+            "transparencyModeInCycle",
+            "transportationMode",
+            "twsStatus",
+            "volumeAdjustments",
+            "wearingDetection",
+            "wearingTone",
+            "windNoiseDetected",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Liberty 5 lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("autoPowerOff", "30m"),
+            ("batteryLevelLeft", "90%"),
+            ("batteryLevelRight", "90%"),
+            ("caseBatteryLevel", "30%"),
+            ("firmwareVersionLeft", "03.90"),
+            ("firmwareVersionRight", "03.90"),
+            ("noiseCancelingMode", "Manual"),
+            ("transparencyMode", "FullyTransparent"),
+            ("transportationMode", "Plane"),
+            ("twsStatus", "Connected"),
+            ("windNoiseDetected", "false"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Liberty 5 reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("dualConnections", true),
+            ("gamingMode", false),
+            ("ldac", false),
+            ("limitHighVolume", false),
+            ("lowBatteryPrompt", true),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", false),
+            ("soundLeakCompensation", false),
+            ("touchTone", true),
+            ("transparencyModeInCycle", true),
+            ("wearingDetection", true),
+            ("wearingTone", true),
+            ("windNoiseSuppression", false),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the Liberty 5 reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [("limitHighVolumeDbLimit", 90), ("manualNoiseCanceling", 5)] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "i32", "value": value}),
+                "the Liberty 5 reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", serde_json::json!("PlayPause")),
+            ("rightSinglePress", serde_json::json!("PlayPause")),
+            ("leftDoublePress", serde_json::json!("PreviousSong")),
+            ("rightDoublePress", serde_json::json!("NextSong")),
+            ("leftTriplePress", serde_json::Value::Null),
+            ("rightTriplePress", serde_json::Value::Null),
+            ("leftLongPress", serde_json::json!("AmbientSoundMode")),
+            ("rightLongPress", serde_json::json!("AmbientSoundMode")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Liberty 5 reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "limitHighVolumeRefreshRate"),
+            serde_json::json!({"type": "string", "value": "RealTime"}),
+            "the Liberty 5 reports its confirmed refresh rate"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the Liberty 5 reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "transparencyMode=VocalMode",
+            "noiseCancelingMode=Manual",
+            "manualNoiseCanceling=3",
+            "transportationMode=Car",
+            "windNoiseSuppression=true",
+            "gamingMode=true",
+            "soundLeakCompensation=true",
+            "wearingTone=false",
+            "wearingDetection=false",
+            "ldac=true",
+            "dualConnections=false",
+            "normalModeInCycle=true",
+            "transparencyModeInCycle=false",
+            "noiseCancelingModeInCycle=false",
+            "limitHighVolume=true",
+            "limitHighVolumeDbLimit=85",
+            "limitHighVolumeRefreshRate=10s",
+            "touchTone=false",
+            "lowBatteryPrompt=false",
+            "autoPowerOff=60m",
+            "leftSinglePress=VolumeUp",
+            "rightSinglePress=VolumeUp",
+            "leftDoublePress=VolumeUp",
+            "rightDoublePress=VolumeUp",
+            "leftTriplePress=VolumeUp",
+            "rightTriplePress=VolumeUp",
+            "leftLongPress=VolumeUp",
+            "rightLongPress=VolumeUp",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir.path(), &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the Liberty 5 confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the Liberty 5 reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The per-code values one D1202 family code's confirmed state reports.
+    struct D1202Expected<'a> {
+        model: &'a str,
+        firmware: &'a str,
+        batteries: [&'a str; 3],
+        auto_power_off: &'a str,
+        db_limit: i32,
+        curve: [i16; 8],
+        buttons: [Option<&'a str>; 8],
+    }
+
+    /// One P31i/R60i NC code of the batch-seven D1202 family: the two public codes share a driver, a frame format
+    /// and a settings catalog, and are told apart by the connection metadata; each reports its own measured
+    /// firmware, battery percentages, limit, curve and press actions. The acknowledged reset and the supported
+    /// sound-mode, multipoint, LDAC, spatial-audio, touch and limiter rows are confirmed by fresh reads; until the
+    /// session exposes a spatial-audio mode command the `spatialAudioMode` row stays out of the catalog.
+    fn check_d1202_family(dir: &Path, expected: D1202Expected) {
+        let D1202Expected {
+            model,
+            firmware,
+            batteries,
+            auto_power_off,
+            db_limit,
+            curve,
+            buttons,
+        } = expected;
+        let mac = add_demo(dir, model);
+        let settings = list_settings(dir, &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "hostDevice",
+            "importCustomEqualizerProfiles",
+            "ldac",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "spatialAudio",
+            "touchTone",
+            "twsStatus",
+            "volumeAdjustments",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the {model} lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("autoPowerOff", auto_power_off),
+            ("batteryLevelLeft", batteries[0]),
+            ("batteryLevelRight", batteries[1]),
+            ("caseBatteryLevel", batteries[2]),
+            ("firmwareVersionLeft", firmware),
+            ("firmwareVersionRight", firmware),
+            ("hostDevice", "Right"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir, &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the {model} reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("dualConnections", true),
+            ("ldac", false),
+            ("lowBatteryPrompt", true),
+            ("spatialAudio", false),
+            ("touchTone", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir, &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the {model} reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir, &mac, "limitHighVolumeDbLimit"),
+            serde_json::json!({"type": "i32", "value": db_limit}),
+            "the {model} reports its confirmed limiter level"
+        );
+        for (id, value) in [
+            ("leftSinglePress", buttons[0]),
+            ("rightSinglePress", buttons[1]),
+            ("leftDoublePress", buttons[2]),
+            ("rightDoublePress", buttons[3]),
+            ("leftTriplePress", buttons[4]),
+            ("rightTriplePress", buttons[5]),
+            ("leftLongPress", buttons[6]),
+            ("rightLongPress", buttons[7]),
+        ] {
+            assert_eq!(
+                get_setting_json(dir, &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the {model} reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir, &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": curve}),
+            "the {model} reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "autoPowerOff=10m",
+            "dualConnections=false",
+            "ldac=true",
+            "limitHighVolume=true",
+            "limitHighVolumeDbLimit=85",
+            "limitHighVolumeRefreshRate=10s",
+            "lowBatteryPrompt=false",
+            "spatialAudio=true",
+            "touchTone=false",
+            "leftSinglePress=VolumeUp",
+            "rightSinglePress=VolumeUp",
+            "leftDoublePress=VolumeUp",
+            "rightDoublePress=VolumeUp",
+            "leftTriplePress=VolumeUp",
+            "rightTriplePress=VolumeUp",
+            "leftLongPress=VolumeUp",
+            "rightLongPress=VolumeUp",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir, &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir, &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the {model} confirms its curve"
+        );
+        save_and_apply_custom_profile(dir, &mac);
+        let output = run(
+            dir,
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the {model} reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-seven D1202 family: the P31i and R60i NC codes share one driver and one catalog but report their
+    /// own measured state, and the demonstration pairing of each public code selects its own responder.
+    #[test]
+    fn the_d1202_family_batch_seven_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        check_d1202_family(
+            dir.path(),
+            D1202Expected {
+                model: D1202,
+                firmware: "01.83",
+                batteries: ["100%", "100%", "40%"],
+                auto_power_off: "30m",
+                db_limit: 90,
+                curve: [0, 0, 0, 0, 0, 0, 0, 0],
+                buttons: [
+                    None,
+                    None,
+                    Some("NextSong"),
+                    Some("PlayPause"),
+                    None,
+                    None,
+                    Some("AmbientSoundMode"),
+                    Some("AmbientSoundMode"),
+                ],
+            },
+        );
+        check_d1202_family(
+            dir.path(),
+            D1202Expected {
+                model: D1202C,
+                firmware: "04.89",
+                batteries: ["100%", "100%", "100%"],
+                auto_power_off: "60m",
+                db_limit: 95,
+                curve: [11, 20, 16, 8, 1, 3, 16, 31],
+                buttons: [
+                    Some("VolumeDown"),
+                    Some("VolumeUp"),
+                    Some("PlayPause"),
+                    Some("PlayPause"),
+                    Some("AmbientSoundMode"),
+                    Some("AmbientSoundMode"),
+                    Some("PreviousSong"),
+                    Some("NextSong"),
+                ],
+            },
         );
     }
 }

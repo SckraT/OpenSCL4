@@ -2706,7 +2706,7 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::ModelDriver;
+    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
     use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
@@ -2718,8 +2718,9 @@ mod tests {
         VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
         VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909, VirtualA3926, VirtualA3930,
         VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
-        VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3953, VirtualA3959,
-        VirtualA3968, VirtualD1101, VirtualD1301, VirtualSoundcoreDevice,
+        VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952,
+        VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
+        VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
     };
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
@@ -10660,6 +10661,127 @@ mod tests {
                 "A3936",
                 &[(0, "100%"), (1, "60%"), (2, "80%")],
                 "04.19 / 04.19",
+            ),
+        ];
+
+        let window = headless_window();
+        for (state, (code, batteries, firmware)) in states.into_iter().zip(expected) {
+            assert_eq!(
+                code,
+                state.model.code(),
+                "the responder names its own model"
+            );
+            publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
+            let app = window.global::<AppState>();
+            assert_eq!(
+                code,
+                app.get_device_code().as_str(),
+                "the card names the confirmed model"
+            );
+            let shown = app.get_batteries();
+            assert_eq!(
+                batteries.len(),
+                shown.row_count(),
+                "{code} shows the confirmed battery tiles"
+            );
+            for (index, &(label, value)) in batteries.iter().enumerate() {
+                let tile = shown.row_data(index).expect("the battery tile");
+                assert_eq!(label, tile.label, "{code} tile {index} confirmed label");
+                assert_eq!(
+                    value,
+                    tile.value.as_str(),
+                    "{code} tile {index} confirmed value"
+                );
+            }
+            assert_eq!(
+                firmware,
+                app.get_device_firmware().as_str(),
+                "{code} confirmed firmware"
+            );
+        }
+        super::stop();
+    }
+
+    /// The batch-seven families publish their confirmed identity the way the other families do: the Overview tiles carry
+    /// each model's own confirmed percentages (both earbuds and the charging case of the Liberty 3 Pro, the Liberty 4 NC,
+    /// the P40i, the Liberty 5 and the two D1202 family codes), and the About card the confirmed firmware pair. Every
+    /// state comes from that model's virtual responder, so the expected values are its own captured ones; the two D1202
+    /// family codes are opened with the connection metadata that selects their public code.
+    #[test]
+    fn the_batch_seven_families_publish_their_confirmed_batteries_and_firmware() {
+        fn confirmed_state(
+            runtime: &tokio::runtime::Runtime,
+            provider: impl TransportProvider,
+            service: Option<[u8; 16]>,
+        ) -> DeviceState {
+            runtime.block_on(async {
+                let handle = SessionRunner::start_with_policy(
+                    provider,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service,
+                    },
+                    ReconnectPolicy::External,
+                );
+                let mut views = handle.subscribe();
+                let state = loop {
+                    let current = views.borrow_and_update().clone();
+                    if matches!(current.connection, ConnectionState::Ready(_))
+                        && let Some(state) = current.last_confirmed
+                    {
+                        break state;
+                    }
+                    views
+                        .changed()
+                        .await
+                        .expect("the virtual session stays open");
+                };
+                handle.close().await.expect("close the virtual link");
+                state
+            })
+        }
+
+        let runtime = build_runtime().expect("the test runtime starts");
+        let states = [
+            confirmed_state(&runtime, VirtualA3952, None),
+            confirmed_state(&runtime, VirtualA3947, None),
+            confirmed_state(&runtime, VirtualA3955, None),
+            confirmed_state(&runtime, VirtualA3957, None),
+            confirmed_state(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
+            confirmed_state(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
+        ];
+        // The confirmed battery tiles (label index, value) and the About card's confirmed firmware string, per model.
+        type ExpectedIdentity = (&'static str, &'static [(i32, &'static str)], &'static str);
+        let expected: [ExpectedIdentity; 6] = [
+            (
+                "A3952",
+                &[(0, "80%"), (1, "80%"), (2, "80%")],
+                "04.96 / 04.96",
+            ),
+            (
+                "A3947",
+                &[(0, "40%"), (1, "80%"), (2, "40%")],
+                "05.88 / 05.88",
+            ),
+            (
+                "A3955",
+                &[(0, "100%"), (1, "100%"), (2, "60%")],
+                "01.61 / 01.61",
+            ),
+            (
+                "A3957",
+                &[(0, "90%"), (1, "90%"), (2, "30%")],
+                "03.90 / 03.90",
+            ),
+            (
+                "D1202",
+                &[(0, "100%"), (1, "100%"), (2, "40%")],
+                "01.83 / 01.83",
+            ),
+            (
+                "D1202C",
+                &[(0, "100%"), (1, "100%"), (2, "100%")],
+                "04.89 / 04.89",
             ),
         ];
 
