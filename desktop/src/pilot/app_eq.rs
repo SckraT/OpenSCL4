@@ -805,7 +805,9 @@ pub(super) fn publish_unconfirmed_snapshot(
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{A3116_CUSTOM_PRESET_ID, EQUALIZER_BANDS, ModelDriver};
+    use openscl4_models::{
+        A3116_CUSTOM_PRESET_ID, D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_BANDS, ModelDriver,
+    };
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
@@ -814,8 +816,9 @@ mod tests {
         VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
         VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909, VirtualA3926, VirtualA3930,
         VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
-        VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3953, VirtualA3959,
-        VirtualA3968, VirtualD1101,
+        VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952,
+        VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
+        VirtualD1202, VirtualD1202C,
     };
     use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
@@ -1666,5 +1669,71 @@ mod tests {
         check(VirtualA3968).await;
         check(VirtualA3959).await;
         check(VirtualA3936).await;
+    }
+
+    /// The confirmed state of a virtual model's session with the connection metadata its family needs, with the link
+    /// closed after the snapshot. The two D1202 family codes report one serial, so their public code comes from the
+    /// metadata alone.
+    async fn confirmed_state_with_service(
+        provider: impl TransportProvider,
+        service: Option<[u8; 16]>,
+    ) -> DeviceState {
+        let handle = SessionRunner::start_with_policy(
+            provider,
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0; 6]),
+                service,
+            },
+            ReconnectPolicy::External,
+        );
+        let view = confirmed_view(&handle).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        handle.close().await.expect("close the virtual link");
+        state
+    }
+
+    /// The batch-seven families keep the Equalizer page: the Liberty 3 Pro, the Liberty 4 NC, the P40i, the Liberty 5
+    /// and the two D1202 family codes report a confirmed curve on the modular session, register the user's own curve,
+    /// and the page shows the confirmed band values as a custom edit. This is the capability behind `volumeAdjustments`
+    /// (the bands) and the custom profile those models register.
+    #[tokio::test(start_paused = true)]
+    async fn the_batch_seven_families_show_and_can_edit_their_confirmed_curve() {
+        async fn check(provider: impl TransportProvider, service: Option<[u8; 16]>) {
+            let state = confirmed_state_with_service(provider, service).await;
+            let model = state.model;
+            let confirmed = state.equalizer.expect("the state reports a curve");
+            let mut eq = EqState::new();
+            eq.apply_view(&ready(state));
+            assert!(eq.available(), "{model:?} shows its confirmed curve");
+            assert!(!eq.one_earbud(), "{model:?} is a pair of earbuds");
+            assert!(
+                !eq.read_only(),
+                "{model:?} admits the user's own equalizer curve"
+            );
+            assert!(
+                custom_equalizer_curve_writable(model),
+                "{model:?} registers the custom preset"
+            );
+            let shown = eq.shown_curve().expect("the confirmed curve is shown");
+            assert_eq!(
+                equalizer::CUSTOM_PRESET_ID,
+                shown.preset_id,
+                "{model:?} shows the confirmed curve as the user's own edit"
+            );
+            assert_eq!(
+                confirmed.volume_adjustments, shown.volume_adjustments,
+                "{model:?} shows the confirmed band values"
+            );
+            assert!(
+                eq.curve_with(0, 0).is_some(),
+                "{model:?} has a first editable band"
+            );
+        }
+        check(VirtualA3952, None).await;
+        check(VirtualA3947, None).await;
+        check(VirtualA3955, None).await;
+        check(VirtualA3957, None).await;
+        check(VirtualD1202, Some(D1202_SERVICE_ID)).await;
+        check(VirtualD1202C, Some(D1202C_SERVICE_ID)).await;
     }
 }

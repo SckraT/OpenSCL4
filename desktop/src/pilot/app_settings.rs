@@ -2035,15 +2035,16 @@ mod tests {
     use std::str::FromStr;
     use std::sync::{Arc, mpsc};
 
-    use openscl4_models::ModelDriver;
+    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
     use openscl4_session::{ReconnectPolicy, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
         VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3031, VirtualA3033, VirtualA3035,
         VirtualA3040, VirtualA3062, VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909,
         VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936,
-        VirtualA3939, VirtualA3944, VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951,
-        VirtualA3953, VirtualA3959, VirtualA3968, VirtualD1101, VirtualD1301,
+        VirtualA3939, VirtualA3944, VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949,
+        VirtualA3951, VirtualA3952, VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959,
+        VirtualA3968, VirtualD1101, VirtualD1202, VirtualD1202C, VirtualD1301,
     };
 
     use super::*;
@@ -3088,6 +3089,258 @@ mod tests {
                     (SettingGroup::Connections, vec!["dualConnections"]),
                     (SettingGroup::Power, vec!["autoPowerOff"]),
                     (SettingGroup::SoundEffects, vec!["gamingMode", "ldac"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let grouped = catalog_groups(&state, &Readout::default());
+            let pages = page_groups(&state, &Readout::default());
+            for (group, ids) in expected {
+                let listed: Vec<&'static str> = grouped
+                    .iter()
+                    .find(|(known, _)| *known == group)
+                    .map(|(_, settings)| {
+                        settings
+                            .iter()
+                            .map(|id| {
+                                let name: &'static str = (*id).into();
+                                name
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    assert!(
+                        listed.contains(&id),
+                        "{model:?} publishes {id} on the {group:?} page: {listed:?}"
+                    );
+                }
+                assert!(
+                    pages.contains(&group),
+                    "{model:?} offers the {group:?} page: {pages:?}"
+                );
+            }
+        }
+    }
+
+    /// The confirmed state of a virtual model's session with the connection metadata its family needs, with the link
+    /// closed after the snapshot. The two D1202 family codes report one serial, so their public code comes from the
+    /// metadata alone.
+    fn confirmed_state_with_service(
+        runtime: &tokio::runtime::Runtime,
+        provider: impl TransportProvider,
+        service: Option<[u8; 16]>,
+    ) -> DeviceState {
+        runtime.block_on(async {
+            let handle = SessionRunner::start_with_policy(
+                provider,
+                ConnectTarget {
+                    mac: RedactedMac::from_octets([0; 6]),
+                    service,
+                },
+                ReconnectPolicy::External,
+            );
+            let mut views = handle.subscribe();
+            let state = loop {
+                let current = views.borrow_and_update().clone();
+                if matches!(current.connection, ConnectionState::Ready(_))
+                    && let Some(state) = current.last_confirmed
+                {
+                    break state;
+                }
+                views
+                    .changed()
+                    .await
+                    .expect("the virtual session stays open");
+            };
+            handle.close().await.expect("close the virtual link");
+            state
+        })
+    }
+
+    /// The batch-seven families publish the shared settings pages for the controls their confirmed state reports: the
+    /// Liberty 3 Pro's six-button block with its mode cycle, touch tone and reset, the Liberty 4 NC's eight-button
+    /// block with the limiter, comfort and sound-effect rows, the P40i's mode cycle, limiter, multipoint and prompt
+    /// rows, the Liberty 5's eight-button block with the limiter, multipoint, wear, tone, leak and notification rows,
+    /// and the two D1202 family codes' eight-button block, limiter, multipoint, spatial audio and prompt rows. The
+    /// Sound modes page's tile and sub-mode rows are the `app_modes` contract, so this test reads the same
+    /// catalog-to-page rule the other pages are built from: the ids it names are the rows those pages draw.
+    #[test]
+    fn the_batch_seven_families_publish_their_confirmed_settings_pages() {
+        let runtime = build_runtime().expect("the session runtime");
+        let six_button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let eight_button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftTriplePress",
+            "rightTriplePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let cycle_block = [
+            "normalModeInCycle",
+            "transparencyModeInCycle",
+            "noiseCancelingModeInCycle",
+        ];
+        let dual_state_controls = || -> Vec<&'static str> {
+            ["resetButtonsToDefault", "touchTone"]
+                .into_iter()
+                .chain(cycle_block)
+                .chain(six_button_block)
+                .collect()
+        };
+        let liberty_four_nc_controls = || -> Vec<&'static str> {
+            ["resetButtonsToDefault", "touchTone", "touchLock"]
+                .into_iter()
+                .chain(eight_button_block)
+                .collect()
+        };
+        let peer_controls = || -> Vec<&'static str> {
+            ["resetButtonsToDefault", "touchTone"]
+                .into_iter()
+                .chain(cycle_block)
+                .chain(eight_button_block)
+                .collect()
+        };
+        let d1202_controls = || -> Vec<&'static str> {
+            ["resetButtonsToDefault", "touchTone"]
+                .into_iter()
+                .chain(eight_button_block)
+                .collect()
+        };
+        let cases: Vec<(DeviceState, PageExpectations)> = vec![
+            (
+                confirmed_state_with_service(&runtime, VirtualA3952, None),
+                vec![
+                    (SettingGroup::Controls, dual_state_controls()),
+                    (
+                        SettingGroup::Comfort,
+                        vec!["wearingDetection", "wearingTone"],
+                    ),
+                    (SettingGroup::SoundEffects, vec!["ldac"]),
+                    (SettingGroup::Power, vec!["autoPowerOff"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualA3947, None),
+                vec![
+                    (SettingGroup::Controls, liberty_four_nc_controls()),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                            "wearingTone",
+                            "soundLeakCompensation",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (
+                        SettingGroup::SoundEffects,
+                        vec!["gamingMode", "surroundSound"],
+                    ),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualA3955, None),
+                vec![
+                    (SettingGroup::Controls, peer_controls()),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualA3957, None),
+                vec![
+                    (SettingGroup::Controls, peer_controls()),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                            "wearingDetection",
+                            "wearingTone",
+                            "soundLeakCompensation",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::SoundEffects, vec!["gamingMode", "ldac"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
+                vec![
+                    (SettingGroup::Controls, d1202_controls()),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::SoundEffects, vec!["ldac", "spatialAudio"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
+                vec![
+                    (SettingGroup::Controls, d1202_controls()),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::SoundEffects, vec!["ldac", "spatialAudio"]),
                     (SettingGroup::Case, vec!["caseBatteryLevel"]),
                 ],
             ),
