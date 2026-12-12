@@ -165,6 +165,47 @@ mod tests {
             .expect("one reported value")
     }
 
+    /// Runs one `setting --json` invocation with the given writes and reads, asserts every write was
+    /// confirmed by the session and returns the reported values in read order.
+    fn write_and_read_back(dir: &Path, mac: &str, writes: &[&str], reads: &[&str]) -> Vec<Value> {
+        let mut args = vec!["device", "--mac-address", mac, "setting", "--json"];
+        for write in writes {
+            args.push("--set");
+            args.push(write);
+        }
+        for read in reads {
+            args.push("--get");
+            args.push(read);
+        }
+        let output = run(dir, &args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "the settings cycle failed: {stderr}"
+        );
+        for write in writes {
+            let id = write.split('=').next().expect("a setting id");
+            assert!(
+                stderr.contains(&format!("{id}: applied (")),
+                "{id} was not confirmed: {stderr}"
+            );
+        }
+        let values: Value = serde_json::from_slice(&output.stdout).expect("the reads are JSON");
+        values
+            .as_array()
+            .expect("one reported value per read")
+            .clone()
+    }
+
+    /// Asserts the reported reads carry the expected values in order.
+    fn assert_reported(values: &[Value], expected: &[(&str, Value)]) {
+        assert_eq!(expected.len(), values.len(), "one reported value per read");
+        for (index, (id, value)) in expected.iter().enumerate() {
+            assert_eq!(values[index]["settingId"], *id, "read {index}");
+            assert_eq!(values[index]["value"], *value, "{id}");
+        }
+    }
+
     #[test]
     fn virtual_a3954_lists_the_settings_of_the_confirmed_session_state() {
         let dir = tempdir().expect("temporary directory");
@@ -313,6 +354,434 @@ mod tests {
         assert!(
             stdout.contains("false"),
             "the fresh read should report the virtual reference value: {stdout}"
+        );
+    }
+
+    /// The modular catalog lists every setting the confirmed A3954 state carries: the whole
+    /// `demoSettings` capability set of the parity matrix, except the identifiers the privacy
+    /// decision reserves and the preset table the core does not have.
+    #[test]
+    fn virtual_a3954_lists_the_capabilities_of_every_confirmed_module() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let ids = setting_ids(&settings);
+        for expected in [
+            // information
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "caseFirmwareVersion",
+            "twsStatus",
+            "airPressure",
+            // sound modes and equalizer
+            "ambientSoundMode",
+            "normalModeInCycle",
+            "transparencyModeInCycle",
+            "noiseCancelingModeInCycle",
+            "manualNoiseCanceling",
+            "customEqualizerProfile",
+            "volumeAdjustments",
+            "importCustomEqualizerProfiles",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            // buttons and the acknowledged reset
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftTriplePress",
+            "rightTriplePress",
+            "leftLongPress",
+            "rightLongPress",
+            "leftSlideUp",
+            "rightSlideUp",
+            "leftSlideDown",
+            "rightSlideDown",
+            "resetButtonsToDefault",
+            // case, connections and effects
+            "atmospheric",
+            "remoteCamera",
+            "findDevice",
+            "caseSpatialAudio",
+            "caseLanguage",
+            "dualConnections",
+            "ldac",
+            "spatialAudio",
+            "spatialAudioMode",
+            "spatialAudioMusicMode",
+            // comfort and power
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "wearingDetection",
+            "soundLeakCompensation",
+            "easyChat",
+            "easyChatWaitTime",
+            "lowBatteryPrompt",
+            "autoPowerOff",
+        ] {
+            assert!(
+                ids.contains(&expected),
+                "{expected} should be listed by the A3954 catalog"
+            );
+        }
+    }
+
+    /// The information entries report the confirmed virtual Liberty 4 Pro state, not a placeholder.
+    #[test]
+    fn virtual_a3954_reads_the_confirmed_information_rows() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[],
+            &[
+                "batteryLevelLeft",
+                "batteryLevelRight",
+                "caseBatteryLevel",
+                "firmwareVersionLeft",
+                "firmwareVersionRight",
+                "caseFirmwareVersion",
+                "twsStatus",
+                "airPressure",
+            ],
+        );
+        assert_reported(
+            &values,
+            &[
+                (
+                    "batteryLevelLeft",
+                    serde_json::json!({"type": "string", "value": "96%"}),
+                ),
+                (
+                    "batteryLevelRight",
+                    serde_json::json!({"type": "string", "value": "98%"}),
+                ),
+                (
+                    "caseBatteryLevel",
+                    serde_json::json!({"type": "string", "value": "100%"}),
+                ),
+                (
+                    "firmwareVersionLeft",
+                    serde_json::json!({"type": "string", "value": "04.29"}),
+                ),
+                (
+                    "firmwareVersionRight",
+                    serde_json::json!({"type": "string", "value": "04.29"}),
+                ),
+                (
+                    "caseFirmwareVersion",
+                    serde_json::json!({"type": "string", "value": "01.58"}),
+                ),
+                (
+                    "twsStatus",
+                    serde_json::json!({"type": "string", "value": "Connected"}),
+                ),
+                (
+                    "airPressure",
+                    serde_json::json!({"type": "string", "value": "0.98"}),
+                ),
+            ],
+        );
+    }
+
+    /// The comfort and power settings of the matrix write through the one session and are
+    /// confirmed by a fresh read, not echoed back.
+    #[test]
+    fn a3954_comfort_and_power_settings_write_and_confirm() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[
+                "limitHighVolume=true",
+                "limitHighVolumeDbLimit=85",
+                "limitHighVolumeRefreshRate=10s",
+                "easyChat=true",
+                "easyChatWaitTime=10s",
+                "soundLeakCompensation=true",
+                "lowBatteryPrompt=false",
+            ],
+            &[
+                "limitHighVolume",
+                "limitHighVolumeDbLimit",
+                "limitHighVolumeRefreshRate",
+                "easyChat",
+                "easyChatWaitTime",
+                "soundLeakCompensation",
+                "lowBatteryPrompt",
+            ],
+        );
+        assert_reported(
+            &values,
+            &[
+                (
+                    "limitHighVolume",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "limitHighVolumeDbLimit",
+                    serde_json::json!({"type": "i32", "value": 85}),
+                ),
+                (
+                    "limitHighVolumeRefreshRate",
+                    serde_json::json!({"type": "string", "value": "10s"}),
+                ),
+                (
+                    "easyChat",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "easyChatWaitTime",
+                    serde_json::json!({"type": "string", "value": "10s"}),
+                ),
+                (
+                    "soundLeakCompensation",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "lowBatteryPrompt",
+                    serde_json::json!({"type": "bool", "value": false}),
+                ),
+            ],
+        );
+    }
+
+    /// The case features, the prompt language and multipoint write through the one session and
+    /// are confirmed by a fresh read.
+    #[test]
+    fn a3954_case_features_language_and_connections_write_and_confirm() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[
+                "atmospheric=true",
+                "remoteCamera=true",
+                "findDevice=false",
+                "caseSpatialAudio=true",
+                "caseLanguage=Japanese",
+                "dualConnections=false",
+            ],
+            &[
+                "atmospheric",
+                "remoteCamera",
+                "findDevice",
+                "caseSpatialAudio",
+                "caseLanguage",
+                "dualConnections",
+            ],
+        );
+        assert_reported(
+            &values,
+            &[
+                (
+                    "atmospheric",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "remoteCamera",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "findDevice",
+                    serde_json::json!({"type": "bool", "value": false}),
+                ),
+                (
+                    "caseSpatialAudio",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "caseLanguage",
+                    serde_json::json!({"type": "string", "value": "Japanese"}),
+                ),
+                (
+                    "dualConnections",
+                    serde_json::json!({"type": "bool", "value": false}),
+                ),
+            ],
+        );
+    }
+
+    /// The spatial-audio selector and its stage write through the one session and are confirmed.
+    #[test]
+    fn a3954_spatial_audio_writes_and_confirms() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[
+                "spatialAudio=true",
+                "spatialAudioMode=Podcast",
+                "spatialAudioMusicMode=HeadTracking",
+            ],
+            &["spatialAudio", "spatialAudioMode", "spatialAudioMusicMode"],
+        );
+        assert_reported(
+            &values,
+            &[
+                (
+                    "spatialAudio",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "spatialAudioMode",
+                    serde_json::json!({"type": "string", "value": "Podcast"}),
+                ),
+                (
+                    "spatialAudioMusicMode",
+                    serde_json::json!({"type": "string", "value": "HeadTracking"}),
+                ),
+            ],
+        );
+    }
+
+    /// Every reported gesture and the ambient-mode cycle write through the one session and are
+    /// confirmed by a fresh read; the reset is a typed acknowledged action.
+    #[test]
+    fn a3954_buttons_and_ambient_mode_cycle_write_and_confirm() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[
+                "normalModeInCycle=true",
+                "transparencyModeInCycle=false",
+                "noiseCancelingModeInCycle=false",
+                "leftSinglePress=VolumeUp",
+                "rightSinglePress=VolumeDown",
+                "leftDoublePress=NextSong",
+                "rightDoublePress=PreviousSong",
+                "leftTriplePress=PlayPause",
+                "rightTriplePress=VoiceAssistant",
+                "leftLongPress=VolumeUp",
+                "rightLongPress=VolumeDown",
+                "leftSlideUp=VolumeUp",
+                "rightSlideUp=VolumeUp",
+                "leftSlideDown=VolumeDown",
+                "rightSlideDown=VolumeDown",
+            ],
+            &[
+                "normalModeInCycle",
+                "transparencyModeInCycle",
+                "noiseCancelingModeInCycle",
+                "leftSinglePress",
+                "rightSinglePress",
+                "leftDoublePress",
+                "rightDoublePress",
+                "leftTriplePress",
+                "rightTriplePress",
+                "leftLongPress",
+                "rightLongPress",
+                "leftSlideUp",
+                "rightSlideUp",
+                "leftSlideDown",
+                "rightSlideDown",
+            ],
+        );
+        assert_reported(
+            &values,
+            &[
+                (
+                    "normalModeInCycle",
+                    serde_json::json!({"type": "bool", "value": true}),
+                ),
+                (
+                    "transparencyModeInCycle",
+                    serde_json::json!({"type": "bool", "value": false}),
+                ),
+                (
+                    "noiseCancelingModeInCycle",
+                    serde_json::json!({"type": "bool", "value": false}),
+                ),
+                (
+                    "leftSinglePress",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeUp"}),
+                ),
+                (
+                    "rightSinglePress",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeDown"}),
+                ),
+                (
+                    "leftDoublePress",
+                    serde_json::json!({"type": "optionalString", "value": "NextSong"}),
+                ),
+                (
+                    "rightDoublePress",
+                    serde_json::json!({"type": "optionalString", "value": "PreviousSong"}),
+                ),
+                (
+                    "leftTriplePress",
+                    serde_json::json!({"type": "optionalString", "value": "PlayPause"}),
+                ),
+                (
+                    "rightTriplePress",
+                    serde_json::json!({"type": "optionalString", "value": "VoiceAssistant"}),
+                ),
+                (
+                    "leftLongPress",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeUp"}),
+                ),
+                (
+                    "rightLongPress",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeDown"}),
+                ),
+                (
+                    "leftSlideUp",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeUp"}),
+                ),
+                (
+                    "rightSlideUp",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeUp"}),
+                ),
+                (
+                    "leftSlideDown",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeDown"}),
+                ),
+                (
+                    "rightSlideDown",
+                    serde_json::json!({"type": "optionalString", "value": "VolumeDown"}),
+                ),
+            ],
+        );
+
+        // The reset is acknowledgement-only: the session accepts it and the next state reports
+        // the defaults, so the command has no value to get back.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "the reset failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
         );
     }
 
