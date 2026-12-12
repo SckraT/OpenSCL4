@@ -808,8 +808,11 @@ mod tests {
     use openscl4_models::{A3116_CUSTOM_PRESET_ID, EQUALIZER_BANDS, ModelDriver};
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
-    use openscl4_transport::{ConnectTarget, RedactedMac};
-    use openscl4_transport_mock::{VirtualA3116, VirtualA3909, VirtualA3949};
+    use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
+    use openscl4_transport_mock::{
+        VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
+        VirtualA3033, VirtualA3116, VirtualA3909, VirtualA3949,
+    };
     use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
     use super::*;
@@ -866,6 +869,16 @@ mod tests {
         Arc::clone(&view.borrow())
     }
 
+    /// The confirmed state of a virtual model's session, with the link closed after the snapshot.
+    async fn confirmed_state(provider: impl TransportProvider) -> DeviceState {
+        let handle =
+            SessionRunner::start_with_policy(provider, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        handle.close().await.expect("close the virtual link");
+        state
+    }
+
     #[test]
     fn the_visible_curve_is_the_confirmed_one_and_starts_as_a_custom_edit() {
         let state = a3954_state();
@@ -881,6 +894,53 @@ mod tests {
         assert!(eq.available());
         assert!(!eq.one_earbud());
         assert!(!eq.read_only(), "the A3954 state admits an equalizer write");
+    }
+
+    /// The batch-2 single-battery families keep the Equalizer page of the release window: every one of them reports
+    /// its confirmed curve on the modular session, the model registers the user's own curve, and the page shows the
+    /// confirmed band values as a custom edit. This is the capability behind both `volumeAdjustments` (the bands)
+    /// and `customEqualizerProfile` (the user's own curve); the Motion+ is absent because its whole-decibel scale has
+    /// no visible band layout in this client, so its page shows no curve.
+    #[tokio::test(start_paused = true)]
+    async fn the_single_state_families_show_and_can_edit_their_confirmed_curve() {
+        async fn check(provider: impl TransportProvider) {
+            let state = confirmed_state(provider).await;
+            let model = state.model;
+            let confirmed = state.equalizer.expect("the state reports a curve");
+            let mut eq = EqState::new();
+            eq.apply_view(&ready(state));
+            assert!(eq.available(), "{model:?} shows its confirmed curve");
+            assert!(!eq.one_earbud(), "{model:?} is a pair of earbuds");
+            assert!(
+                !eq.read_only(),
+                "{model:?} admits the user's own equalizer curve"
+            );
+            assert!(
+                custom_equalizer_curve_writable(model),
+                "{model:?} registers the custom preset"
+            );
+            let shown = eq.shown_curve().expect("the confirmed curve is shown");
+            assert_eq!(
+                equalizer::CUSTOM_PRESET_ID,
+                shown.preset_id,
+                "{model:?} shows the confirmed curve as the user's own edit"
+            );
+            assert_eq!(
+                confirmed.volume_adjustments, shown.volume_adjustments,
+                "{model:?} shows the confirmed band values"
+            );
+            assert!(
+                eq.curve_with(0, 0).is_some(),
+                "{model:?} has a first editable band"
+            );
+        }
+        check(VirtualA3004).await;
+        check(VirtualA3005).await;
+        check(VirtualA3033).await;
+        check(VirtualA3027).await;
+        check(VirtualA3028).await;
+        check(VirtualA3029).await;
+        check(VirtualA3030).await;
     }
 
     #[test]

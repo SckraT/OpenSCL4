@@ -491,8 +491,9 @@ mod tests {
     use openscl4_session::{ConnectionState, ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
-        VirtualA3062, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939,
-        VirtualA3949, VirtualA3952, VirtualA3968,
+        VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030, VirtualA3062, VirtualA3931,
+        VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3949, VirtualA3952,
+        VirtualA3968,
     };
     use openscq30_lib::client::sound_mode::ambient_transparency_mode_label;
 
@@ -1044,6 +1045,65 @@ mod tests {
         the_shared_ambient_model_writes_both_sub_modes(VirtualA3933).await;
         the_shared_ambient_model_writes_both_sub_modes(VirtualA3935).await;
         the_shared_ambient_model_writes_both_sub_modes(VirtualA3939).await;
+    }
+
+    /// The batch-2 ambient family (A3027/A3028/A3029/A3030) publishes the same page contract as the rest of the
+    /// ambient models: the shared tile order with the confirmed mode selected, and the confirmed noise-canceling
+    /// sub-mode as a select row. These responders replay the legacy ordered workaround, so the test reads the
+    /// confirmed page state in each model's own NoiseCanceling mode instead of driving the multi-frame write.
+    #[tokio::test(start_paused = true)]
+    async fn the_legacy_ambient_family_page_offers_the_confirmed_modes_and_sub_mode() {
+        async fn check(provider: impl TransportProvider) {
+            let (handle, view) = confirmed_session(provider).await;
+            let state = view.last_confirmed.expect("the session confirms the state");
+            let model = state.model;
+            let mut modes = ModesState::default();
+            modes.apply_view(&view);
+            assert!(page_supported(Some(&state)), "{model:?} offers the page");
+            assert!(!modes.scale(), "{model:?} is drawn as tiles, not the scale");
+            let choices = ambient_mode_choices(model);
+            assert_eq!(3, choices.len(), "{model:?} offers the three ambient modes");
+            assert_eq!(
+                choices
+                    .iter()
+                    .map(|mode| mode.code().to_string())
+                    .collect::<Vec<_>>(),
+                tile_values(&modes),
+                "{model:?} keeps the shared tile order"
+            );
+            assert_eq!(
+                expected_tile_index(&state),
+                modes.tiles().1,
+                "{model:?} selects its confirmed mode"
+            );
+            assert_eq!(
+                Some(SoundMode::NoiseCanceling),
+                state.sound_mode,
+                "{model:?} is in the sub-mode's own mode"
+            );
+            let rows = modes.rows();
+            assert_eq!(1, rows.len(), "{model:?} offers its confirmed sub-mode row");
+            assert_eq!("noiseCancelingMode", rows[0].id.as_str(), "{model:?}");
+            let options = model.ambient_noise_canceling_modes();
+            assert_eq!(
+                options.len(),
+                rows[0].options.row_count(),
+                "{model:?} lists the registration's sub-modes"
+            );
+            let current = state
+                .ambient_noise_canceling_mode()
+                .expect("the confirmed sub-mode");
+            assert_eq!(
+                options.iter().position(|mode| *mode == current),
+                usize::try_from(rows[0].index).ok(),
+                "{model:?} selects its confirmed sub-mode"
+            );
+            handle.close().await.expect("close the virtual link");
+        }
+        check(VirtualA3027::with_ambient_mode(SoundMode::NoiseCanceling)).await;
+        check(VirtualA3028::with_ambient_mode(SoundMode::NoiseCanceling)).await;
+        check(VirtualA3029::with_ambient_mode(SoundMode::NoiseCanceling)).await;
+        check(VirtualA3030::with_ambient_mode(SoundMode::NoiseCanceling)).await;
     }
 
     /// The dual six-byte family has no shared sub-mode block, so its page keeps the tiles only and the tile's typed

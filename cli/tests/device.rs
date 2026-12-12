@@ -22,6 +22,13 @@ mod tests {
     const A3953: &str = "SoundcoreA3953";
     const A3031: &str = "SoundcoreA3031";
     const A3116: &str = "SoundcoreA3116";
+    const A3004: &str = "SoundcoreA3004";
+    const A3005: &str = "SoundcoreA3005";
+    const A3033: &str = "SoundcoreA3033";
+    const A3027: &str = "SoundcoreA3027";
+    const A3028: &str = "SoundcoreA3028";
+    const A3029: &str = "SoundcoreA3029";
+    const A3030: &str = "SoundcoreA3030";
     const A3949: &str = "SoundcoreA3949";
     const A3909: &str = "SoundcoreA3909";
     const A3951: &str = "SoundcoreA3951";
@@ -88,6 +95,13 @@ mod tests {
             A3936 => "00:00:00:00:00:0b",
             A3959 => "00:00:00:00:00:0c",
             A3955 => "00:00:00:00:00:0d",
+            A3004 => "00:00:00:00:00:0e",
+            A3005 => "00:00:00:00:00:0f",
+            A3033 => "00:00:00:00:00:10",
+            A3027 => "00:00:00:00:00:11",
+            A3028 => "00:00:00:00:00:12",
+            A3029 => "00:00:00:00:00:13",
+            A3030 => "00:00:00:00:00:14",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -2508,6 +2522,360 @@ mod tests {
                     .contains(&format!("unsupported setting for {name}")),
                 "the read-only side tone has no write body: {}",
                 String::from_utf8_lossy(&output.stdout)
+            );
+        }
+    }
+
+    /// One batch-2 single-battery family: its code, confirmed catalog ids, battery, firmware and charging flag.
+    type SingleStateFamily = (
+        &'static str,
+        &'static [&'static str],
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    );
+
+    /// The confirmed catalog and information rows of the eight single-battery families the batch-2 parity fill
+    /// covers: the Q20i, Q11i, Life 2 Neo, the Life Q35 family and the Motion+ speaker. Each model's virtual
+    /// responder reports its own reference state, so the catalog is the model's own, not a copy.
+    const SINGLE_STATE_FAMILIES: &[SingleStateFamily] = &[
+        (
+            A3004,
+            &[
+                "ambientSoundMode",
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "80%",
+            "00.26",
+            None,
+        ),
+        (
+            A3005,
+            &[
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "dualConnections",
+                "autoPowerOff",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "80%",
+            "01.21",
+            None,
+        ),
+        (
+            A3033,
+            &[
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "wearingDetection",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "80%",
+            "01.21",
+            None,
+        ),
+        (
+            A3027,
+            &[
+                "ambientSoundMode",
+                "noiseCancelingMode",
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "wearingDetection",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "100%",
+            "01.20",
+            None,
+        ),
+        (
+            A3028,
+            &[
+                "ambientSoundMode",
+                "noiseCancelingMode",
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "100%",
+            "02.30",
+            None,
+        ),
+        (
+            A3029,
+            &[
+                "ambientSoundMode",
+                "noiseCancelingMode",
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "100%",
+            "02.30",
+            None,
+        ),
+        (
+            A3030,
+            &[
+                "ambientSoundMode",
+                "noiseCancelingMode",
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "wearingDetection",
+                "firmwareVersion",
+                "batteryLevel",
+            ],
+            "100%",
+            "01.20",
+            None,
+        ),
+        (
+            A3116,
+            &[
+                "powerOff",
+                "presetEqualizerProfile",
+                "customEqualizerProfile",
+                "volumeAdjustments",
+                "importCustomEqualizerProfiles",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "voicePrompt",
+                "volume",
+                "autoPowerOff",
+                "firmwareVersion",
+                "batteryLevel",
+                "isCharging",
+            ],
+            "100%",
+            "38.39",
+            Some("NotCharging"),
+        ),
+    ];
+
+    /// The single-battery families list their own confirmed catalog and report their confirmed information rows
+    /// through the device commands, so every information capability the parity matrix lists for them is readable.
+    #[test]
+    fn the_single_state_families_list_and_read_their_confirmed_information() {
+        let dir = tempdir().expect("temporary directory");
+        for &(model, expected_ids, battery, firmware, charging) in SINGLE_STATE_FAMILIES {
+            let mac = add_demo(dir.path(), model);
+
+            let settings = list_settings(dir.path(), &mac, &[]);
+            let mut ids = setting_ids(&settings);
+            ids.sort_unstable();
+            let mut wanted = expected_ids.to_vec();
+            wanted.sort_unstable();
+            assert_eq!(
+                wanted, ids,
+                "{model} lists the settings its confirmed state reports"
+            );
+
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, "batteryLevel"),
+                serde_json::json!({"type": "string", "value": battery}),
+                "{model} reports its confirmed battery"
+            );
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, "firmwareVersion"),
+                serde_json::json!({"type": "string", "value": firmware}),
+                "{model} reports its confirmed firmware"
+            );
+            if let Some(charging) = charging {
+                assert_eq!(
+                    get_setting_json(dir.path(), &mac, "isCharging"),
+                    serde_json::json!({"type": "string", "value": charging}),
+                    "{model} reports its confirmed charging flag"
+                );
+            }
+        }
+    }
+
+    /// The value a fresh read reports for one `--set` write, from the value the write itself carries: the command
+    /// line confirms every write by reading the same setting back.
+    fn reported_after(write: &str) -> (&str, serde_json::Value) {
+        let (id, value) = write.split_once('=').expect("a setting write");
+        let reported = if let Ok(boolean) = value.parse::<bool>() {
+            serde_json::json!({"type": "bool", "value": boolean})
+        } else if let Ok(number) = value.parse::<i64>() {
+            serde_json::json!({"type": "i32", "value": number})
+        } else {
+            serde_json::json!({"type": "string", "value": value})
+        };
+        (id, reported)
+    }
+
+    /// The single-battery families write and confirm their modes and settings: each model's own mode table and
+    /// toggles, the Q11i's auto power off, and the Motion+'s volume and acknowledged power-off action.
+    #[test]
+    fn the_single_state_families_write_and_confirm_their_controls() {
+        let dir = tempdir().expect("temporary directory");
+
+        // The writes each model admits, and the reads the command line confirms them with. The acknowledged
+        // power-off action is checked apart because it carries no value to read back.
+        let cycles: &[(&str, &[&str])] = &[
+            (A3004, &["ambientSoundMode=Transparency"]),
+            (A3005, &["autoPowerOff=30m"]),
+            (A3033, &["wearingDetection=false"]),
+            (
+                A3027,
+                &[
+                    "ambientSoundMode=Transparency",
+                    "noiseCancelingMode=Indoor",
+                    "wearingDetection=false",
+                ],
+            ),
+            (
+                A3028,
+                &["ambientSoundMode=Transparency", "noiseCancelingMode=Indoor"],
+            ),
+            (
+                A3029,
+                &["ambientSoundMode=Transparency", "noiseCancelingMode=Indoor"],
+            ),
+            (
+                A3030,
+                &[
+                    "ambientSoundMode=Transparency",
+                    "noiseCancelingMode=Indoor",
+                    "wearingDetection=false",
+                ],
+            ),
+            (A3116, &["volume=5", "autoPowerOff=ThirtyMintes"]),
+        ];
+        for &(model, writes) in cycles {
+            let mac = add_demo(dir.path(), model);
+            let expected: Vec<(&str, serde_json::Value)> =
+                writes.iter().map(|write| reported_after(write)).collect();
+            let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+            let values = write_and_read_back(dir.path(), &mac, writes, &reads);
+            assert_reported(&values, &expected);
+        }
+
+        // A capability can be read-only on this surface and still be available: the Q11i publishes the confirmed
+        // dual-connections state the Connections page and the device commands read.
+        let mac = add_demo(dir.path(), A3005);
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "dualConnections"),
+            serde_json::json!({"type": "bool", "value": true}),
+            "the Q11i reports its confirmed dual connections"
+        );
+
+        // The Motion+ acknowledges the power-off action instead of publishing a value.
+        let mac = add_demo(dir.path(), A3116);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "powerOff=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "the power off failed: {stdout}");
+        assert!(
+            stdout.contains("powerOff: accepted (acknowledged)"),
+            "the Motion+ acknowledges the power off: {stdout}"
+        );
+    }
+
+    /// Every single-battery family keeps the user's own equalizer curve and named custom profile: the confirmed
+    /// band values of the model's own scale are written, a profile is saved from them and read back by name.
+    #[test]
+    fn the_single_state_families_keep_their_custom_equalizer_profiles() {
+        let dir = tempdir().expect("temporary directory");
+        let curves: &[(&str, &str)] = &[
+            (A3004, "10,-20,30,-40,50,-60,70,-80"),
+            (A3005, "10,-20,30,-40,50,-60,70,-80"),
+            (A3033, "10,-20,30,-40,50,-60,70,-80"),
+            (A3027, "10,-20,30,-40,50,-60,70,-80"),
+            (A3028, "10,-20,30,-40,50,-60,70,-80"),
+            (A3029, "10,-20,30,-40,50,-60,70,-80"),
+            (A3030, "10,-20,30,-40,50,-60,70,-80"),
+            (A3116, "3,-3,2,-2,1,-1,0,2,-2"),
+        ];
+        for &(model, curve) in curves {
+            let mac = add_demo(dir.path(), model);
+            let write_curve = format!("volumeAdjustments={curve}");
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--json",
+                    "--set",
+                    &write_curve,
+                    "--set",
+                    "customEqualizerProfile=+Parity",
+                    "--get",
+                    "customEqualizerProfile",
+                    "--get",
+                    "volumeAdjustments",
+                ],
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success(),
+                "{model} equalizer failed: {stderr}"
+            );
+            assert!(
+                stderr.contains("volumeAdjustments: applied ("),
+                "{model} confirms the curve: {stderr}"
+            );
+            assert!(
+                stderr.contains("customEqualizerProfile: applied ("),
+                "{model} confirms the custom profile: {stderr}"
+            );
+            let values: serde_json::Value =
+                serde_json::from_slice(&output.stdout).expect("the reads are JSON");
+            assert_eq!(values[0]["settingId"], "customEqualizerProfile", "{model}");
+            assert_eq!(
+                values[0]["value"],
+                serde_json::json!({"type": "optionalString", "value": "Parity"}),
+                "{model} reads its saved custom profile back by name"
+            );
+            assert_eq!(values[1]["settingId"], "volumeAdjustments", "{model}");
+            let gains: Vec<i64> = curve
+                .split(',')
+                .map(|gain| gain.parse().expect("a band gain"))
+                .collect();
+            assert_eq!(
+                values[1]["value"],
+                serde_json::json!({"type": "i16Vec", "value": gains}),
+                "{model} reads its confirmed curve back"
             );
         }
     }
