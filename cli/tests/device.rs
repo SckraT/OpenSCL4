@@ -42,6 +42,12 @@ mod tests {
     const A3330: &str = "SoundcoreA3330";
     const A3876: &str = "SoundcoreA3876";
     const A3936: &str = "SoundcoreA3936";
+    const A3388: &str = "SoundcoreA3388";
+    const A3948: &str = "SoundcoreA3948";
+    const A3040: &str = "SoundcoreA3040";
+    const A3931: &str = "SoundcoreA3931";
+    const A3935: &str = "SoundcoreA3935";
+    const A3945: &str = "SoundcoreA3945";
 
     fn cli(dir: &Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"));
@@ -108,6 +114,12 @@ mod tests {
             A3926 => "00:00:00:00:00:15",
             A3930 => "00:00:00:00:00:16",
             A3944 => "00:00:00:00:00:17",
+            A3388 => "00:00:00:00:00:18",
+            A3948 => "00:00:00:00:00:19",
+            A3040 => "00:00:00:00:00:1a",
+            A3931 => "00:00:00:00:00:1b",
+            A3935 => "00:00:00:00:00:1c",
+            A3945 => "00:00:00:00:00:1d",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -3544,5 +3556,593 @@ mod tests {
             stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
             "{stdout}"
         );
+    }
+
+    /// Saves the confirmed curve as a named local profile and applies that saved profile.
+    ///
+    /// The models of the batch-4 fill report no stored profile name in their confirmed state, so the profile lives in
+    /// local storage: the proof is the option the save adds to the catalog and the applied command that selects it,
+    /// not an echoed name in the device state.
+    fn save_and_apply_custom_profile(dir: &Path, mac: &str) {
+        let output = run(
+            dir,
+            &[
+                "device",
+                "--mac-address",
+                mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=+Parity",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "saving the profile failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("customEqualizerProfile: applied ("),
+            "the model accepts the saved profile: {stdout}"
+        );
+
+        let settings = list_settings(dir, mac, &[]);
+        let options: Vec<String> = settings["customEqualizerProfile"]["setting"]["options"]
+            .as_array()
+            .expect("the custom profile options")
+            .iter()
+            .map(|option| option.as_str().expect("a profile name").to_owned())
+            .collect();
+        assert!(
+            options.contains(&"Parity".to_owned()),
+            "the saved profile is listed: {options:?}"
+        );
+
+        let output = run(
+            dir,
+            &[
+                "device",
+                "--mac-address",
+                mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=Parity",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "applying the saved profile failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("customEqualizerProfile: applied ("),
+            "the model applies its saved profile: {stdout}"
+        );
+    }
+
+    /// The AeroClip lists and reads its own confirmed paired state and keeps the curve, the button block, the
+    /// connectivity and prompt flags and a saved profile through the device commands.
+    #[test]
+    fn the_dual_with_peers_family_reads_and_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3388);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "buttonsEnabled",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightTriplePress",
+            "twsStatus",
+            "volumeAdjustments",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the AeroClip lists the settings its confirmed state reports"
+        );
+
+        for (id, value) in [
+            ("batteryLevelLeft", "90%"),
+            ("batteryLevelRight", "90%"),
+            ("caseBatteryLevel", "80%"),
+            ("firmwareVersionLeft", "01.49"),
+            ("firmwareVersionRight", "01.49"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the AeroClip reports its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [-30, 20, 40, 40, 30, 20, 0, -20]}),
+            "the AeroClip reports its confirmed curve"
+        );
+        for (id, value) in [
+            ("leftDoublePress", "PlayPause"),
+            ("rightDoublePress", "PlayPause"),
+            ("leftTriplePress", "PreviousSong"),
+            ("rightTriplePress", "NextSong"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the AeroClip reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("buttonsEnabled", true),
+            ("dualConnections", true),
+            ("lowBatteryPrompt", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the AeroClip reads its confirmed {id}"
+            );
+        }
+
+        let writes = [
+            "buttonsEnabled=false",
+            "leftDoublePress=VolumeUp",
+            "rightDoublePress=VolumeDown",
+            "leftTriplePress=VoiceAssistant",
+            "rightTriplePress=VoiceAssistant",
+            "dualConnections=false",
+            "lowBatteryPrompt=false",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+
+        let curve = "10,-20,30,-40,50,-60,70,-80";
+        let curve_json =
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]});
+        let write_curve = format!("volumeAdjustments={curve}");
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[write_curve.as_str()],
+            &["volumeAdjustments"],
+        );
+        assert_eq!(
+            values[0]["value"], curve_json,
+            "the AeroClip confirms its curve"
+        );
+
+        save_and_apply_custom_profile(dir.path(), &mac);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the AeroClip reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The two batch-4 dual-state families list and read their own confirmed information and controls. The button
+    /// block and the touch tone are read back as the state reports them: these virtual responders do not apply those
+    /// writes, so the test claims the catalog and the confirmed reads, not a write the device never confirmed.
+    #[test]
+    fn the_dual_state_batch_four_families_read_their_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let curve = "10,-20,30,-40,50,-60,70,-80";
+        let curve_json =
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]});
+
+        // The A3948 keeps one curve and a six-button block; its capture assigns four of the six actions.
+        let mac = add_demo(dir.path(), A3948);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "customEqualizerProfile",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "twsStatus",
+            "volumeAdjustments",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the A3948 lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("batteryLevelLeft", "100%"),
+            ("batteryLevelRight", "100%"),
+            ("firmwareVersionLeft", "24.56"),
+            ("firmwareVersionRight", "24.56"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the A3948 reports its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [40, 30, 10, 0, 0, 0, 0, 0]}),
+            "the A3948 reports its confirmed curve"
+        );
+        for (id, value) in [
+            ("leftSinglePress", Some("PlayPause")),
+            ("rightSinglePress", Some("VolumeUp")),
+            ("leftDoublePress", None),
+            ("rightDoublePress", None),
+            ("leftLongPress", Some("VolumeDown")),
+            ("rightLongPress", None),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the A3948 reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "touchTone"),
+            serde_json::json!({"type": "bool", "value": true}),
+            "the A3948 reads its confirmed touch tone"
+        );
+        let write_curve = format!("volumeAdjustments={curve}");
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[write_curve.as_str()],
+            &["volumeAdjustments"],
+        );
+        assert_eq!(
+            values[0]["value"], curve_json,
+            "the A3948 confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+
+        // The A3945 adds the charging case and the gaming, wearing-detection and touch-tone controls; its capture
+        // assigns no button action, so the six buttons are listed with the confirmed empty selection.
+        let mac = add_demo(dir.path(), A3945);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "gamingMode",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "twsStatus",
+            "volumeAdjustments",
+            "wearingDetection",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the A3945 lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("batteryLevelLeft", "0%"),
+            ("batteryLevelRight", "0%"),
+            ("caseBatteryLevel", "0%"),
+            ("firmwareVersionLeft", "00.00"),
+            ("firmwareVersionRight", "00.00"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the A3945 reports its confirmed {id}"
+            );
+        }
+        for id in [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": null}),
+                "the A3945 lists its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "touchTone"),
+            serde_json::json!({"type": "bool", "value": false}),
+            "the A3945 reads its confirmed touch tone"
+        );
+        let writes = ["gamingMode=true", "wearingDetection=true"];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[write_curve.as_str()],
+            &["volumeAdjustments"],
+        );
+        assert_eq!(
+            values[0]["value"], curve_json,
+            "the A3945 confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "the A3945 reset failed: {stdout}");
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-4 DRC separate-identity families confirm their ambient modes and sub-modes, touch tone, power-off
+    /// delay, two-channel curve and saved profile. The button block is not listed: the captured reference reports
+    /// every button disabled, and the shared catalog keeps a disabled button hidden, so those cells stay open.
+    #[test]
+    fn the_drc_separate_identity_families_confirm_their_ambient_controls() {
+        let dir = tempdir().expect("temporary directory");
+        let curve = "10,-20,30,-40,50,-60,70,-80";
+        let curve_json =
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]});
+
+        for model in [A3931, A3935] {
+            let mac = add_demo(dir.path(), model);
+            let settings = list_settings(dir.path(), &mac, &[]);
+            let mut ids = setting_ids(&settings);
+            ids.sort_unstable();
+            let mut wanted = vec![
+                "ambientSoundMode",
+                "autoPowerOff",
+                "batteryLevelLeft",
+                "batteryLevelRight",
+                "customEqualizerProfile",
+                "exportCustomEqualizerProfiles",
+                "exportCustomEqualizerProfilesOutput",
+                "firmwareVersionLeft",
+                "firmwareVersionRight",
+                "importCustomEqualizerProfiles",
+                "noiseCancelingMode",
+                "resetButtonsToDefault",
+                "touchTone",
+                "transparencyMode",
+                "twsStatus",
+                "volumeAdjustments",
+            ];
+            wanted.sort_unstable();
+            assert_eq!(
+                wanted, ids,
+                "{model} lists the settings its confirmed state reports"
+            );
+            for (id, value) in [
+                ("batteryLevelLeft", "0%"),
+                ("batteryLevelRight", "0%"),
+                ("firmwareVersionLeft", "00.00"),
+                ("firmwareVersionRight", "00.00"),
+                ("twsStatus", "Connected"),
+            ] {
+                assert_eq!(
+                    get_setting_json(dir.path(), &mac, id),
+                    serde_json::json!({"type": "string", "value": value}),
+                    "{model} reports its confirmed {id}"
+                );
+            }
+            for (id, value) in [
+                ("ambientSoundMode", "NoiseCanceling"),
+                ("noiseCancelingMode", "Transport"),
+                ("transparencyMode", "VocalMode"),
+                ("autoPowerOff", "disabled"),
+            ] {
+                assert_eq!(
+                    get_setting_json(dir.path(), &mac, id),
+                    serde_json::json!({"type": "string", "value": value}),
+                    "{model} reads its confirmed {id}"
+                );
+            }
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, "touchTone"),
+                serde_json::json!({"type": "bool", "value": false}),
+                "{model} reads its confirmed touch tone"
+            );
+
+            let writes = [
+                "ambientSoundMode=Transparency",
+                "noiseCancelingMode=Indoor",
+                "transparencyMode=FullyTransparent",
+                "touchTone=true",
+                "autoPowerOff=30m",
+            ];
+            let expected: Vec<(&str, serde_json::Value)> =
+                writes.iter().map(|write| reported_after(write)).collect();
+            let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+            let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+            assert_reported(&values, &expected);
+            let write_curve = format!("volumeAdjustments={curve}");
+            let values = write_and_read_back(
+                dir.path(),
+                &mac,
+                &[write_curve.as_str()],
+                &["volumeAdjustments"],
+            );
+            assert_eq!(
+                values[0]["value"], curve_json,
+                "{model} confirms its user curve"
+            );
+            save_and_apply_custom_profile(dir.path(), &mac);
+
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    "resetButtonsToDefault=true",
+                ],
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{model} reset failed: {stdout}");
+            assert!(
+                stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+                "{model}: {stdout}"
+            );
+        }
+    }
+
+    /// The Space Q45 confirms its ambient mode, the mode-cycle flags, the curve, the double-press action, the
+    /// high-volume limiter, multipoint, the prompt flags, LDAC and the power-off delay through the device commands.
+    /// The pressed-element row is not listed: the modular catalog has no single-press setting, and the packed manual
+    /// levels stay out of the catalog as well, so those cells stay open.
+    #[test]
+    fn the_single_with_peers_family_confirms_its_mode_controls() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3040);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevel",
+            "customEqualizerProfile",
+            "doublePress",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersion",
+            "importCustomEqualizerProfiles",
+            "ldac",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "transparencyModeInCycle",
+            "voicePrompt",
+            "volumeAdjustments",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Space Q45 lists the settings its confirmed state reports"
+        );
+
+        for (id, value) in [("batteryLevel", "60%"), ("firmwareVersion", "02.34")] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Space Q45 reports its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [30, 20, -10, -10, 10, 30, 40, 50]}),
+            "the Space Q45 reports its confirmed curve"
+        );
+
+        let curve = "10,-20,30,-40,50,-60,70,-80";
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "doublePress=BassUp",
+            "normalModeInCycle=false",
+            "transparencyModeInCycle=false",
+            "noiseCancelingModeInCycle=false",
+            "limitHighVolume=true",
+            "limitHighVolumeDbLimit=85",
+            "limitHighVolumeRefreshRate=10s",
+            "dualConnections=false",
+            "voicePrompt=false",
+            "lowBatteryPrompt=false",
+            "ldac=true",
+            "autoPowerOff=60m",
+        ];
+        let mut expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let write_curve = format!("volumeAdjustments={curve}");
+        expected.push((
+            "volumeAdjustments",
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+        ));
+        let mut writes_with_curve = writes.to_vec();
+        writes_with_curve.push(write_curve.as_str());
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes_with_curve, &reads);
+        assert_reported(&values, &expected);
+
+        save_and_apply_custom_profile(dir.path(), &mac);
     }
 }

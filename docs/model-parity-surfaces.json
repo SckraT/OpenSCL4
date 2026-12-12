@@ -704,7 +704,7 @@
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
     {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
     {
      "id": "serialNumber",
      "group": "information",
@@ -720,13 +720,13 @@
       "evidence": ["doc:docs/development.md::Only the model and firmware are published", "test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]
      }
     },
-    {"id": "firmwareVersion", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "firmwareVersion", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
     {
      "id": "ambientSoundMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]},
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
-     "cli": "unknown"
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}
     },
     {
      "id": "transparencyMode",
@@ -758,8 +758,8 @@
      "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]},
      "cli": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -774,11 +774,11 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "doublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "normalModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "transparencyModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "noiseCancelingModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "dualConnections", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "doublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "normalModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "transparencyModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "noiseCancelingModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "dualConnections", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
     {
      "id": "dualConnectionsDevices",
      "group": "controls",
@@ -786,13 +786,13 @@
      "desktop-pilot": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]},
      "cli": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]}
     },
-    {"id": "ldac", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "voicePrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "limitHighVolume", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "limitHighVolumeDbLimit", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "limitHighVolumeRefreshRate", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"}
+    {"id": "ldac", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "voicePrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "limitHighVolume", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "limitHighVolumeDbLimit", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
+    {"id": "limitHighVolumeRefreshRate", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}}
    ]
   },
   {
@@ -1091,11 +1091,11 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "caseBatteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "caseBatteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware", "test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "serialNumber",
      "group": "information",
@@ -1111,8 +1111,8 @@
       "evidence": ["doc:docs/development.md::Only the model and firmware are published", "test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]
      }
     },
-    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -1120,8 +1120,8 @@
      "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]},
      "cli": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -1136,12 +1136,12 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "buttonsEnabled", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "leftDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "leftTriplePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightTriplePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "dualConnections", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "buttonsEnabled", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "leftDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "rightDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "leftTriplePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "rightTriplePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "dualConnections", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "dualConnectionsDevices",
      "group": "controls",
@@ -1150,8 +1150,8 @@
      "cli": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]}
     },
     {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/actions"]}, "desktop-pilot": "unknown", "cli": "unknown"}
+    {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
+    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}}
    ]
   },
   {
@@ -1520,12 +1520,12 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {"id": "hostDevice", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {
      "id": "serialNumber",
      "group": "information",
@@ -1541,22 +1541,22 @@
       "evidence": ["doc:docs/development.md::Only the model and firmware are published", "test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]
      }
     },
-    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "ambientSoundMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "ambientSoundMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_shared_ambient_models_offer_and_confirm_both_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]},
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_shared_ambient_models_offer_and_confirm_both_sub_modes"]},
-     "cli": "unknown"
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]},
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_shared_ambient_models_offer_and_confirm_both_sub_modes"]},
-     "cli": "unknown"
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}
     },
     {
      "id": "presetEqualizerProfile",
@@ -1565,8 +1565,8 @@
      "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]},
      "cli": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -1587,9 +1587,9 @@
     {"id": "rightLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "leftSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "rightSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/actions"]}, "desktop-pilot": "unknown", "cli": "unknown"}
+    {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}}
    ]
   },
   {
@@ -1703,12 +1703,12 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {"id": "hostDevice", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {
      "id": "serialNumber",
      "group": "information",
@@ -1724,22 +1724,22 @@
       "evidence": ["doc:docs/development.md::Only the model and firmware are published", "test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]
      }
     },
-    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "ambientSoundMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "ambientSoundMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_shared_ambient_models_offer_and_confirm_both_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]},
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_shared_ambient_models_offer_and_confirm_both_sub_modes"]},
-     "cli": "unknown"
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]},
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_shared_ambient_models_offer_and_confirm_both_sub_modes"]},
-     "cli": "unknown"
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}
     },
     {
      "id": "presetEqualizerProfile",
@@ -1748,8 +1748,8 @@
      "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]},
      "cli": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -1770,9 +1770,9 @@
     {"id": "rightLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "leftSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "rightSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/actions"]}, "desktop-pilot": "unknown", "cli": "unknown"}
+    {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
+    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}}
    ]
   },
   {
@@ -2068,13 +2068,13 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "caseBatteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "caseBatteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware", "test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {
      "id": "serialNumber",
      "group": "information",
@@ -2090,8 +2090,8 @@
       "evidence": ["doc:docs/development.md::Only the model and firmware are published", "test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]
      }
     },
-    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -2099,8 +2099,8 @@
      "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]},
      "cli": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -2115,16 +2115,16 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "leftDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "leftLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "leftSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "gamingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "wearingDetection", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/actions"]}, "desktop-pilot": "unknown", "cli": "unknown"}
+    {"id": "leftDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "leftLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "rightDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "rightLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "leftSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "rightSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "gamingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "wearingDetection", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}}
    ]
   },
   {
@@ -2284,14 +2284,14 @@
       "evidence": ["doc:docs/development.md::Only the model and firmware are published", "test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]
      }
     },
-    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "twsStatus", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
     {"id": "isChargingRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -2299,8 +2299,8 @@
      "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]},
      "cli": {"status": "missing", "evidence": ["doc:docs/development.md::No core table exists for `presetEqualizerProfile`"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_batch_four_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -2315,14 +2315,14 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "leftSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "leftDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "leftLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "rightLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/actions"]}, "desktop-pilot": "unknown", "cli": "unknown"}
+    {"id": "leftSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "rightSinglePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "leftDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "rightDoublePress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "leftLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "rightLongPress", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
+    {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}}
    ]
   },
   {
