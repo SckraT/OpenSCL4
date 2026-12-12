@@ -50,6 +50,9 @@ mod tests {
     const A3931: &str = "SoundcoreA3931";
     const A3935: &str = "SoundcoreA3935";
     const A3945: &str = "SoundcoreA3945";
+    const A3933: &str = "SoundcoreA3933";
+    const A3939: &str = "SoundcoreA3939";
+    const A3968: &str = "SoundcoreA3968";
 
     fn cli(dir: &Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"));
@@ -124,6 +127,9 @@ mod tests {
             A3945 => "00:00:00:00:00:1d",
             A3062 => "00:00:00:00:00:1e",
             D1101 => "00:00:00:00:00:1f",
+            A3933 => "00:00:00:00:00:20",
+            A3939 => "00:00:00:00:00:21",
+            A3968 => "00:00:00:00:00:22",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -3623,6 +3629,46 @@ mod tests {
         );
     }
 
+    /// Saves the confirmed curve as a named local profile without applying it.
+    ///
+    /// The batch-six six-byte dual responders do not echo their equalizer write, so the proof is the applied save
+    /// and the profile option it adds to the catalog; applying a saved profile stays with the models whose responder
+    /// echoes the curve.
+    fn save_custom_profile(dir: &Path, mac: &str) {
+        let output = run(
+            dir,
+            &[
+                "device",
+                "--mac-address",
+                mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=+Parity",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "saving the profile failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("customEqualizerProfile: applied ("),
+            "the model accepts the saved profile: {stdout}"
+        );
+
+        let settings = list_settings(dir, mac, &[]);
+        let options: Vec<String> = settings["customEqualizerProfile"]["setting"]["options"]
+            .as_array()
+            .expect("the custom profile options")
+            .iter()
+            .map(|option| option.as_str().expect("a profile name").to_owned())
+            .collect();
+        assert!(
+            options.contains(&"Parity".to_owned()),
+            "the saved profile is listed: {options:?}"
+        );
+    }
+
     /// The AeroClip lists and reads its own confirmed paired state and keeps the curve, the button block, the
     /// connectivity and prompt flags and a saved profile through the device commands.
     #[test]
@@ -4922,5 +4968,840 @@ mod tests {
             "the A3062 confirms its curve"
         );
         save_and_apply_custom_profile(dir.path(), &mac);
+    }
+
+    /// The batch-six dual-state DRC families list and read their own confirmed state: both per-earbud batteries and
+    /// the charging case, the firmware pair, the TWS status, the ambient mode and its noise-canceling and
+    /// transparency sub-modes, the mode-cycle flags, the six button actions, the touch tone, the gaming mode, the
+    /// wearing detection and the user curve. Their virtual responders do not apply the mode-cycle or
+    /// wearing-detection writes, so those four rows stay confirmed reads; every other writable row is written and
+    /// confirmed by a fresh read.
+    fn check_dual_state_drc_batch_six_family(dir: &Path, model: &str) {
+        let mac = add_demo(dir, model);
+        let settings = list_settings(dir, &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "ambientSoundMode",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "gamingMode",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "transparencyMode",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "wearingDetection",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the {model} lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("batteryLevelLeft", "0%"),
+            ("batteryLevelRight", "0%"),
+            ("caseBatteryLevel", "0%"),
+            ("firmwareVersionLeft", "00.00"),
+            ("firmwareVersionRight", "00.00"),
+            ("noiseCancelingMode", "Transport"),
+            ("transparencyMode", "VocalMode"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir, &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the {model} reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("gamingMode", false),
+            ("normalModeInCycle", true),
+            ("transparencyModeInCycle", true),
+            ("noiseCancelingModeInCycle", true),
+            ("wearingDetection", false),
+            ("touchTone", false),
+        ] {
+            assert_eq!(
+                get_setting_json(dir, &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the {model} reads its confirmed {id}"
+            );
+        }
+        for id in [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        ] {
+            assert_eq!(
+                get_setting_json(dir, &mac, id),
+                serde_json::json!({"type": "optionalString", "value": "VolumeUp"}),
+                "the {model} reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir, &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the {model} reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "noiseCancelingMode=Indoor",
+            "transparencyMode=FullyTransparent",
+            "gamingMode=true",
+            "touchTone=true",
+            "leftSinglePress=VolumeDown",
+            "rightSinglePress=VolumeDown",
+            "leftDoublePress=VolumeDown",
+            "rightDoublePress=VolumeDown",
+            "leftLongPress=VolumeDown",
+            "rightLongPress=VolumeDown",
+        ];
+        let mut expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        // The mode-cycle rows and the wearing detection are exposed and readable; their virtual responders do not
+        // apply the write, so the reads below are the confirmed values, not a write claim.
+        expected.extend([
+            (
+                "normalModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "transparencyModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "noiseCancelingModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "wearingDetection",
+                serde_json::json!({"type": "bool", "value": false}),
+            ),
+        ]);
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir, &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir, &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the {model} confirms its curve"
+        );
+        save_and_apply_custom_profile(dir, &mac);
+        let output = run(
+            dir,
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the {model} reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    #[test]
+    fn the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        check_dual_state_drc_batch_six_family(dir.path(), A3933);
+        check_dual_state_drc_batch_six_family(dir.path(), A3939);
+    }
+
+    /// The batch-six Liberty 4 lists and reads its own confirmed state and writes its controls: both batteries and
+    /// the charging case, the firmware pair, the TWS status, the ambient mode and wind suppression, the three
+    /// mode-cycle flags, the six press actions, the spatial-audio enable and its two modes, the wear, prompt, LDAC
+    /// and power rows, the press sensitivity, multipoint, the user curve and a saved profile.
+    #[test]
+    fn the_dual_with_peers_batch_six_liberty_four_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3953);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "ambientSoundMode",
+            "ambientSoundPrompt",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "importCustomEqualizerProfiles",
+            "ldac",
+            "leftDoublePress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "pressSensitivity",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "spatialAudio",
+            "spatialAudioMode",
+            "spatialAudioMusicMode",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "wearingDetection",
+            "wearingTone",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Liberty 4 lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("ambientSoundMode", "Normal"),
+            ("autoPowerOff", "30m"),
+            ("batteryLevelLeft", "100%"),
+            ("batteryLevelRight", "100%"),
+            ("caseBatteryLevel", "100%"),
+            ("firmwareVersionLeft", "03.23"),
+            ("firmwareVersionRight", "03.23"),
+            ("spatialAudioMode", "Music"),
+            ("spatialAudioMusicMode", "Fixed"),
+            ("twsStatus", "Connected"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Liberty 4 reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("ambientSoundPrompt", true),
+            ("dualConnections", false),
+            ("ldac", false),
+            ("lowBatteryPrompt", true),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", false),
+            ("spatialAudio", false),
+            ("transparencyModeInCycle", true),
+            ("wearingDetection", true),
+            ("wearingTone", true),
+            ("windNoiseSuppression", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the Liberty 4 reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", Some("PlayPause")),
+            ("rightSinglePress", Some("PlayPause")),
+            ("leftDoublePress", Some("AmbientSoundMode")),
+            ("rightDoublePress", Some("AmbientSoundMode")),
+            ("leftTriplePress", Some("PreviousSong")),
+            ("rightTriplePress", Some("NextSong")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Liberty 4 reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "pressSensitivity"),
+            serde_json::json!({"type": "i32", "value": 0}),
+            "the Liberty 4 reports its confirmed press sensitivity"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the Liberty 4 reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=NoiseCanceling",
+            "windNoiseSuppression=false",
+            "normalModeInCycle=true",
+            "transparencyModeInCycle=false",
+            "noiseCancelingModeInCycle=false",
+            "spatialAudio=true",
+            "spatialAudioMode=Movie",
+            "spatialAudioMusicMode=HeadTracking",
+            "leftSinglePress=VolumeDown",
+            "rightSinglePress=VolumeDown",
+            "leftDoublePress=VolumeDown",
+            "rightDoublePress=VolumeDown",
+            "leftTriplePress=VolumeDown",
+            "rightTriplePress=VolumeDown",
+            "dualConnections=true",
+            "wearingDetection=false",
+            "wearingTone=false",
+            "ambientSoundPrompt=false",
+            "lowBatteryPrompt=false",
+            "ldac=true",
+            "pressSensitivity=2",
+            "autoPowerOff=60m",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir.path(), &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the Liberty 4 confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the Liberty 4 reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-six Space A40 lists and reads its own confirmed state: both batteries and the charging case, the
+    /// firmware pair, the TWS status, the ambient mode and its noise-canceling/transparency sub-modes, the manual
+    /// noise-canceling level and wind suppression, the three mode-cycle flags, the six press actions, the touch tone,
+    /// the gaming mode, LDAC, multipoint, the power-off delay, the user curve and a saved profile. Its virtual
+    /// responder does not apply the mode-cycle or equalizer writes, so those rows stay confirmed reads.
+    #[test]
+    fn the_space_a40_batch_six_family_reads_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3936);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "adaptiveNoiseCanceling",
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "gamingMode",
+            "importCustomEqualizerProfiles",
+            "ldac",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "manualNoiseCanceling",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "transparencyMode",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "windNoiseDetected",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Space A40 lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("adaptiveNoiseCanceling", "LowNoise"),
+            ("ambientSoundMode", "Normal"),
+            ("autoPowerOff", "30m"),
+            ("batteryLevelLeft", "100%"),
+            ("batteryLevelRight", "60%"),
+            ("caseBatteryLevel", "80%"),
+            ("firmwareVersionLeft", "04.19"),
+            ("firmwareVersionRight", "04.19"),
+            ("manualNoiseCanceling", "Strong"),
+            ("noiseCancelingMode", "Adaptive"),
+            ("transparencyMode", "FullyTransparent"),
+            ("twsStatus", "Connected"),
+            ("windNoiseDetected", "false"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Space A40 reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("dualConnections", true),
+            ("gamingMode", false),
+            ("ldac", false),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", true),
+            ("touchTone", false),
+            ("transparencyModeInCycle", true),
+            ("windNoiseSuppression", false),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the Space A40 reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", serde_json::Value::Null),
+            ("rightSinglePress", serde_json::Value::Null),
+            ("leftDoublePress", serde_json::json!("NextSong")),
+            ("rightDoublePress", serde_json::json!("PlayPause")),
+            ("leftLongPress", serde_json::json!("AmbientSoundMode")),
+            ("rightLongPress", serde_json::json!("GamingMode")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Space A40 reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the Space A40 reports its confirmed curve"
+        );
+        let writes = [
+            "noiseCancelingMode=Manual",
+            "transparencyMode=VocalMode",
+            "manualNoiseCanceling=Weak",
+            "windNoiseSuppression=true",
+            "gamingMode=true",
+            "touchTone=true",
+            "ldac=true",
+            "dualConnections=false",
+            "autoPowerOff=60m",
+            "leftSinglePress=VolumeUp",
+            "rightSinglePress=VolumeUp",
+            "leftDoublePress=VolumeUp",
+            "rightDoublePress=VolumeUp",
+            "leftLongPress=VolumeUp",
+            "rightLongPress=VolumeUp",
+        ];
+        let mut expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        // The mode-cycle rows are exposed and readable; the responder does not apply their write, so the reads are
+        // the confirmed values, not a write claim.
+        expected.extend([
+            (
+                "normalModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "transparencyModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "noiseCancelingModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "volumeAdjustments",
+                serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            ),
+        ]);
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        save_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the Space A40 reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+    }
+
+    /// The batch-six Sport X20 lists and reads its own confirmed state: both batteries and the charging case, the
+    /// firmware pair, the TWS status, the ambient mode and its noise-canceling/transparency sub-modes, the manual
+    /// noise-canceling level and wind suppression, the three mode-cycle flags, the six press actions, the touch tone,
+    /// multipoint, surround sound, the power-off delay, the user curve and a saved profile. Its virtual responder does
+    /// not apply the mode-cycle or equalizer writes and the model has no reset action, so those rows stay confirmed
+    /// reads.
+    #[test]
+    fn the_sport_x20_batch_six_family_reads_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3968);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "adaptiveNoiseCanceling",
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "caseBatteryLevel",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "manualNoiseCanceling",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "surroundSound",
+            "touchTone",
+            "transparencyMode",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "windNoiseDetected",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the Sport X20 lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("adaptiveNoiseCanceling", "HighNoise"),
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("autoPowerOff", "30m"),
+            ("batteryLevelLeft", "100%"),
+            ("batteryLevelRight", "100%"),
+            ("caseBatteryLevel", "40%"),
+            ("firmwareVersionLeft", "01.65"),
+            ("firmwareVersionRight", "01.65"),
+            ("manualNoiseCanceling", "Strong"),
+            ("noiseCancelingMode", "Manual"),
+            ("transparencyMode", "VocalMode"),
+            ("twsStatus", "Connected"),
+            ("windNoiseDetected", "false"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the Sport X20 reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("dualConnections", true),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", true),
+            ("surroundSound", true),
+            ("touchTone", false),
+            ("transparencyModeInCycle", true),
+            ("windNoiseSuppression", false),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the Sport X20 reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", Some("VolumeDown")),
+            ("rightSinglePress", Some("PlayPause")),
+            ("leftDoublePress", Some("VolumeUp")),
+            ("rightDoublePress", Some("NextSong")),
+            ("leftLongPress", Some("AmbientSoundMode")),
+            ("rightLongPress", Some("AmbientSoundMode")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Sport X20 reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the Sport X20 reports its confirmed curve"
+        );
+        let writes = [
+            "noiseCancelingMode=Adaptive",
+            "transparencyMode=FullyTransparent",
+            "manualNoiseCanceling=Weak",
+            "windNoiseSuppression=true",
+            "touchTone=true",
+            "surroundSound=false",
+            "dualConnections=false",
+            "autoPowerOff=60m",
+            "leftSinglePress=VolumeUp",
+            "rightSinglePress=VolumeUp",
+            "leftDoublePress=VolumeUp",
+            "rightDoublePress=VolumeUp",
+            "leftLongPress=VolumeUp",
+            "rightLongPress=VolumeUp",
+        ];
+        let mut expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        // The mode-cycle rows and the curve are exposed and readable; the responder does not apply their write, so
+        // the reads are the confirmed values, not a write claim.
+        expected.extend([
+            (
+                "normalModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "transparencyModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "noiseCancelingModeInCycle",
+                serde_json::json!({"type": "bool", "value": true}),
+            ),
+            (
+                "volumeAdjustments",
+                serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            ),
+        ]);
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        save_custom_profile(dir.path(), &mac);
+    }
+
+    /// The batch-six P30i lists and reads its own confirmed state: both per-earbud batteries, the firmware pair, the
+    /// TWS status, the ambient mode, the adaptive/multi-scene noise-canceling reads and the manual level, the wind
+    /// detection and suppression, the three mode-cycle flags, the eight press actions, the touch tone, the gaming
+    /// mode, multipoint, surround sound, the power-off delay, the user curve and a saved profile. Its virtual
+    /// responder does not apply the button-action writes, so the eight gestures stay confirmed reads.
+    #[test]
+    fn the_p30i_batch_six_family_controls_its_confirmed_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3959);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let mut ids = setting_ids(&settings);
+        ids.sort_unstable();
+        let mut wanted = vec![
+            "adaptiveNoiseCanceling",
+            "adaptiveNoiseCancelingSensitivityLevel",
+            "ambientSoundMode",
+            "autoPowerOff",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "customEqualizerProfile",
+            "dualConnections",
+            "exportCustomEqualizerProfiles",
+            "exportCustomEqualizerProfilesOutput",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "gamingMode",
+            "importCustomEqualizerProfiles",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "manualNoiseCanceling",
+            "multiSceneNoiseCanceling",
+            "noiseCancelingMode",
+            "noiseCancelingModeInCycle",
+            "normalModeInCycle",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "surroundSound",
+            "touchTone",
+            "transparencyModeInCycle",
+            "twsStatus",
+            "volumeAdjustments",
+            "windNoiseDetected",
+            "windNoiseSuppression",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(
+            wanted, ids,
+            "the P30i lists the settings its confirmed state reports"
+        );
+        for (id, value) in [
+            ("adaptiveNoiseCanceling", "5/5"),
+            ("ambientSoundMode", "NoiseCanceling"),
+            ("autoPowerOff", "10m"),
+            ("batteryLevelLeft", "50%"),
+            ("batteryLevelRight", "60%"),
+            ("firmwareVersionLeft", "01.64"),
+            ("firmwareVersionRight", "01.64"),
+            ("multiSceneNoiseCanceling", "Outdoor"),
+            ("noiseCancelingMode", "Manual"),
+            ("twsStatus", "Connected"),
+            ("windNoiseDetected", "false"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the P30i reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("adaptiveNoiseCancelingSensitivityLevel", 255),
+            ("manualNoiseCanceling", 5),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "i32", "value": value}),
+                "the P30i reports its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("dualConnections", true),
+            ("gamingMode", false),
+            ("lowBatteryPrompt", true),
+            ("noiseCancelingModeInCycle", true),
+            ("normalModeInCycle", false),
+            ("surroundSound", false),
+            ("touchTone", true),
+            ("transparencyModeInCycle", true),
+            ("windNoiseSuppression", true),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "bool", "value": value}),
+                "the P30i reads its confirmed {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", Some("VolumeDown")),
+            ("rightSinglePress", Some("VolumeUp")),
+            ("leftDoublePress", Some("PlayPause")),
+            ("rightDoublePress", Some("PlayPause")),
+            ("leftTriplePress", Some("PreviousSong")),
+            ("rightTriplePress", Some("NextSong")),
+            ("leftLongPress", Some("AmbientSoundMode")),
+            ("rightLongPress", Some("AmbientSoundMode")),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the P30i reads its confirmed {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [-19, 0, 41, 51, 51, 32, 24, 59]}),
+            "the P30i reports its confirmed curve"
+        );
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "noiseCancelingMode=Adaptive",
+            "manualNoiseCanceling=3",
+            "windNoiseSuppression=false",
+            "multiSceneNoiseCanceling=Transport",
+            "gamingMode=true",
+            "normalModeInCycle=true",
+            "transparencyModeInCycle=false",
+            "noiseCancelingModeInCycle=false",
+            "dualConnections=false",
+            "touchTone=false",
+            "lowBatteryPrompt=false",
+            "surroundSound=true",
+            "autoPowerOff=disabled",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = "volumeAdjustments=10,-20,30,-40,50,-60,70,-80";
+        let values = write_and_read_back(dir.path(), &mac, &[write_curve], &["volumeAdjustments"]);
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]}),
+            "the P30i confirms its curve"
+        );
+        save_and_apply_custom_profile(dir.path(), &mac);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "the P30i reset failed: {stdout}");
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
     }
 }
