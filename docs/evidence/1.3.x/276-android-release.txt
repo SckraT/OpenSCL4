@@ -1,0 +1,59 @@
+#276 Android release artifact and signing evidence
+
+Run: https://github.com/SckraT/OpenSCL4/actions/runs/47933147472
+Workflow: OpenSCL4 release builds
+Head SHA: cab31d94e910eae93be043ef60ad313bd12f5431
+Conclusion: success; every job succeeded (source, linux, windows, all four
+android ABI jobs, linux-package-check, linux-appimage-check, bundle; release
+skipped because the run is not a tag).
+
+The "Configure OpenSCL4 signing" step of each android job succeeded with
+UNSIGNED_ANDROID=false, so the published Android APKs are signed by the
+repository signing key (not an unsigned preview).
+
+Build reports (build-android-<abi>.json, identical values except abi/host):
+  commit: cab31d94e910eae93be043ef60ad313bd12f5431
+  dirty: false          preview: false
+  version: 2.14.0       applicationId: io.github.sckrat.openscl4
+  platform: android     profile: release-android
+  signed: true
+  androidCertificateSha256 (all four ABIs):
+    597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f
+  rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+  java: openjdk 21.0.13.1 2026-11-17 LTS (Temurin)
+  configuredTools: rust 1.99.1, jdk 21, ndk 29.0.14206865, cargo-ndk 4.1.2,
+    android-sdk 37, android-platform 37.0, android-build-tools 37.0.0
+
+Packages (release-android-<abi> artifacts; the same files are in the run
+bundle artifact, whose SHA256SUMS lists exactly these hashes):
+
+  ABI          file                                              sha256
+  x86_64       openscl4-2.14.0-android-x86_64.apk                 768f2ff816703c446b96558bc2bc986d38ec121f13db1455839e76f286ad22ce
+  x86          openscl4-2.14.0-android-x86.apk                    7d0c1fae307fcc54b07410062cc2e926bbdb2abf767c8f1db090f9773a68b3bc
+  arm64-v8a    openscl4-2.14.0-android-arm64-v8a.apk               34523f6782da39e2cbe6a1fed1c58f02614e26b0ffcb77537deefdc3c9dd4e18
+  armeabi-v7a  openscl4-2.14.0-android-armeabi-v7a.apk             cf225bd8cb56a5915268e28a613d4836b4bb9e8a0e80abb457228917f520fa79
+
+apksigner verify --print-certs (Android SDK build-tools 37.0.0) for each ABI:
+  Verifies; verified with v2 scheme; one signer.
+  certificate DN: CN=OpenSCL4
+  certificate SHA-256 digest: 597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f
+  -> one and the same certificate for all four ABIs.
+
+aapt2 dump badging (all four):
+  package: name='io.github.sckrat.openscl4' versionCode='2014000'
+  versionName='2.14.0' minSdkVersion:'26' targetSdkVersion:'37'
+
+Upgrade baseline from OpenSCL4 1.x: openscl4-1.0.2-android-x86_64.apk
+  source: gh release download v1.0.2 --repo SckraT/OpenSCL4
+  sha256: c8d05216338a1422bb1b82f8a2deee836d2067af25e323e14915a2da3aba5eff
+  apksigner: verifies with v2 scheme; certificate DN: CN=OpenSCL4
+  certificate SHA-256 digest: 597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f
+  -> the 1.0.2 and 2.14.0 APKs are signed with the same certificate, so an
+     in-place signed update from 1.x is signature-compatible. No key
+     substitution was made anywhere in this acceptance.
+
+Bundle check already performed by the lead on the same run:
+  python scripts/release.py verify --preview -> "Verified OpenSCL4 2.14.0 at
+  cab31d94e910eae93be043ef60ad313bd12f5431".
+
+No key material, password or signing archive is included in this evidence.
