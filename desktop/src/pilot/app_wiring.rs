@@ -5430,6 +5430,61 @@ mod tests {
         super::stop();
     }
 
+    /// Every gesture the confirmed A3954 state reports is a row on the Controls page of the side it
+    /// belongs to, and the acknowledged reset is offered beside them. The parity matrix lists the
+    /// twelve gesture ids individually, so this test names them instead of trusting a row count.
+    #[test]
+    fn the_a3954_controls_page_lists_every_confirmed_gesture_and_the_reset() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Controls);
+
+        fn press_row_ids(window: &AppWindow) -> Vec<String> {
+            let panels = window.global::<AppState>().get_panels();
+            let presses = panels.row_data(0).expect("the gestures panel");
+            assert_eq!(crate::PanelKind::Presses, presses.kind);
+            presses.rows.iter().map(|row| row.id.to_string()).collect()
+        }
+
+        let left: Vec<String> = [
+            "leftSinglePress",
+            "leftDoublePress",
+            "leftTriplePress",
+            "leftLongPress",
+            "leftSlideUp",
+            "leftSlideDown",
+        ]
+        .iter()
+        .map(|id| (*id).to_string())
+        .collect();
+        assert_eq!(left, press_row_ids(&window), "the left earbud's gestures");
+
+        actions.invoke_set_side(ControlSide::Right);
+        let right: Vec<String> = [
+            "rightSinglePress",
+            "rightDoublePress",
+            "rightTriplePress",
+            "rightLongPress",
+            "rightSlideUp",
+            "rightSlideDown",
+        ]
+        .iter()
+        .map(|id| (*id).to_string())
+        .collect();
+        assert_eq!(right, press_row_ids(&window), "the right earbud's gestures");
+
+        assert!(
+            page_row_ids(&window, Page::Controls)
+                .iter()
+                .any(|id| id == "resetButtonsToDefault"),
+            "the Controls page offers the acknowledged reset"
+        );
+        super::stop();
+    }
+
     /// The ids of the settings rows a device page publishes, after navigating there.
     fn page_row_ids(window: &AppWindow, page: Page) -> Vec<String> {
         page_rows(window, page)
