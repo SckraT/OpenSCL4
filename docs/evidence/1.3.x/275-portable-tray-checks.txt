@@ -1,0 +1,7 @@
+PASS the packaged app starts with the notification area enabled
+PASS closing with a hosted tray keeps the packaged app running
+PASS closing with a hosted tray hides the packaged window
+PASS a second start exits without opening a window of its own
+PASS a second start restores the hidden packaged window
+PASS the restore keeps the one packaged process
+PASS the packaged restore opens no second session (distinct open timestamps)

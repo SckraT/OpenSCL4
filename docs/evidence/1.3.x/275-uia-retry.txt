@@ -1,0 +1,61 @@
+UIA retry on the virtual A3954 (#275): clean procedure and results
+
+Procedure (deterministic repeat):
+- every running instance of the accepted binary was terminated before the matrix started;
+- each run got a brand-new isolated OPENSCL4_CONFIG_DIR (the committed script creates a temporary
+  directory and removes it in its finally block), so no log file is reused between runs or languages;
+- the matrix was run with the committed scripts/pilot-app-check.ps1 on the debug binary of the tested
+  revision cab31d94e910eae93be043ef60ad313bd12f5431, at the actual system scale 125% (DPI 120);
+- each language was run twice, in separate invocations and separate configuration directories.
+
+Clean results (evidence files: 275-uia-en-checks.txt, 275-uia-en-uia.txt,
+275-uia-en-checks-repeat.txt, 275-uia-ru-checks.txt, 275-uia-ru-uia.txt, 275-uia-ru-checks-repeat.txt):
+
+run              checks  pass  fail  session events (main)      session events (tray)
+en run 1             95    95     0  opened,closed,opened,closed  opened
+en run 2             95    95     0  opened,closed,opened,closed  opened
+ru run 1             95    95     0  opened,closed,opened,closed  opened
+ru run 2             95    95     0  opened,closed,opened,closed  opened
+
+The earlier matrix run, made in a session that still had stale application instances from interrupted
+runs, reported en 90 pass / 5 fail and ru 93 pass / 2 fail:
+- en: one log assertion ("one session opened at a time") and four cascading tray assertions
+  ("closing with a hosted tray keeps the app running", "a second start restores the hidden window",
+  "the restore kept the one process and window", "the restore opened no second session");
+- ru: the same log assertion and "the restore opened no second session".
+None of these failures reproduces in any of the four clean runs above; the tray phase passes in all of
+them. The earlier session's log also wrote tracing lines twice, which is what the log assertions read.
+
+Separate observation (not a second session, not reproduced in the clean runs):
+- intermittent double write of a single tracing event was observed locally on this machine: the
+  packaged release artifact (275-portable-tray.txt) once wrote the same "session opened" line twice with
+  an identical timestamp, and a fresh local debug build of the same revision wrote each line twice with
+  slightly different timestamps while the flow below was instrumented temporarily (instrumentation is
+  not part of the branch):
+    logs::init                     1 call per process
+    app_wiring::run                1 call
+    start() / Backend::begin       1 call each
+    Lifecycle::spawn / worker      1 call
+    Request::Open                  1 request
+    subscriber MakeWriter          2 calls for one tracing event
+    EventWriter::drop              2 calls for one tracing event, same thread
+  Same source built incrementally a second time did not reproduce it, and a single-event example that
+  calls the same logs::init did not reproduce it either. So the duplicated lines are two formatting
+  writes of one event, not two sessions and not a second process; the root cause is not established
+  and is left for a separate follow-up. The acceptance criteria that read the log count distinct
+  timestamps (275-portable-tray.txt) or run the clean procedure above are unaffected.
+
+No product code is changed by this branch; the temporary diagnostic instrumentation described above was
+reverted before the evidence commit.
+
+Diagnostic excerpt (temporary instrumentation, reverted before the evidence commit; one running process):
+    logs::init                     1 call
+    app_wiring::run                1 call
+    start() / Backend::begin       1 call each
+    Lifecycle::spawn / worker      1 call
+    Request::Open                  1 request
+    subscriber MakeWriter          2 calls for one tracing::info! event
+    EventWriter::drop              2 calls for that event, same thread, different formatted timestamps
+Packaged release artifact excerpt (see 275-portable-tray.txt): opened=2, distinctOpened=1, both lines
+carry the same timestamp, one process and one app log header per process - a duplicated write of one
+event, not a second session.

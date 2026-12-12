@@ -1,0 +1,95 @@
+PASS the connected Liberty 4 Pro card offers Open
+PASS the card shows the confirmed firmware
+PASS the saved record from the existing catalog is offered next to the virtual device
+PASS the saved record offers the Connect action the pilot installs
+PASS the unwired Add device action is hidden
+PASS the unwired Forget action is hidden
+PASS the pilot offers no Cancel action it does not install
+PASS Connect can be focused with the keyboard
+PASS the saved record connects through the existing catalog and the test opener
+PASS the connected saved card shows its confirmed firmware
+PASS the virtual device card now offers Connect again
+PASS the saved-record switch kept the one window and process
+PASS Open can be focused with the keyboard
+PASS the Overview page shows the confirmed model and firmware
+PASS the Overview page shows the confirmed batteries
+PASS the existing 1-11 sound-mode scale is shown with the confirmed position
+PASS the confirmed Noise canceling position is named above the scale
+PASS the scale shows its localized mode labels
+PASS the connected device page offers no Connect action
+PASS the connected device page offers no Connect again action
+PASS the connected device page offers no Cancel action
+PASS the unwired Edit device screen action is hidden
+PASS the unwired Customize link is hidden
+PASS the unwired Settings page is hidden from the sidebar
+PASS the scale slider can be focused with the keyboard
+PASS the confirmed snapshot reports the Normal position after the keyboard change
+PASS the confirmed Normal mode is named above the scale
+PASS the scale keeps its other mode labels after the change
+PASS the previous noise-canceling position is confirmed again
+PASS the confirmed noise-canceling position is named again
+PASS the sidebar offers the confirmed Equalizer page
+PASS the Equalizer entry can be focused with the keyboard
+PASS the Equalizer page shows the confirmed eight visible bands
+PASS the page shows the core equalizer range, not a hardcoded one
+PASS the page names the edited curve as the user-defined one
+PASS the eight confirmed bands are accessible sliders
+PASS the wired Reset action is offered
+PASS the wired saved-profile panel is offered from the versioned library
+PASS the wired Save profile action is offered
+PASS Tab reaches a band slider from the sidebar
+PASS the focused band 100 Гц shows a confirmed value
+PASS the band 100 Гц reports the requested value 1.6 after the live write
+PASS the value is unchanged after the pending-settle window, so it came from the confirmed snapshot
+PASS the restored band value is confirmed again
+PASS the sidebar offers the wired controls page
+PASS the controls page entry can be focused with the keyboard
+PASS the controls page shows its confirmed rows
+PASS the Controls page offers the earbud side choice
+PASS the Controls page lists a gesture action from the shared action table
+PASS the Controls page offers the acknowledged button reset
+PASS the sidebar offers the wired connections page
+PASS the connections page entry can be focused with the keyboard
+PASS the connections page shows its confirmed rows
+PASS the Connections page lists the remembered sources row
+PASS the sidebar offers the wired case page
+PASS the case page entry can be focused with the keyboard
+PASS the case page shows its confirmed rows
+PASS the Case page shows the Атмосферное давление toggle
+PASS the Case page shows the Дистанционное управление камерой toggle
+PASS the Case page shows the Поиск устройства toggle
+PASS the Case page names the current prompt language
+PASS the sidebar offers the wired effects page
+PASS the effects page entry can be focused with the keyboard
+PASS the effects page shows its confirmed rows
+PASS the sidebar offers the wired about page
+PASS the about page entry can be focused with the keyboard
+PASS the about page shows its confirmed rows
+PASS the About page shows the confirmed firmware row
+PASS the About page shows the opt-in capture toggle
+PASS the About page shows the diagnostics export and result rows
+PASS the capture toggle can be toggled from the About page
+PASS the sidebar Overview entry can be focused again
+PASS the scale slider can be focused again for a captured write
+PASS the About page entry can be focused for the export
+PASS the export action can be invoked from the About page
+PASS the diagnostics export wrote the chosen archive
+PASS the archive has its manifest and frame records
+PASS the archive carries no control address or serial number
+PASS the export result names the written file
+PASS the sidebar My devices entry can be focused
+PASS Space on the sidebar entry navigates to My devices
+PASS the sidebar Overview entry can be focused
+PASS Enter on the sidebar entry navigates to Overview
+PASS the window stayed open through the scenario
+PASS the pilot is still the same single process
+PASS closing the window ends the pilot process
+PASS the pilot exits with success after its window closes
+PASS the session log shows one session opened at a time
+PASS the session log shows the last session closed before the process exited
+PASS the tray phase opened its window
+PASS closing with a hosted tray keeps the app running
+PASS closing with a hosted tray hides the window
+PASS a second start restores the hidden window
+PASS the restore kept the one process and window
+PASS the restore opened no second session
