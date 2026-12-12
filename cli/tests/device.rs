@@ -29,6 +29,9 @@ mod tests {
     const A3028: &str = "SoundcoreA3028";
     const A3029: &str = "SoundcoreA3029";
     const A3030: &str = "SoundcoreA3030";
+    const A3926: &str = "SoundcoreA3926";
+    const A3930: &str = "SoundcoreA3930";
+    const A3944: &str = "SoundcoreA3944";
     const A3949: &str = "SoundcoreA3949";
     const A3909: &str = "SoundcoreA3909";
     const A3951: &str = "SoundcoreA3951";
@@ -102,6 +105,9 @@ mod tests {
             A3028 => "00:00:00:00:00:12",
             A3029 => "00:00:00:00:00:13",
             A3030 => "00:00:00:00:00:14",
+            A3926 => "00:00:00:00:00:15",
+            A3930 => "00:00:00:00:00:16",
+            A3944 => "00:00:00:00:00:17",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -2723,6 +2729,13 @@ mod tests {
     /// line confirms every write by reading the same setting back.
     fn reported_after(write: &str) -> (&str, serde_json::Value) {
         let (id, value) = write.split_once('=').expect("a setting write");
+        // A button gesture is an optional action selection rather than a plain string.
+        if id.contains("Press") {
+            return (
+                id,
+                serde_json::json!({"type": "optionalString", "value": value}),
+            );
+        }
         let reported = if let Ok(boolean) = value.parse::<bool>() {
             serde_json::json!({"type": "bool", "value": boolean})
         } else if let Ok(number) = value.parse::<i64>() {
@@ -2878,5 +2891,658 @@ mod tests {
                 "{model} reads its confirmed curve back"
             );
         }
+    }
+
+    /// The separate-identity families list the exact catalog their confirmed state reports and read every
+    /// information row it carries: both per-earbud batteries and firmware versions, the TWS status, and the
+    /// Vortex's host device. A row the state does not report (a charging flag, the Liberty 2 Pro's absent left
+    /// battery, the Liberty family's host device) stays out of the catalog instead of being invented.
+    #[test]
+    fn the_separate_identity_families_list_and_read_their_confirmed_information() {
+        struct Case {
+            model: &'static str,
+            ids: &'static [&'static str],
+            rows: &'static [(&'static str, &'static str)],
+        }
+        let cases = [
+            Case {
+                model: A3031,
+                ids: &[
+                    "ambientSoundMode",
+                    "autoPowerOff",
+                    "batteryLevelLeft",
+                    "batteryLevelRight",
+                    "customEqualizerProfile",
+                    "exportCustomEqualizerProfiles",
+                    "exportCustomEqualizerProfilesOutput",
+                    "firmwareVersionLeft",
+                    "firmwareVersionRight",
+                    "hostDevice",
+                    "importCustomEqualizerProfiles",
+                    "noiseCancelingMode",
+                    "touchTone",
+                    "twsStatus",
+                    "volumeAdjustments",
+                ],
+                rows: &[
+                    ("batteryLevelLeft", "100%"),
+                    ("batteryLevelRight", "80%"),
+                    ("firmwareVersionLeft", "01.10"),
+                    ("firmwareVersionRight", "01.20"),
+                    ("twsStatus", "Connected"),
+                    ("hostDevice", "Left"),
+                ],
+            },
+            Case {
+                model: A3909,
+                ids: &[
+                    "batteryLevelRight",
+                    "customEqualizerProfile",
+                    "exportCustomEqualizerProfiles",
+                    "exportCustomEqualizerProfilesOutput",
+                    "firmwareVersionLeft",
+                    "firmwareVersionRight",
+                    "importCustomEqualizerProfiles",
+                    "leftDoublePress",
+                    "leftLongPress",
+                    "presetEqualizerProfile",
+                    "rightDoublePress",
+                    "rightLongPress",
+                    "twsStatus",
+                    "volumeAdjustments",
+                ],
+                rows: &[
+                    ("batteryLevelRight", "100%"),
+                    ("firmwareVersionLeft", "01.28"),
+                    ("firmwareVersionRight", "01.28"),
+                    ("twsStatus", "Disconnected"),
+                ],
+            },
+            Case {
+                model: A3926,
+                ids: &[
+                    "batteryLevelLeft",
+                    "batteryLevelRight",
+                    "customEqualizerProfile",
+                    "exportCustomEqualizerProfiles",
+                    "exportCustomEqualizerProfilesOutput",
+                    "firmwareVersionLeft",
+                    "firmwareVersionRight",
+                    "importCustomEqualizerProfiles",
+                    "leftDoublePress",
+                    "leftLongPress",
+                    "leftSinglePress",
+                    "resetButtonsToDefault",
+                    "rightDoublePress",
+                    "rightLongPress",
+                    "rightSinglePress",
+                    "twsStatus",
+                    "volumeAdjustments",
+                ],
+                rows: &[
+                    ("batteryLevelLeft", "60%"),
+                    ("batteryLevelRight", "80%"),
+                    ("firmwareVersionLeft", "01.60"),
+                    ("firmwareVersionRight", "01.60"),
+                    ("twsStatus", "Connected"),
+                ],
+            },
+            Case {
+                model: A3930,
+                ids: &[
+                    "ambientSoundMode",
+                    "batteryLevelLeft",
+                    "batteryLevelRight",
+                    "customEqualizerProfile",
+                    "exportCustomEqualizerProfiles",
+                    "exportCustomEqualizerProfilesOutput",
+                    "firmwareVersionLeft",
+                    "firmwareVersionRight",
+                    "importCustomEqualizerProfiles",
+                    "leftDoublePress",
+                    "leftLongPress",
+                    "leftSinglePress",
+                    "resetButtonsToDefault",
+                    "rightDoublePress",
+                    "rightLongPress",
+                    "rightSinglePress",
+                    "twsStatus",
+                    "volumeAdjustments",
+                ],
+                rows: &[
+                    ("batteryLevelLeft", "80%"),
+                    ("batteryLevelRight", "100%"),
+                    ("firmwareVersionLeft", "01.70"),
+                    ("firmwareVersionRight", "01.70"),
+                    ("twsStatus", "Connected"),
+                ],
+            },
+        ];
+        let dir = tempdir().expect("temporary directory");
+        for case in cases {
+            let mac = add_demo(dir.path(), case.model);
+            let settings = list_settings(dir.path(), &mac, &[]);
+            let mut ids = setting_ids(&settings);
+            ids.sort_unstable();
+            let mut wanted = case.ids.to_vec();
+            wanted.sort_unstable();
+            assert_eq!(
+                wanted, ids,
+                "{} lists the settings its confirmed state reports",
+                case.model
+            );
+            for &(id, value) in case.rows {
+                assert_eq!(
+                    get_setting_json(dir.path(), &mac, id),
+                    serde_json::json!({"type": "string", "value": value}),
+                    "{} reports its confirmed {id}",
+                    case.model
+                );
+            }
+        }
+    }
+
+    /// The separate-identity families keep the controls their confirmed state reports. The Vortex confirms its
+    /// ambient modes, auto power off, touch tone and two-channel curve; the Life Dot 2S and Liberty 2 Pro+ confirm
+    /// their six button actions, acknowledge the reset and confirm their curve. The Liberty 2 Pro's custom gains
+    /// are not part of its state, so its acknowledged curve keeps the confirmed zero curve and its buttons are read
+    /// back as the state reports them: that model's virtual responder does not apply button writes, and the test
+    /// claims no write the device never confirmed.
+    #[test]
+    fn the_separate_identity_families_keep_their_controls() {
+        let dir = tempdir().expect("temporary directory");
+        let curve = "10,-20,30,-40,50,-60,70,-80";
+        let curve_json =
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]});
+
+        // The Vortex: the modes, the power-off delay and the touch tone, then the two-channel curve.
+        let mac = add_demo(dir.path(), A3031);
+        let writes = [
+            "ambientSoundMode=Transparency",
+            "noiseCancelingMode=Indoor",
+            "autoPowerOff=30m",
+            "touchTone=false",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let write_curve = format!("volumeAdjustments={curve}");
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[write_curve.as_str()],
+            &["volumeAdjustments"],
+        );
+        assert_eq!(
+            values[0]["value"], curve_json,
+            "the Vortex confirms its measured curve"
+        );
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &["customEqualizerProfile=+Parity"],
+            &["customEqualizerProfile"],
+        );
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "optionalString", "value": "Parity"}),
+            "the Vortex reads its saved custom profile back by name"
+        );
+
+        // The Life Dot 2S and the Liberty 2 Pro+: six buttons, the acknowledged reset and the curve.
+        let cycles: &[(&str, &[&str])] = &[
+            (
+                A3926,
+                &[
+                    "leftSinglePress=PlayPause",
+                    "rightSinglePress=VolumeUp",
+                    "leftDoublePress=NextSong",
+                    "rightDoublePress=PreviousSong",
+                    "leftLongPress=VoiceAssistant",
+                    "rightLongPress=VolumeDown",
+                ],
+            ),
+            (
+                A3930,
+                &[
+                    "ambientSoundMode=Transparency",
+                    "leftSinglePress=PlayPause",
+                    "rightSinglePress=VolumeUp",
+                    "leftDoublePress=NextSong",
+                    "rightDoublePress=PreviousSong",
+                    "leftLongPress=VoiceAssistant",
+                    "rightLongPress=VolumeDown",
+                ],
+            ),
+        ];
+        for &(model, writes) in cycles {
+            let mac = add_demo(dir.path(), model);
+            let expected: Vec<(&str, serde_json::Value)> =
+                writes.iter().map(|write| reported_after(write)).collect();
+            let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+            let values = write_and_read_back(dir.path(), &mac, writes, &reads);
+            assert_reported(&values, &expected);
+            let write_curve = format!("volumeAdjustments={curve}");
+            let values = write_and_read_back(
+                dir.path(),
+                &mac,
+                &[write_curve.as_str()],
+                &["volumeAdjustments"],
+            );
+            assert_eq!(
+                values[0]["value"], curve_json,
+                "{model} confirms its measured curve"
+            );
+            let values = write_and_read_back(
+                dir.path(),
+                &mac,
+                &["customEqualizerProfile=+Parity"],
+                &["customEqualizerProfile"],
+            );
+            assert_eq!(
+                values[0]["value"],
+                serde_json::json!({"type": "optionalString", "value": "Parity"}),
+                "{model} reads its saved custom profile back by name"
+            );
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    "resetButtonsToDefault=true",
+                ],
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{model} reset failed: {stdout}");
+            assert!(
+                stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+                "{model} acknowledges the reset: {stdout}"
+            );
+        }
+
+        // The Liberty 2 Pro: the modes and the curve are exposed, the buttons read back, the custom curve is
+        // acknowledged without an echo because the state carries preset curves only.
+        let mac = add_demo(dir.path(), A3909);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        for id in [
+            "presetEqualizerProfile",
+            "customEqualizerProfile",
+            "volumeAdjustments",
+            "leftDoublePress",
+            "leftLongPress",
+            "rightDoublePress",
+            "rightLongPress",
+        ] {
+            assert!(
+                setting_ids(&settings).contains(&id),
+                "the Liberty 2 Pro lists {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftDoublePress", "PreviousSong"),
+            ("leftLongPress", "VolumeDown"),
+            ("rightDoublePress", "NextSong"),
+            ("rightLongPress", "VolumeUp"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the Liberty 2 Pro reads its confirmed {id}"
+            );
+        }
+        let write_curve = format!("volumeAdjustments={curve}");
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                &write_curve,
+                "--get",
+                "volumeAdjustments",
+            ],
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "the Liberty 2 Pro curve failed: {stderr}"
+        );
+        assert!(
+            stderr.contains("volumeAdjustments: accepted (acknowledged)"),
+            "{stderr}"
+        );
+        let values: serde_json::Value =
+            serde_json::from_slice(&output.stdout).expect("the reads are JSON");
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the Liberty 2 Pro state carries no custom gains to echo"
+        );
+    }
+
+    /// The dual-state families list the exact catalog their confirmed state reports and read every information
+    /// row it carries: both batteries, both firmware versions, and the P20i family's TWS status and host device.
+    /// The P20i family also exposes its read-only curve, whose confirmed value is the factory table's.
+    #[test]
+    fn the_dual_state_families_list_and_read_their_confirmed_information() {
+        struct Case {
+            model: &'static str,
+            ids: &'static [&'static str],
+            rows: &'static [(&'static str, &'static str)],
+        }
+        let cases = [
+            Case {
+                model: A3944,
+                ids: &[
+                    "batteryLevelLeft",
+                    "batteryLevelRight",
+                    "customEqualizerProfile",
+                    "exportCustomEqualizerProfiles",
+                    "exportCustomEqualizerProfilesOutput",
+                    "firmwareVersionLeft",
+                    "firmwareVersionRight",
+                    "importCustomEqualizerProfiles",
+                    "leftDoublePress",
+                    "leftLongPress",
+                    "leftSinglePress",
+                    "rightDoublePress",
+                    "rightLongPress",
+                    "rightSinglePress",
+                    "touchTone",
+                    "twsStatus",
+                    "volumeAdjustments",
+                ],
+                rows: &[
+                    ("batteryLevelLeft", "100%"),
+                    ("batteryLevelRight", "100%"),
+                    ("firmwareVersionLeft", "02.27"),
+                    ("firmwareVersionRight", "02.27"),
+                ],
+            },
+            Case {
+                model: A3949,
+                ids: &[
+                    "batteryLevelLeft",
+                    "batteryLevelRight",
+                    "exportCustomEqualizerProfiles",
+                    "exportCustomEqualizerProfilesOutput",
+                    "firmwareVersionLeft",
+                    "firmwareVersionRight",
+                    "gamingMode",
+                    "hostDevice",
+                    "importCustomEqualizerProfiles",
+                    "leftDoublePress",
+                    "leftLongPress",
+                    "leftSinglePress",
+                    "presetEqualizerProfile",
+                    "resetButtonsToDefault",
+                    "rightDoublePress",
+                    "rightLongPress",
+                    "rightSinglePress",
+                    "touchTone",
+                    "twsStatus",
+                    "volumeAdjustments",
+                ],
+                rows: &[
+                    ("batteryLevelLeft", "100%"),
+                    ("batteryLevelRight", "80%"),
+                    ("firmwareVersionLeft", "14.43"),
+                    ("firmwareVersionRight", "14.43"),
+                    ("twsStatus", "Connected"),
+                    ("hostDevice", "Right"),
+                ],
+            },
+        ];
+        let dir = tempdir().expect("temporary directory");
+        for case in cases {
+            let mac = add_demo(dir.path(), case.model);
+            let settings = list_settings(dir.path(), &mac, &[]);
+            let mut ids = setting_ids(&settings);
+            ids.sort_unstable();
+            let mut wanted = case.ids.to_vec();
+            wanted.sort_unstable();
+            assert_eq!(
+                wanted, ids,
+                "{} lists the settings its confirmed state reports",
+                case.model
+            );
+            for &(id, value) in case.rows {
+                assert_eq!(
+                    get_setting_json(dir.path(), &mac, id),
+                    serde_json::json!({"type": "string", "value": value}),
+                    "{} reports its confirmed {id}",
+                    case.model
+                );
+            }
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+                serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+                "{} reports its confirmed curve",
+                case.model
+            );
+        }
+    }
+
+    /// The dual-state families keep their controls. The Life P2 Mini's six buttons and touch tone are read back
+    /// as the confirmed state reports them (its responder does not apply button or touch-tone writes) while its
+    /// curve is a confirmed write; the P20i family confirms its gaming mode, touch tone and six buttons, accepts
+    /// the reset and exposes its curve read-only: the core refuses the custom write before a frame.
+    #[test]
+    fn the_dual_state_families_keep_their_controls() {
+        let dir = tempdir().expect("temporary directory");
+        let curve = "10,-20,30,-40,50,-60,70,-80";
+        let curve_json =
+            serde_json::json!({"type": "i16Vec", "value": [10, -20, 30, -40, 50, -60, 70, -80]});
+
+        let mac = add_demo(dir.path(), A3944);
+        let settings = list_settings(dir.path(), &mac, &[]);
+        for id in [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftLongPress",
+            "rightLongPress",
+        ] {
+            assert!(
+                setting_ids(&settings).contains(&id),
+                "the Life P2 Mini lists {id}"
+            );
+        }
+        for (id, value) in [
+            ("leftSinglePress", "VolumeUp"),
+            ("rightSinglePress", "VolumeUp"),
+            ("leftDoublePress", "PlayPause"),
+            ("rightDoublePress", "PlayPause"),
+            ("leftLongPress", "PreviousSong"),
+            ("rightLongPress", "NextSong"),
+            ("touchTone", "true"),
+        ] {
+            let reported = get_setting_json(dir.path(), &mac, id);
+            let expected = if let Ok(boolean) = value.parse::<bool>() {
+                serde_json::json!({"type": "bool", "value": boolean})
+            } else {
+                serde_json::json!({"type": "optionalString", "value": value})
+            };
+            assert_eq!(
+                reported, expected,
+                "the Life P2 Mini reads its confirmed {id}"
+            );
+        }
+        let write_curve = format!("volumeAdjustments={curve}");
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &[write_curve.as_str()],
+            &["volumeAdjustments"],
+        );
+        assert_eq!(
+            values[0]["value"], curve_json,
+            "the Life P2 Mini confirms its curve"
+        );
+
+        let mac = add_demo(dir.path(), A3949);
+        let writes = [
+            "gamingMode=true",
+            "touchTone=true",
+            "leftSinglePress=PlayPause",
+            "rightSinglePress=VolumeUp",
+            "leftDoublePress=NextSong",
+            "rightDoublePress=PreviousSong",
+            "leftLongPress=VoiceAssistant",
+            "rightLongPress=VolumeDown",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the P20i family reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
+        // The factory curve is readable, and the custom curve is refused before a frame.
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 0, 0, 0, 0, 0, 0, 0]}),
+            "the P20i family reports its confirmed curve"
+        );
+        let write_curve = format!("volumeAdjustments={curve}");
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                &write_curve,
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("unsupported setting for A3949"),
+            "the P20i family has no custom curve"
+        );
+    }
+
+    /// The sleep earbuds list and read their information rows and the controls their device commands expose. The
+    /// confirmed listening modes, noise canceling and sleep-audio choice are writes the responder confirms; the
+    /// captured state supplies the battery, firmware, TWS and host rows, and the button block is read back as the
+    /// state reports it because that responder does not apply button writes.
+    #[test]
+    fn the_sleep_earbuds_list_and_read_their_confirmed_information_and_controls() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), D1301);
+
+        for (id, value) in [
+            ("batteryLevelLeft", "100%"),
+            ("batteryLevelRight", "100%"),
+            ("firmwareVersionLeft", "01.91"),
+            ("firmwareVersionRight", "01.91"),
+            ("twsStatus", "Connected"),
+            ("hostDevice", "Right"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "string", "value": value}),
+                "the sleep earbuds report their confirmed {id}"
+            );
+        }
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        for id in [
+            "buttonsEnabled",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftTriplePress",
+            "rightTriplePress",
+            "listeningMode",
+            "defaultListeningMode",
+            "noiseCanceling",
+            "lowBatteryPrompt",
+            "autoSwitchOnceAsleep",
+            "resetButtonsToDefault",
+        ] {
+            assert!(
+                setting_ids(&settings).contains(&id),
+                "the sleep earbuds list {id}"
+            );
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "buttonsEnabled"),
+            serde_json::json!({"type": "bool", "value": true})
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "lowBatteryPrompt"),
+            serde_json::json!({"type": "bool", "value": false})
+        );
+        for (id, value) in [
+            ("leftDoublePress", "ChangeMode"),
+            ("rightDoublePress", "NoiseCanceling"),
+            ("leftTriplePress", "VolumeDown"),
+            ("rightTriplePress", "VolumeUp"),
+        ] {
+            assert_eq!(
+                get_setting_json(dir.path(), &mac, id),
+                serde_json::json!({"type": "optionalString", "value": value}),
+                "the sleep earbuds read their confirmed {id}"
+            );
+        }
+
+        let writes = [
+            "listeningMode=Local",
+            "defaultListeningMode=Local",
+            "noiseCanceling=true",
+            "autoSwitchOnceAsleep=PlayLocalAudio",
+        ];
+        let expected: Vec<(&str, serde_json::Value)> =
+            writes.iter().map(|write| reported_after(write)).collect();
+        let reads: Vec<&str> = expected.iter().map(|(id, _)| *id).collect();
+        let values = write_and_read_back(dir.path(), &mac, &writes, &reads);
+        assert_reported(&values, &expected);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "resetButtonsToDefault=true",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "the sleep earbuds reset failed: {stdout}"
+        );
+        assert!(
+            stdout.contains("resetButtonsToDefault: accepted (acknowledged)"),
+            "{stdout}"
+        );
     }
 }

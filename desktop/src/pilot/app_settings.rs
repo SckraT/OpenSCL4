@@ -2038,7 +2038,10 @@ mod tests {
     use openscl4_models::ModelDriver;
     use openscl4_session::{ReconnectPolicy, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
-    use openscl4_transport_mock::{VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3033};
+    use openscl4_transport_mock::{
+        VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3031, VirtualA3033, VirtualA3909,
+        VirtualA3926, VirtualA3930, VirtualA3944, VirtualA3949, VirtualD1301,
+    };
 
     use super::*;
     use crate::pilot::{Dispatch, build_runtime, lifecycle};
@@ -2460,5 +2463,150 @@ mod tests {
             1, settings.readout_attempts,
             "the new generation starts over with the first attempt"
         );
+    }
+
+    /// The batch-3 families publish the shared settings pages for the controls their confirmed state reports: the
+    /// button block on the Controls page, the Vortex's touch tone and auto power off, the P20i family's gaming mode
+    /// on Sound and effects, and the sleep earbuds' listening modes, sleep choice and prompt flags. The test reads
+    /// the same catalog-to-page rule the pages are built from, so the ids it names are the rows those pages draw.
+    #[test]
+    fn the_remaining_families_publish_their_controls_sleep_and_effect_pages() {
+        let runtime = build_runtime().expect("the session runtime");
+        let button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let cases: Vec<(DeviceState, PageExpectations)> = vec![
+            (
+                confirmed_state(&runtime, VirtualA3031),
+                vec![
+                    (SettingGroup::Controls, vec!["touchTone"]),
+                    (SettingGroup::Power, vec!["autoPowerOff"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3909),
+                vec![(
+                    SettingGroup::Controls,
+                    vec![
+                        "leftDoublePress",
+                        "rightDoublePress",
+                        "leftLongPress",
+                        "rightLongPress",
+                    ],
+                )],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3926),
+                vec![(
+                    SettingGroup::Controls,
+                    button_block
+                        .iter()
+                        .copied()
+                        .chain(["resetButtonsToDefault"])
+                        .collect(),
+                )],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3930),
+                vec![(
+                    SettingGroup::Controls,
+                    button_block
+                        .iter()
+                        .copied()
+                        .chain(["resetButtonsToDefault"])
+                        .collect(),
+                )],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3944),
+                vec![(
+                    SettingGroup::Controls,
+                    button_block.iter().copied().chain(["touchTone"]).collect(),
+                )],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3949),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        button_block
+                            .iter()
+                            .copied()
+                            .chain(["resetButtonsToDefault", "touchTone"])
+                            .collect(),
+                    ),
+                    (SettingGroup::SoundEffects, vec!["gamingMode"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualD1301),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        vec![
+                            "buttonsEnabled",
+                            "leftDoublePress",
+                            "rightDoublePress",
+                            "leftTriplePress",
+                            "rightTriplePress",
+                            "resetButtonsToDefault",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Sleep,
+                        vec![
+                            "listeningMode",
+                            "defaultListeningMode",
+                            "incomingCallsDuringBluetoothMode",
+                            "autoSwitchOnceAsleep",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Power,
+                        vec![
+                            "lowBatteryPrompt",
+                            "autoPowerOffPrompt",
+                            "listeningModePrompt",
+                            "noiseCancelingPrompt",
+                        ],
+                    ),
+                ],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let grouped = catalog_groups(&state, &Readout::default());
+            let pages = page_groups(&state, &Readout::default());
+            for (group, ids) in expected {
+                let listed: Vec<&'static str> = grouped
+                    .iter()
+                    .find(|(known, _)| *known == group)
+                    .map(|(_, settings)| {
+                        settings
+                            .iter()
+                            .map(|id| {
+                                let name: &'static str = (*id).into();
+                                name
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    assert!(
+                        listed.contains(&id),
+                        "{model:?} publishes {id} on the {group:?} page: {listed:?}"
+                    );
+                }
+                assert!(
+                    pages.contains(&group),
+                    "{model:?} offers the {group:?} page: {pages:?}"
+                );
+            }
+        }
     }
 }

@@ -491,9 +491,9 @@ mod tests {
     use openscl4_session::{ConnectionState, ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
-        VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030, VirtualA3062, VirtualA3931,
-        VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3949, VirtualA3952,
-        VirtualA3968,
+        VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030, VirtualA3031, VirtualA3062,
+        VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3949,
+        VirtualA3952, VirtualA3968,
     };
     use openscq30_lib::client::sound_mode::ambient_transparency_mode_label;
 
@@ -1289,5 +1289,56 @@ mod tests {
                 "{model:?} has no published sub-mode row"
             );
         }
+    }
+
+    /// The Vortex shares the legacy four-byte ambient block of the A3027/A3030 family: its page publishes the
+    /// shared tile order with its own confirmed mode selected and its own noise-canceling sub-mode as a select row.
+    /// Its virtual responder replays the legacy ordered workaround, so the test reads the confirmed page state in
+    /// the model's own NoiseCanceling mode instead of driving the multi-frame write.
+    #[tokio::test(start_paused = true)]
+    async fn the_vortex_page_offers_its_confirmed_modes_and_sub_mode() {
+        let (handle, view) =
+            confirmed_session(VirtualA3031::with_ambient_mode(SoundMode::NoiseCanceling)).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        let model = state.model;
+        assert_eq!(ModelDriver::A3031, model);
+        let mut modes = ModesState::default();
+        modes.apply_view(&view);
+        assert!(page_supported(Some(&state)), "{model:?} offers the page");
+        assert!(!modes.scale(), "{model:?} is drawn as tiles, not the scale");
+        let choices = ambient_mode_choices(model);
+        assert_eq!(3, choices.len(), "{model:?} offers the three ambient modes");
+        assert_eq!(
+            choices
+                .iter()
+                .map(|mode| mode.code().to_string())
+                .collect::<Vec<_>>(),
+            tile_values(&modes),
+            "{model:?} keeps the shared tile order"
+        );
+        assert_eq!(
+            expected_tile_index(&state),
+            modes.tiles().1,
+            "{model:?} selects its confirmed mode"
+        );
+        assert_eq!(Some(SoundMode::NoiseCanceling), state.sound_mode);
+        let rows = modes.rows();
+        assert_eq!(1, rows.len(), "{model:?} offers its confirmed sub-mode row");
+        assert_eq!("noiseCancelingMode", rows[0].id.as_str(), "{model:?}");
+        let options = model.ambient_noise_canceling_modes();
+        assert_eq!(
+            options.len(),
+            rows[0].options.row_count(),
+            "{model:?} lists the registration's sub-modes"
+        );
+        let current = state
+            .ambient_noise_canceling_mode()
+            .expect("the confirmed sub-mode");
+        assert_eq!(
+            options.iter().position(|mode| *mode == current),
+            usize::try_from(rows[0].index).ok(),
+            "{model:?} selects its confirmed sub-mode"
+        );
+        handle.close().await.expect("close the virtual link");
     }
 }
