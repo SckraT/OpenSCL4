@@ -2039,9 +2039,10 @@ mod tests {
     use openscl4_session::{ReconnectPolicy, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
-        VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3031, VirtualA3033, VirtualA3040,
-        VirtualA3388, VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3935,
-        VirtualA3944, VirtualA3945, VirtualA3948, VirtualA3949, VirtualD1301,
+        VirtualA3005, VirtualA3027, VirtualA3030, VirtualA3031, VirtualA3033, VirtualA3035,
+        VirtualA3040, VirtualA3062, VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909,
+        VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3935, VirtualA3944, VirtualA3945,
+        VirtualA3948, VirtualA3949, VirtualA3951, VirtualD1101, VirtualD1301,
     };
 
     use super::*;
@@ -2694,6 +2695,198 @@ mod tests {
             ),
             (
                 confirmed_state(&runtime, VirtualA3040),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        vec![
+                            "doublePress",
+                            "normalModeInCycle",
+                            "transparencyModeInCycle",
+                            "noiseCancelingModeInCycle",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                        ],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (
+                        SettingGroup::Power,
+                        vec!["autoPowerOff", "voicePrompt", "lowBatteryPrompt"],
+                    ),
+                    (SettingGroup::SoundEffects, vec!["ldac"]),
+                ],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let grouped = catalog_groups(&state, &Readout::default());
+            let pages = page_groups(&state, &Readout::default());
+            for (group, ids) in expected {
+                let listed: Vec<&'static str> = grouped
+                    .iter()
+                    .find(|(known, _)| *known == group)
+                    .map(|(_, settings)| {
+                        settings
+                            .iter()
+                            .map(|id| {
+                                let name: &'static str = (*id).into();
+                                name
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    assert!(
+                        listed.contains(&id),
+                        "{model:?} publishes {id} on the {group:?} page: {listed:?}"
+                    );
+                }
+                assert!(
+                    pages.contains(&group),
+                    "{model:?} offers the {group:?} page: {pages:?}"
+                );
+            }
+        }
+    }
+
+    /// The batch-5 families publish the shared settings pages for the controls their confirmed state reports: the
+    /// paired call-gesture block of the C30i, the eight-button block of the V20i and the C50i, the A3951's six-button
+    /// block with its touch tone and reset, the Space One families' mode-cycle flags and high-volume limiter, the
+    /// LDAC toggles and the prompt, wear and power-off rows. The test reads the same catalog-to-page rule the pages
+    /// are built from, so the ids it names are the rows those pages draw.
+    #[test]
+    fn the_batch_five_families_publish_their_confirmed_settings_pages() {
+        let runtime = build_runtime().expect("the session runtime");
+        let eight_button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftTriplePress",
+            "rightTriplePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let six_button_block = [
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        ];
+        let cases: Vec<(DeviceState, PageExpectations)> = vec![
+            (
+                confirmed_state(&runtime, VirtualA3330),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        vec![
+                            "buttonsEnabled",
+                            "leftDoublePress",
+                            "rightDoublePress",
+                            "leftTriplePress",
+                            "rightTriplePress",
+                            "leftLongPress",
+                            "rightLongPress",
+                            "leftDoublePressDuringCall",
+                            "rightDoublePressDuringCall",
+                            "leftLongPressDuringCall",
+                            "rightLongPressDuringCall",
+                            "resetButtonsToDefault",
+                        ],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::Power, vec!["lowBatteryPrompt"]),
+                    (SettingGroup::Case, vec!["caseBatteryLevel"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3876),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        eight_button_block
+                            .iter()
+                            .copied()
+                            .chain(["resetButtonsToDefault"])
+                            .collect(),
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (SettingGroup::Power, vec!["autoPowerOff", "voicePrompt"]),
+                    (SettingGroup::Comfort, vec!["volumeBalance"]),
+                    (SettingGroup::SoundEffects, vec!["gamingMode"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualD1101),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        eight_button_block
+                            .iter()
+                            .copied()
+                            .chain(["buttonsEnabled"])
+                            .collect(),
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (
+                        SettingGroup::Power,
+                        vec!["lowBatteryPrompt", "autoPowerOff"],
+                    ),
+                    (SettingGroup::SoundEffects, vec!["ldac"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3951),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        six_button_block
+                            .iter()
+                            .copied()
+                            .chain(["touchTone", "resetButtonsToDefault"])
+                            .collect(),
+                    ),
+                    (SettingGroup::Comfort, vec!["wearingDetection"]),
+                    (SettingGroup::SoundEffects, vec!["ldac"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3035),
+                vec![
+                    (
+                        SettingGroup::Controls,
+                        vec![
+                            "doublePress",
+                            "normalModeInCycle",
+                            "transparencyModeInCycle",
+                            "noiseCancelingModeInCycle",
+                        ],
+                    ),
+                    (
+                        SettingGroup::Comfort,
+                        vec![
+                            "limitHighVolume",
+                            "limitHighVolumeDbLimit",
+                            "limitHighVolumeRefreshRate",
+                        ],
+                    ),
+                    (SettingGroup::Connections, vec!["dualConnections"]),
+                    (
+                        SettingGroup::Power,
+                        vec!["autoPowerOff", "voicePrompt", "powerOnBatteryNotice"],
+                    ),
+                    (SettingGroup::SoundEffects, vec!["ldac"]),
+                ],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3062),
                 vec![
                     (
                         SettingGroup::Controls,

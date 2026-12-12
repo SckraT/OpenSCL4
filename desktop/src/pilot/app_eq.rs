@@ -811,9 +811,10 @@ mod tests {
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
         VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
-        VirtualA3031, VirtualA3033, VirtualA3040, VirtualA3116, VirtualA3388, VirtualA3909,
-        VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3935, VirtualA3944, VirtualA3945,
-        VirtualA3948, VirtualA3949,
+        VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
+        VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909, VirtualA3926, VirtualA3930,
+        VirtualA3931, VirtualA3935, VirtualA3944, VirtualA3945, VirtualA3948, VirtualA3949,
+        VirtualA3951, VirtualD1101,
     };
     use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
@@ -1574,5 +1575,50 @@ mod tests {
         check(VirtualA3931).await;
         check(VirtualA3935).await;
         check(VirtualA3945).await;
+    }
+
+    /// The batch-5 families keep the Equalizer page: the C30i, the V20i, the C50i, the A3951 and the two
+    /// single-with-peers models report a confirmed curve on the modular session, register the user's own curve, and
+    /// the page shows the confirmed band values as a custom edit. This is the capability behind `volumeAdjustments`
+    /// (the bands) and the custom profile those models register.
+    #[tokio::test(start_paused = true)]
+    async fn the_batch_five_families_show_and_can_edit_their_confirmed_curve() {
+        async fn check(provider: impl TransportProvider) {
+            let state = confirmed_state(provider).await;
+            let model = state.model;
+            let confirmed = state.equalizer.expect("the state reports a curve");
+            let mut eq = EqState::new();
+            eq.apply_view(&ready(state));
+            assert!(eq.available(), "{model:?} shows its confirmed curve");
+            assert!(!eq.one_earbud(), "{model:?} is a pair of earbuds");
+            assert!(
+                !eq.read_only(),
+                "{model:?} admits the user's own equalizer curve"
+            );
+            assert!(
+                custom_equalizer_curve_writable(model),
+                "{model:?} registers the custom preset"
+            );
+            let shown = eq.shown_curve().expect("the confirmed curve is shown");
+            assert_eq!(
+                equalizer::CUSTOM_PRESET_ID,
+                shown.preset_id,
+                "{model:?} shows the confirmed curve as the user's own edit"
+            );
+            assert_eq!(
+                confirmed.volume_adjustments, shown.volume_adjustments,
+                "{model:?} shows the confirmed band values"
+            );
+            assert!(
+                eq.curve_with(0, 0).is_some(),
+                "{model:?} has a first editable band"
+            );
+        }
+        check(VirtualA3330).await;
+        check(VirtualA3876).await;
+        check(VirtualD1101).await;
+        check(VirtualA3951).await;
+        check(VirtualA3035).await;
+        check(VirtualA3062).await;
     }
 }
