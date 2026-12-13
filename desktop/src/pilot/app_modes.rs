@@ -11,6 +11,10 @@
 //! - the shared four-byte ambient family also reports its noise-canceling and transparency sub-modes. Each becomes a
 //!   row of the page and its select sends [`SessionCommand::SetAmbientNoiseCancelingMode`] or
 //!   [`SessionCommand::SetTransparencyMode`].
+//! - every other family publishes the confirmed sub-mode rows the shared catalog carries: its setting id, its
+//!   confirmed value and its displayed options come from the catalog, and the page's edit callbacks are routed to the
+//!   settings binding, which translates the same row into the catalog's typed session command. The page therefore
+//!   keeps no per-model command table of its own.
 //!
 //! A requested mode is never written into the page as a confirmed value: the tiles, the rows and the scale show the
 //! session's confirmed snapshot only, and a fresh snapshot that reports the request moves them. A link loss keeps the
@@ -20,13 +24,12 @@
 //!
 //! - the A3951 reports its noise-canceling and transparency sub-modes, but its session has no selection command for
 //!   them (they are echoed and stay read-only in the core), so the page shows no sub-mode row there;
-//! - the D1202 family keeps its seven-byte sound-mode block private and the A3035/A3040/A3062 manual levels sit in a
-//!   packed block with neither a decoded field nor a command, so neither family offers a sub-mode row;
-//! - the extended blocks of the A3947/A3955, the dual six-byte blocks and the A3959 sub-mode fields are written by
-//!   their own typed commands, but this binding does not offer those rows in this milestone: their per-model ordered
-//!   migration is covered by the core session tests, and a page control for them needs a per-model confirmed value
-//!   this binding does not publish yet. They are named here instead of hidden behind a control that would not reach
-//!   the device;
+//! - the D1202 family and the packed A3035/A3040/A3062 families publish the rows the catalog carries for their
+//!   confirmed sub-modes: the manual levels, the sub-mode selects, the wind-suppression toggle and the D1202
+//!   real-time adaptive toggle. The page's edit callbacks are answered by the settings binding, which translates the
+//!   same catalog row id into the model's typed `06 81` command;
+//! - the extended A3947/A3955 blocks, the dual six-byte blocks and the A3959 sub-mode fields publish the same catalog
+//!   rows, so the page offers the sub-mode select and the range the confirmed state reports there too;
 //! - the D1301 (Sleep A30) reports a boolean noise-canceling flag, and the core writes it with
 //!   `SessionCommand::SetNoiseCanceling`, but the model confirms no sound mode. The page's shapes are the release
 //!   1-11 scale, ambient tiles and the current mode's sub-mode rows; a boolean flag fits none of them, so wiring it
@@ -43,11 +46,11 @@ use openscl4_session::{SessionCommand, SessionView};
 use openscq30_i18n::Translate;
 use openscq30_lib::{
     client::{
-        catalog::displayed_option,
+        catalog::{self, Readout, displayed_option},
         groups::SettingGroup,
         sound_mode::{ambient_mode_choices, ambient_mode_label},
     },
-    settings::SettingId,
+    settings::{Setting, SettingId},
 };
 use slint::{ComponentHandle, Model, ModelRc};
 
@@ -56,6 +59,27 @@ use super::{
     banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
 };
 use crate::{AppState, AppWindow, LocalizedText, ModeOption, RowKind, SettingRow};
+
+/// The catalog's sound-mode settings the page publishes as rows beside the tiles.
+///
+/// The shared four-byte ambient family keeps its own two mode-gated rows above;
+/// every other family that reports its sub-modes in the confirmed state gets the
+/// row the catalog publishes for the setting. The settings binding answers the
+/// page's edit callbacks by translating the row id through the same catalog, so
+/// the page never keeps a per-model command table of its own.
+const MODE_ROW_SETTINGS: &[SettingId] = &[
+    SettingId::NoiseCancelingMode,
+    SettingId::TransparencyMode,
+    SettingId::ManualNoiseCanceling,
+    SettingId::ManualTransparency,
+    SettingId::WindNoiseSuppression,
+    SettingId::MultiSceneNoiseCanceling,
+    SettingId::TransportationMode,
+    SettingId::EnvironmentDetection,
+    SettingId::RealTimeAdaptiveNoiseCanceling,
+    SettingId::AdaptiveNoiseCancelingSensitivityLevel,
+    SettingId::AncPersonalizedToEarCanal,
+];
 
 /// A typed sound-mode command the page's controls send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,8 +208,87 @@ impl ModesState {
                     .map_or(-1, |index| i32::try_from(index).unwrap_or(-1)),
             ));
         }
+        // Every family outside the shared four-byte ambient block publishes the
+        // rows the catalog carries for its confirmed sub-modes; the settings
+        // binding turns the page's edit callbacks back into the catalog's typed
+        // commands. The positioned A3954 keeps its release scale and no rows.
+        if !self.scale()
+            && !state
+                .model
+                .capabilities()
+                .ambient_noise_canceling_mode_write
+            && !state.model.capabilities().ambient_transparency_mode_write
+        {
+            rows.extend(catalog_mode_rows(&state));
+        }
         rows
     }
+}
+
+/// The page's rows for the catalog's confirmed sound-mode settings.
+///
+/// Only the row shapes the page draws are published: a select, a range or a
+/// toggle. The catalog lists a setting only while the confirmed state reports
+/// its value, so the page never draws a control without one, and the row's
+/// label is the shared setting name the window's catalogue translates.
+fn catalog_mode_rows(state: &DeviceState) -> Vec<SettingRow> {
+    let readout = Readout::default();
+    MODE_ROW_SETTINGS
+        .iter()
+        .filter_map(|setting_id| {
+            let setting = catalog::setting(state, &readout, *setting_id)?;
+            let id: &'static str = (*setting_id).into();
+            let label = setting_id.translate();
+            match setting {
+                Setting::Select { setting, value } => {
+                    // The catalog already carries the displayed English words
+                    // beside the stable codes, exactly as the settings pages show
+                    // them; the window's catalogue translates those words.
+                    let options = setting
+                        .localized_options
+                        .iter()
+                        .map(|label| label.as_str().into())
+                        .collect::<Vec<slint::SharedString>>();
+                    let index = setting
+                        .options
+                        .iter()
+                        .position(|option| *option == *value)
+                        .map_or(-1, |index| i32::try_from(index).unwrap_or(-1));
+                    Some(SettingRow {
+                        id: id.into(),
+                        kind: RowKind::Select,
+                        label: label.into(),
+                        enabled: true,
+                        options: ModelRc::new(slint::VecModel::from(options)),
+                        index,
+                        ..SettingRow::default()
+                    })
+                }
+                Setting::I32Range { setting, value } => Some(SettingRow {
+                    id: id.into(),
+                    kind: RowKind::Range,
+                    label: label.into(),
+                    enabled: true,
+                    minimum: *setting.range.start(),
+                    maximum: *setting.range.end(),
+                    step: setting.step,
+                    value,
+                    ..SettingRow::default()
+                }),
+                Setting::Toggle { value } => Some(SettingRow {
+                    id: id.into(),
+                    kind: RowKind::Toggle,
+                    label: label.into(),
+                    enabled: true,
+                    checked: value,
+                    ..SettingRow::default()
+                }),
+                // An information setting is an About-page row, not a control of
+                // this page; the remaining shapes have no sound-mode entry.
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// One sub-mode select: its confirmed value and the displayed English values the model's registration offers.
@@ -323,16 +426,30 @@ impl ModesBinding {
                     .ambient_modes()
                     .get(index)
                     .map(|mode| ModeRequest::Ambient(*mode)),
-                "noiseCancelingMode" => confirmed
-                    .model
-                    .ambient_noise_canceling_modes()
-                    .get(index)
-                    .map(|mode| ModeRequest::NoiseCanceling(*mode)),
-                "transparencyMode" => confirmed
-                    .model
-                    .ambient_transparency_modes()
-                    .get(index)
-                    .map(|mode| ModeRequest::Transparency(*mode)),
+                // Only the shared four-byte ambient family's rows belong to the
+                // page's own typed requests; the other families' rows are catalog
+                // settings the settings binding answers.
+                "noiseCancelingMode"
+                    if !confirmed.model.ambient_noise_canceling_modes().is_empty() =>
+                {
+                    confirmed
+                        .model
+                        .ambient_noise_canceling_modes()
+                        .get(index)
+                        .map(|mode| ModeRequest::NoiseCanceling(*mode))
+                }
+                "transparencyMode"
+                    if confirmed
+                        .model
+                        .capabilities()
+                        .ambient_transparency_mode_write =>
+                {
+                    confirmed
+                        .model
+                        .ambient_transparency_modes()
+                        .get(index)
+                        .map(|mode| ModeRequest::Transparency(*mode))
+                }
                 _ => return false,
             }
         };
@@ -486,16 +603,18 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView) {
 mod tests {
     use std::time::Duration;
 
-    use openscl4_models::{DeviceState, ModelDriver};
+    use openscl4_models::{DeviceState, ManagedSoundModeField, ModelDriver};
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ConnectionState, ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
-        VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030, VirtualA3031, VirtualA3062,
-        VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3949,
-        VirtualA3952, VirtualA3968,
+        VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030, VirtualA3031, VirtualA3035,
+        VirtualA3062, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939,
+        VirtualA3949, VirtualA3952, VirtualA3968, VirtualD1202,
     };
+    use openscq30_lib::client::catalog::{self, Readout, RememberedStrengths};
     use openscq30_lib::client::sound_mode::ambient_transparency_mode_label;
+    use openscq30_lib::settings::{Setting, Value};
 
     use super::*;
 
@@ -613,7 +732,20 @@ mod tests {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(state));
         assert!(!modes.scale(), "an ambient model is not drawn as the scale");
-        assert!(modes.rows().is_empty(), "the A3062 reports no sub-modes");
+        assert_eq!(
+            vec![
+                "noiseCancelingMode",
+                "manualNoiseCanceling",
+                "manualTransparency",
+                "windNoiseSuppression"
+            ],
+            modes
+                .rows()
+                .iter()
+                .map(|row| row.id.to_string())
+                .collect::<Vec<_>>(),
+            "the A3062 publishes the catalog's confirmed sub-mode rows"
+        );
         let (tiles, index) = modes.tiles();
         let values: Vec<&str> = tiles.iter().map(|tile| tile.value.as_str()).collect();
         assert_eq!(
@@ -1125,9 +1257,19 @@ mod tests {
             "{model:?}"
         );
         assert_eq!(expected_tile_index(&state), modes.tiles().1, "{model:?}");
-        assert!(
-            modes.rows().is_empty(),
-            "{model:?} publishes no sub-mode value this page can show"
+        assert_eq!(
+            vec![
+                "noiseCancelingMode",
+                "transparencyMode",
+                "manualNoiseCanceling",
+                "windNoiseSuppression"
+            ],
+            modes
+                .rows()
+                .iter()
+                .map(|row| row.id.to_string())
+                .collect::<Vec<_>>(),
+            "{model:?} publishes the catalog's confirmed sub-mode rows"
         );
         let target = choices
             .iter()
@@ -1174,13 +1316,21 @@ mod tests {
     /// [`the_shared_ambient_models_offer_and_confirm_both_sub_modes`].
     #[test]
     fn every_remaining_ambient_contract_has_one_fixture_on_the_page() {
-        let fixtures: [(ModelDriver, &[u8]); 13] = [
+        let fixtures: [(ModelDriver, &[u8], &[&str]); 13] = [
             (
                 ModelDriver::A3947,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3947-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "transparencyMode",
+                    "manualNoiseCanceling",
+                    "windNoiseSuppression",
+                    "transportationMode",
+                    "environmentDetection",
+                ],
             ),
             (
                 ModelDriver::A3955,
@@ -1188,6 +1338,14 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3955-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "transparencyMode",
+                    "manualNoiseCanceling",
+                    "windNoiseSuppression",
+                    "multiSceneNoiseCanceling",
+                    "ancPersonalizedToEarCanal",
+                ],
             ),
             (
                 ModelDriver::A3959,
@@ -1195,6 +1353,13 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3959-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "manualNoiseCanceling",
+                    "windNoiseSuppression",
+                    "multiSceneNoiseCanceling",
+                    "adaptiveNoiseCancelingSensitivityLevel",
+                ],
             ),
             (
                 ModelDriver::A3951,
@@ -1202,6 +1367,9 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3951-state.bin"
                 )),
+                // The separate-identity family echoes its sub-modes but has no
+                // selection command, so the page draws no row for them.
+                &[],
             ),
             (
                 ModelDriver::D1202,
@@ -1209,6 +1377,14 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/d1202-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "transparencyMode",
+                    "manualNoiseCanceling",
+                    "windNoiseSuppression",
+                    "multiSceneNoiseCanceling",
+                    "realTimeAdaptiveNoiseCanceling",
+                ],
             ),
             (
                 ModelDriver::D1202C,
@@ -1216,6 +1392,14 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/d1202c-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "transparencyMode",
+                    "manualNoiseCanceling",
+                    "windNoiseSuppression",
+                    "multiSceneNoiseCanceling",
+                    "realTimeAdaptiveNoiseCanceling",
+                ],
             ),
             (
                 ModelDriver::A3035,
@@ -1223,6 +1407,12 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3035-state-reference.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "manualNoiseCanceling",
+                    "manualTransparency",
+                    "windNoiseSuppression",
+                ],
             ),
             (
                 ModelDriver::A3040,
@@ -1230,6 +1420,13 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3040-state-reference.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "transparencyMode",
+                    "manualNoiseCanceling",
+                    "manualTransparency",
+                    "windNoiseSuppression",
+                ],
             ),
             (
                 ModelDriver::A3062,
@@ -1237,6 +1434,12 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3062-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "manualNoiseCanceling",
+                    "manualTransparency",
+                    "windNoiseSuppression",
+                ],
             ),
             (
                 ModelDriver::A3004,
@@ -1244,6 +1447,7 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3004-pilot-state.bin"
                 )),
+                &[],
             ),
             (
                 ModelDriver::A3930,
@@ -1251,6 +1455,7 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3930-state.bin"
                 )),
+                &[],
             ),
             (
                 ModelDriver::A3953,
@@ -1258,6 +1463,9 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3953-pilot-state.bin"
                 )),
+                // The A3953 registration exposes only the wind-noise toggle of
+                // its six-byte block.
+                &["windNoiseSuppression"],
             ),
             (
                 ModelDriver::A3957,
@@ -1265,9 +1473,16 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR"),
                     "/../core/data/a3957-pilot-state.bin"
                 )),
+                &[
+                    "noiseCancelingMode",
+                    "transparencyMode",
+                    "manualNoiseCanceling",
+                    "windNoiseSuppression",
+                    "transportationMode",
+                ],
             ),
         ];
-        for (model, bytes) in fixtures {
+        for (model, bytes, expected_rows) in fixtures {
             let state = state_from_fixture(model, bytes);
             let mut modes = ModesState::default();
             modes.apply_view(&ready(state));
@@ -1284,10 +1499,26 @@ mod tests {
                 "{model:?}"
             );
             assert_eq!(expected_tile_index(&state), modes.tiles().1, "{model:?}");
-            assert!(
-                modes.rows().is_empty(),
-                "{model:?} has no published sub-mode row"
+            let rows = modes.rows();
+            assert_eq!(
+                expected_rows,
+                rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+                "{model:?} publishes the catalog's confirmed sub-mode rows"
             );
+            // Every row's shape is the catalog setting's own shape, so the page
+            // does not invent a control the catalog cannot answer.
+            for row in &rows {
+                let setting_id: SettingId = row.id.parse().expect("a catalog setting id");
+                let setting = catalog::setting(&state, &Readout::default(), setting_id)
+                    .expect("the row exists only while the catalog publishes it");
+                let expected_kind = match setting {
+                    Setting::Select { .. } => RowKind::Select,
+                    Setting::I32Range { .. } => RowKind::Range,
+                    Setting::Toggle { .. } => RowKind::Toggle,
+                    _ => panic!("{model:?}: row {} has an unsupported shape", row.id),
+                };
+                assert_eq!(expected_kind, row.kind, "{model:?}: {}", row.id);
+            }
         }
     }
 
@@ -1338,6 +1569,147 @@ mod tests {
             options.iter().position(|mode| *mode == current),
             usize::try_from(rows[0].index).ok(),
             "{model:?} selects its confirmed sub-mode"
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    /// The catalog translates a page row back into the model's typed command.
+    ///
+    /// The packed A3035 page draws a range row for the manual noise-canceling
+    /// level and a toggle row for wind suppression; both edits must reach the
+    /// device through the shared catalog and be confirmed by a fresh state.
+    #[tokio::test(start_paused = true)]
+    async fn a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it() {
+        let (handle, view) = confirmed_session(VirtualA3035).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        let mut modes = ModesState::default();
+        modes.apply_view(&view);
+        let rows = modes.rows();
+        let range = rows
+            .iter()
+            .find(|row| row.id == "manualNoiseCanceling")
+            .expect("the A3035 manual level row");
+        assert_eq!(RowKind::Range, range.kind);
+        let strengths = RememberedStrengths::from_state(&state);
+        let command = catalog::command(
+            &state,
+            &Readout::default(),
+            SettingId::ManualNoiseCanceling,
+            &Value::I32(3),
+            &strengths,
+        )
+        .expect("the catalog translates the row");
+        let catalog::Command::Session(command) = command else {
+            panic!("a managed row is a session command");
+        };
+        let pending = handle
+            .dispatch_in_generation(command, view.generation)
+            .expect("the managed write is admitted");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            result.is_ok(),
+            "a fresh snapshot confirms the range: {result:?}"
+        );
+        let confirmed = handle
+            .confirmed_view()
+            .await
+            .expect("the session stays open");
+        assert_eq!(
+            Some(3),
+            confirmed.last_confirmed.and_then(|state| {
+                state.managed_sound_mode_value(ManagedSoundModeField::ManualNoiseCanceling)
+            }),
+            "the confirmed level moved to the requested value"
+        );
+
+        let toggle = rows
+            .iter()
+            .find(|row| row.id == "windNoiseSuppression")
+            .expect("the A3035 wind row");
+        assert_eq!(RowKind::Toggle, toggle.kind);
+        let state = confirmed
+            .last_confirmed
+            .expect("the session confirms the state");
+        let command = catalog::command(
+            &state,
+            &Readout::default(),
+            SettingId::WindNoiseSuppression,
+            &Value::Bool(!toggle.checked),
+            &RememberedStrengths::from_state(&state),
+        )
+        .expect("the catalog translates the toggle");
+        let catalog::Command::Session(command) = command else {
+            panic!("a managed row is a session command");
+        };
+        let pending = handle
+            .dispatch_in_generation(command, confirmed.generation)
+            .expect("the managed write is admitted");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            result.is_ok(),
+            "a fresh snapshot confirms the toggle: {result:?}"
+        );
+        let after = handle
+            .confirmed_view()
+            .await
+            .expect("the session stays open");
+        assert_eq!(
+            Some(u8::from(!toggle.checked)),
+            after.last_confirmed.and_then(|state| {
+                state.managed_sound_mode_value(ManagedSoundModeField::WindNoiseSuppression)
+            }),
+            "the confirmed wind flag moved to the requested value"
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    /// The D1202 real-time adaptive toggle is the page's only D1202 toggle row.
+    #[tokio::test(start_paused = true)]
+    async fn the_d1202_real_time_toggle_is_the_catalog_command() {
+        // The family shares one state body between its two public codes; the
+        // recorded service UUID selects the code.
+        let mut target = target();
+        target.service = Some(openscl4_models::D1202_SERVICE_ID);
+        let handle =
+            SessionRunner::start_with_policy(VirtualD1202, target, ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        let state = view.last_confirmed.expect("the session confirms the state");
+        let mut modes = ModesState::default();
+        modes.apply_view(&view);
+        let toggle = modes
+            .rows()
+            .into_iter()
+            .find(|row| row.id == "realTimeAdaptiveNoiseCanceling")
+            .expect("the D1202 real-time adaptive row");
+        assert_eq!(RowKind::Toggle, toggle.kind);
+        let command = catalog::command(
+            &state,
+            &Readout::default(),
+            SettingId::RealTimeAdaptiveNoiseCanceling,
+            &Value::Bool(!toggle.checked),
+            &RememberedStrengths::from_state(&state),
+        )
+        .expect("the catalog translates the toggle");
+        let catalog::Command::Session(command) = command else {
+            panic!("the real-time adaptive toggle is a session command");
+        };
+        let pending = handle
+            .dispatch_in_generation(command, view.generation)
+            .expect("the managed write is admitted");
+        let (result, _revision) = pending.wait_with_admission_and_revision().await;
+        assert!(
+            result.is_ok(),
+            "a fresh snapshot confirms the toggle: {result:?}"
+        );
+        let after = handle
+            .confirmed_view()
+            .await
+            .expect("the session stays open");
+        assert_eq!(
+            Some(u8::from(!toggle.checked)),
+            after.last_confirmed.and_then(|state| state
+                .managed_sound_mode_value(ManagedSoundModeField::RealTimeAdaptiveNoiseCanceling)),
+            "the confirmed real-time adaptive flag moved to the requested value"
         );
         handle.close().await.expect("close the virtual link");
     }

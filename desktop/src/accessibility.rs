@@ -605,6 +605,60 @@ mod settings_row {
 }
 
 #[cfg(test)]
+mod mode_row {
+    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+
+    use super::headless::install_platform;
+
+    slint::slint! {
+        import { ModeRow } from "../ui/components/modes.slint";
+        import { RowKind } from "../ui/types.slint";
+
+        export component ModeRowProbe inherits Window {
+            width: 480px;
+            height: 300px;
+            VerticalLayout {
+                padding: 20px;
+                alignment: start;
+                ModeRow {
+                    setting: {
+                        id: "windNoiseSuppression",
+                        kind: RowKind.toggle,
+                        label: "Wind noise suppression",
+                        enabled: true,
+                        reason: "",
+                        checked: true,
+                        options: [],
+                        index: 0,
+                        minimum: 0,
+                        maximum: 0,
+                        step: 0,
+                        value: 0,
+                        text: "",
+                    };
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_mode_toggle_row_is_a_checked_switch_in_the_accessibility_tree() {
+        install_platform();
+        let probe = ModeRowProbe::new().expect("the probe window opens in tests");
+        probe.show().expect("the probe window shows");
+        let switch = ElementQuery::from_root(&probe)
+            .match_accessible_role(AccessibleRole::Switch)
+            .find_first()
+            .expect("the mode row's toggle is a switch in the accessibility tree");
+        assert_eq!(
+            Some("Wind noise suppression"),
+            switch.accessible_label().as_deref()
+        );
+        assert_eq!(Some(true), switch.accessible_checked());
+    }
+}
+
+#[cfg(test)]
 mod page_heading {
     use i_slint_backend_testing::{ElementHandle, ElementQuery};
 
