@@ -21,6 +21,10 @@ use crate::{
 };
 
 mod modules;
+
+/// The legacy equalizer settings table, for the core parity test.
+#[cfg(test)]
+pub use modules::equalizer::equalizer_settings as legacy_equalizer_settings;
 mod packets;
 mod state;
 mod structures;

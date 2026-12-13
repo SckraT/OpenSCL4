@@ -818,7 +818,7 @@ mod tests {
         VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
         VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952,
         VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
-        VirtualD1202, VirtualD1202C,
+        VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice,
     };
     use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
@@ -901,6 +901,101 @@ mod tests {
         assert!(eq.available());
         assert!(!eq.one_earbud());
         assert!(!eq.read_only(), "the A3954 state admits an equalizer write");
+    }
+
+    /// The wave-2 preset tables fill the Equalizer page of every family the legacy driver registers them for:
+    /// the page shows the confirmed preset and the table's chips in the window's own words, from the same core
+    /// table the CLI contract lists. The Liberty 2 Pro (A3909) is absent from the page loop: its captured pair
+    /// reports the earbuds as disconnected to each other, so the page keeps the one-earbud rule (the names are
+    /// covered by the core and CLI tests, and its chips carry the shared names through the same factory table).
+    #[tokio::test(start_paused = true)]
+    async fn the_wave_two_factory_tables_fill_the_equalizer_page_of_every_family() {
+        async fn check(code: &str, provider: impl TransportProvider, service: Option<[u8; 16]>) {
+            let state = confirmed_state_with_service(provider, service).await;
+            let model = state.model;
+            let table = factory_presets(model);
+            let core = openscl4_models::factory_presets(model).expect("a legacy factory table");
+            assert_eq!(core.len(), table.len(), "{code} table size");
+            let mut eq = EqState::new();
+            eq.apply_view(&ready(state));
+            assert!(eq.available(), "{code} shows the Equalizer page");
+            assert!(!eq.one_earbud(), "{code} is a connected pair");
+            let confirmed_id = state.equalizer.map(|curve| curve.preset_id);
+            let expected = table
+                .iter()
+                .find(|preset| Some(preset.setting.preset_id) == confirmed_id);
+            assert_eq!(
+                expected.map(|preset| preset.name),
+                eq.confirmed_preset().map(|preset| preset.name),
+                "{code} names the confirmed preset"
+            );
+            let current = expected.map_or_else(String::new, |preset| preset.name.to_owned());
+            let (chips, shown, count) = eq.preset_chips();
+            assert_eq!(table.len(), count, "{code} counts the whole table");
+            assert_eq!(current, shown, "{code} selects the confirmed preset");
+            let collapsed = table
+                .iter()
+                .enumerate()
+                .filter(|(index, preset)| {
+                    *index < equalizer::SHOWN_PRESETS || preset.name == current
+                })
+                .count();
+            assert_eq!(collapsed, chips.len(), "{code} collapsed chips");
+            eq.presets_expanded = true;
+            let (chips, _, _) = eq.preset_chips();
+            assert_eq!(
+                table.iter().map(|preset| preset.name).collect::<Vec<_>>(),
+                chips
+                    .iter()
+                    .map(|chip| chip.value.as_str())
+                    .collect::<Vec<_>>(),
+                "{code} expanded chips are the table in its own order"
+            );
+            for (chip, preset) in chips.iter().zip(table.iter()) {
+                assert_eq!(
+                    factory_preset_label(preset.name).as_deref(),
+                    Some(chip.label.as_str()),
+                    "{code} {} keeps the window's words",
+                    preset.name
+                );
+            }
+        }
+        check("A3004", VirtualA3004, None).await;
+        check("A3005", VirtualA3005, None).await;
+        check("A3027", VirtualA3027, None).await;
+        check("A3028", VirtualA3028, None).await;
+        check("A3029", VirtualA3029, None).await;
+        check("A3030", VirtualA3030, None).await;
+        check("A3031", VirtualA3031, None).await;
+        check("A3033", VirtualA3033, None).await;
+        check("A3035", VirtualA3035, None).await;
+        check("A3040", VirtualA3040, None).await;
+        check("A3062", VirtualA3062, None).await;
+        check("A3330", VirtualA3330, None).await;
+        check("A3388", VirtualA3388, None).await;
+        check("A3876", VirtualA3876, None).await;
+        check("A3926", VirtualA3926, None).await;
+        check("A3930", VirtualA3930, None).await;
+        check("A3931", VirtualA3931, None).await;
+        check("A3933", VirtualA3933, None).await;
+        check("A3935", VirtualA3935, None).await;
+        check("A3936", VirtualA3936, None).await;
+        check("A3939", VirtualA3939, None).await;
+        check("A3944", VirtualA3944, None).await;
+        check("A3945", VirtualA3945, None).await;
+        check("A3947", VirtualA3947, None).await;
+        check("A3948", VirtualA3948, None).await;
+        check("A3951", VirtualA3951, None).await;
+        check("A3952", VirtualA3952, None).await;
+        check("A3953", VirtualA3953, None).await;
+        check("A3954", VirtualSoundcoreDevice, None).await;
+        check("A3955", VirtualA3955, None).await;
+        check("A3957", VirtualA3957, None).await;
+        check("A3959", VirtualA3959, None).await;
+        check("A3968", VirtualA3968, None).await;
+        check("D1101", VirtualD1101, None).await;
+        check("D1202", VirtualD1202, Some(D1202_SERVICE_ID)).await;
+        check("D1202C", VirtualD1202C, Some(D1202C_SERVICE_ID)).await;
     }
 
     /// The batch-2 single-battery families keep the Equalizer page of the release window: every one of them reports
@@ -1285,29 +1380,41 @@ mod tests {
             vec!["BassUp", "BassOff", "Voice", "Heavy", "Classic", "Original"],
             names
         );
-        for preset in &a3949 {
-            assert!(
-                ModelDriver::A3949.equalizer_is_writable(preset.setting),
-                "{} is the table's own curve",
-                preset.name
-            );
+        // Every model whose legacy registration names a table shows it, and every preset of the page is a
+        // curve the core itself accepts for that model. The A3909's identifiers now carry the shared legacy
+        // names, so its page has chips too.
+        let mut models_with_table = 0;
+        for model in openscl4_models::registry::DRIVERS {
+            let presets = factory_presets(model);
+            if openscl4_models::factory_presets(model).is_none() {
+                assert!(presets.is_empty(), "{model:?} invents presets");
+                continue;
+            }
+            models_with_table += 1;
+            assert!(!presets.is_empty(), "{model:?} has no chips");
+            for preset in &presets {
+                assert!(
+                    model.equalizer_is_writable(preset.setting),
+                    "{model:?} {} is the table's own curve",
+                    preset.name
+                );
+            }
         }
-        for preset in &a3116 {
-            assert!(
-                ModelDriver::A3116.equalizer_is_writable(preset.setting),
-                "{} is the table's own curve",
-                preset.name
-            );
-        }
-        // A page with no core table shows no chips rather than inventing presets.
-        for model in [
-            ModelDriver::A3954,
-            ModelDriver::A3909,
-            ModelDriver::A3062,
-            ModelDriver::D1202,
-        ] {
-            assert!(factory_presets(model).is_empty(), "{model:?}");
-        }
+        assert_eq!(
+            39, models_with_table,
+            "the 39 models whose legacy registration has a factory table"
+        );
+        assert!(
+            factory_presets(ModelDriver::D1301).is_empty(),
+            "the Sleep A30 has no table"
+        );
+        let a3909: Vec<&str> = factory_presets(ModelDriver::A3909)
+            .iter()
+            .map(|preset| preset.name)
+            .collect();
+        assert_eq!(22, a3909.len());
+        assert_eq!("SoundcoreSignature", a3909[0]);
+        assert_eq!("TrebleReducer", a3909[21]);
     }
 
     #[test]

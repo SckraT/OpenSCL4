@@ -41,6 +41,7 @@ mod dual;
 mod dual_connections;
 mod dual_with_peers;
 mod equalizer_with_drc;
+mod presets;
 pub mod registry;
 mod separate_identity;
 
@@ -205,6 +206,7 @@ pub use dual_with_peers::{
     call_button_entries, call_button_table_action_supported, call_button_table_entry_supported,
     layout as paired_layout,
 };
+pub use presets::{FactoryPreset, LEGACY_PRESET_NAMES, factory_presets};
 pub use separate_identity::{
     A3909_BUTTONS, A3926_BUTTONS, A3930_A3951_BUTTONS, AGE_RANGE, BATTERY, CUSTOM_HEAR_ID,
     EQUALIZER_BAND_COUNT, EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET,

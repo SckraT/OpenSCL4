@@ -398,16 +398,9 @@ fn drc_curve(volume_adjustments: [i16; 10]) -> [i16; 10] {
     transformed
 }
 
-/// One preset in the legacy A3949 equalizer table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Preset {
-    /// Preset identifier on the wire.
-    pub id: u16,
-    /// Preset name in the legacy driver.
-    pub name: &'static str,
-    /// Ten band gains in tenths of a decibel, in state order.
-    pub volume_adjustments: [i16; EQUALIZER_BANDS],
-}
+/// One preset in the legacy A3949 equalizer table: the shared
+/// [`crate::FactoryPreset`] shape with the ten-band curve in state order.
+pub type Preset = crate::FactoryPreset;
 
 /// The 22 legacy A3949 equalizer presets, ids `0`-`21`.
 ///

@@ -2582,6 +2582,7 @@ mod tests {
             &[
                 "ambientSoundMode",
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2598,6 +2599,7 @@ mod tests {
             A3005,
             &[
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2616,6 +2618,7 @@ mod tests {
             A3033,
             &[
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2635,6 +2638,7 @@ mod tests {
                 "ambientSoundMode",
                 "noiseCancelingMode",
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2654,6 +2658,7 @@ mod tests {
                 "ambientSoundMode",
                 "noiseCancelingMode",
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2672,6 +2677,7 @@ mod tests {
                 "ambientSoundMode",
                 "noiseCancelingMode",
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2690,6 +2696,7 @@ mod tests {
                 "ambientSoundMode",
                 "noiseCancelingMode",
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "volumeAdjustments",
                 "importCustomEqualizerProfiles",
                 "exportCustomEqualizerProfiles",
@@ -2952,6 +2959,7 @@ mod tests {
                     "batteryLevelLeft",
                     "batteryLevelRight",
                     "customEqualizerProfile",
+                    "presetEqualizerProfile",
                     "exportCustomEqualizerProfiles",
                     "exportCustomEqualizerProfilesOutput",
                     "firmwareVersionLeft",
@@ -3007,6 +3015,7 @@ mod tests {
                     "batteryLevelLeft",
                     "batteryLevelRight",
                     "customEqualizerProfile",
+                    "presetEqualizerProfile",
                     "exportCustomEqualizerProfiles",
                     "exportCustomEqualizerProfilesOutput",
                     "firmwareVersionLeft",
@@ -3040,6 +3049,7 @@ mod tests {
                     "batteryLevelLeft",
                     "batteryLevelRight",
                     "customEqualizerProfile",
+                    "presetEqualizerProfile",
                     "exportCustomEqualizerProfiles",
                     "exportCustomEqualizerProfilesOutput",
                     "firmwareVersionLeft",
@@ -3294,6 +3304,7 @@ mod tests {
                     "batteryLevelLeft",
                     "batteryLevelRight",
                     "customEqualizerProfile",
+                    "presetEqualizerProfile",
                     "exportCustomEqualizerProfiles",
                     "exportCustomEqualizerProfilesOutput",
                     "firmwareVersionLeft",
@@ -3716,6 +3727,7 @@ mod tests {
             "buttonsEnabled",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -3854,6 +3866,7 @@ mod tests {
             "batteryLevelLeft",
             "batteryLevelRight",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
             "firmwareVersionLeft",
@@ -3939,6 +3952,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
             "firmwareVersionLeft",
@@ -4056,6 +4070,7 @@ mod tests {
                 "batteryLevelLeft",
                 "batteryLevelRight",
                 "customEqualizerProfile",
+                "presetEqualizerProfile",
                 "exportCustomEqualizerProfiles",
                 "exportCustomEqualizerProfilesOutput",
                 "firmwareVersionLeft",
@@ -4169,6 +4184,7 @@ mod tests {
             "autoPowerOff",
             "batteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "doublePress",
             "dualConnections",
             "exportCustomEqualizerProfiles",
@@ -4259,6 +4275,7 @@ mod tests {
             "buttonsEnabled",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -4395,6 +4412,7 @@ mod tests {
             "batteryLevelLeft",
             "batteryLevelRight",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -4541,6 +4559,7 @@ mod tests {
             "batteryLevelRight",
             "buttonsEnabled",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -4670,6 +4689,7 @@ mod tests {
             "batteryLevelLeft",
             "batteryLevelRight",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
             "firmwareVersionLeft",
@@ -4809,6 +4829,7 @@ mod tests {
             "autoPowerOff",
             "batteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "doublePress",
             "dualConnections",
             "exportCustomEqualizerProfiles",
@@ -4918,6 +4939,7 @@ mod tests {
             "autoPowerOff",
             "batteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "doublePress",
             "dualConnections",
             "exportCustomEqualizerProfiles",
@@ -5035,6 +5057,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
             "firmwareVersionLeft",
@@ -5210,6 +5233,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -5386,6 +5410,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -5563,6 +5588,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -5715,6 +5741,7 @@ mod tests {
             "batteryLevelLeft",
             "batteryLevelRight",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -5889,6 +5916,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
             "firmwareVersionLeft",
@@ -6046,6 +6074,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "environmentDetection",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -6239,6 +6268,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -6421,6 +6451,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -6643,6 +6674,7 @@ mod tests {
             "batteryLevelRight",
             "caseBatteryLevel",
             "customEqualizerProfile",
+            "presetEqualizerProfile",
             "dualConnections",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -6834,5 +6866,360 @@ mod tests {
                 ],
             },
         );
+    }
+    /// The 22 shared legacy preset names, in the order the shared table selects them.
+    ///
+    /// These are the CLI identifiers of the legacy registrations, repeated by the A3909/A3949 tables; the
+    /// wave-2 CLI test names the exact option list of every family instead of trusting the catalog's own copy.
+    const COMMON_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Acoustic",
+        "BassBooster",
+        "BassReducer",
+        "Classical",
+        "Podcast",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "SpokenWord",
+        "TrebleBooster",
+        "TrebleReducer",
+    ];
+    const TYPE_TWO_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Acoustic",
+        "BassBooster",
+        "BassReducer",
+        "Classical",
+        "Podcast",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "SpokenWord",
+        "TrebleBooster",
+        "TrebleReducer",
+    ];
+    const Q11I_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Acoustic",
+        "BassReducer",
+        "Classical",
+        "Podcast",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "SpokenWord",
+        "TrebleBooster",
+        "TrebleReducer",
+        "BassBooster",
+    ];
+    const SPACE_A40_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Acoustic",
+        "BassReducer",
+        "Classical",
+        "Podcast",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "SpokenWord",
+        "TrebleBooster",
+        "TrebleReducer",
+    ];
+    const C30I_PRESET_NAMES: &[&str] = &["SoundcoreSignature"];
+    const A3876_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Balanced",
+        "BassBooster",
+        "Classical",
+        "SpokenWord",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "Podcast",
+        "TrebleBooster",
+        "TrebleReducer",
+        "VolumeBooster",
+    ];
+    const A3944_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Acoustic",
+        "BassBooster",
+        "BassReducer",
+        "Classical",
+        "Podcast",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "SpokenWord",
+        "TrebleBooster",
+        "TrebleReducer",
+    ];
+    const A3952_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "Acoustic",
+        "BassBooster",
+        "BassReducer",
+        "Classical",
+        "Podcast",
+        "Dance",
+        "Deep",
+        "Electronic",
+        "Flat",
+        "HipHop",
+        "Jazz",
+        "Latin",
+        "Lounge",
+        "Piano",
+        "Pop",
+        "RnB",
+        "Rock",
+        "SmallSpeakers",
+        "SpokenWord",
+        "TrebleBooster",
+        "TrebleReducer",
+    ];
+    const D1101_PRESET_NAMES: &[&str] = &[
+        "SoundcoreSignature",
+        "BassBooster",
+        "Classical",
+        "Podcast",
+        "TrebleBooster",
+        "VolumeBooster",
+    ];
+
+    /// The wave-2 factory preset tables: every model whose legacy registration names a table, with the exact
+    /// option list the CLI contract reports. The A3116, A3949 and A3909 keep their own existing tests.
+    const WAVE_TWO_PRESET_TABLES: &[(&str, &[&str])] = &[
+        (A3004, COMMON_PRESET_NAMES),
+        (A3027, COMMON_PRESET_NAMES),
+        (A3028, COMMON_PRESET_NAMES),
+        (A3029, COMMON_PRESET_NAMES),
+        (A3030, COMMON_PRESET_NAMES),
+        (A3031, COMMON_PRESET_NAMES),
+        (A3033, COMMON_PRESET_NAMES),
+        (A3926, COMMON_PRESET_NAMES),
+        (A3930, COMMON_PRESET_NAMES),
+        (A3931, COMMON_PRESET_NAMES),
+        (A3933, COMMON_PRESET_NAMES),
+        (A3935, COMMON_PRESET_NAMES),
+        (A3939, COMMON_PRESET_NAMES),
+        (A3945, COMMON_PRESET_NAMES),
+        (A3951, COMMON_PRESET_NAMES),
+        (A3388, TYPE_TWO_PRESET_NAMES),
+        (A3936, TYPE_TWO_PRESET_NAMES),
+        (A3947, TYPE_TWO_PRESET_NAMES),
+        (A3948, TYPE_TWO_PRESET_NAMES),
+        (A3953, TYPE_TWO_PRESET_NAMES),
+        (A3954, TYPE_TWO_PRESET_NAMES),
+        (A3955, TYPE_TWO_PRESET_NAMES),
+        (A3957, TYPE_TWO_PRESET_NAMES),
+        (A3959, TYPE_TWO_PRESET_NAMES),
+        (A3968, TYPE_TWO_PRESET_NAMES),
+        (D1202, TYPE_TWO_PRESET_NAMES),
+        (D1202C, TYPE_TWO_PRESET_NAMES),
+        (A3005, Q11I_PRESET_NAMES),
+        (A3035, Q11I_PRESET_NAMES),
+        (A3062, Q11I_PRESET_NAMES),
+        (A3040, SPACE_A40_PRESET_NAMES),
+        (A3330, C30I_PRESET_NAMES),
+        (A3876, A3876_PRESET_NAMES),
+        (A3944, A3944_PRESET_NAMES),
+        (A3952, A3952_PRESET_NAMES),
+        (D1101, D1101_PRESET_NAMES),
+    ];
+
+    /// Every model whose legacy registration names a factory table lists that table through `list-settings`
+    /// with the legacy names in the table's own order, and the demo states (which report a user curve) keep the
+    /// optional selection unset. The models whose legacy registration also admits the write apply a factory
+    /// preset and read its name back; the three families whose virtual responder does not apply the curve
+    /// (A3936, A3952, A3968) get the typed unconfirmed result instead of a silent `applied`.
+    #[test]
+    fn the_legacy_factory_preset_tables_are_listed_and_applied_for_every_registered_model() {
+        let dir = tempdir().expect("temporary directory");
+        for &(model, expected) in WAVE_TWO_PRESET_TABLES {
+            let mac = add_demo(dir.path(), model);
+
+            let settings = list_settings(dir.path(), &mac, &[]);
+            let entry = &settings["presetEqualizerProfile"];
+            assert_eq!(
+                "optionalSelect", entry["type"],
+                "{model} lists the preset as an optional select"
+            );
+            let options = entry["setting"]["options"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{model} lists preset options"));
+            assert_eq!(
+                expected,
+                options
+                    .iter()
+                    .map(|option| option.as_str().expect("a preset name"))
+                    .collect::<Vec<_>>(),
+                "{model} lists the legacy table in its own order"
+            );
+            assert_eq!(
+                entry["setting"]["localizedOptions"], entry["setting"]["options"],
+                "{model} localizes the legacy identifiers to themselves"
+            );
+            // The demo states differ in what the captured curve reports; a factory name is accepted only
+            // when the model's own table names it, never a foreign one.
+            let current = get_setting_json(dir.path(), &mac, "presetEqualizerProfile");
+            assert_eq!(
+                serde_json::json!("optionalString"),
+                current["type"],
+                "{model} reports an optional preset selection"
+            );
+            assert!(
+                current["value"].is_null()
+                    || current["value"]
+                        .as_str()
+                        .is_some_and(|value| expected.contains(&value)),
+                "{model} reports a preset of its own table: {current}"
+            );
+
+            let name = if expected.contains(&"Piano") {
+                "Piano"
+            } else if expected.contains(&"Classical") {
+                "Classical"
+            } else {
+                expected[0]
+            };
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    &format!("presetEqualizerProfile={name}"),
+                    "--get",
+                    "presetEqualizerProfile",
+                ],
+            );
+            let applies = !matches!(model, A3936 | A3952 | A3968);
+            if applies {
+                assert!(
+                    output.status.success(),
+                    "{model} failed to apply {name}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                // The `--get` runs in the same invocation as the write: the demo responder starts from its
+                // captured state on every invocation, so the read-back is what proves the applied value.
+                assert!(
+                    stdout.contains(&format!(
+                        "presetEqualizerProfile: applied (OptionalString(Some(\"{name}\")))"
+                    )),
+                    "{model} confirms {name}: {stdout}"
+                );
+            } else {
+                assert_eq!(
+                    Some(1),
+                    output.status.code(),
+                    "{model} keeps the unconfirmed curve"
+                );
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(
+                    stderr.contains("unconfirmed") && stderr.contains("requested EqualizerSetting"),
+                    "{model} reports the typed unconfirmed result: {stderr}"
+                );
+            }
+        }
+    }
+
+    /// The Q11i family's own BassBooster identifier (`0x7e7e`) is one entry of the legacy table, not the common
+    /// id 2: writing the preset by name reaches the wire and the confirmed state reports it back.
+    #[test]
+    fn the_q11i_family_writes_its_own_bass_booster_identifier() {
+        let dir = tempdir().expect("temporary directory");
+        for model in [A3005, A3035, A3062] {
+            let mac = add_demo(dir.path(), model);
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    "presetEqualizerProfile=BassBooster",
+                    "--get",
+                    "presetEqualizerProfile",
+                ],
+            );
+            assert!(
+                output.status.success(),
+                "{model} failed to apply BassBooster: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stdout).contains(
+                    "presetEqualizerProfile: applied (OptionalString(Some(\"BassBooster\")))"
+                ),
+                "{model} confirms BassBooster: {}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
     }
 }

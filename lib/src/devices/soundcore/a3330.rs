@@ -84,7 +84,7 @@ soundcore_device!(
     },
 );
 
-fn equalizer_settings() -> EqualizerModuleSettings<8, 10, -120, 134, 1> {
+pub fn equalizer_settings() -> EqualizerModuleSettings<8, 10, -120, 134, 1> {
     common::modules::equalizer::common_settings_with_presets(vec![EqualizerPreset {
         name: "SoundcoreSignature",
         localized_name: || fl!("soundcore-signature"),
