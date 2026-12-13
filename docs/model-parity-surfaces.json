@@ -36,7 +36,7 @@
   {
    "id": "app:overview-comfort-power-cards",
    "release-desktop": {"status": "verified", "evidence": ["source:desktop/src/overview.rs::OverviewBlock::Comfort"]},
-   "desktop-pilot": {"status": "missing", "evidence": ["source:desktop/src/pilot/app_wiring.rs::OverviewBlock::Comfort | OverviewBlock::Power => false"]}
+   "desktop-pilot": {"status": "exception", "exception": "EXC-015", "evidence": ["source:desktop/src/pilot/app_wiring.rs::materialized by this backend", "source:desktop/src/pilot/app_wiring.rs::OverviewBlock::Comfort | OverviewBlock::Power => false"]}
   }
  ],
  "models": [
@@ -943,12 +943,12 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_factory_preset_tables_are_the_core_tables_and_every_preset_is_writable"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3116_equalizer_presets_and_the_custom_curve_keep_the_legacy_scale"]}
     },
-    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_keep_their_custom_equalizer_profiles"]}},
+    {"id": "customEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-014", "evidence": ["doc:docs/model-parity-fill-batch2.md::Девятиполосная whole-decibel шкала A3116 не имеет видимого band-layout", "test:desktop/src/equalizer.rs::the_modular_core_uses_the_visible_measured_bands"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_keep_their_custom_equalizer_profiles"]}},
     {
      "id": "volumeAdjustments",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "exception", "exception": "EXC-014", "evidence": ["doc:docs/model-parity-fill-batch2.md::Девятиполосная whole-decibel шкала A3116 не имеет видимого band-layout", "test:desktop/src/equalizer.rs::the_modular_core_uses_the_visible_measured_bands"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3116_equalizer_presets_and_the_custom_curve_keep_the_legacy_scale"]}
     },
     {
@@ -1304,7 +1304,7 @@
     },
     {"id": "isChargingLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_dual_battery_families_report_the_measured_per_side_charging_flags"]}},
     {"id": "isChargingRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_dual_battery_families_report_the_measured_per_side_charging_flags"]}},
-    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "batteryLevelLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-010", "evidence": ["doc:docs/model-parity-wave3-controls.md::нужен захват с соединённой парой", "doc:docs/model-parity-fill-batch3.md::Захваченное состояние A3909 не содержит левую батарею", "test:desktop/src/pilot/app_wiring.rs::the_remaining_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "exception", "exception": "EXC-010", "evidence": ["doc:docs/model-parity-wave3-controls.md::нужен захват с соединённой парой", "doc:docs/model-parity-fill-batch3.md::Захваченное состояние A3909 не содержит левую батарею", "test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
     {"id": "batteryLevelRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_remaining_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
     {
      "id": "serialNumber",
@@ -1323,7 +1323,7 @@
     },
     {"id": "firmwareVersionLeft", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_remaining_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
     {"id": "firmwareVersionRight", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_remaining_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
-    {"id": "presetEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3909_acknowledges_the_custom_curve_without_echoing_the_old_bands", "test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
+    {"id": "presetEqualizerProfile", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-010", "evidence": ["doc:docs/model-parity-wave3-controls.md::нужен захват с соединённой парой", "doc:docs/model-parity-wave2-presets.md::захваченная пара A3909 сообщает `twsStatus: Disconnected`", "test:desktop/src/pilot/app_eq.rs::the_wave_two_factory_tables_fill_the_equalizer_page_of_every_family"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3909_acknowledges_the_custom_curve_without_echoing_the_old_bands", "test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
     {
      "id": "customEqualizerProfile",
      "group": "controls",
@@ -1331,7 +1331,7 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_eq.rs::the_a3909_live_curve_waits_for_a_confirmation_the_state_cannot_carry"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3909_acknowledges_the_custom_curve_without_echoing_the_old_bands"]}
     },
-    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
+    {"id": "volumeAdjustments", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-010", "evidence": ["doc:docs/model-parity-wave3-controls.md::нужен захват с соединённой парой", "doc:docs/model-parity-fill-batch3.md::Захваченная пара A3909 сообщает earbuds как не соединённые между собой", "test:desktop/src/pilot/app_eq.rs::the_remaining_families_show_and_can_edit_their_confirmed_curve"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
     {
      "id": "importCustomEqualizerProfiles",
      "group": "controls",
@@ -2451,9 +2451,9 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_batch_five_family_controls_its_confirmed_state"]}
     },
-    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "customNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-011", "evidence": ["doc:docs/development.md::The A3951 sub-mode selects stay unexposed", "doc:docs/model-parity-wave3-controls.md::сессионной команды выбора у separate-identity семейства нет", "source:desktop/src/pilot/app_modes.rs::its session has no selection command for", "test:core/crates/models/tests/separate_identity_family.rs::keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration"]}, "cli": {"status": "exception", "exception": "EXC-011", "evidence": ["doc:docs/development.md::The A3951 sub-mode selects stay unexposed", "doc:docs/model-parity-wave3-controls.md::сессионной команды выбора у separate-identity семейства нет", "source:desktop/src/pilot/app_modes.rs::its session has no selection command for", "test:core/crates/models/tests/separate_identity_family.rs::keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration"]}},
+    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-011", "evidence": ["doc:docs/development.md::The A3951 sub-mode selects stay unexposed", "doc:docs/model-parity-wave3-controls.md::сессионной команды выбора у separate-identity семейства нет", "source:desktop/src/pilot/app_modes.rs::its session has no selection command for", "test:core/crates/models/tests/separate_identity_family.rs::keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration"]}, "cli": {"status": "exception", "exception": "EXC-011", "evidence": ["doc:docs/development.md::The A3951 sub-mode selects stay unexposed", "doc:docs/model-parity-wave3-controls.md::сессионной команды выбора у separate-identity семейства нет", "source:desktop/src/pilot/app_modes.rs::its session has no selection command for", "test:core/crates/models/tests/separate_identity_family.rs::keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration"]}},
+    {"id": "customNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-011", "evidence": ["doc:docs/development.md::The A3951 sub-mode selects stay unexposed", "doc:docs/model-parity-wave3-controls.md::сессионной команды выбора у separate-identity семейства нет", "source:desktop/src/pilot/app_modes.rs::its session has no selection command for", "test:core/crates/models/tests/separate_identity_family.rs::keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration"]}, "cli": {"status": "exception", "exception": "EXC-011", "evidence": ["doc:docs/development.md::The A3951 sub-mode selects stay unexposed", "doc:docs/model-parity-wave3-controls.md::сессионной команды выбора у separate-identity семейства нет", "source:desktop/src/pilot/app_modes.rs::its session has no selection command for", "test:core/crates/models/tests/separate_identity_family.rs::keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -2837,8 +2837,8 @@
      },
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::virtual_a3954_lists_the_settings_of_the_confirmed_session_state", "test:cli/tests/device.rs::a3954_write_and_restore_are_confirmed_by_fresh_reads"]}
     },
-    {"id": "airplaneMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "airplaneMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-012", "evidence": ["doc:docs/model-parity-fill-a3954.md::В A3954-ядре для них нет модуля/поля настройки", "doc:docs/development.md::No session command or readable field exists for", "test:desktop/src/pilot/app_wiring.rs::an_airplane_mode_snapshot_is_off_the_scale"]}, "cli": {"status": "exception", "exception": "EXC-012", "evidence": ["doc:docs/model-parity-fill-a3954.md::В A3954-ядре для них нет модуля/поля настройки", "doc:docs/development.md::No session command or readable field exists for", "test:desktop/src/pilot/app_wiring.rs::an_airplane_mode_snapshot_is_off_the_scale"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-pilot": {"status": "exception", "exception": "EXC-012", "evidence": ["doc:docs/model-parity-fill-a3954.md::В A3954-ядре для них нет модуля/поля настройки", "doc:docs/model-parity-wave3-controls.md::флаг ветра не выведен"]}, "cli": {"status": "exception", "exception": "EXC-012", "evidence": ["doc:docs/model-parity-fill-a3954.md::В A3954-ядре для них нет модуля/поля настройки", "doc:docs/model-parity-wave3-controls.md::флаг ветра не выведен"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -3968,7 +3968,7 @@
      "id": "noiseCanceling",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1301/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::draws no control for it"]},
+     "desktop-pilot": {"status": "exception", "exception": "EXC-013", "evidence": ["doc:docs/model-parity-fill-batch3.md::модель не подтверждает sound mode", "source:desktop/src/pilot/app_modes.rs::NOISE_CANCELING_WITHOUT_SOUND_MODE", "test:desktop/src/pilot/app_modes.rs::the_sleep_buds_noise_canceling_flag_is_a_named_limit_not_a_page_control"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sleep_earbuds_list_and_read_their_confirmed_information_and_controls"]}
     },
     {
