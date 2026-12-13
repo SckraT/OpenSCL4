@@ -839,3 +839,88 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 паттерном; затем оставшиеся типы кнопок (`Button` … `DualButtonWrite`), `SettingsSnapshot`,
 `AutoPowerOff*`, `FirmwareVersion` и `ModelError`. `DeviceState` с impl и `impl ModelDriver`
 переносятся последними.
+
+## 13. Ф1: восьмой структурный split `models/src/lib.rs` → `equalizer_button_values.rs`
+
+Восьмой PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§12:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного
+API и данных. Ветка `codex/phase2-eq-values-split`, worktree
+`D:\OpenSCL4-wt\phase2-eq-values-split`, база `8506fc95e` (`origin/master` после седьмого split,
+§12), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-eq-values-split`.
+
+Выбран следующий блок из §Ф1 плана — тот, который §12 называл следующим кандидатом
+(«`EQUALIZER_BANDS`/`EQUALIZER_MIN_GAIN`/`EQUALIZER_MAX_GAIN` и `EqualizerSetting` с impl»), вместе
+с прилегающим срезом классических кнопочных value-типов. На этой базе блок занимает строки
+4333–4662 (330 строк): три константы `EQUALIZER_*` и `EqualizerSetting` с impl, `Button` и
+`Gesture` с impl, `ButtonStatus`, `ButtonConfiguration`, `ButtonWrite`, `ButtonExpectation` и
+`StereoEqualizer`. `DeviceState` с impl и `impl ModelDriver` не входят; семейные и парные кнопочные
+типы (`FamilyButton` … `DualButtonWrite`, `ButtonWriteFrame`), `ButtonAction` и
+`DoublePressConfiguration`, `SettingsSnapshot`, `AutoPowerOff*`, `FirmwareVersion` и `ModelError`
+остаются на следующие PR.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/equalizer_button_values.rs`](../core/crates/models/src/equalizer_button_values.rs);
+корень crate объявляет `mod equalizer_button_values;` и реэкспортирует 11 публичных имён через
+`pub use equalizer_button_values::{…}`. Публичные пути `openscl4_models::<Имя>` не изменились;
+поля, варианты, атрибуты и doc-комментарии перенесённых строк не менялись, кроме 9 строк, где
+переезд потребовал видимости: три поля `ButtonWrite` (`body`, `enabled`, `expected`) и шесть полей
+`ButtonExpectation` (`button`, `gesture`, `tws_connected`, `action`, `enabled`, `host_device`)
+получили `pub(crate)`, потому что корневой `DeviceState` собирает обе структуры литералами в
+`button_write` и читает их поля в `button_write_matches`. Публичных имён это не добавляет: модуль
+приватный, поэтому `pub(crate)` в rustdoc не попадает. `SettingId`, его хеши и сериализация не
+затронуты.
+
+| Метрика                                                             |                        До |                     После |
+| ------------------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки                     |                     6 410 |                     6 084 |
+| `core/crates/models/src/lib.rs`, физические строки                  |                     7 701 |                     7 375 |
+| `core/crates/models/src/equalizer_button_values.rs`, product-строки |                         — |                       334 |
+| `core/crates`, product-строки                                       |                    31 522 |                    31 530 |
+| `core/crates`, product-файлов / исходных файлов                     |                  56 / 122 |                  57 / 123 |
+| Максимальный product-файл                                           | `models/src/lib.rs` 6 410 | `models/src/lib.rs` 6 084 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 326 строк (330 перенесённых + 1
+разделитель − 5 строк чистого роста корня: строка `mod equalizer_button_values;` и 4-строчный
+`pub use equalizer_button_values::{…}`); product-строки `core/crates` выросли на 8 = 334 строки
+нового модуля (330 перенесённых + 4 строки шапки) + 5 строк корня − 331 удалённая, а не новый код.
+Порог 1 500 product-строк `lib.rs` пока превышает (6 084): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-eq-values-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе до изменения (тем же прогоном измерено 1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: пути
+  `openscl4_models::Button` и соседние резолвятся из другого crate;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 330 удалённых из `lib.rs` строк блока побайтово равны телу нового
+модуля, кроме 9 строк видимости; `lib.rs` точно восстанавливается из базовой версии удалением блока
+с разделителем и добавлением 5 строк (`mod equalizer_button_values;` и 4-строчный `pub use`),
+других удалений и добавлений в `lib.rs` нет (3 хунка, −331/+5). `git diff --color-moved=zebra`
+распознаёт 321 из 330 строк блока с обеих сторон; непарные 9 удалений и 9 добавлений — строки
+видимости, ещё 4 добавления — шапка модуля, 5 добавлений — строка `mod` и `pub use` корня, одно
+непарное удаление — пустой разделитель. Публичная поверхность сверена по rustdoc, собранному на
+базе и на ветке: полный индекс элементов crate `all.html` совпадает побайтово, все **975** общих
+файлов `openscl4_models/` совпадают после нормализации только `Source`-ссылок (файл и диапазон
+строк; 41 страница отличается только ими), удалённых страниц нет, новых страниц — **11**
+redirect-страниц `equalizer_button_values/<вид>.<Имя>.html` на
+`../../openscl4_models/<вид>.<Имя>.html` (по одной на каждый реэкспортированный публичный элемент).
+Новых публичных имён нет, публичные пути прежние. Rustdoc на ветке выдаёт то же единственное
+предупреждение `private_intra_doc_links` о `dual_with_peers` (строка 994), что и база (строка 989;
+разница в 5 строк — чистый рост корня).
+
+Следующий split по §Ф1 — семейные и парные кнопочные типы (`FamilyButton` … `DualButtonWrite`,
+`ButtonWriteFrame`), затем `ButtonAction`/`DoublePressConfiguration`, `SettingsSnapshot`,
+`AutoPowerOff*`, `FirmwareVersion` и `ModelError`; `DeviceState` с impl и `impl ModelDriver`
+переносятся последними.
