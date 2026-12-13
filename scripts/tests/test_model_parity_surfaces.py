@@ -6,8 +6,10 @@ exception registry (declared vs used, including a stale scope whose declared
 models, capabilities or surfaces no row uses), plus the report/check exit codes.
 """
 
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import shutil
 import subprocess
@@ -176,6 +178,16 @@ class ValidDocumentTest(unittest.TestCase):
         self.assertEqual("excluded", android["status"])
         self.assertIn("android", android["reason"].lower())
 
+    def test_gate_is_closed(self):
+        report = self.gate.report()
+        self.assertEqual(0, len(report["gaps"]), report["gaps"][:5])
+        self.assertEqual(0, report["byStatus"]["missing"])
+        self.assertEqual(0, report["byStatus"]["unknown"])
+        self.assertEqual(
+            report["rows"],
+            report["byStatus"]["verified"] + report["byStatus"]["exception"],
+        )
+
     def test_report_totals_are_consistent(self):
         report = self.gate.report()
         self.assertEqual(sum(report["byStatus"].values()), report["rows"])
@@ -194,9 +206,10 @@ def _model(document, code):
 
 
 class DriverTest(unittest.TestCase):
-    """The gate command must be honest: report 0, check 1 while gaps remain."""
+    """The gate command must be honest: report 0 and check 0 on the closed gate, and the
+    check policy still exits 1 while a gap remains."""
 
-    def test_report_exits_zero_and_check_exits_one(self):
+    def test_report_and_check_exit_zero_on_the_closed_gate(self):
         report = subprocess.run(
             [sys.executable, str(SCRIPT), "--report"],
             cwd=ROOT,
@@ -206,6 +219,7 @@ class DriverTest(unittest.TestCase):
         )
         self.assertEqual(0, report.returncode, report.stderr)
         self.assertIn("Readiness:", report.stdout)
+        self.assertIn("3403/3403 = 100.0%", report.stdout)
         self.assertIn("desktop-pilot", report.stdout)
         check = subprocess.run(
             [sys.executable, str(SCRIPT), "--check"],
@@ -214,8 +228,65 @@ class DriverTest(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(1, check.returncode, check.stdout)
-        self.assertIn("unknown or missing", check.stderr)
+        self.assertEqual(0, check.returncode, check.stderr)
+        self.assertIn("green", check.stdout)
+
+    def test_check_exits_one_while_a_gap_remains(self):
+        """The policy branch must keep failing closed on an unknown or missing row."""
+
+        class GapGate:
+            def __init__(self, root):
+                self.root = root
+
+            def validate(self):
+                return []
+
+            def report(self):
+                return {
+                    "schemaVersion": 1,
+                    "matrix": surfaces.MATRIX_RELATIVE,
+                    "surfaces": list(surfaces.SURFACES),
+                    "models": 40,
+                    "applicationCapabilities": 5,
+                    "capabilities": 1136,
+                    "rows": 3403,
+                    "byStatus": {
+                        "verified": 3402,
+                        "missing": 0,
+                        "exception": 0,
+                        "unknown": 1,
+                    },
+                    "bySurface": {
+                        surface: {
+                            "verified": 0,
+                            "missing": 0,
+                            "exception": 0,
+                            "unknown": 0,
+                        }
+                        for surface in surfaces.SURFACES
+                    },
+                    "byKind": {},
+                    "exceptionsUsed": {},
+                    "gaps": [
+                        {
+                            "scope": "model",
+                            "model": "A3004",
+                            "capability": "serialNumber",
+                            "surface": "cli",
+                            "status": "unknown",
+                        }
+                    ],
+                }
+
+        original = surfaces.Gate
+        surfaces.Gate = GapGate
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                code = surfaces.main(["--check"])
+        finally:
+            surfaces.Gate = original
+        self.assertEqual(1, code)
+        self.assertIn("unknown or missing", stderr.getvalue())
 
     def test_json_report_contains_every_surface(self):
         report = subprocess.run(

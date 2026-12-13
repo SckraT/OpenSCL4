@@ -210,6 +210,26 @@ EN/RU — в [`model-parity-wave1.md`](model-parity-wave1.md).
 A3968 responder не применяет кривую, тест фиксирует типизированный `unconfirmed`) и проверки — в
 [`model-parity-wave2-presets.md`](model-parity-wave2-presets.md).
 
+### Обновление Phase 0.2: parity/surface-гейт закрыт
+
+После wave 3 (126 клеток; `--check` красный на 46 строках) и записи двух групп исключений
+владельца #372 (2026-12-13: `EXC-008` — 24 кнопки A3931/A3935, `EXC-009` — 4 `autoPowerOff`
+A3028/A3029) оставалось 18 блокирующих строк. Owner decision в #372 (2026-12-13) принял их как
+technical/capture exceptions шестью записями с точным scope: `EXC-010` — захват A3909 (4),
+`EXC-011` — под-режимы A3951 (6), `EXC-012` — `airplaneMode`/`windNoiseSuppression` A3954 (4),
+`EXC-013` — `noiseCanceling` D1301 (1), `EXC-014` — пользовательская кривая A3116 (2),
+`EXC-015` — карточки Comfort/Power пилота (1). Реестр использует 15 исключений; объявленные
+scope используются строками, unused/stale записей нет.
+
+Итог: **3403 / 3403 = 100,0 %** `verified` + `exception` (3231 `verified`, 172 `exception`,
+0 `missing`, 0 `unknown`); по поверхностям `release-desktop` 1134/0/2/0, `desktop-pilot`
+1048/0/88/0, `cli` 1049/0/82/0. `--check` — **exit 0**, `--report` — 0 блокирующих строк.
+`--check` добавлен обязательным fail-closed шагом в `.github/workflows/lint.yml` (job
+`documentation`, после advisory-`--report`); product-код, product-тесты и UIA не менялись.
+Гейт закрыт, дедупликация R1–R8/Ф0 разблокирована решением #372; UIA EN/RU на виртуальном A3954
+остаётся отдельным критерием. Подробности и числа — в
+[`dedup-parity-gate.md`](dedup-parity-gate.md) §8.
+
 ## 4. Расхождения с исходным планом
 
 План писался на `d7f9eb8e4` (волна 3); baseline — на `5f6984dbc` (волна 4: правки UI/пилота из #354/#355/#358). Между базами `core/crates` и `lib` не менялись, поэтому их числа совпадают; `desktop/ui` уменьшился на 10 строк, `desktop/src/pilot` вырос на 39 product-строк.
@@ -244,7 +264,7 @@ python -m unittest scripts.tests.test_dedup_metrics -v
 # Parity/surface-гейт Phase 0.2 (см. dedup-parity-gate.md)
 python scripts/model_parity_surfaces.py --report
 python -m unittest scripts.tests.test_model_parity_surfaces -v
-# функция гейта: exit 1, пока матрица не зелёная
+# fail-closed гейт: exit 0 (матрица закрыта)
 python scripts/model_parity_surfaces.py --check
 
 # Гейт (CARGO_TARGET_DIR — любой чистый каталог)
