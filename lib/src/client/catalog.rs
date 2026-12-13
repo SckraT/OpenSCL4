@@ -45,10 +45,11 @@ use openscl4_models::{
     AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button, ButtonAction, CaseFeatures,
     CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting, DeviceState, DoublePressConfiguration,
     DualButton, EasyChatSetting, EasyChatWaitTime, EqualizerSetting, ExtendedSoundModeSetting,
-    FamilyButton, Gesture, LEGACY_CUSTOM_PRESET_ID, LimitHighVolume, ListeningMode, ModelDriver,
-    MultiSceneNoiseCanceling, NoiseCancelingMode, PostSleepAudio, RgbColor, SleepAudio, SoundMode,
-    SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-    SpatialAudioWrite, TransparencyMode, TransportationMode, VolumeLimitRefreshRate,
+    FamilyButton, Gesture, LEGACY_CUSTOM_PRESET_ID, LimitHighVolume, ListeningMode,
+    ManagedSoundModeField, ManagedSoundModeWrite, ModelDriver, MultiSceneNoiseCanceling,
+    NoiseCancelingMode, PostSleepAudio, RgbColor, SleepAudio, SoundMode, SoundModeSetting,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+    TransparencyMode, TransportationMode, VolumeLimitRefreshRate,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -339,6 +340,7 @@ const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::NormalModeInCycle,
     SettingId::TransparencyModeInCycle,
     SettingId::NoiseCancelingModeInCycle,
+    SettingId::RealTimeAdaptiveNoiseCanceling,
     SettingId::SpatialAudio,
     SettingId::SpatialAudioMode,
     SettingId::SpatialAudioMusicMode,
@@ -357,6 +359,9 @@ const BUTTON_SETTINGS: &[SettingId] = &[
     // The D1301/A3876 `disable all buttons` operation: the legacy registration exposes it as the inverted
     // `buttonsEnabled` flag of the button category, and the matrix lists it as a confirmed read-back.
     SettingId::ButtonsEnabled,
+    // The fixed single-press action of the packed A3035/A3040/A3062
+    // registrations: a read-only information entry of the button page.
+    SettingId::SinglePress,
     SettingId::LeftSinglePress,
     SettingId::RightSinglePress,
     SettingId::LeftDoublePress,
@@ -414,6 +419,9 @@ const MISC_SETTINGS: &[SettingId] = &[
     SettingId::EasyChat,
     SettingId::EasyChatWaitTime,
     SettingId::AutoPowerOff,
+    SettingId::AutoPlayPause,
+    SettingId::DolbyAudio,
+    SettingId::SideTone,
     SettingId::AutoPowerOffPrompt,
     SettingId::ListeningModePrompt,
     SettingId::NoiseCancelingPrompt,
@@ -506,6 +514,13 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             state.a3959_sound_modes()?.noise_canceling_mode.code(),
         ),
         Id::NoiseCancelingMode
+            if let Some(options) = managed_noise_canceling_modes(state.model) =>
+        {
+            let value =
+                state.managed_sound_mode_value(ManagedSoundModeField::NoiseCancelingMode)?;
+            select(options, options.get(usize::from(value))?)
+        }
+        Id::NoiseCancelingMode
             if let Some(options) = extended_noise_canceling_modes(state.model) =>
         {
             let ExtendedSoundModeSetting::NoiseCanceling(mode) = state.extended_submode_observed(
@@ -530,6 +545,17 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             select(&options, state.ambient_noise_canceling_mode()?.code())
         }
         Id::AdaptiveNoiseCanceling => {
+            if let Some(level) = state.managed_adaptive_noise_canceling_level() {
+                // The D1202 family names its three adaptive levels the way its
+                // legacy registration does; the packed families report the
+                // numeric `{n}/5` form.
+                return Some(match state.model {
+                    ModelDriver::D1202 | ModelDriver::D1202C => {
+                        information((*D1202_ADAPTIVE_LEVELS.get(usize::from(level))?).to_owned())
+                    }
+                    _ => information(format!("{level}/5")),
+                });
+            }
             if let Some(modes) = state.a3959_sound_modes() {
                 // The legacy A3959 registration reports the adaptive strength as
                 // the read-only information `"{strength}/5"`, in both value forms.
@@ -549,12 +575,28 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
                 _ => return None,
             }
         }
+        Id::MultiSceneNoiseCanceling
+            if state
+                .managed_sound_mode_value(ManagedSoundModeField::MultiSceneNoiseCanceling)
+                .is_some() =>
+        {
+            let value =
+                state.managed_sound_mode_value(ManagedSoundModeField::MultiSceneNoiseCanceling)?;
+            select(
+                &A3959_MULTI_SCENE_MODES,
+                A3959_MULTI_SCENE_MODES.get(usize::from(value))?,
+            )
+        }
         Id::MultiSceneNoiseCanceling if state.extended_sound_modes.is_some() => {
             let scene = state.extended_sound_modes?.multi_scene_noise_canceling?;
             select(&A3959_MULTI_SCENE_MODES, scene.code())
         }
         Id::MultiSceneNoiseCanceling => {
             select(&A3959_MULTI_SCENE_MODES, a3959_multi_scene_code(state)?)
+        }
+        Id::TransparencyMode if let Some(options) = managed_transparency_modes(state.model) => {
+            let value = state.managed_sound_mode_value(ManagedSoundModeField::TransparencyMode)?;
+            select(options, options.get(usize::from(value))?)
         }
         Id::TransparencyMode
             if let Some(ExtendedSoundModeSetting::Transparency(mode)) = state
@@ -597,6 +639,15 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             let detected = wind_noise_detected(state)?;
             information_with_translation(detected.to_string(), if detected { "Yes" } else { "No" })
         }
+        Id::RealTimeAdaptiveNoiseCanceling => toggle(
+            state
+                .managed_sound_mode_value(ManagedSoundModeField::RealTimeAdaptiveNoiseCanceling)?
+                == 1,
+        ),
+        Id::SinglePress => information_with_translation(
+            state.single_press_action()?.to_owned(),
+            &fl!("ambient-sound-mode"),
+        ),
         Id::AdaptiveNoiseCancelingSensitivityLevel => {
             let sensitivity = state.a3959_sound_modes()?.adaptive_sensitivity;
             i32_range(0, 10, 1, i32::from(sensitivity))
@@ -695,7 +746,7 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::SpatialAudio if state.model.capabilities().spatial_audio_write => {
             toggle(spatial_audio(state)?.enabled)
         }
-        Id::SpatialAudioMode if state.model.capabilities().spatial_audio_content_write => {
+        Id::SpatialAudioMode if state.model.capabilities().spatial_audio_mode_write => {
             let options = state
                 .model
                 .spatial_audio_modes()
@@ -736,7 +787,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::WearingDetection if state.model.capabilities().wearing_detection_write => {
             toggle(state.wearing_detection?)
         }
-        Id::TouchTone if state.model.capabilities().touch_tone_write => toggle(state.touch_tone?),
+        Id::TouchTone if state.model.capabilities().touch_tone_write => {
+            // The paired layouts keep the flag in their paired state block.
+            toggle(state.touch_tone_enabled()?)
+        }
         Id::VoicePrompt => toggle(voice_prompt(state)?),
         Id::LowBatteryPrompt => toggle(low_battery_prompt(state)?),
         Id::WearingTone => toggle(state.settings.wearing_tone?),
@@ -744,6 +798,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::AmbientSoundPrompt => toggle(state.settings.ambient_sound_prompt?),
         Id::AutoPlayPause => toggle(state.settings.auto_play_pause?),
         Id::DolbyAudio => toggle(state.settings.dolby_audio?),
+        // The A3062 registration registers the side tone with its own write
+        // command; the A3031/A3951 side tone stays a documented exception
+        // because their registrations expose no setting or write body.
+        Id::SideTone if state.model.capabilities().side_tone_write => toggle(state.side_tone?),
         Id::Ldac if state.model.capabilities().ldac_write => toggle(state.ldac_enabled()?),
         Id::SoundLeakCompensation if state.model.capabilities().sound_leak_compensation_write => {
             toggle(state.sound_leak_compensation?)
@@ -886,7 +944,12 @@ pub fn command(
         Id::PowerOff => SessionCommand::PowerOff,
         Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?, strengths)?,
         Id::NoiseCancelingMode => {
-            if state.a3959_sound_modes().is_some() {
+            if let Some(options) = managed_noise_canceling_modes(state.model) {
+                SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
+                    field: ManagedSoundModeField::NoiseCancelingMode,
+                    value: managed_option_value(options, &code_value()?)?,
+                })
+            } else if state.a3959_sound_modes().is_some() {
                 SessionCommand::SetNoiseCancelingMode(parse_a3959_noise_canceling_mode(
                     &code_value()?,
                 )?)
@@ -901,7 +964,15 @@ pub fn command(
             }
         }
         Id::MultiSceneNoiseCanceling => {
-            if state.extended_sound_modes.is_some() {
+            if state
+                .managed_sound_mode_value(ManagedSoundModeField::MultiSceneNoiseCanceling)
+                .is_some()
+            {
+                SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
+                    field: ManagedSoundModeField::MultiSceneNoiseCanceling,
+                    value: managed_option_value(&A3959_MULTI_SCENE_MODES, &code_value()?)?,
+                })
+            } else if state.extended_sound_modes.is_some() {
                 SessionCommand::SetExtendedMultiSceneNoiseCanceling(parse_extended_multi_scene(
                     &code_value()?,
                 )?)
@@ -912,7 +983,14 @@ pub fn command(
             }
         }
         Id::TransparencyMode => {
-            SessionCommand::SetTransparencyMode(parse_transparency_mode(&code_value()?)?)
+            if let Some(options) = managed_transparency_modes(state.model) {
+                SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
+                    field: ManagedSoundModeField::TransparencyMode,
+                    value: managed_option_value(options, &code_value()?)?,
+                })
+            } else {
+                SessionCommand::SetTransparencyMode(parse_transparency_mode(&code_value()?)?)
+            }
         }
         Id::TransportationMode => {
             SessionCommand::SetTransportationMode(parse_transportation_mode(&code_value()?)?)
@@ -929,7 +1007,15 @@ pub fn command(
             } else {
                 u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?
             };
-            if let Some(current) = state.sound_mode_setting() {
+            if state
+                .managed_sound_mode_value(ManagedSoundModeField::ManualNoiseCanceling)
+                .is_some()
+            {
+                SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
+                    field: ManagedSoundModeField::ManualNoiseCanceling,
+                    value: level,
+                })
+            } else if let Some(current) = state.sound_mode_setting() {
                 // The A3954 slider keeps the mode and moves to the strength the
                 // legacy handler maps: noise canceling is 7..=11 for strengths
                 // 1..=5, so the position is six above the level.
@@ -949,6 +1035,17 @@ pub fn command(
         }
         Id::ManualTransparency => {
             let level = u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?;
+            if state
+                .managed_sound_mode_value(ManagedSoundModeField::ManualTransparency)
+                .is_some()
+            {
+                return Ok(Command::Session(SessionCommand::SetManagedSoundMode(
+                    ManagedSoundModeWrite {
+                        field: ManagedSoundModeField::ManualTransparency,
+                        value: level,
+                    },
+                )));
+            }
             let Some(current) = state.sound_mode_setting() else {
                 return Err(CommandTranslationError);
             };
@@ -965,11 +1062,25 @@ pub fn command(
         }
         Id::WindNoiseSuppression => {
             let enabled = bool_value()?;
-            if state.model == ModelDriver::A3959 {
+            if state
+                .managed_sound_mode_value(ManagedSoundModeField::WindNoiseSuppression)
+                .is_some()
+            {
+                SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
+                    field: ManagedSoundModeField::WindNoiseSuppression,
+                    value: u8::from(enabled),
+                })
+            } else if state.model == ModelDriver::A3959 {
                 SessionCommand::SetWindNoiseSuppression(enabled)
             } else {
                 SessionCommand::SetExtendedWindNoiseSuppression(enabled)
             }
+        }
+        Id::RealTimeAdaptiveNoiseCanceling => {
+            SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
+                field: ManagedSoundModeField::RealTimeAdaptiveNoiseCanceling,
+                value: u8::from(bool_value()?),
+            })
         }
         Id::AdaptiveNoiseCancelingSensitivityLevel => {
             SessionCommand::SetAdaptiveNoiseCancelingSensitivity(
@@ -1066,7 +1177,20 @@ pub fn command(
             music_mode: None,
         }),
         Id::SpatialAudioMode => {
-            SessionCommand::SetSpatialAudioContent(parse_spatial_audio_mode(&code_value()?)?)
+            let mode = parse_spatial_audio_mode(&code_value()?)?;
+            if state.model.capabilities().spatial_audio_content_write {
+                SessionCommand::SetSpatialAudioContent(mode)
+            } else {
+                // The D1202 family carries the mode in the control frame: keep
+                // the reported enabled flag and let the family's write change
+                // only the mode.
+                let current = state.spatial_audio.ok_or(CommandTranslationError)?;
+                SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: current.enabled,
+                    mode: Some(mode),
+                    music_mode: None,
+                })
+            }
         }
         Id::SpatialAudioMusicMode => {
             SessionCommand::SetSpatialAudioTracking(parse_spatial_audio_music_mode(&code_value()?)?)
@@ -1098,6 +1222,7 @@ pub fn command(
         Id::AmbientSoundPrompt => SessionCommand::SetAmbientSoundPrompt(bool_value()?),
         Id::AutoPlayPause => SessionCommand::SetAutoPlayPause(bool_value()?),
         Id::DolbyAudio => SessionCommand::SetDolbyAudio(bool_value()?),
+        Id::SideTone => SessionCommand::SetSideTone(bool_value()?),
         Id::Ldac => SessionCommand::SetLdac(bool_value()?),
         Id::SoundLeakCompensation => SessionCommand::SetSoundLeakCompensation(bool_value()?),
         Id::SurroundSound => SessionCommand::SetSurroundSound(bool_value()?),
@@ -2379,6 +2504,10 @@ fn limit_high_volume(state: &DeviceState) -> Option<LimitHighVolume> {
 }
 
 fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
+    if let Some(value) = state.managed_sound_mode_value(ManagedSoundModeField::WindNoiseSuppression)
+    {
+        return Some(value == 1);
+    }
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(modes.wind_noise_suppression);
     }
@@ -2410,6 +2539,10 @@ fn wind_noise_detected(state: &DeviceState) -> Option<bool> {
 /// the sound-mode block, and the extended-sound-mode models report a level in
 /// their own block.
 fn manual_noise_canceling_setting(state: &DeviceState) -> Option<Setting> {
+    if let Some(level) = state.managed_sound_mode_value(ManagedSoundModeField::ManualNoiseCanceling)
+    {
+        return Some(i32_range(1, 5, 1, i32::from(level)));
+    }
     if let Some(current) = state.sound_mode_setting() {
         return (current.mode == SoundMode::NoiseCanceling && (7..=11).contains(&current.position))
             .then(|| i32_range(1, 5, 1, i32::from(current.position - 6)));
@@ -2436,6 +2569,9 @@ fn manual_noise_canceling_setting(state: &DeviceState) -> Option<Setting> {
 /// listed while the confirmed mode is transparency, with the legacy 1..=5 range
 /// and the mirrored position mapping (`position = 6 - strength`).
 fn manual_transparency_setting(state: &DeviceState) -> Option<Setting> {
+    if let Some(level) = state.managed_sound_mode_value(ManagedSoundModeField::ManualTransparency) {
+        return Some(i32_range(1, 5, 1, i32::from(level)));
+    }
     let current = state.sound_mode_setting()?;
     (current.mode == SoundMode::Transparency && (1..=5).contains(&current.position))
         .then(|| i32_range(1, 5, 1, i32::from(6 - current.position)))
@@ -2468,6 +2604,54 @@ fn extended_noise_canceling_modes(model: ModelDriver) -> Option<&'static [&'stat
 }
 
 const NAMED_MANUAL_LEVELS: [&str; 3] = ["Weak", "Moderate", "Strong"];
+
+/// The noise-canceling sub-modes of the packed A3035/A3062 registration order.
+const PACKED_CUSTOM_NOISE_CANCELING_MODES: [&str; 2] = ["Custom", "Adaptive"];
+/// The noise-canceling sub-modes of the packed A3040 registration order.
+const PACKED_MANUAL_NOISE_CANCELING_MODES: [&str; 2] = ["Manual", "Adaptive"];
+/// The D1202 family's noise-canceling sub-modes in the legacy enum order.
+const D1202_NOISE_CANCELING_MODES: [&str; 3] = ["Manual", "Adaptive", "MultiScene"];
+/// The A3040 transparency sub-modes in the legacy enum order.
+const TALK_MODE_TRANSPARENCY_MODES: [&str; 2] = ["TalkMode", "Manual"];
+/// The D1202 family's transparency sub-modes in the legacy enum order.
+const D1202_TRANSPARENCY_MODES: [&str; 2] = ["FullyTransparent", "VocalMode"];
+/// The D1202 family's adaptive strengths in the legacy enum order.
+const D1202_ADAPTIVE_LEVELS: [&str; 3] = ["Weak", "Moderate", "Strong"];
+
+/// The managed sound-mode block's noise-canceling sub-modes, by model.
+///
+/// The packed A3035/A3062 registration calls its first sub-mode `Custom`, the
+/// A3040 registration calls it `Manual`, and the D1202 family adds the
+/// `MultiScene` scenario. The values are the models' own wire bytes.
+fn managed_noise_canceling_modes(model: ModelDriver) -> Option<&'static [&'static str]> {
+    match model {
+        ModelDriver::A3035 | ModelDriver::A3062 => Some(&PACKED_CUSTOM_NOISE_CANCELING_MODES),
+        ModelDriver::A3040 => Some(&PACKED_MANUAL_NOISE_CANCELING_MODES),
+        ModelDriver::D1202 | ModelDriver::D1202C => Some(&D1202_NOISE_CANCELING_MODES),
+        _ => None,
+    }
+}
+
+/// The wire value of one managed sound-mode option code.
+///
+/// The option tables are the models' legacy enum orders, so a position is also
+/// the model's own wire byte.
+fn managed_option_value(options: &[&str], code: &str) -> Result<u8, CommandTranslationError> {
+    options
+        .iter()
+        .position(|option| *option == code)
+        .and_then(|index| u8::try_from(index).ok())
+        .ok_or(CommandTranslationError)
+}
+
+/// The managed sound-mode block's transparency sub-modes, by model.
+fn managed_transparency_modes(model: ModelDriver) -> Option<&'static [&'static str]> {
+    match model {
+        ModelDriver::A3040 => Some(&TALK_MODE_TRANSPARENCY_MODES),
+        ModelDriver::D1202 | ModelDriver::D1202C => Some(&D1202_TRANSPARENCY_MODES),
+        _ => None,
+    }
+}
 
 fn is_dual_battery(model: ModelDriver) -> bool {
     matches!(
