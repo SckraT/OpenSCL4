@@ -11,7 +11,7 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, ManagedSoundModeField, ManagedSoundModeWrite, ModelDriver, ModelError,
-        SoundMode, SpatialAudioMode, SpatialAudioWrite,
+        SoundMode, SpatialAudioMode, SpatialAudioWrite, registry,
     };
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
@@ -564,6 +564,27 @@ mod tests {
         assert_eq!(
             state.auto_power_off_write(openscl4_models::AutoPowerOffSetting::Disabled),
             Err(ModelError::InvalidAutoPowerOffWrite)
+        );
+    }
+
+    /// The new 70-byte branch must still select A3028 for the documented body.
+    ///
+    /// The 70-byte length is shared with the paired A3330 capture, so a body of
+    /// that length is selected as A3028 only when its serial names the family.
+    /// The documented flathub issue 34 packet does; the paired capture does not
+    /// and stays with the paired layout, so `identify_state` reports it as its
+    /// own model (covered by the paired tests) instead of a malformed A3028.
+    #[test]
+    fn the_documented_70_byte_a3028_body_identifies_the_model() {
+        assert_eq!(
+            registry::identify_state(A3028_FLATHUB_ISSUE_34_BODY),
+            Ok(ModelDriver::A3028),
+            "the documented 70-byte capture carries the family serial"
+        );
+        assert_eq!(
+            registry::identify_state(A3028_ISSUE_141_BODY),
+            Ok(ModelDriver::A3028),
+            "the documented 67-byte capture keeps its measured layout"
         );
     }
 

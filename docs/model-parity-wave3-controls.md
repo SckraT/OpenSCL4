@@ -126,8 +126,19 @@ A3947/A3955 и родственных семейств на странице п�
   `the_wave_three_information_rows_are_published_on_about` (`adaptiveNoiseCanceling`,
   `singlePress`, `windNoiseDetected`);
 - UIA EN/RU: `docs/evidence/parity-wave3-app-check-{en,ru}-{checks,uia}.txt`
-  (страница Sound modes и добавленная toggle-строка проверяются в дереве доступности),
+  (страница Sound modes, её раскладка и строки 100/110/125 % в дереве доступности),
   скриншоты `docs/images/parity-wave3-*`.
+
+Ограничения доказательств:
+
+- UIA-дерево проверяет страницу Sound modes и её раскладку, но не перечисляет
+  добавленные toggle-строки: новая строка подтверждается пилотным Rust-тестом
+  `test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page`
+  и headless-тестом доступности `test:desktop/src/accessibility.rs::a_mode_toggle_row_is_a_checked_switch_in_the_accessibility_tree`,
+  а не отдельным шагом UIA-сценария.
+- 35 клеток строк под-режимов расширенных блоков опираются на fixture-тест таблицы
+  (ожидаемый id каждой модели) и существующие семейные тесты каталога/сессии; отдельных
+  интерактивных UIA- или CLI-шагов по каждой расширенной модели эти клетки не заявляют.
 
 ## 4. Что осталось и почему
 
