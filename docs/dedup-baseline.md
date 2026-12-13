@@ -648,3 +648,101 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 `ColorfulLightsWrite`, `VolumeBalanceWrite`, `PairedState`, `ManagedSoundModeField` и
 `ManagedSoundModeWrite`, `SoundModeControls`, `EqualizerWrite`, `IdentityFirmware` и
 `A3954SoundModeControls`. Затем `DeviceState` с impl и `impl ModelDriver` переносятся последними.
+
+## 11. Ф1: шестой структурный split `models/src/lib.rs` → `value_types.rs`
+
+Шестой PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§10:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-values2-split`, worktree `D:\OpenSCL4-wt\phase2-values2-split`, база
+`13021026a` (`origin/master` после пятого split, §10),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-values2-split`.
+
+Выбран следующий блок из §Ф1 плана — второй срез типов значений, который §10 называл следующим
+кандидатом («строки 2385–2776, 392 строки»). На этой базе блок занимает строки 2385–2776 (392
+строки): `BUTTON_GESTURES`, `button_index`, парные кнопочные типы (`PairedButtonStatus`,
+`PairedButtonConfiguration`, `PairedButtonWrite`, `PairedButtonTable`, `PairedButtonExpectation`),
+`ColorfulLightsSetting` и `ColorfulLightsWrite`, `VolumeBalanceWrite`, `PairedState`,
+`ManagedSoundModeField` и `ManagedSoundModeWrite`, `SoundModeControls`, `EqualizerWrite`,
+`IdentityFirmware` и `A3954SoundModeControls` с их `impl`-блоками. `DeviceState` с impl,
+`impl ModelDriver` и типы значений после `impl DeviceState` в этот PR не входят.
+
+Блок дословно перенесён в существующий приватный модуль
+[`core/crates/models/src/value_types.rs`](../core/crates/models/src/value_types.rs) — модуль
+дополнен, первый срез §10 остаётся в нём же. Корень crate расширяет `pub use value_types::{…}` с 11
+до 24 публичных имён и импортирует 4 внутренних имени обычным `use`. Публичные пути
+`openscl4_models::<Тип>` не изменились; поля, варианты, атрибуты и doc-комментарии перенесённых
+строк не менялись, кроме 17 строк, где переезд потребовал видимости:
+
+- 5 внутренних объявлений получили видимость в приватном модуле, иначе корень и соседние
+  `a3004.rs`/`a3027.rs`/`a3035.rs`/… их не увидят: `button_index`, `PairedButtonTable`,
+  `SoundModeControls` и `A3954SoundModeControls` стали `pub`, а метод
+  `PairedButtonTable::configuration` — `pub(crate)`. Модуль приватный, поэтому `pub` даёт ту же
+  crate-видимость; для элементов модуля clippy требует `pub` вместо `pub(crate)`
+  (`redundant_pub_crate`, так же в §6–§7), а к методам этот lint не применяется — четыре хелпера
+  §10 остались `pub(crate)`;
+- 12 полей четырёх структур, которые корень собирает литералами (`PairedButtonWrite`,
+  `PairedButtonExpectation`, `VolumeBalanceWrite`, `A3954SoundModeControls`), получили `pub(crate)`.
+  Публичных имён это не добавляет: модуль приватный, поэтому ни `pub`, ни `pub(crate)` в rustdoc не
+  попадают.
+
+`SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                                 |                        До |                     После |
+| ------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки         |                     7 528 |                     7 139 |
+| `core/crates/models/src/lib.rs`, физические строки      |                     8 819 |                     8 430 |
+| `core/crates/models/src/value_types.rs`, product-строки |                       331 |                       729 |
+| `core/crates`, product-строки                           |                    31 502 |                    31 511 |
+| `core/crates`, product-файлов / исходных файлов         |                  55 / 121 |                  55 / 121 |
+| Максимальный product-файл                               | `models/src/lib.rs` 7 528 | `models/src/lib.rs` 7 139 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 389 строк (392 перенесённые + 1
+разделитель − 4 строки чистого роста корня: 4-строчный `pub use` стал 8-строчным). Product-строки
+`core/crates` выросли на 9 = 398 строк нового фрагмента `value_types.rs` (392 строки блока + пустая
+строка-разделитель + 5 строк импортов в шапке) − 389 удалённых из `lib.rs`, а не новый код. Порог
+1 500 product-строк `lib.rs` пока превышает (7 139): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-values2-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же тестов, сколько на базе до изменения (1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр исключений
+  не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 392 удалённые из `lib.rs` строки блока побайтово равны телу нового
+фрагмента `value_types.rs`, кроме 17 строк видимости (4 `pub`-объявления, `pub(crate)`-метод и 12
+полей); `lib.rs` точно восстанавливается из базовой версии удалением блока с разделителем и заменой
+4-строчного `pub use value_types::{…}` на 8 строк (`use value_types::{…}` и расширенный `pub use`),
+других удалений и добавлений в `lib.rs` нет (3 хунка, −395/+6). `git diff --color-moved=dimmed-zebra`
+распознаёт 374 побайтово совпадающих строки с каждой стороны; непарные удаления — 17 строк
+видимости, закрывающая `}` блока, пустой разделитель, 2 строки старого `pub use` и строка шапки
+модуля; непарные добавления — те же 17 строк видимости, закрывающая `}`, разделитель, 6 строк
+шапки модуля и 6 строк корня. Публичная поверхность сверена по rustdoc, собранному на базе и на
+ветке: полный индекс элементов crate `all.html` совпадает побайтово, все **944** общих файла
+`openscl4_models/` совпадают после нормализации только `Source`-ссылок (файл и диапазон строк),
+удалённых страниц нет, новых страниц — **13** redirect-страниц `value_types/<вид>.<Имя>.html` на
+`../../openscl4_models/<вид>.<Имя>.html` (по одной на каждый реэкспортированный публичный элемент,
+включая `constant.BUTTON_GESTURES`). Новых публичных имён нет, публичные пути прежние. Служебные
+файлы impl-индекса `trait.impl/**/*.js` выросли вдвое по числу записей: rustdoc регистрирует impl
+реэкспортированного типа и по пути `value_types`; после нормализации этого пути набор записей тот
+же (99 = 99), отрендеренные страницы типов совпадают. Rustdoc на ветке выдаёт то же единственное
+предупреждение `private_intra_doc_links` о `dual_with_peers` (строка 981), что и база (строка 977;
+разница в 4 строки — чистый рост корня).
+
+Следующий split по §Ф1 — оставшиеся типы значений после `impl DeviceState`, строки 4325–5060
+(736 строк): `BatteryLevels`, `SoundMode` с impl, `ImmersiveExperience`, `TransparencyMode`,
+`NoiseCancelingMode`, `TransportationMode`, `MultiSceneNoiseCanceling`, `AmbientNoiseCancelingMode`,
+`ExtendedSoundModeSetting`/`ExtendedSubmodeControls`/`ExtendedSoundModes`, `SoundModeSetting`,
+`SpatialAudio*` и `SoundModeWrite` — в новый модуль тем же паттерном. Затем `EQUALIZER_*` и
+`EqualizerSetting` с оставшимися типами кнопок; `DeviceState` с impl и `impl ModelDriver`
+переносятся последними.
