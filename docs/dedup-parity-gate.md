@@ -4,14 +4,16 @@
 **Снимок:** `origin/master` `682dde797` (baseline дедупликации), 2026-12-11; после заполнения
 A3954 — база `bbcd022e8`, после batch 2 — база `029fab46f`, после batch 3 — база `074510ccd`,
 после batch 4 — база `78f3ed851`, после batch 5 — база `5229bc741`, после batch 6 — база
-`25c94331f`, после batch 7 — база `d63e75b67`, после wave 1 — база `3bbed5555`, после wave 2 (пресеты эквалайзера) — база `511e0094f` (см. §8).
+`25c94331f`, после batch 7 — база `d63e75b67`, после wave 1 — база `3bbed5555`, после wave 2
+(пресеты эквалайзера) — база `511e0094f`, после wave 3 (управляемые группы) — база
+`f240a5537` (см. §8).
 **Статус:** гейт построен, схема и тесты зелёные, `--check` **красный** — это честный baseline,
 а не ошибка. Матрица заполнена не полностью: `unknown` — нормальное стартовое состояние;
 разобраны пример A3954, batch 2 (восемь моделей), batch 3 (семь моделей, 171 клетка), batch 4
 (шесть моделей, 174 клетки), batch 5 (шесть моделей, 216 клеток), batch 6 (шесть моделей,
 288 клеток), batch 7 (шесть моделей, 351 клетка), wave 1 (189 клеток информации устройства
-на девяти одиночных и двадцати четырёх парных моделях) и wave 2 (72 клетки пресетов
-эквалайзера на 36 моделях).
+на девяти одиночных и двадцати четырёх парных моделях), wave 2 (72 клетки пресетов
+эквалайзера на 36 моделях) и wave 3 (126 клеток управляемых групп звуковых режимов).
 
 Гейт отвечает на один вопрос на каждую строку матрицы: **возможность модели доступна на
 поверхности, и где доказательство?** Продуктовый PR дедупликации (Ф0/R1–R8) не начинается, пока
@@ -220,9 +222,9 @@ python -m unittest scripts.tests.test_model_parity_surfaces -v
 
 ## 8. Текущий отчёт
 
-На базе `511e0094f` после wave 2
-([`model-parity-wave2-presets.md`](model-parity-wave2-presets.md), `Refs #312`/`#372`); до него —
-wave 1 и batch 7
+На базе `f240a5537` после wave 3
+([`model-parity-wave3-controls.md`](model-parity-wave3-controls.md), `Refs #312`/`#372`);
+до него — wave 2, wave 1 и batch 7
 ([`model-parity-fill-batch7.md`](model-parity-fill-batch7.md), `Refs #312`), batch 6
 ([`model-parity-fill-batch6.md`](model-parity-fill-batch6.md)), batch 5
 ([`model-parity-fill-batch5.md`](model-parity-fill-batch5.md)), batch 4
@@ -235,19 +237,19 @@ wave 1 и batch 7
 | ------------------------------------- | ----------------------------------------: |
 | Моделей / возможностей                | 40 / 1136 (1131 настройка + 5 прикладных) |
 | Строк (возможность × поверхность)     |                                      3403 |
-| `verified`                            |                             3105 (91,2 %) |
+| `verified`                            |                             3231 (94,9 %) |
 | `exception`                           |                               126 (3,7 %) |
-| `missing`                             |                                41 (1,2 %) |
-| `unknown`                             |                               131 (3,8 %) |
-| Готовность (`verified` + `exception`) |                  3231 / 3403 = **94,9 %** |
+| `missing`                             |                                 2 (0,1 %) |
+| `unknown`                             |                                44 (1,3 %) |
+| Готовность (`verified` + `exception`) |                  3357 / 3403 = **98,6 %** |
 
 По поверхностям:
 
 | Поверхность       | verified | missing | exception | unknown |
 | ----------------- | -------: | ------: | --------: | ------: |
 | `release-desktop` |     1134 |       0 |         2 |       0 |
-| `desktop-pilot`   |      962 |      26 |        62 |      86 |
-| `cli`             |     1009 |      15 |        62 |      45 |
+| `desktop-pilot`   |     1048 |       2 |        62 |      24 |
+| `cli`             |     1049 |       0 |        62 |      20 |
 
 Исторические точки: снимок `682dde797` (до заполнения A3954) — 1494 `verified`, 126 `exception`,
 113 `missing`, 1670 `unknown`, готовность 47,6 %; по поверхностям `desktop-pilot` 195/62/62/817,
@@ -263,7 +265,8 @@ wave 1 и batch 7
 700/51/62/318. База `d63e75b67` (после batch 7) — 2844 `verified`, 320 `unknown`, готовность
 87,3 %; `desktop-pilot` 815/62/62/197, `cli` 895/51/62/123. База `3bbed5555` (после wave 1) —
 3033 `verified`, 113 `missing`, 131 `unknown`, готовность 92,8 %; `desktop-pilot` 926/62/62/86,
-`cli` 973/51/62/45.
+`cli` 973/51/62/45. База `511e0094f` (после wave 2) — 3105 `verified`, 41 `missing`,
+131 `unknown`, готовность 94,9 %; `desktop-pilot` 962/26/62/86, `cli` 1009/15/62/45.
 
 Batch 2 заполнил **94 клетки** на восьми single-state моделях: A3004, A3005, A3033 (singleState /
 singleWithPeers), A3027, A3028, A3029, A3030 (ambient family) и A3116 (preset table) — 46 на
@@ -362,18 +365,30 @@ Wave 2 закрыл **72 клетки** продуктовой работой: `
 и страница применяет правило one-earbud; имена пресетов при этом уже в ядре. Подробности — в
 [`model-parity-wave2-presets.md`](model-parity-wave2-presets.md).
 
-`missing` по причинам после wave 2: sub-поля режимов, не декодированные как настройки, — 37,
-расширенные sub-режимы без строк на странице пилота — 2, флаг `noiseCanceling` D1301 — 1,
-карточки Comfort/Power в обзоре пилота — 1. `presetEqualizerProfile` больше не `missing`: все
-39 моделей с легаси-таблицей перечисляют пресеты. `unknown` — это в основном модельные настройки, у которых ещё нет
-`test:`/`run:` на `desktop-pilot`/`cli`, и information-id, по которым решение не принято;
-примеры разобранного остатка — в [`model-parity-fill-a3954.md`](model-parity-fill-a3954.md) §4,
-[`model-parity-fill-batch2.md`](model-parity-fill-batch2.md) §4,
-[`model-parity-fill-batch3.md`](model-parity-fill-batch3.md) §4,
-[`model-parity-fill-batch4.md`](model-parity-fill-batch4.md) §4,
-[`model-parity-fill-batch5.md`](model-parity-fill-batch5.md) §4 и
-[`model-parity-fill-batch6.md`](model-parity-fill-batch6.md) §4, а также
-[`model-parity-fill-batch7.md`](model-parity-fill-batch7.md) §4.
+Wave 3 закрыл **126 клеток** продуктовой работой: управляемые группы звуковых режимов.
+Ядро декодирует уже измеренные упакованные блоки A3035/A3040/A3062 (ручная и адаптивная силы
+ANC, силы прозрачности, под-режимы и флаг ветра) и семибайтовый блок D1202/D1202C (включая
+`realTimeAdaptiveNoiseCanceling`); общий каталог публикует `manualNoiseCanceling`,
+`manualTransparency`, `noiseCancelingMode`, `transparencyMode`, `windNoiseSuppression`,
+`multiSceneNoiseCanceling`, `realTimeAdaptiveNoiseCanceling`, `spatialAudioMode` D1202,
+информационные `adaptiveNoiseCanceling`/`singlePress` и уже реализованные `autoPlayPause`,
+`dolbyAudio`, `sideTone`, `touchTone`; запись — один `06 81` из свежего состояния и
+подтверждение свежим чтением. Страница Sound modes пилота публикует строки подтверждённых
+под-режимов (select, range, toggle) из каталога, а страница About — информационные строки.
+`spatialAudioMode` D1202 получил отдельную возможность `spatial_audio_mode_write`; A3028
+принимает документированный 70-байтный пакет как базовое состояние, но `autoPowerOff` по нему
+не публикуется. Доказательства — `test:` ядра, CLI и пилота; UIA EN/RU —
+`docs/evidence/parity-wave3-app-check-{en,ru}-{checks,uia}.txt`; готовность `desktop-pilot`
+962→1048, `cli` 1009→1049; `--check` красный на 46 строках вместо 172. Подробности — в
+[`model-parity-wave3-controls.md`](model-parity-wave3-controls.md).
+
+`missing` по причинам после wave 3: флаг `noiseCanceling` D1301 — 1, карточки Comfort/Power в
+обзоре пилота — 1. `unknown` остатка 44 — это кнопки A3931/A3935 (исключение владельца),
+`autoPowerOff` A3028/A3029 без захвата 67-байтного состояния на модульной поверхности,
+под-режимы A3951 без сессионной команды, A3954 `airplaneMode`/`windNoiseSuppression`,
+захват A3909 с соединённой парой, пользовательская кривая A3116 на пилоте и одиночные
+семейные гэпы; примеры разобранного остатка — в
+[`model-parity-wave3-controls.md`](model-parity-wave3-controls.md) §4 и §7.
 
 ## 9. Почему гейт блокирует R1–R8 и Ф0
 
@@ -433,6 +448,9 @@ Wave 2 закрыл **72 клетки** продуктовой работой: `
 - [Wave 2: пресеты эквалайзера](model-parity-wave2-presets.md) — продуктовый PR: 72 клетки,
   таблицы пресетов 36 моделей в ядре, `presetEqualizerProfile` в каталоге и пилоте,
   готовность 94,9 %.
+- [Wave 3: управляемые группы](model-parity-wave3-controls.md) — продуктовый PR: 126 клеток,
+  упакованные блоки A3035/A3040/A3062 и блок D1202/D1202C в ядре и каталоге, строки
+  под-режимов страницы Sound modes пилота, готовность 98,6 %.
 - [Матрица переноса моделей](model-parity-1.2.json) · [описание](model-parity-1.2.md).
 - [Приёмка паритета 40 моделей](model-parity-1.2-acceptance.md).
 - [Принятые исключения](model-parity-exceptions.md).
