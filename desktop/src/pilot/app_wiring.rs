@@ -3397,7 +3397,17 @@ mod tests {
                 "the guides share the eight-band plot's half-column margin (#344)"
             );
             assert_eq!(8, app.get_eq_band_count());
-            assert_eq!(0, app.get_eq_presets().row_count());
+            assert_eq!(
+                8,
+                app.get_eq_presets().row_count(),
+                "the collapsed factory chips of the A3954's legacy table"
+            );
+            assert_eq!(22, app.get_eq_preset_count(), "the whole type-2 table");
+            assert_eq!(
+                "",
+                app.get_eq_preset().as_str(),
+                "the confirmed curve is the user's own, not a factory preset"
+            );
             assert!(!app.get_has_saved_profiles());
             assert_eq!(0, app.get_eq_profiles().row_count());
         }
