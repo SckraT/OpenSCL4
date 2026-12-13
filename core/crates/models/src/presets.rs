@@ -8,9 +8,10 @@
 //! the legacy registration entry for entry, and the model families share a
 //! table only when the legacy registrations share one.
 //!
-//! The A3116 and A3949 tables live in their model modules, and the A3909 table
-//! is rebuilt from the legacy preset identifiers there. The A3909 names come
-//! from [`LEGACY_PRESET_NAMES`], the shared words of the common table.
+//! The `A3116` and `A3949` tables live in their model modules. The `A3909`
+//! table is rebuilt from the legacy `A3909` module's eight-band whole-decibel
+//! table and takes its names from [`LEGACY_PRESET_NAMES`], the shared words of
+//! the common table (that legacy module names the same presets).
 
 use crate::{EQUALIZER_BANDS, ModelDriver};
 
@@ -28,8 +29,8 @@ pub struct FactoryPreset {
 /// The 22 legacy preset names, in the order their identifiers select them.
 ///
 /// The names are the legacy CLI identifiers of the shared preset table
-/// (`lib/src/devices/soundcore/common/modules/equalizer.rs`); the A3949 and
-/// A3909 tables repeat the same order.
+/// (`lib/src/devices/soundcore/common/modules/equalizer.rs`); the `A3909` and
+/// `A3949` tables repeat the same order.
 pub const LEGACY_PRESET_NAMES: [&str; 22] = [
     "SoundcoreSignature",
     "Acoustic",
@@ -55,8 +56,10 @@ pub const LEGACY_PRESET_NAMES: [&str; 22] = [
     "TrebleReducer",
 ];
 
-/// The 22-entry legacy factory preset table: `common_settings()`: the A3004, A3027/A3030, A3028/A3029, A3031,
-/// A3033, A3926, A3930, A3931/A3935, A3933/A3939, A3945 and A3951.
+/// The 22-entry legacy factory preset table: `common_settings()`.
+///
+/// The `A3004`, `A3027`/`A3030`, `A3028`/`A3029`, `A3031`, `A3033`, `A3926`,
+/// `A3930`, `A3931`/`A3935`, `A3933`/`A3939`, `A3945` and `A3951` share it.
 /// Source: `lib/src/devices/soundcore/common/modules/equalizer.rs`.
 pub const COMMON_SETTINGS_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
@@ -171,10 +174,12 @@ pub const COMMON_SETTINGS_PRESETS: [FactoryPreset; 22] = [
     },
 ];
 
-/// The 22-entry legacy factory preset table: `common_settings_type_2()`: the A3388, A3936, A3947, A3948, A3953,
-/// A3954, A3955, A3957, A3959, A3968, D1202 and D1202C. The two common
-/// tables differ in the Rock curve (bands 6 and 7), so they stay apart.
-/// Source: `lib/src/devices/soundcore/common/modules/equalizer.rs`.
+/// The 22-entry legacy factory preset table: `common_settings_type_2()`.
+///
+/// The `A3388`, `A3936`, `A3947`, `A3948`, `A3953`, `A3954`, `A3955`,
+/// `A3957`, `A3959`, `A3968`, `D1202` and `D1202C` share it. It differs from
+/// the common table in the `Rock` curve (bands 6 and 7), so the two stay
+/// apart. Source: `lib/src/devices/soundcore/common/modules/equalizer.rs`.
 pub const COMMON_SETTINGS_TYPE_2_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
         id: 0,
@@ -288,10 +293,10 @@ pub const COMMON_SETTINGS_TYPE_2_PRESETS: [FactoryPreset; 22] = [
     },
 ];
 
-/// The 22-entry legacy factory preset table: The Q11i, Life A2 NC and C50i table: the common presets without
-/// the standard BassBooster and with the model's own `0x7e7e` BassBooster at
-/// the end. Source: `lib/src/devices/soundcore/a3005.rs`, whose module the
-/// A3035 and A3062 registrations copy entry for entry.
+/// The 22-entry Q11i, Life A2 NC and C50i table: the common presets without
+/// the standard `BassBooster` and with the model's own `0x7e7e` `BassBooster`
+/// at the end. Source: `lib/src/devices/soundcore/a3005.rs`, whose module the
+/// `A3035` and `A3062` registrations copy entry for entry.
 pub const A3005_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
         id: 0,
@@ -405,8 +410,8 @@ pub const A3005_PRESETS: [FactoryPreset; 22] = [
     },
 ];
 
-/// The 21-entry legacy factory preset table: The Space A40 table: the A3005 entries without the extra BassBooster,
-/// so 21 presets. Source:
+/// The 21-entry Space A40 table: the `A3005` entries without the extra
+/// `BassBooster`. Source:
 /// `lib/src/devices/soundcore/a3040/modules/equalizer.rs`.
 pub const A3040_PRESETS: [FactoryPreset; 21] = [
     FactoryPreset {
@@ -516,7 +521,7 @@ pub const A3040_PRESETS: [FactoryPreset; 21] = [
     },
 ];
 
-/// The 1-entry legacy factory preset table: The C30i table: one confirmed factory preset.
+/// The 1-entry C30i table: one confirmed factory preset.
 /// Source: `lib/src/devices/soundcore/a3330.rs`.
 pub const A3330_PRESETS: [FactoryPreset; 1] = [FactoryPreset {
     id: 0,
@@ -524,9 +529,9 @@ pub const A3330_PRESETS: [FactoryPreset; 1] = [FactoryPreset {
     volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
 }];
 
-/// The 22-entry legacy factory preset table: The A3876 table: the common names with the model's own Balanced,
-/// SpokenWord/Podcast and VolumeBooster entries. Source:
-/// `lib/src/devices/soundcore/a3876.rs`.
+/// The 22-entry `A3876` table: the common names with the model's own
+/// `Balanced`, `SpokenWord`/`Podcast` and `VolumeBooster` entries.
+/// Source: `lib/src/devices/soundcore/a3876.rs`.
 pub const A3876_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
         id: 0,
@@ -640,8 +645,9 @@ pub const A3876_PRESETS: [FactoryPreset; 22] = [
     },
 ];
 
-/// The 22-entry legacy factory preset table: The A3944 table: the common presets with the model's own BassBooster
-/// and Rock curves. Source: `lib/src/devices/soundcore/a3944.rs`.
+/// The 22-entry `A3944` table: the common presets with the model's own
+/// `BassBooster` and `Rock` curves. Source:
+/// `lib/src/devices/soundcore/a3944.rs`.
 pub const A3944_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
         id: 0,
@@ -755,7 +761,7 @@ pub const A3944_PRESETS: [FactoryPreset; 22] = [
     },
 ];
 
-/// The 22-entry legacy factory preset table: The Liberty 3 Pro table: the model's own curves for most common
+/// The 22-entry Liberty 3 Pro table: the model's own curves for most common
 /// names. Source: `lib/src/devices/soundcore/a3952.rs`.
 pub const A3952_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
@@ -870,7 +876,7 @@ pub const A3952_PRESETS: [FactoryPreset; 22] = [
     },
 ];
 
-/// The 6-entry legacy factory preset table: The D1101 table: six confirmed factory presets.
+/// The 6-entry `D1101` table: six confirmed factory presets.
 /// Source: `lib/src/devices/soundcore/d1101.rs`.
 pub const D1101_PRESETS: [FactoryPreset; 6] = [
     FactoryPreset {
@@ -907,7 +913,7 @@ pub const D1101_PRESETS: [FactoryPreset; 6] = [
 
 /// The factory preset table of the model, when its legacy registration has one.
 ///
-/// `None` for the D1301: its registration exposes no factory table, and the
+/// `None` for the `D1301`: its registration exposes no factory table, and the
 /// parity matrix does not list `presetEqualizerProfile` for it.
 pub fn factory_presets(model: ModelDriver) -> Option<&'static [FactoryPreset]> {
     match model {

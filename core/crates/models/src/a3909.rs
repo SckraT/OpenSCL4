@@ -56,13 +56,14 @@ const PRESETS: [[i16; separate_identity::EQUALIZER_BAND_COUNT]; 22] = [
     [0, 0, 0, -20, -30, -40, -40, -60],
 ];
 
-/// The 22 named A3909 factory presets, in the legacy identifier order.
+/// The 22 named `A3909` factory presets, in the legacy identifier order.
 ///
-/// The legacy A3909 equalizer module keeps the preset curves without names;
-/// the shared legacy names ([crate::LEGACY_PRESET_NAMES]) are the CLI's own
-/// \PRESET_NAMES\ table, so the page and the CLI list the same words. The two
-/// invisible bands of the shared curve stay zero, exactly as [\preset_setting\]
-/// builds them.
+/// The legacy `A3909` equalizer module names its presets with the same shared
+/// legacy identifiers and stores their curves as eight whole-decibel bands
+/// ([`PRESETS`]); this table carries those names from
+/// [`crate::LEGACY_PRESET_NAMES`] and the curves in tenths of a decibel on the
+/// shared ten-band shape, exactly as [`preset_setting`] builds them. The two
+/// invisible bands of the shared curve stay zero.
 pub const FACTORY_PRESETS: [FactoryPreset; 22] = [
     FactoryPreset {
         id: 0,

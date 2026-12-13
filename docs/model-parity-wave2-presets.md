@@ -20,7 +20,7 @@
 1. **Ядро.** Перенести в `core/crates/models` таблицы фабричных пресетов всех моделей, у которых
    легаси-регистрация их называет, **из существующих легаси-таблиц** (не угадывая): общая
    двадцатидвухэлементная таблица и её вариант type 2, собственные таблицы моделей, таблицы
-   шести моделей со своими модулями и таблица A3909 (идентификаторы без имён). A3116 и A3949 уже
+   шести моделей со своими модулями и таблица A3909 (имена в легаси-модуле те же общие, кривые — восемь полос в целых дБ). A3116 и A3949 уже
    были в ядре — их таблицы не меняются.
 2. **Каталог и клиенты.** `presetEqualizerProfile` в общем каталоге (`lib/src/client/catalog.rs`)
    для desktop-пилота и CLI: имена, ids, 22/6/22 пресета, имена A3909 — из общей легаси-таблицы
@@ -161,22 +161,24 @@ python scripts/model_parity_surfaces.py --report
 python scripts/model_parity_surfaces.py --check   # намеренно красный: 172 строки
 cargo fmt --all --check
 cargo test --locked -p openscl4-models -p openscl4-session -p openscq30-lib -p openscq30-desktop -p openscq30-cli
-cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-cli --all-targets -- -D warnings
+cargo clippy --locked --all-targets -p openscq30-lib -p openscq30-desktop -p openscq30-android -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock -p openscl4-models -p openscl4-session -p openscl4-transport-bluez -p openscl4-profiles -p openscl4-diagnostics -- -D warnings
+cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings
 cargo build --locked -p openscq30-desktop --bin openscl4
 ```
 
 Результаты прогона на этой ветке:
 
-| Команда                                                                                                             | Результат                                                                        |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `python -m unittest discover -s scripts/tests -v`                                                                   | OK, 111 тестов                                                                   |
-| `python scripts/model_parity_surfaces.py --report`                                                                  | 3105 `verified`, 126 `exception`, 41 `missing`, 131 `unknown`; готовность 94,9 % |
-| `python scripts/model_parity_surfaces.py --check`                                                                   | exit 1 — 172 блокирующие строки, это ожидаемо                                    |
-| `prettier --check docs/*.md`                                                                                        | OK на LF-копиях в контексте репозитория (`.editorconfig` + LF)                   |
-| `cargo fmt --all --check`                                                                                           | OK                                                                               |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscq30-lib -p openscq30-desktop -p openscq30-cli` | 2518 passed, 0 failed (95 тестовых бинарников)                                   |
-| `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-cli --all-targets -- -D warnings`         | OK, предупреждений нет                                                           |
-| `cargo build --locked -p openscq30-desktop --bin openscl4`                                                          | OK                                                                               |
+| Команда                                                                                                                                                                                                                                                                                               | Результат                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `python -m unittest discover -s scripts/tests -v`                                                                                                                                                                                                                                                     | OK, 111 тестов                                                                   |
+| `python scripts/model_parity_surfaces.py --report`                                                                                                                                                                                                                                                    | 3105 `verified`, 126 `exception`, 41 `missing`, 131 `unknown`; готовность 94,9 % |
+| `python scripts/model_parity_surfaces.py --check`                                                                                                                                                                                                                                                     | exit 1 — 172 блокирующие строки, это ожидаемо                                    |
+| `prettier --check docs/*.md`                                                                                                                                                                                                                                                                          | OK на LF-копиях в контексте репозитория (`.editorconfig` + LF)                   |
+| `cargo fmt --all --check`                                                                                                                                                                                                                                                                             | OK                                                                               |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscq30-lib -p openscq30-desktop -p openscq30-cli`                                                                                                                                                                                   | 2518 passed, 0 failed (95 тестовых бинарников)                                   |
+| `cargo clippy --locked --all-targets -p openscq30-lib -p openscq30-desktop -p openscq30-android -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock -p openscl4-models -p openscl4-session -p openscl4-transport-bluez -p openscl4-profiles -p openscl4-diagnostics -- -D warnings` | OK, предупреждений нет                                                           |
+| `cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings`                                                                                                                                                                                                                                 | OK, предупреждений нет                                                           |
+| `cargo build --locked -p openscq30-desktop --bin openscl4`                                                                                                                                                                                                                                            | OK                                                                               |
 
 Отдельные прогоны новых доказательств:
 

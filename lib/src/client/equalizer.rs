@@ -72,8 +72,9 @@ pub struct FactoryPreset {
 /// The modular core carries every model's preset table (`openscl4_models::factory_presets`), copied from
 /// the legacy registrations: the common twenty-two-entry table and its type-2 variant, the models' own
 /// tables (Q11i/Life A2 NC, Space A40/Life A2 NC, C30i, A3876, A3944, Liberty 3 Pro, D1101), the
-/// Motion+'s six entries, the A3949's type-2 table and the A3909's identifiers, which the shared legacy
-/// names now name. The rule lives here, next to the words and the write rule, so the desktop page and
+/// Motion+'s six entries, the A3949's type-2 table and the A3909's own table, whose identifiers the
+/// legacy module names with the same shared names. The rule lives here, next to the words and the write
+/// rule, so the desktop page and
 /// the CLI setting contract cannot disagree about which model has a table.
 ///
 /// A model whose curve stores fewer than ten bands (the eight-band families) gets the invisible-band
@@ -512,7 +513,8 @@ mod tests {
             39, tables,
             "the 39 models whose legacy registration has a factory table"
         );
-        // The A3909's table has identifiers in its driver; the shared legacy names are what the page shows now.
+        // The A3909's named table carries the same identifiers the legacy module names; the page shows
+        // them, not a fallback.
         let a3909 = factory_presets(ModelDriver::A3909);
         assert_eq!(
             Some("SoundcoreSignature"),
