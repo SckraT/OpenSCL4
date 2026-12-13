@@ -10,7 +10,7 @@
 use crate::{
     BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EQUALIZER_BANDS,
     EqualizerSetting, FirmwareVersion, Gesture, HostDevice, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, battery_percent,
+    RedactedSerial, SettingsSnapshot, battery_charging, battery_percent,
 };
 
 /// Body length of the measured A3949 pilot state.
@@ -165,6 +165,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: None,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         sound_mode: None,
         sound_mode_controls: None,

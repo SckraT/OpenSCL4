@@ -3,7 +3,7 @@ use std::ops::Range;
 use crate::{
     AutoPowerOff, AutoPowerOffSetting, AutoPowerOffWrite, BatteryLevels, DeviceState,
     EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
-    WireRequests, battery_percent,
+    WireRequests, battery_charging, battery_percent,
 };
 
 /// Body length of the A3116 state response.
@@ -146,7 +146,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         },
         // The A3116 reports charging before the level. The legacy parser maps
         // every value other than one to "not charging".
-        battery_charging: Some(body[BATTERY_CHARGING] == 1),
+        battery_charging: Some(battery_charging(body[BATTERY_CHARGING])),
+        battery_charging_left: None,
+        battery_charging_right: None,
         volume: Some(body[VOLUME]),
         sound_mode: None,
         sound_mode_controls: None,

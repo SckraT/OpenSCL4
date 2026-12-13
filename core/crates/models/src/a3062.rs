@@ -2,7 +2,7 @@ use crate::{
     AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, ButtonAction, DeviceState,
     DoublePressConfiguration, EqualizerSetting, FirmwareVersion, LimitHighVolume, ModelDriver,
     ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
-    VolumeLimitRefreshRate, battery_percent,
+    VolumeLimitRefreshRate, battery_charging, battery_percent,
 };
 
 const BATTERY: usize = 0;
@@ -79,7 +79,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: None,
             case: None,
         },
-        battery_charging: None,
+        battery_charging: Some(battery_charging(body[1])),
+        battery_charging_left: None,
+        battery_charging_right: None,
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: body

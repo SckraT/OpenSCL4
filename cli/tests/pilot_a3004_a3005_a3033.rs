@@ -13,7 +13,7 @@ mod tests {
             json!({
                 "model": "A3004",
                 "firmware": {"device": "00.26"},
-                "battery": {"devicePercent": 80},
+                "battery": {"devicePercent": 80, "charging": false},
                 "soundMode": "NoiseCanceling",
             })
         );
@@ -26,7 +26,7 @@ mod tests {
             json!({
                 "model": "A3005",
                 "firmware": {"device": "01.21"},
-                "battery": {"devicePercent": 80},
+                "battery": {"devicePercent": 80, "charging": false},
                 "dualConnections": true,
                 // The virtual device replays the two fixed `0B 01` pages; the
                 // published list keeps only the masked connection states.
@@ -42,7 +42,7 @@ mod tests {
             json!({
                 "model": "A3033",
                 "firmware": {"device": "01.21"},
-                "battery": {"devicePercent": 80},
+                "battery": {"devicePercent": 80, "charging": false},
                 "wearingDetection": true,
             })
         );

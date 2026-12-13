@@ -3,7 +3,7 @@ use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, ExtendedSoundModeSetting, FamilyButton,
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ImmersiveExperience,
     ModelDriver, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, RedactedSerial,
-    SettingsSnapshot, battery_percent, decode_flag,
+    SettingsSnapshot, battery_charging, battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the measured P40i state.
@@ -99,6 +99,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: None,
@@ -111,7 +113,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             1 => Some(true),
             _ => None,
         },
-        host_device: None,
+        host_device: host_device(body),
         buttons: None,
         family_buttons: buttons(body),
         touch_tone: decode_flag(body[A3955_TOUCH_TONE]),

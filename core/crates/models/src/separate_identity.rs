@@ -10,7 +10,7 @@ use std::ops::Range;
 use crate::{
     BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting,
     EqualizerWrite, FirmwareVersion, Gesture, ModelDriver, ModelError, SettingsSnapshot, SoundMode,
-    SoundModeControls, battery_percent,
+    SoundModeControls, battery_charging, battery_percent, host_device,
 };
 
 /// Body offsets of the TWS status (host device and connection flag).
@@ -531,6 +531,8 @@ pub fn shared_state(
         model,
         battery: decode_battery(body)?,
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[BATTERY.start + 2])),
+        battery_charging_right: Some(battery_charging(body[BATTERY.start + 3])),
         volume: None,
         sound_mode,
         sound_mode_controls,
@@ -538,7 +540,7 @@ pub fn shared_state(
         equalizer_left,
         equalizer_right,
         tws_connected: decode_tws_status(body)?,
-        host_device: None,
+        host_device: host_device(body),
         buttons,
         family_buttons: None,
         touch_tone: None,

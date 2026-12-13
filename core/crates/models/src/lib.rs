@@ -2472,6 +2472,8 @@ impl ModelDriver {
             model: self,
             battery,
             battery_charging: None,
+            battery_charging_left: Some(battery_charging(body[4])),
+            battery_charging_right: Some(battery_charging(body[5])),
             volume: None,
             sound_mode: Some(sound_mode),
             sound_mode_controls: Some(SoundModeControls::A3954(A3954SoundModeControls {
@@ -2483,7 +2485,7 @@ impl ModelDriver {
             equalizer_left,
             equalizer_right,
             tws_connected,
-            host_device: None,
+            host_device: host_device(body),
             buttons: None,
             family_buttons: a3954_buttons(body),
             touch_tone: None,
@@ -3465,8 +3467,12 @@ pub struct DeviceState {
     pub model: ModelDriver,
     /// Reported battery percentages.
     pub battery: BatteryLevels,
-    /// Whether the battery is charging, when the model reports it.
+    /// Whether the battery is charging, when the model reports it as one flag.
     pub battery_charging: Option<bool>,
+    /// Whether the left earbud is charging, when the model reports per-side flags.
+    pub battery_charging_left: Option<bool>,
+    /// Whether the right earbud is charging, when the model reports per-side flags.
+    pub battery_charging_right: Option<bool>,
     /// The reported volume, when it is part of the state response.
     pub volume: Option<u8>,
     /// Current sound mode, if the device reports one for the pilot.
@@ -8093,6 +8099,29 @@ pub(crate) fn optional_bool(byte: u8) -> Option<bool> {
     match byte {
         0 => Some(false),
         1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Reads a battery charging byte the way the legacy `IsBatteryCharging` parser
+/// does: only the value one is charging, and every other value is not charging.
+///
+/// The legacy setting handler publishes this flag as information, never as a
+/// write, so the measured mapping is the reported value rather than an unknown
+/// byte: a device that reports a non-one charging byte reports "not charging".
+pub(crate) const fn battery_charging(byte: u8) -> bool {
+    byte == 1
+}
+
+/// Reads the leading TWS host-device byte the legacy `HostDevice` parser decodes.
+///
+/// A byte outside the two measured sides stays unknown instead of naming a host
+/// the device did not report; the legacy parser would reject the whole state,
+/// while the modular core keeps the rest of the confirmed state readable.
+pub(crate) fn host_device(body: &[u8]) -> Option<HostDevice> {
+    match body.first().copied() {
+        Some(0) => Some(HostDevice::Left),
+        Some(1) => Some(HostDevice::Right),
         _ => None,
     }
 }

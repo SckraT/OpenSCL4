@@ -1,8 +1,8 @@
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, Button,
     ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting, Gesture, HostDevice,
-    ModelDriver, ModelError, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
-    optional_bool,
+    ModelDriver, ModelError, SettingsSnapshot, SoundMode, SoundModeControls, battery_charging,
+    battery_percent, optional_bool,
 };
 
 /// Body length of the measured A3031 state.
@@ -127,6 +127,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: None,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[BATTERY_LEVELS.start + 2])),
+        battery_charging_right: Some(battery_charging(body[BATTERY_LEVELS.start + 3])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient([

@@ -1,7 +1,7 @@
 use crate::{
     AmbientNoiseCancelingMode, BatteryLevels, DeviceState, FirmwareVersion, ModelDriver,
     ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, a3028,
-    battery_percent, optional_bool,
+    battery_charging, battery_percent, optional_bool,
 };
 
 /// Body length of the measured A3027/A3030 state without the optional touch flag.
@@ -78,7 +78,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
-        battery_charging: None,
+        battery_charging: Some(battery_charging(body[1])),
+        battery_charging_left: None,
+        battery_charging_right: None,
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient([

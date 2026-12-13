@@ -14,7 +14,8 @@ use std::ops::Range;
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
+    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_charging,
+    battery_percent,
 };
 
 /// Body length of the captured Q20i state.
@@ -74,7 +75,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
-        battery_charging: None,
+        battery_charging: Some(battery_charging(body[1])),
+        battery_charging_left: None,
+        battery_charging_right: None,
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3004(controls)),

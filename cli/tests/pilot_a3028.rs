@@ -13,7 +13,7 @@ mod tests {
             json!({
                 "model": "A3028",
                 "firmware": {"device": "02.30"},
-                "battery": {"devicePercent": 100},
+                "battery": {"devicePercent": 100, "charging": false},
                 "soundMode": "Normal",
                 "noiseCancelingSubmode": "Transport",
             })
@@ -27,7 +27,7 @@ mod tests {
             json!({
                 "model": "A3029",
                 "firmware": {"device": "02.30"},
-                "battery": {"devicePercent": 100},
+                "battery": {"devicePercent": 100, "charging": false},
                 "soundMode": "Normal",
                 "noiseCancelingSubmode": "Transport",
             })

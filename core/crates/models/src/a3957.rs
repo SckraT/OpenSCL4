@@ -5,7 +5,7 @@
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
     RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, auto_power_off_fields,
-    battery_percent, canonical_band_bytes, decode_flag,
+    battery_charging, battery_percent, canonical_band_bytes, decode_flag, host_device,
 };
 
 /// Body length of the measured A3957 pilot state.
@@ -94,6 +94,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, BATTERY_OFFSET)?,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3957(
@@ -105,7 +107,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_left,
         equalizer_right,
         tws_connected: decode_flag(body[1]),
-        host_device: None,
+        host_device: host_device(body),
         buttons: None,
         family_buttons: crate::a3957_buttons(body),
         touch_tone: decode_flag(body[A3957_TOUCH_TONE]),

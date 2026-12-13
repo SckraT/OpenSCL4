@@ -5435,6 +5435,30 @@ mod tests {
             !firmware.text.is_empty(),
             "the confirmed firmware is published"
         );
+        // The confirmed A3954 state reports its per-earbud charging flags, the TWS
+        // status and the hosting side, and every one is a translated information row
+        // on the same page (#372).
+        let information: std::collections::HashMap<String, String> = info
+            .rows
+            .iter()
+            .map(|row| (row.id.to_string(), row.text.to_string()))
+            .collect();
+        for (id, expected) in [
+            ("isChargingLeft", "Not Charging"),
+            ("isChargingRight", "Not Charging"),
+            ("twsStatus", "Connected"),
+            ("hostDevice", "Right"),
+        ] {
+            assert_eq!(
+                Some(expected),
+                information.get(id).map(String::as_str),
+                "the About page publishes the confirmed {id} row"
+            );
+        }
+        assert!(
+            !information.contains_key("isCharging"),
+            "a pair reports its charging per side, not as one flag"
+        );
         super::stop();
     }
 
@@ -10819,6 +10843,198 @@ mod tests {
                 app.get_device_firmware().as_str(),
                 "{code} confirmed firmware"
             );
+        }
+        super::stop();
+    }
+
+    /// The wave-1 information rows: every family publishes the battery charging
+    /// flags the core decodes, the TWS status of a pair, and the host device of the
+    /// models whose legacy registration mounts the TWS module. The About page is
+    /// the window's information page, so the rows come from the shared catalog
+    /// there instead of a page-local copy.
+    ///
+    /// Every state comes from that model's own virtual responder, so the expected
+    /// values are its own captured ones; the two D1202 family codes are opened
+    /// with the connection metadata that selects their public code.
+    #[test]
+    fn the_wave_one_families_publish_the_measured_information_rows() {
+        fn confirmed_state(
+            runtime: &tokio::runtime::Runtime,
+            provider: impl TransportProvider,
+            service: Option<[u8; 16]>,
+        ) -> DeviceState {
+            runtime.block_on(async {
+                let handle = SessionRunner::start_with_policy(
+                    provider,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service,
+                    },
+                    ReconnectPolicy::External,
+                );
+                let mut views = handle.subscribe();
+                let state = loop {
+                    let current = views.borrow_and_update().clone();
+                    if matches!(current.connection, ConnectionState::Ready(_))
+                        && let Some(state) = current.last_confirmed
+                    {
+                        break state;
+                    }
+                    views
+                        .changed()
+                        .await
+                        .expect("the virtual session stays open");
+                };
+                handle.close().await.expect("close the virtual link");
+                state
+            })
+        }
+
+        /// The rows the About page must publish: the charging rows with their
+        /// translated phrase, the TWS status and the host device. `None` means the
+        /// model does not report the capability, so no row may appear.
+        type ExpectedRows = (
+            &'static str,
+            &'static [(&'static str, &'static str)],
+            Option<&'static str>,
+            Option<&'static str>,
+        );
+
+        let runtime = build_runtime().expect("the test runtime starts");
+        let states = [
+            confirmed_state(&runtime, VirtualA3004, None),
+            confirmed_state(&runtime, VirtualA3005, None),
+            confirmed_state(&runtime, VirtualA3027, None),
+            confirmed_state(&runtime, VirtualA3028, None),
+            confirmed_state(&runtime, VirtualA3029, None),
+            confirmed_state(&runtime, VirtualA3030, None),
+            confirmed_state(&runtime, VirtualA3033, None),
+            confirmed_state(&runtime, VirtualA3062, None),
+            confirmed_state(&runtime, VirtualA3116, None),
+            confirmed_state(&runtime, VirtualA3031, None),
+            confirmed_state(&runtime, VirtualA3909, None),
+            confirmed_state(&runtime, VirtualA3926, None),
+            confirmed_state(&runtime, VirtualA3930, None),
+            confirmed_state(&runtime, VirtualA3931, None),
+            confirmed_state(&runtime, VirtualA3933, None),
+            confirmed_state(&runtime, VirtualA3935, None),
+            confirmed_state(&runtime, VirtualA3936, None),
+            confirmed_state(&runtime, VirtualA3939, None),
+            confirmed_state(&runtime, VirtualA3944, None),
+            confirmed_state(&runtime, VirtualA3945, None),
+            confirmed_state(&runtime, VirtualA3947, None),
+            confirmed_state(&runtime, VirtualA3948, None),
+            confirmed_state(&runtime, VirtualA3949, None),
+            confirmed_state(&runtime, VirtualA3951, None),
+            confirmed_state(&runtime, VirtualA3952, None),
+            confirmed_state(&runtime, VirtualA3953, None),
+            a3954_state(),
+            confirmed_state(&runtime, VirtualA3955, None),
+            confirmed_state(&runtime, VirtualA3957, None),
+            confirmed_state(&runtime, VirtualA3959, None),
+            confirmed_state(&runtime, VirtualA3968, None),
+            confirmed_state(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
+            confirmed_state(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
+            confirmed_state(&runtime, VirtualA3330, None),
+            confirmed_state(&runtime, VirtualA3388, None),
+            confirmed_state(&runtime, VirtualA3876, None),
+            confirmed_state(&runtime, VirtualD1101, None),
+            confirmed_state(&runtime, VirtualD1301, None),
+        ];
+        const SINGLE: &[(&str, &str)] = &[("isCharging", "Not Charging")];
+        const PAIR_OFF: &[(&str, &str)] = &[
+            ("isChargingLeft", "Not Charging"),
+            ("isChargingRight", "Not Charging"),
+        ];
+        let expected: [ExpectedRows; 38] = [
+            ("A3004", SINGLE, None, None),
+            ("A3005", SINGLE, None, None),
+            ("A3027", SINGLE, None, None),
+            ("A3028", SINGLE, None, None),
+            ("A3029", SINGLE, None, None),
+            ("A3030", SINGLE, None, None),
+            ("A3033", SINGLE, None, None),
+            ("A3062", SINGLE, None, None),
+            ("A3116", SINGLE, None, None),
+            ("A3031", &PAIR_RIGHT_ON, Some("Connected"), Some("Left")),
+            ("A3909", PAIR_OFF, Some("Disconnected"), None),
+            ("A3926", &PAIR_RIGHT_ON, Some("Connected"), Some("Left")),
+            ("A3930", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3931", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3933", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3935", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3936", &PAIR_BOTH_ON, Some("Connected"), Some("Right")),
+            ("A3939", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3944", PAIR_OFF, Some("Connected"), None),
+            ("A3945", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3947", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3948", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3949", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3951", &PAIR_LEFT_ON, Some("Connected"), Some("Left")),
+            ("A3952", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3953", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3954", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3955", &PAIR_RIGHT_ON, Some("Connected"), Some("Left")),
+            ("A3957", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("A3959", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3968", PAIR_OFF, Some("Connected"), Some("Left")),
+            ("D1202", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("D1202C", PAIR_OFF, Some("Connected"), Some("Right")),
+            ("A3330", &[], Some("Connected"), Some("Right")),
+            ("A3388", &[], Some("Connected"), Some("Left")),
+            ("A3876", &[], Some("Connected"), Some("Right")),
+            ("D1101", &[], Some("Connected"), Some("Left")),
+            ("D1301", &[], Some("Connected"), Some("Right")),
+        ];
+        const PAIR_RIGHT_ON: [(&str, &str); 2] = [
+            ("isChargingLeft", "Not Charging"),
+            ("isChargingRight", "Charging"),
+        ];
+        const PAIR_LEFT_ON: [(&str, &str); 2] = [
+            ("isChargingLeft", "Charging"),
+            ("isChargingRight", "Not Charging"),
+        ];
+        const PAIR_BOTH_ON: [(&str, &str); 2] = [
+            ("isChargingLeft", "Charging"),
+            ("isChargingRight", "Charging"),
+        ];
+
+        let window = headless_window();
+        let localized = window.global::<LocalizedText>();
+        for (state, (code, charging, tws, host)) in states.into_iter().zip(expected) {
+            assert_eq!(code, state.model.code(), "the responder names its model");
+            let rows: Vec<(String, String)> = crate::pilot::app_settings::information_rows(
+                &state,
+                &openscq30_lib::client::catalog::Readout::default(),
+                &localized,
+            )
+            .into_iter()
+            .map(|row| (row.id.to_string(), row.text.to_string()))
+            .collect();
+            let find = |id: &str| {
+                rows.iter()
+                    .find(|(known, _)| known == id)
+                    .map(|(_, text)| text.as_str())
+            };
+            let firmware = find("firmwareVersion").expect("the confirmed firmware row");
+            assert!(
+                !firmware.is_empty(),
+                "{code} publishes its confirmed firmware"
+            );
+            for absent in ["isCharging", "isChargingLeft", "isChargingRight"] {
+                if !charging.iter().any(|(id, _)| *id == absent) {
+                    assert_eq!(None, find(absent), "{code} lists no {absent} row");
+                }
+            }
+            for (id, text) in charging {
+                assert_eq!(
+                    Some(*text),
+                    find(id),
+                    "{code} publishes its measured {id} row"
+                );
+            }
+            assert_eq!(tws, find("twsStatus"), "{code} TWS status row");
+            assert_eq!(host, find("hostDevice"), "{code} host-device row");
         }
         super::stop();
     }

@@ -64,7 +64,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::IncompleteState);
     }
     let (left, right) = decode_equalizer(body)?;
-    separate_identity::shared_state(
+    let mut state = separate_identity::shared_state(
         ModelDriver::A3909,
         body,
         None,
@@ -72,7 +72,12 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         left,
         right,
         separate_identity::decode_single_action_buttons(body, separate_identity::A3909_BUTTONS),
-    )
+    )?;
+    // The legacy A3909 registration has no `tws_status` module, so the release
+    // window never exposed the TWS host device for this model even though the
+    // shared state layout starts with the status bytes.
+    state.host_device = None;
+    Ok(state)
 }
 
 /// Reads the preset equalizer from the state's preset id.

@@ -515,7 +515,7 @@ impl SettingsBinding {
             Page::Connections => self.connection_panels(window),
             Page::Case => self.case_panels(window),
             Page::Effects => self.effect_panels(window),
-            Page::About => self.about_panels(&window.global::<LocalizedText>()),
+            Page::About => self.about_panels(window),
             _ => Vec::new(),
         }
     }
@@ -1042,19 +1042,25 @@ impl SettingsBinding {
         })
     }
 
-    /// The confirmed firmware of the About page, as an information row.
-    fn about_panels(&self, localized: &LocalizedText) -> Vec<SettingsPanel> {
+    /// The confirmed information rows of the About page: the firmware row and the
+    /// charging, TWS and host-device rows the shared catalog reports.
+    ///
+    /// The catalog decides which of those rows the confirmed state carries, and
+    /// its translated value is the phrase the release window showed, so the page
+    /// never invents a value the device did not report. The firmware row keeps
+    /// the card's own combined `left / right / case / device` order.
+    fn about_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
         let Some(confirmed) = self.confirmed else {
             return Vec::new();
         };
-        let rows = vec![info_row(
-            localized,
-            SettingId::FirmwareVersion,
-            super::app_wiring::firmware_text(&confirmed),
-        )];
+        let localized = window.global::<LocalizedText>();
         vec![SettingsPanel {
             kind: PanelKind::Info,
-            rows: ModelRc::new(VecModel::from(rows)),
+            rows: ModelRc::new(VecModel::from(information_rows(
+                &confirmed,
+                &self.readout,
+                &localized,
+            ))),
         }]
     }
 
@@ -1607,6 +1613,41 @@ pub(super) fn catalog_groups(
         }
     }
     grouped
+}
+
+/// The confirmed information rows of the About page.
+///
+/// The firmware row comes first, in the card's own combined
+/// `left / right / case / device` order. The charging, TWS and host-device rows
+/// are the shared catalog's information settings: a row appears only while the
+/// confirmed state reports it, and its text is the catalog's translated phrase,
+/// so the page shows the same wording the release window showed for the flag.
+pub(super) fn information_rows(
+    confirmed: &DeviceState,
+    readout: &Readout,
+    localized: &LocalizedText,
+) -> Vec<SettingRow> {
+    let mut rows = vec![info_row(
+        localized,
+        SettingId::FirmwareVersion,
+        super::app_wiring::firmware_text(confirmed),
+    )];
+    for setting in [
+        SettingId::IsCharging,
+        SettingId::IsChargingLeft,
+        SettingId::IsChargingRight,
+        SettingId::TwsStatus,
+        SettingId::HostDevice,
+    ] {
+        let Some(LibrarySetting::Information {
+            translated_value, ..
+        }) = catalog::setting(confirmed, readout, setting)
+        else {
+            continue;
+        };
+        rows.push(info_row(localized, setting, translated_value));
+    }
+    rows
 }
 
 /// The groups whose pages the shared section rule offers: the catalog's groups plus About, which the window fills

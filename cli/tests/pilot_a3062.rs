@@ -27,7 +27,7 @@ mod tests {
             json!({
                 "model": "A3062",
                 "firmware": {"device": "04.39"},
-                "battery": {"devicePercent": 30},
+                "battery": {"devicePercent": 30, "charging": false},
                 "soundMode": "Normal",
                 // The measured state enables multipoint, so the pilot publishes
                 // the masked peer list of the captured `0B 01` pages.

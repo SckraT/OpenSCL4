@@ -108,6 +108,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: None,
         },
         battery_charging: None,
+        battery_charging_left: None,
+        battery_charging_right: None,
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3040([
