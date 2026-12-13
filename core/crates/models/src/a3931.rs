@@ -4,7 +4,7 @@ use crate::separate_identity::{decode_tws_status, decode_value_buttons};
 use crate::{
     AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
     ModelDriver, ModelError, SoundMode, SoundModeControls, TransparencyMode,
-    ambient_sound_mode_controls, battery_percent, decode_flag,
+    ambient_sound_mode_controls, battery_charging, battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the A3931/A3935 state response.
@@ -81,6 +81,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             case: None,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
@@ -91,7 +93,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         // byte and the connected flag. Only the measured flag values are a
         // confirmed status; any other byte stays unobserved.
         tws_connected: decode_tws_status(body)?,
-        host_device: None,
+        host_device: host_device(body),
         buttons: decode_value_buttons(body, BUTTON_CONFIGURATION),
         family_buttons: None,
         touch_tone: decode_flag(body[TOUCH_TONE]),

@@ -8,7 +8,8 @@ use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
     RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, SpatialAudioCommand,
     SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, auto_power_off_fields,
-    battery_percent, canonical_band_bytes, decode_flag, drc_band_bytes,
+    battery_charging, battery_percent, canonical_band_bytes, decode_flag, drc_band_bytes,
+    host_device,
 };
 /// Body length of the measured A3953 pilot state.
 pub const STATE_LENGTH: usize = 158;
@@ -101,6 +102,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3953(controls)),
@@ -108,7 +111,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_left,
         equalizer_right,
         tws_connected: decode_flag(body[1]),
-        host_device: None,
+        host_device: host_device(body),
         buttons: None,
         family_buttons: crate::a3953_buttons(body),
         touch_tone: None,

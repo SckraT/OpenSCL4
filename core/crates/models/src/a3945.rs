@@ -1,7 +1,7 @@
 use crate::{
     BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FamilyButton,
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, battery_percent,
+    RedactedSerial, SettingsSnapshot, battery_charging, battery_percent, host_device,
 };
 
 /// Body bytes documented by the A3945 state parser.
@@ -76,6 +76,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3945,
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         battery: BatteryLevels {
             device: None,
@@ -89,7 +91,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_left,
         equalizer_right,
         tws_connected: Some(body[TWS_CONNECTED] == 1),
-        host_device: None,
+        host_device: host_device(body),
         family_buttons: buttons(body),
         buttons: None,
         touch_tone: touch_tone(body),

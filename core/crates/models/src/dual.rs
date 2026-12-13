@@ -13,7 +13,7 @@ use crate::{
     BatteryLevels, DeviceState, DualButton, DualButtonConfiguration, EQUALIZER_BANDS,
     EqualizerSetting, ExtendedSoundModeSetting, FirmwareVersion, HostDevice, ModelDriver,
     ModelError, NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls,
-    TransparencyMode, TwsStatus, battery_percent, decode_flag,
+    TransparencyMode, TwsStatus, battery_charging, battery_percent, decode_flag,
 };
 
 /// Serial offset shared by the dual-battery state layouts.
@@ -160,7 +160,7 @@ pub fn decode_state(
         tws_connected: body
             .get(layout.tws_status + 1)
             .and_then(|byte| decode_flag(*byte)),
-        host_device: None,
+        host_device: tws_status(body, layout).map(|status| status.host),
         buttons: None,
         family_buttons: None,
         touch_tone: optional_flag(body, layout.touch_tone),
@@ -172,6 +172,8 @@ pub fn decode_state(
         auto_power_off: auto_power_off(body, layout),
         case_features: None,
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[layout.battery + 2])),
+        battery_charging_right: Some(battery_charging(body[layout.battery + 3])),
         volume: None,
         ldac: None,
         voice_prompt: None,

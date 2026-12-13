@@ -334,4 +334,28 @@ mod tests {
         assert_eq!(body.len(), 67);
         body
     }
+
+    #[test]
+    fn the_pair_reports_the_measured_charging_flag_of_its_single_battery() {
+        for (model, body) in [
+            (ModelDriver::A3028, A3028_BODY),
+            (ModelDriver::A3029, A3029_BODY),
+        ] {
+            let state = model.decode_confirmed_state(body).expect("confirmed state");
+            assert_eq!(
+                state.battery_charging,
+                Some(false),
+                "{model:?} reports its measured charging byte"
+            );
+            assert_eq!(
+                (state.battery_charging_left, state.battery_charging_right),
+                (None, None),
+                "{model:?} has no per-side charging flags"
+            );
+            assert_eq!(
+                state.host_device, None,
+                "{model:?} reports no TWS host device"
+            );
+        }
+    }
 }

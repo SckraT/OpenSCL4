@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, battery_percent, decode_flag,
+    RedactedSerial, SettingsSnapshot, battery_charging, battery_percent, decode_flag,
 };
 
 /// Body length of the derived state.
@@ -61,7 +61,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
-        battery_charging: None,
+        battery_charging: Some(battery_charging(body[1])),
+        battery_charging_left: None,
+        battery_charging_right: None,
         volume: None,
         sound_mode: None,
         sound_mode_controls: None,

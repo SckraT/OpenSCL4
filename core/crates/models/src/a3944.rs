@@ -1,7 +1,7 @@
 use crate::{
     BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FamilyButton,
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, battery_percent, drc,
+    RedactedSerial, SettingsSnapshot, battery_charging, battery_percent, drc,
 };
 
 /// Body bytes the A3944 state parser documents; it consumes this prefix.
@@ -71,6 +71,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3944,
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         battery: BatteryLevels {
             device: None,

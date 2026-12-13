@@ -16,7 +16,7 @@ use crate::{
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, HostDevice, LimitHighVolume,
     ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
     SpatialAudioCommand, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
-    VolumeLimitRefreshRate, battery_percent, decode_flag,
+    VolumeLimitRefreshRate, battery_charging, battery_percent, decode_flag,
 };
 
 /// Body length of both measured state layouts.
@@ -212,6 +212,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE.0, BATTERY_SCALE.1)?,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[BATTERY_LEVELS.start + 2])),
+        battery_charging_right: Some(battery_charging(body[BATTERY_LEVELS.start + 3])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::D1202(controls)),

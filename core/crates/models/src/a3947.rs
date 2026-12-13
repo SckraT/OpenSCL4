@@ -2,7 +2,7 @@ use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
     ExtendedSoundModeSetting, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
     FirmwareVersion, ModelDriver, ModelError, NoiseCancelingMode, RedactedSerial, SettingsSnapshot,
-    battery_percent, decode_flag,
+    battery_charging, battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the measured Liberty 4 NC state.
@@ -104,6 +104,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
         battery_charging: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: None,
@@ -116,7 +118,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             1 => Some(true),
             _ => None,
         },
-        host_device: None,
+        host_device: host_device(body),
         buttons: None,
         family_buttons: buttons(body),
         touch_tone: decode_flag(body[A3947_TOUCH_TONE]),
