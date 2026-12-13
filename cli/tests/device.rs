@@ -2588,10 +2588,11 @@ mod tests {
                 "exportCustomEqualizerProfilesOutput",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "80%",
             "00.26",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3005,
@@ -2605,10 +2606,11 @@ mod tests {
                 "autoPowerOff",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "80%",
             "01.21",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3033,
@@ -2621,10 +2623,11 @@ mod tests {
                 "wearingDetection",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "80%",
             "01.21",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3027,
@@ -2639,10 +2642,11 @@ mod tests {
                 "wearingDetection",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "100%",
             "01.20",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3028,
@@ -2656,10 +2660,11 @@ mod tests {
                 "exportCustomEqualizerProfilesOutput",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "100%",
             "02.30",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3029,
@@ -2673,10 +2678,11 @@ mod tests {
                 "exportCustomEqualizerProfilesOutput",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "100%",
             "02.30",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3030,
@@ -2691,10 +2697,11 @@ mod tests {
                 "wearingDetection",
                 "firmwareVersion",
                 "batteryLevel",
+                "isCharging",
             ],
             "100%",
             "01.20",
-            None,
+            Some("NotCharging"),
         ),
         (
             A3116,
@@ -2955,6 +2962,8 @@ mod tests {
                     "touchTone",
                     "twsStatus",
                     "volumeAdjustments",
+                    "isChargingLeft",
+                    "isChargingRight",
                 ],
                 rows: &[
                     ("batteryLevelLeft", "100%"),
@@ -2982,6 +2991,8 @@ mod tests {
                     "rightLongPress",
                     "twsStatus",
                     "volumeAdjustments",
+                    "isChargingLeft",
+                    "isChargingRight",
                 ],
                 rows: &[
                     ("batteryLevelRight", "100%"),
@@ -3010,6 +3021,9 @@ mod tests {
                     "rightSinglePress",
                     "twsStatus",
                     "volumeAdjustments",
+                    "hostDevice",
+                    "isChargingLeft",
+                    "isChargingRight",
                 ],
                 rows: &[
                     ("batteryLevelLeft", "60%"),
@@ -3040,6 +3054,9 @@ mod tests {
                     "rightSinglePress",
                     "twsStatus",
                     "volumeAdjustments",
+                    "hostDevice",
+                    "isChargingLeft",
+                    "isChargingRight",
                 ],
                 rows: &[
                     ("batteryLevelLeft", "80%"),
@@ -3291,6 +3308,8 @@ mod tests {
                     "touchTone",
                     "twsStatus",
                     "volumeAdjustments",
+                    "isChargingLeft",
+                    "isChargingRight",
                 ],
                 rows: &[
                     ("batteryLevelLeft", "100%"),
@@ -3322,6 +3341,8 @@ mod tests {
                     "touchTone",
                     "twsStatus",
                     "volumeAdjustments",
+                    "isChargingLeft",
+                    "isChargingRight",
                 ],
                 rows: &[
                     ("batteryLevelLeft", "100%"),
@@ -3709,6 +3730,7 @@ mod tests {
             "rightTriplePress",
             "twsStatus",
             "volumeAdjustments",
+            "hostDevice",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -3847,6 +3869,9 @@ mod tests {
             "touchTone",
             "twsStatus",
             "volumeAdjustments",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -3931,6 +3956,9 @@ mod tests {
             "twsStatus",
             "volumeAdjustments",
             "wearingDetection",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4039,6 +4067,9 @@ mod tests {
                 "transparencyMode",
                 "twsStatus",
                 "volumeAdjustments",
+                "hostDevice",
+                "isChargingLeft",
+                "isChargingRight",
             ];
             wanted.sort_unstable();
             assert_eq!(
@@ -4248,6 +4279,7 @@ mod tests {
             "rightTriplePress",
             "twsStatus",
             "volumeAdjustments",
+            "hostDevice",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4387,6 +4419,7 @@ mod tests {
             "voicePrompt",
             "volumeAdjustments",
             "volumeBalance",
+            "hostDevice",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4526,6 +4559,7 @@ mod tests {
             "rightTriplePress",
             "twsStatus",
             "volumeAdjustments",
+            "hostDevice",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4653,6 +4687,9 @@ mod tests {
             "twsStatus",
             "volumeAdjustments",
             "wearingDetection",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4897,6 +4934,7 @@ mod tests {
             "transparencyModeInCycle",
             "voicePrompt",
             "volumeAdjustments",
+            "isCharging",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -5019,6 +5057,9 @@ mod tests {
             "twsStatus",
             "volumeAdjustments",
             "wearingDetection",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -5196,6 +5237,9 @@ mod tests {
             "wearingDetection",
             "wearingTone",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -5368,6 +5412,9 @@ mod tests {
             "volumeAdjustments",
             "windNoiseDetected",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -5540,6 +5587,9 @@ mod tests {
             "volumeAdjustments",
             "windNoiseDetected",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -5694,6 +5744,9 @@ mod tests {
             "volumeAdjustments",
             "windNoiseDetected",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -5861,6 +5914,9 @@ mod tests {
             "wearingDetection",
             "wearingTone",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -6023,6 +6079,9 @@ mod tests {
             "wearingTone",
             "windNoiseDetected",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -6211,6 +6270,9 @@ mod tests {
             "volumeAdjustments",
             "windNoiseDetected",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -6395,6 +6457,9 @@ mod tests {
             "wearingTone",
             "windNoiseDetected",
             "windNoiseSuppression",
+            "hostDevice",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -6603,6 +6668,8 @@ mod tests {
             "touchTone",
             "twsStatus",
             "volumeAdjustments",
+            "isChargingLeft",
+            "isChargingRight",
         ];
         wanted.sort_unstable();
         assert_eq!(

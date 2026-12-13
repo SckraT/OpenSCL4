@@ -57,6 +57,8 @@ use openscq30_lib::settings::{
 };
 use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 
+use crate::i18n::fl;
+
 /// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table
 /// in `openscq30_lib::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
 const NINE_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
@@ -499,6 +501,8 @@ const INFORMATION_SETTINGS: &[SettingId] = &[
     SettingId::BatteryLevelRight,
     SettingId::CaseBatteryLevel,
     SettingId::IsCharging,
+    SettingId::IsChargingLeft,
+    SettingId::IsChargingRight,
     SettingId::TwsStatus,
     SettingId::HostDevice,
     SettingId::AirPressure,
@@ -836,15 +840,26 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::BatteryLevelLeft => information(format!("{}%", state.battery.left?)),
         Id::BatteryLevelRight => information(format!("{}%", state.battery.right?)),
         Id::CaseBatteryLevel => information(format!("{}%", state.battery.case?)),
-        Id::IsCharging => information(match state.battery_charging? {
-            true => "Charging".to_owned(),
-            false => "NotCharging".to_owned(),
-        }),
-        Id::TwsStatus => information(match state.tws_connected? {
-            true => "Connected".to_owned(),
-            false => "Disconnected".to_owned(),
-        }),
-        Id::HostDevice => information(state.host_device?.code().to_owned()),
+        Id::IsCharging => charging_text(state.battery_charging?),
+        Id::IsChargingLeft => charging_text(state.battery_charging_left?),
+        Id::IsChargingRight => charging_text(state.battery_charging_right?),
+        Id::TwsStatus => {
+            if state.tws_connected? {
+                information_with_translation("Connected".to_owned(), &fl!("connected"))
+            } else {
+                information_with_translation("Disconnected".to_owned(), &fl!("disconnected"))
+            }
+        }
+        Id::HostDevice => {
+            let host = state.host_device?;
+            information_with_translation(
+                host.code().to_owned(),
+                &match host {
+                    openscl4_models::HostDevice::Left => fl!("left"),
+                    openscl4_models::HostDevice::Right => fl!("right"),
+                },
+            )
+        }
         Id::AirPressure => information(state.air_pressure?.to_string()),
         Id::DoublePress => double_press_setting(state, setting_id)?,
         Id::LightsEnabled
@@ -2204,6 +2219,19 @@ fn information_with_translation(value: String, translated_value: &str) -> Settin
     Setting::Information {
         value,
         translated_value: translated_value.to_owned(),
+    }
+}
+
+/// The charging information row of a single battery or one earbud.
+///
+/// The stable value is the legacy `IsBatteryCharging` spelling, so a caller that
+/// compares values keeps working; the displayed form is the translated phrase
+/// the release window showed for the same flag.
+fn charging_text(charging: bool) -> Setting {
+    if charging {
+        information_with_translation("Charging".to_owned(), &fl!("charging"))
+    } else {
+        information_with_translation("NotCharging".to_owned(), &fl!("not-charging"))
     }
 }
 
