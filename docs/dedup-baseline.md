@@ -746,3 +746,96 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 `SpatialAudio*` и `SoundModeWrite` — в новый модуль тем же паттерном. Затем `EQUALIZER_*` и
 `EqualizerSetting` с оставшимися типами кнопок; `DeviceState` с impl и `impl ModelDriver`
 переносятся последними.
+
+## 12. Ф1: седьмой структурный split `models/src/lib.rs` → `sound_values.rs`
+
+Седьмой PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§11:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного
+API и данных. Ветка `codex/phase2-sound-values-split`, worktree
+`D:\OpenSCL4-wt\phase2-sound-values-split`, база `bb97fc514` (`origin/master` после шестого split,
+§11), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-sound-values-split`.
+
+Выбран следующий блок из §Ф1 плана — оставшиеся типы значений после `impl DeviceState`, которые
+§11 называл следующим кандидатом («строки 4325–5060, 736 строк»). На этой базе блок занимает
+строки 4325–5060 (736 строк): `BatteryLevels`, `SoundMode`, `ImmersiveExperience`,
+`TransparencyMode`, `NoiseCancelingMode`, `TransportationMode`, `MultiSceneNoiseCanceling`,
+`AmbientNoiseCancelingMode`, `ExtendedSoundModeSetting`, `ExtendedSubmodeControls`,
+`ExtendedSoundModes`, `SoundModeSetting`, `SpatialAudioMode`, `SpatialAudioMusicMode`,
+`SpatialAudioState`, `SpatialAudioWrite`, `SpatialAudioCommand` и `SoundModeWrite` с их
+`impl`-блоками. `DeviceState` с impl, `impl ModelDriver` и типы значений после блока (кнопки,
+`SettingsSnapshot`, `AutoPowerOff*`, `FirmwareVersion`, `ModelError`) в этот PR не входят.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/sound_values.rs`](../core/crates/models/src/sound_values.rs); корень crate
+объявляет `mod sound_values;` и реэкспортирует 18 публичных типов через
+`pub use sound_values::{…}`. Публичные пути `openscl4_models::<Тип>` не изменились; поля,
+варианты, атрибуты и doc-комментарии перенесённых строк не менялись, кроме 12 строк, где переезд
+потребовал видимости:
+
+- шесть приватных методов `decode` получили `pub(crate)` — `SoundMode`, `TransparencyMode`,
+  `NoiseCancelingMode`, `TransportationMode`, `MultiSceneNoiseCanceling` и
+  `AmbientNoiseCancelingMode` декодируются корнем и соседними модулями драйверов (`a3004`,
+  `a3027`, …, `d1202`);
+- `ExtendedSoundModes::with_change` и `SoundModeWrite::new` стали `pub(crate)` — их вызывает
+  корневой `DeviceState`;
+- поле `ExtendedSoundModes::block` и три поля `SpatialAudioCommand` стали `pub(crate)` — корневой
+  декодер собирает и читает блок, а тест корня сравнивает `SpatialAudioCommand` литералом.
+
+Публичных имён это не добавляет: модуль приватный, а `pub(crate)` в rustdoc не попадает.
+`SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                                  |                        До |                     После |
+| -------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки          |                     7 139 |                     6 410 |
+| `core/crates/models/src/lib.rs`, физические строки       |                     8 430 |                     7 701 |
+| `core/crates/models/src/sound_values.rs`, product-строки |                         — |                       740 |
+| `core/crates`, product-строки                            |                    31 511 |                    31 522 |
+| `core/crates`, product-файлов / исходных файлов          |                  55 / 121 |                  56 / 122 |
+| Максимальный product-файл                                | `models/src/lib.rs` 7 139 | `models/src/lib.rs` 6 410 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 729 строк (736 перенесённых + 1
+разделитель − 8 строк чистого роста корня: строка `mod sound_values;` и 7-строчный
+`pub use sound_values::{…}`); product-строки `core/crates` выросли на 11 = 740 строк нового модуля
+(736 перенесённых + 4 строки шапки) + 8 строк корня − 737 удалённых, а не новый код. Порог 1 500
+product-строк `lib.rs` пока превышает (6 410): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-sound-values-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе до изменения (тем же прогоном измерено 1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: пути
+  `openscl4_models::SoundModeWrite` и соседние резолвятся из другого crate;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 736 удалённых из `lib.rs` строк блока побайтово равны телу нового
+модуля, кроме 12 строк видимости (6 `decode`, `with_change`, `new`, поле `block` и три поля
+`SpatialAudioCommand`); `lib.rs` точно восстанавливается из базовой версии удалением блока с
+разделителем и добавлением 8 строк (`mod sound_values;` и 7-строчный `pub use sound_values::{…}`),
+других удалений и добавлений в `lib.rs` нет (3 хунка, −737/+8). `git diff --color-moved=zebra`
+распознаёт 724 из 736 строк блока с обеих сторон; непарные 12 удалений и 12 добавлений — строки
+видимости, ещё 4 добавления — шапка модуля, 8 добавлений — строка `mod` и `pub use` корня, одно
+непарное удаление — пустой разделитель. Публичная поверхность сверена по rustdoc, собранному на
+базе и на ветке: полный индекс элементов crate `all.html` совпадает побайтово, все **957** общих
+файлов `openscl4_models/` совпадают после нормализации только `Source`-ссылок (файл и диапазон
+строк), удалённых страниц нет, новых страниц — **18** redirect-страниц
+`sound_values/<вид>.<Имя>.html` на `../../openscl4_models/<вид>.<Имя>.html` (по одной на каждый
+реэкспортированный публичный элемент). Новых публичных имён нет, публичные пути прежние. Rustdoc
+на ветке выдаёт то же единственное предупреждение `private_intra_doc_links` о `dual_with_peers`
+(строка 989), что и база (строка 981; разница в 8 строк — чистый рост корня).
+
+Следующий split по §Ф1 — `EQUALIZER_BANDS`/`EQUALIZER_MIN_GAIN`/`EQUALIZER_MAX_GAIN` и
+`EqualizerSetting` с impl (на этой ветке строки 4333–4368, 36 строк) в отдельный модуль тем же
+паттерном; затем оставшиеся типы кнопок (`Button` … `DualButtonWrite`), `SettingsSnapshot`,
+`AutoPowerOff*`, `FirmwareVersion` и `ModelError`. `DeviceState` с impl и `impl ModelDriver`
+переносятся последними.
