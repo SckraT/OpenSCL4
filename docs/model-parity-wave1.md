@@ -126,10 +126,13 @@ A3959 — случай, где легаси-парсер читает `255` в �
   `button_configuration`, `dual_battery`, serial/firmware; A3944 — то же без TWS-модуля).
   Состояние содержит TWS-байты, но продукт их не показывал, поэтому каталог и пилот строку не
   заводят: capability не входит в матрицу, паритетная клетка не создаётся.
-- **`twsStatus` у A3909/A3944 на пилоте** — строки нет в матрице (capability отсутствует), хотя
-  каталог уже давно отдаёт `twsStatus` для этих моделей по подтверждённому `tws_connected`.
-  Это существовавшее расхождение «поверхность шире матрицы», wave 1 его не расширяет и не
-  закрепляет: клеток для него нет.
+- **`twsStatus` у A3909/A3944.** Матрица не перечисляет эту capability для этих кодов, хотя
+  подтверждённое состояние несёт `tws_connected`, а каталог CLI уже давно отдаёт по нему
+  строку `twsStatus`; пилот wave 1 показывает её на About для тех же моделей, потому что
+  информационные строки строятся из общего каталога. Это существующее расхождение
+  «поверхность шире матрицы»: клеток в матрице нет, `+189` эти строки не меняют, и wave 1 их
+  не сертифицирует. Заводить для них capability — отдельное изменение входной матрицы
+  `model-parity-1.2.json`, а не эта волна.
 - **Одиночные модели** не получают `isChargingLeft`/`isChargingRight`: у них одна батарея и
   легаси-модуль `single_battery` регистрирует только `isCharging`.
 - **Запись не добавлялась.** Все три возможности — read-only информация в легаси-окне; сессия
@@ -173,6 +176,8 @@ cargo test --locked -p openscq30-cli --test device
 cargo test --locked -p openscq30-lib -p openscq30-desktop
 cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-cli --all-targets -- -D warnings
 cargo build --locked -p openscq30-desktop --bin openscl4
+pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet parity-wave1 -ExePath <debug>/openscl4.exe
+pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet parity-wave1 -ExePath <debug>/openscl4.exe
 ```
 
 Результаты прогона на этой ветке:
@@ -187,17 +192,23 @@ cargo build --locked -p openscq30-desktop --bin openscl4
 | `cargo test --locked -p openscl4-models -p openscl4-session -p openscq30-lib -p openscq30-desktop -p openscq30-cli` | 2506 passed, 0 failed (94 test-бинарника)                                         |
 | `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-cli --all-targets -- -D warnings`         | OK, предупреждений нет                                                            |
 | `cargo build --locked -p openscq30-desktop --bin openscl4`                                                          | OK                                                                                |
-| `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave1 -ExePath <debug>/openscl4.exe`                    | 830 checks, 0 FAIL; EN/RU About-строки `#372` — PASS                              |
-| `pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet wave1 -ExePath <debug>/openscl4.exe`                    | 830 checks, 0 FAIL; EN/RU About-строки `#372` — PASS                              |
+| `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet parity-wave1 -ExePath <debug>/openscl4.exe`             | 830 checks, 0 FAIL; EN About-строки `#372` — PASS                                 |
+| `pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet parity-wave1 -ExePath <debug>/openscl4.exe`             | 830 checks, 0 FAIL; RU About-строки `#372` — PASS                                 |
 
 UIA-прогоны — это committed-логи `docs/evidence/parity-wave1-app-check-{en,ru}-{checks,uia}.txt`
-и скриншоты `docs/images/parity-wave1-about-{en,ru}.png`. Набор назван `parity-wave1`, а не
-`wave1`: имена `docs/evidence/wave1-*` уже заняты приёмкой кросс-платформенной волны 1, и wave 1
-паритета их не перезаписывает. Прогон — обычный сценарий пилота: страницы About с новыми
-информационными строками (`Is Charging (Left)`/`Is Charging (Right)`, TWS status, Host Device;
-русские подписи — `Заряжается (левый)`/`Заряжается (правый)`, `Состояние соединения TWS`,
-`Ведущий наушник`) проверены в EN и RU на виртуальном Liberty 4 Pro (`A3954`), по 830 проверок
-на язык; оба прогона завершились exit 0, MAC/адресов и локальных путей в логах нет.
+и скриншоты `docs/images/parity-wave1-about-{en,ru}.png` (их же имена печатает сам UIA-лог:
+`saved parity-wave1-*.png`). Набор назван `parity-wave1`, а не `wave1`: имена
+`docs/evidence/wave1-*` и `docs/images/wave1-about-*.png` уже заняты приёмкой
+кросс-платформенной волны 1 (коммит `2567a97d7`), и wave 1 паритета их не перезаписывает.
+Прогон — обычный сценарий пилота: страницы About с новыми информационными строками
+(`Is Charging (Left)`/`Is Charging (Right)`, TWS status, Host Device; русские подписи —
+`Заряжается (левый)`/`Заряжается (правый)`, `Состояние соединения TWS`, `Ведущий наушник`)
+проверены в EN и RU на виртуальном Liberty 4 Pro (`A3954`), по 830 проверок на язык. Каждая
+информационная проверка сверяет строку целиком — подпись и её значение идут в UIA-дереве
+подряд (`Text name='Is Charging (Left)'` → `Text name='Not Charging'`), поэтому слово
+`Connected` из боковой панели не может закрыть проверку TWS-статуса; дерево About-страницы
+записано в UIA-лог. Оба прогона завершились exit 0, MAC/адресов и локальных путей в логах
+нет.
 
 ## 7. Ссылки
 
