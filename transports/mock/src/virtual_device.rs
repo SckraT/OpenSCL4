@@ -3023,12 +3023,25 @@ impl DeviceResponder {
                     .is_ok()
             }
             ModelDriver::A3062 => {
-                // The outgoing golden fixtures and the measured responses use this control profile.
-                let [mode @ 0..=2, 0x51, 1, 1, 0, 5] = body else {
+                // The measured write carries the family's six sound-mode
+                // controls; the state stores them as reported, so a write the
+                // legacy parser would accept changes the block and a fresh read
+                // reports it.
+                let [
+                    _mode @ 0..=2,
+                    packed,
+                    _echo,
+                    _noise_canceling @ 0..=1,
+                    _wind @ 0..=1,
+                    _custom,
+                ] = body
+                else {
                     return false;
                 };
-                let captured = fixture_body(self.model, A3062_MODE_REPLIES[usize::from(*mode)]);
-                state[A3062_SOUND_MODE_FIELDS].copy_from_slice(&captured[A3062_SOUND_MODE_FIELDS]);
+                if !(1..=5).contains(&(packed >> 4)) || !(1..=5).contains(&(packed & 0x0f)) {
+                    return false;
+                }
+                state[A3062_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
             ModelDriver::A3027

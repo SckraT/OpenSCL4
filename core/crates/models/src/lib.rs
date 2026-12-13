@@ -1020,6 +1020,13 @@ impl ModelDriver {
             ),
             // The session can confirm writes of the spatial-audio content profile.
             spatial_audio_content_write: matches!(self, Self::A3953 | Self::A3954),
+            // The session can confirm a playback-mode change: the A3953/A3954
+            // through their content profile, the D1202 family through the same
+            // control frame that enables the effect.
+            spatial_audio_mode_write: matches!(
+                self,
+                Self::A3953 | Self::A3954 | Self::D1202 | Self::D1202C
+            ),
             // The session can confirm writes of the A3954 case toggles.
             case_features_write: matches!(self, Self::A3954),
             // The A3947, A3954 and A3957 report the flag; the A3947 and A3957 use
@@ -1130,6 +1137,24 @@ impl ModelDriver {
             ),
             _ => false,
         }
+    }
+
+    /// Whether the model's state carries the packed sound-mode block.
+    ///
+    /// The A3035, A3040 and A3062 pack the manual and adaptive noise-canceling
+    /// levels, the sub-mode bytes and the wind-suppression flag into the write
+    /// body of their ambient sound mode.
+    pub const fn has_packed_sound_modes(self) -> bool {
+        matches!(self, Self::A3035 | Self::A3040 | Self::A3062)
+    }
+
+    /// Whether the model's state carries a managed sound-mode block.
+    ///
+    /// The packed families and the D1202 family report sub-modes as bytes with
+    /// a typed write of their own; the other families either keep the block
+    /// private without a command or publish a more specific layout.
+    pub const fn has_managed_sound_modes(self) -> bool {
+        self.has_packed_sound_modes() || matches!(self, Self::D1202 | Self::D1202C)
     }
 
     /// Returns the stable model code.
@@ -2746,6 +2771,12 @@ pub struct Capabilities {
     pub spatial_audio_write: bool,
     /// The session can confirm writes of the spatial-audio content profile.
     pub spatial_audio_content_write: bool,
+    /// The session can confirm a spatial-audio playback-mode change.
+    ///
+    /// The A3953/A3954 write the content profile with their own command; the
+    /// D1202 family carries the mode in the same `10 81` frame that enables or
+    /// disables the effect, so both write paths can confirm the reported mode.
+    pub spatial_audio_mode_write: bool,
     /// The session can confirm writes of the case-feature toggles.
     pub case_features_write: bool,
     /// The session can confirm writes of the sound leak compensation flag.
@@ -3396,6 +3427,57 @@ pub struct PairedState {
     pub dual_connections_enabled: Option<bool>,
 }
 
+/// One field of a model's managed sound-mode block that the session can write.
+///
+/// The packed A3035/A3040/A3062 block and the D1202 family's seven-byte block
+/// carry their sub-modes as bytes the legacy registrations expose as settings.
+/// The catalog translates one setting value into one of these fields, and the
+/// session writes the whole `06 81` body from the confirmed state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ManagedSoundModeField {
+    /// The manual noise-canceling strength, 1..=5.
+    ManualNoiseCanceling,
+    /// The read-only adaptive noise-canceling level.
+    AdaptiveNoiseCancelingLevel,
+    /// The manual transparency strength, 1..=5.
+    ManualTransparency,
+    /// The noise-canceling sub-mode byte of the model's own enum.
+    NoiseCancelingMode,
+    /// The transparency sub-mode byte of the model's own enum.
+    TransparencyMode,
+    /// Whether wind-noise suppression is enabled.
+    WindNoiseSuppression,
+    /// The multi-scene sub-mode byte of the model's own enum.
+    MultiSceneNoiseCanceling,
+    /// Whether real-time adaptive noise canceling is enabled.
+    RealTimeAdaptiveNoiseCanceling,
+}
+
+impl ManagedSoundModeField {
+    /// The stable code of the field, used in the evidence and the catalog.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::ManualNoiseCanceling => "manualNoiseCanceling",
+            Self::AdaptiveNoiseCancelingLevel => "adaptiveNoiseCanceling",
+            Self::ManualTransparency => "manualTransparency",
+            Self::NoiseCancelingMode => "noiseCancelingMode",
+            Self::TransparencyMode => "transparencyMode",
+            Self::WindNoiseSuppression => "windNoiseSuppression",
+            Self::MultiSceneNoiseCanceling => "multiSceneNoiseCanceling",
+            Self::RealTimeAdaptiveNoiseCanceling => "realTimeAdaptiveNoiseCanceling",
+        }
+    }
+}
+
+/// One requested value of a managed sound-mode field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ManagedSoundModeWrite {
+    /// The field to change.
+    pub field: ManagedSoundModeField,
+    /// The requested wire value; booleans are `0`/`1`.
+    pub value: u8,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SoundModeControls {
     A3004([u8; 3]),
@@ -4028,6 +4110,80 @@ impl DeviceState {
             target.wire(),
             clamp_custom_noise_canceling(custom),
         ]])
+    }
+
+    /// The value a confirmed state reports for one managed sound-mode field.
+    ///
+    /// `None` means the model's block does not report the field, so the catalog
+    /// neither lists it nor admits a write. The packed A3035/A3040/A3062
+    /// families report the decoded controls of their sound-mode body; the
+    /// D1202 family reports its seven-byte block directly.
+    pub fn managed_sound_mode_value(self, field: ManagedSoundModeField) -> Option<u8> {
+        match self.sound_mode_controls? {
+            SoundModeControls::A3035(controls) => a3035::managed_value(controls, field),
+            SoundModeControls::A3040(controls) => a3040::managed_value(controls, field),
+            SoundModeControls::A3062(controls) => a3062::managed_value(controls, field),
+            SoundModeControls::D1202(controls) => d1202::managed_value(controls, field),
+            _ => None,
+        }
+    }
+
+    /// Builds the `06 81` body that changes one managed sound-mode field.
+    ///
+    /// The body echoes every field the request does not change from the
+    /// confirmed state. A field the block does not report or a value outside the
+    /// model's legacy range is a typed refusal before any frame.
+    pub fn managed_sound_mode_write(
+        self,
+        write: ManagedSoundModeWrite,
+    ) -> Result<Vec<u8>, ModelError> {
+        let mode = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3035(controls)) => {
+                Ok(a3035::managed_write(mode, controls, write.field, write.value)?.to_vec())
+            }
+            Some(SoundModeControls::A3040(controls)) => {
+                Ok(a3040::managed_write(mode, controls, write.field, write.value)?.to_vec())
+            }
+            Some(SoundModeControls::A3062(controls)) => {
+                Ok(a3062::managed_write(mode, controls, write.field, write.value)?.to_vec())
+            }
+            Some(SoundModeControls::D1202(controls)) => {
+                Ok(d1202::managed_write(mode, controls, write.field, write.value)?.to_vec())
+            }
+            _ => Err(ModelError::InvalidSoundModeWrite),
+        }
+    }
+
+    /// Whether a fresh state reports the requested managed field value.
+    pub fn managed_sound_mode_matches(self, write: ManagedSoundModeWrite) -> bool {
+        self.managed_sound_mode_value(write.field) == Some(write.value)
+    }
+
+    /// The adaptive noise-canceling level a managed model's legacy registration publishes.
+    ///
+    /// The A3040 registration decodes the adaptive byte but exposes no read-only
+    /// information entry for it, so its level is not published even though the
+    /// block carries the value.
+    pub fn managed_adaptive_noise_canceling_level(self) -> Option<u8> {
+        if !matches!(
+            self.model,
+            ModelDriver::A3035 | ModelDriver::A3062 | ModelDriver::D1202 | ModelDriver::D1202C
+        ) {
+            return None;
+        }
+        self.managed_sound_mode_value(ManagedSoundModeField::AdaptiveNoiseCancelingLevel)
+    }
+
+    /// The fixed single-press action the packed families report.
+    ///
+    /// The legacy A3035/A3040/A3062 registration publishes the single press as
+    /// the read-only information `AmbientSoundMode`; the state carries only the
+    /// double-press action byte, so the constant is the reported value.
+    pub fn single_press_action(self) -> Option<&'static str> {
+        self.model
+            .has_packed_sound_modes()
+            .then_some("AmbientSoundMode")
     }
 
     /// Builds an ambient-mode write from the latest A3959 controls.

@@ -433,6 +433,7 @@ impl From<CommandError> for ModularCommandFailure {
             | CommandError::WearingDetectionMismatch { .. }
             | CommandError::TouchToneMismatch { .. }
             | CommandError::SoundModeSettingMismatch { .. }
+            | CommandError::ManagedSoundModeMismatch { .. }
             | CommandError::FamilyButtonMismatch { .. }
             | CommandError::DualConnectionsMismatch { .. }
             | CommandError::PowerOffUnconfirmed

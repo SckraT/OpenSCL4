@@ -154,10 +154,20 @@ pub fn identify_state_hinted(
         };
     }
     if a3028::has_confirmed_layout(body) {
-        return match from_serial(&a3028::state_serial(body)?, hint)? {
-            model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
-            _ => Err(ModelError::UnknownModel),
-        };
+        // The 70-byte layout is shared with the paired A3330 capture: only a
+        // body whose serial names the A3028/A3029 family is selected here, and
+        // any other body of that length falls through to the paired layouts
+        // instead of being reported as a malformed A3028.
+        let shares_paired_length = body.len() == a3028::STATE_LENGTH_FROM_FLATHUB_ISSUE_34
+            && !a3028::state_serial(body).is_ok_and(|serial| {
+                serial.identifies(ModelDriver::A3028) || serial.identifies(ModelDriver::A3029)
+            });
+        if !shares_paired_length {
+            return match from_serial(&a3028::state_serial(body)?, hint)? {
+                model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
+                _ => Err(ModelError::UnknownModel),
+            };
+        }
     }
     // The Liberty 4 NC and P40i do not have a recorded identity response, so
     // their measured state length and serial select the driver.

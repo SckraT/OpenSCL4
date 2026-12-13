@@ -8,8 +8,8 @@ use openscl4_models::{
     DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
     DualConnectionsPeer, DualConnectionsPeers, EasyChat, EqualizerSetting,
     ExtendedSoundModeSetting, FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware,
-    LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerId,
-    STATE_COMMAND, SpatialAudioState, VolumeBalanceWrite,
+    LDAC_STATE_COMMAND, LimitHighVolume, ManagedSoundModeWrite, ModelDriver, ModelError,
+    PairedButtonExpectation, PeerId, STATE_COMMAND, SpatialAudioState, VolumeBalanceWrite,
     d1301::{self, D1301Setting},
     decode_identity_firmware, decode_ldac_state, registry,
 };
@@ -413,6 +413,8 @@ struct ActiveWrite {
     expected_easy_chat: Option<EasyChat>,
     /// The ambient mode and sub-mode a read-back must report.
     expected_ambient_noise_canceling: Option<crate::command::AmbientNoiseCancelingExpectation>,
+    /// The managed sound-mode field a read-back must report.
+    expected_managed_sound_mode: Option<ManagedSoundModeWrite>,
     /// The ambient block a transparency sub-mode read-back must report.
     expected_ambient_transparency: Option<crate::command::AmbientTransparencyExpectation>,
     /// The spatial-audio controls a read-back must report.
@@ -462,6 +464,7 @@ impl ActiveWrite {
             auto_power_off: self.expected_auto_power_off,
             easy_chat: self.expected_easy_chat,
             ambient_noise_canceling: self.expected_ambient_noise_canceling,
+            managed_sound_mode: self.expected_managed_sound_mode,
             ambient_transparency: self.expected_ambient_transparency,
             spatial_audio: self.expected_spatial_audio,
             equalizer: self.expected_equalizer,
@@ -1079,6 +1082,9 @@ impl SessionMachine {
                 SessionCommand::SetSoundModeStrength(setting) => {
                     (WriteTarget::SoundModeStrength(setting), None)
                 }
+                SessionCommand::SetManagedSoundMode(write) => {
+                    (WriteTarget::ManagedSoundMode(write), None)
+                }
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetAmbientNoiseCancelingMode(mode) => {
                     (WriteTarget::AmbientNoiseCancelingMode(mode), None)
@@ -1350,6 +1356,7 @@ impl SessionMachine {
                 expected_auto_power_off: None,
                 expected_easy_chat: None,
                 expected_ambient_noise_canceling: None,
+                expected_managed_sound_mode: None,
                 expected_ambient_transparency: None,
                 expected_spatial_audio: None,
                 requests: Vec::new(),
@@ -1411,6 +1418,7 @@ impl SessionMachine {
                     expected_auto_power_off: None,
                     expected_easy_chat: None,
                     expected_ambient_noise_canceling: None,
+                    expected_managed_sound_mode: None,
                     expected_ambient_transparency: None,
                     expected_spatial_audio: None,
                     requests: Vec::new(),
@@ -2356,6 +2364,7 @@ impl SessionMachine {
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_easy_chat: resolved.expected_easy_chat,
                     expected_ambient_noise_canceling: resolved.expected_ambient_noise_canceling,
+                    expected_managed_sound_mode: resolved.expected_managed_sound_mode,
                     expected_ambient_transparency: resolved.expected_ambient_transparency,
                     expected_spatial_audio: resolved.expected_spatial_audio,
                     expected_equalizer: resolved.expected_equalizer,
@@ -2717,6 +2726,7 @@ impl SessionMachine {
                 expected_auto_power_off: None,
                 expected_easy_chat: None,
                 expected_ambient_noise_canceling: None,
+                expected_managed_sound_mode: None,
                 expected_spatial_audio: None,
                 expected_equalizer: None,
                 expected_button: None,
@@ -3583,6 +3593,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.a3959_submode_observed(requested),
         },
+        WriteTarget::ManagedSoundMode(requested) => CommandError::ManagedSoundModeMismatch {
+            requested,
+            observed: state.managed_sound_mode_value(requested.field),
+        },
         WriteTarget::FamilyButtonAction { button, action, .. } => {
             CommandError::FamilyButtonMismatch {
                 button,
@@ -3963,6 +3977,7 @@ mod tests {
             expected_auto_power_off: None,
             expected_easy_chat: None,
             expected_ambient_noise_canceling: None,
+            expected_managed_sound_mode: None,
             expected_ambient_transparency: None,
             expected_spatial_audio: None,
             requests: Vec::new(),
@@ -4620,6 +4635,7 @@ mod tests {
                 expected_auto_power_off: None,
                 expected_easy_chat: None,
                 expected_ambient_noise_canceling: None,
+                expected_managed_sound_mode: None,
                 expected_ambient_transparency: None,
                 expected_spatial_audio: None,
                 requests: Vec::new(),
