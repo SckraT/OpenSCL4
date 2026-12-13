@@ -8,7 +8,8 @@
 //! command and can only be acknowledged.
 
 use crate::{
-    DeviceState, EqualizerSetting, EqualizerWrite, ModelDriver, ModelError, separate_identity,
+    DeviceState, EqualizerSetting, EqualizerWrite, FactoryPreset, LEGACY_PRESET_NAMES, ModelDriver,
+    ModelError, separate_identity,
 };
 
 /// Body length of the captured A3909 state.
@@ -53,6 +54,126 @@ const PRESETS: [[i16; separate_identity::EQUALIZER_BAND_COUNT]; 22] = [
     [-30, -20, 10, 20, 20, 10, 0, -30],
     [-20, -20, -20, -10, 10, 20, 20, 40],
     [0, 0, 0, -20, -30, -40, -40, -60],
+];
+
+/// The 22 named A3909 factory presets, in the legacy identifier order.
+///
+/// The legacy A3909 equalizer module keeps the preset curves without names;
+/// the shared legacy names ([crate::LEGACY_PRESET_NAMES]) are the CLI's own
+/// \PRESET_NAMES\ table, so the page and the CLI list the same words. The two
+/// invisible bands of the shared curve stay zero, exactly as [\preset_setting\]
+/// builds them.
+pub const FACTORY_PRESETS: [FactoryPreset; 22] = [
+    FactoryPreset {
+        id: 0,
+        name: LEGACY_PRESET_NAMES[0],
+        volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    FactoryPreset {
+        id: 1,
+        name: LEGACY_PRESET_NAMES[1],
+        volume_adjustments: [40, 10, 20, 20, 40, 40, 40, 20, 0, 0],
+    },
+    FactoryPreset {
+        id: 2,
+        name: LEGACY_PRESET_NAMES[2],
+        volume_adjustments: [40, 30, 10, 0, 0, 0, 0, 0, 0, 0],
+    },
+    FactoryPreset {
+        id: 3,
+        name: LEGACY_PRESET_NAMES[3],
+        volume_adjustments: [-40, -30, -10, 0, 0, 0, 0, 0, 0, 0],
+    },
+    FactoryPreset {
+        id: 4,
+        name: LEGACY_PRESET_NAMES[4],
+        volume_adjustments: [30, 30, -20, -20, 0, 20, 30, 40, 0, 0],
+    },
+    FactoryPreset {
+        id: 5,
+        name: LEGACY_PRESET_NAMES[5],
+        volume_adjustments: [-30, 20, 40, 40, 30, 20, 0, -20, 0, 0],
+    },
+    FactoryPreset {
+        id: 6,
+        name: LEGACY_PRESET_NAMES[6],
+        volume_adjustments: [20, -30, -10, 10, 20, 20, 10, -30, 0, 0],
+    },
+    FactoryPreset {
+        id: 7,
+        name: LEGACY_PRESET_NAMES[7],
+        volume_adjustments: [20, 10, 30, 30, 20, -20, -40, -50, 0, 0],
+    },
+    FactoryPreset {
+        id: 8,
+        name: LEGACY_PRESET_NAMES[8],
+        volume_adjustments: [30, 20, -20, 20, 10, 20, 30, 30, 0, 0],
+    },
+    FactoryPreset {
+        id: 9,
+        name: LEGACY_PRESET_NAMES[9],
+        volume_adjustments: [-20, -20, -10, 0, 0, 0, -20, -20, 0, 0],
+    },
+    FactoryPreset {
+        id: 10,
+        name: LEGACY_PRESET_NAMES[10],
+        volume_adjustments: [20, 30, -10, -10, 20, -10, 20, 30, 0, 0],
+    },
+    FactoryPreset {
+        id: 11,
+        name: LEGACY_PRESET_NAMES[11],
+        volume_adjustments: [20, 20, -20, -20, 0, 20, 30, 40, 0, 0],
+    },
+    FactoryPreset {
+        id: 12,
+        name: LEGACY_PRESET_NAMES[12],
+        volume_adjustments: [0, 0, -20, -20, -20, 0, 30, 50, 0, 0],
+    },
+    FactoryPreset {
+        id: 13,
+        name: LEGACY_PRESET_NAMES[13],
+        volume_adjustments: [-10, 20, 40, 30, 0, -20, 20, 10, 0, 0],
+    },
+    FactoryPreset {
+        id: 14,
+        name: LEGACY_PRESET_NAMES[14],
+        volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, 0],
+    },
+    FactoryPreset {
+        id: 15,
+        name: LEGACY_PRESET_NAMES[15],
+        volume_adjustments: [-10, 10, 30, 30, 10, -10, -20, -30, 0, 0],
+    },
+    FactoryPreset {
+        id: 16,
+        name: LEGACY_PRESET_NAMES[16],
+        volume_adjustments: [60, 20, -20, -20, 20, 30, 30, 40, 0, 0],
+    },
+    FactoryPreset {
+        id: 17,
+        name: LEGACY_PRESET_NAMES[17],
+        volume_adjustments: [30, 20, -10, -10, 10, 30, 30, 30, 0, 0],
+    },
+    FactoryPreset {
+        id: 18,
+        name: LEGACY_PRESET_NAMES[18],
+        volume_adjustments: [40, 30, 10, 0, -20, -30, -40, -40, 0, 0],
+    },
+    FactoryPreset {
+        id: 19,
+        name: LEGACY_PRESET_NAMES[19],
+        volume_adjustments: [-30, -20, 10, 20, 20, 10, 0, -30, 0, 0],
+    },
+    FactoryPreset {
+        id: 20,
+        name: LEGACY_PRESET_NAMES[20],
+        volume_adjustments: [-20, -20, -20, -10, 10, 20, 20, 40, 0, 0],
+    },
+    FactoryPreset {
+        id: 21,
+        name: LEGACY_PRESET_NAMES[21],
+        volume_adjustments: [0, 0, 0, -20, -30, -40, -40, -60, 0, 0],
+    },
 ];
 
 pub fn has_confirmed_layout(body: &[u8]) -> bool {

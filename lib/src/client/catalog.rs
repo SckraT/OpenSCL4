@@ -49,7 +49,6 @@ use openscl4_models::{
     MultiSceneNoiseCanceling, NoiseCancelingMode, PostSleepAudio, RgbColor, SleepAudio, SoundMode,
     SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
     SpatialAudioWrite, TransparencyMode, TransportationMode, VolumeLimitRefreshRate,
-    a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -67,36 +66,6 @@ const NINE_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000]
 ///
 /// The value lives once in the modular core ([`LEGACY_CUSTOM_PRESET_ID`]); the A3116 keeps its own marker above.
 const CUSTOM_PRESET_ID: u16 = LEGACY_CUSTOM_PRESET_ID;
-
-/// The 22 legacy preset names, in the order their identifiers select them.
-///
-/// The names are the legacy CLI identifiers of the shared preset table
-/// (`lib/src/devices/soundcore/common/modules/equalizer.rs`); the A3949 and
-/// A3909 tables repeat the same order.
-const PRESET_NAMES: [&str; 22] = [
-    "SoundcoreSignature",
-    "Acoustic",
-    "BassBooster",
-    "BassReducer",
-    "Classical",
-    "Podcast",
-    "Dance",
-    "Deep",
-    "Electronic",
-    "Flat",
-    "HipHop",
-    "Jazz",
-    "Latin",
-    "Lounge",
-    "Piano",
-    "Pop",
-    "RnB",
-    "Rock",
-    "SmallSpeakers",
-    "SpokenWord",
-    "TrebleBooster",
-    "TrebleReducer",
-];
 
 /// The legacy button-action identifiers, by wire id.
 ///
@@ -1432,30 +1401,17 @@ fn custom_curve(
 
 /// The preset table the model exposes through `presetEqualizerProfile`.
 ///
-/// The tables of the models the modular core carries (`A3116_PRESETS` and `A3949_PRESETS`) come from the shared
-/// client rule in `openscq30_lib::client::equalizer`, the same one the desktop pilot's chips use, so the CLI
-/// contract and the page cannot list different presets. The A3909 is the CLI's own case: the core keeps its table as
-/// identifiers without names, and the legacy identifiers below are the names its contract reports.
+/// The table comes from the shared client rule in `openscq30_lib::client::equalizer`, the same one the
+/// desktop pilot's chips use: it reads the modular core's own factory table for the model, so the CLI
+/// contract and the page cannot list different presets.
 fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSetting)>> {
     let shared = openscq30_lib::client::equalizer::factory_presets(model);
-    if !shared.is_empty() {
-        return Some(
-            shared
-                .into_iter()
-                .map(|preset| (preset.name, preset.setting))
-                .collect(),
-        );
-    }
-    match model {
-        ModelDriver::A3909 => PRESET_NAMES
-            .iter()
-            .enumerate()
-            .map(|(id, name)| {
-                a3909_preset_setting(u16::try_from(id).ok()?).map(|setting| (*name, setting))
-            })
-            .collect::<Option<Vec<_>>>(),
-        _ => None,
-    }
+    (!shared.is_empty()).then(|| {
+        shared
+            .into_iter()
+            .map(|preset| (preset.name, preset.setting))
+            .collect()
+    })
 }
 
 fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Setting> {

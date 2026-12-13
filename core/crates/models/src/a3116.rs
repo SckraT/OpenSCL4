@@ -48,15 +48,10 @@ pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
 pub const CUSTOM_PRESET_ID: u16 = 0x0f;
 
 /// One factory preset in the legacy A3116 equalizer table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Preset {
-    /// Preset identifier on the wire.
-    pub id: u16,
-    /// Preset name in the legacy driver.
-    pub name: &'static str,
-    /// Shared ten-band curve in tenths of a decibel; the A3116 reads nine bands.
-    pub volume_adjustments: [i16; crate::EQUALIZER_BANDS],
-}
+///
+/// The shared [`crate::FactoryPreset`] shape; the A3116 reads the first nine
+/// bands of the ten-band shared curve.
+pub type Preset = crate::FactoryPreset;
 
 /// The six legacy A3116 equalizer presets, ids `0`-`5`.
 ///
