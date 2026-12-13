@@ -278,7 +278,7 @@ cargo build --locked -p openscq30-desktop --bin openscl4
 
 Сверка с планом: `python scripts/dedup_metrics.py --root <дерево на d7f9eb8e4>`; получаются 29 793 для `core/crates` и 8 542 для `desktop/ui`.
 
-## 6. Phase 2: первый структурный split `models/src/lib.rs`
+## 6. Ф1: первый структурный split `models/src/lib.rs`
 
 Первый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`): чистый структурный
 раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API и данных. Ветка
@@ -311,9 +311,10 @@ cargo build --locked -p openscq30-desktop --bin openscl4
 | Максимальный product-файл                                   | `models/src/lib.rs` 8 297 | `models/src/lib.rs` 8 219 |
 
 Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 78 строк (97 перенесённых +
-1 разделитель − 20 строк `mod`/`use`); product-строки `core/crates` выросли на 24 — это шапка
-нового модуля (doc и `use`), а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает
-(8 219): сплит рассчитан на несколько PR.
+1 разделитель − 20 строк `mod`/`use`); product-строки `core/crates` выросли на 24 = 5 строк шапки
+нового модуля (doc, `use` и разделители) + 20 строк `mod`/`pub use`/`use` в корне − 1 удалённый
+разделитель, а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает (8 219): сплит
+рассчитан на несколько PR.
 
 Гейт на ветке (все шаги зелёные, логи в worktree-каталоге `D:\OpenSCL4-target\phase2-models-split`):
 
@@ -345,3 +346,74 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 `core/crates/models/src/commands.rs` тем же паттерном (`mod` + `pub use`). После них — `enum
 ModelDriver` и типы значений; `impl ModelDriver` (≈2 100 строк) и `DeviceState` с impl
 переносятся последними, когда таблицы и константы уже вынесены.
+
+## 7. Ф1: второй структурный split `models/src/lib.rs` → `commands.rs`
+
+Второй PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6: чистый
+структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API и
+данных. Ветка `codex/phase2-commands-split`, worktree `D:\OpenSCL4-wt\phase2-commands-split`, база
+`457e4ee0` (`origin/master` после первого split), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-commands-split`.
+
+Выбран следующий связный блок из §Ф1 плана — константы команд и таблицы действий кнопок (его §6
+называл следующим кандидатом по ревизии плана: «строки 217–379, ≈162 строки»). На базе этого PR
+блок занимает строки 237–405 (169 строк): 48 публичных констант — пробы чтения
+(`IDENTITY_COMMAND`, `STATE_COMMAND`, `LDAC_STATE_COMMAND`), все `*_COMMAND` записи настроек,
+`DISABLED_ACTION` и `BUTTON_COUNT` — и 4 внутренние таблицы действий кнопок
+(`A3909_BUTTON_ACTIONS`, `COMMON_BUTTON_ACTIONS`, `COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES`,
+`D1202_SINGLE_BUTTON_ACTIONS`). Номера сдвинулись после первого split: блок A3954-констант ушёл из
+`lib.rs`, а две команды, которые на ревизии плана стояли после него
+(`A3957_SOUND_LEAK_COMPENSATION_COMMAND`, `AMBIENT_SOUND_PROMPT_COMMAND`), теперь примыкают к
+блоку команд, поэтому он длиннее плановой оценки на 7 строк.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/commands.rs`](../core/crates/models/src/commands.rs); корень crate
+объявляет `mod commands;`, реэкспортирует 48 публичных констант через `pub use` и импортирует
+4 внутренние таблицы обычным `use`. Публичные пути `openscl4_models::*_COMMAND` (а также
+`openscl4_models::DISABLED_ACTION` и `openscl4_models::BUTTON_COUNT`) не изменились, внутренние
+таблицы остались видимыми в crate, но не публичными: 4 строки получили `pub` в приватном модуле
+только ради импорта из корня. Типы, значения, атрибуты и doc-комментарии перенесённых строк не
+менялись; `SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                              |                        До |                     После |
+| ---------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки      |                     8 219 |                     8 074 |
+| `core/crates/models/src/lib.rs`, физические строки   |                     9 510 |                     9 365 |
+| `core/crates/models/src/commands.rs`, product-строки |                         — |                       171 |
+| `core/crates`, product-строки                        |                    31 462 |                    31 488 |
+| `core/crates`, product-файлов / исходных файлов      |                  51 / 117 |                  52 / 118 |
+| Максимальный product-файл                            | `models/src/lib.rs` 8 219 | `models/src/lib.rs` 8 074 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 145 строк (169 перенесённых +
+1 разделитель − 25 строк `mod`/`pub use`/`use`); product-строки `core/crates` выросли на 26 = 2
+строки шапки нового модуля + 25 строк `mod`/`pub use`/`use` в корне − 1 удалённый разделитель, а не
+новый код. Порог 1 500 product-строк `lib.rs` пока превышает (8 074): сплит рассчитан на несколько
+PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же тестов, сколько на базе до изменения (1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests);
+- `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
+--all-targets -- -D warnings` — 0 предупреждений; `cargo clippy --locked -p openscl4-models
+--all-targets -- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись;
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 169 удалённых из `lib.rs` строк блока равны строкам нового модуля
+(кроме `pub` у 4 внутренних таблиц), из `lib.rs` не удалено ничего другого, все 48 перенесённых
+публичных констант перечислены в реэкспорте корня, набор публичных имён корня до/после — 494 = 494,
+новых публичных имён нет. `git diff --color-moved` распознаёт 165 из 169 строк как перенесённые;
+остальные 4 отличаются только добавленным `pub` у внутренних таблиц (тот же случай, что 12 строк в
+§6). Сверх блока коммит добавляет 2 строки шапки модуля и 25 строк `mod`/`pub use`/`use` в корне и
+удаляет один разделитель.
+
+Следующий split по §Ф1 — `enum ModelDriver` (строки 270–352, ≈83 строки) с типами значений;
+`impl ModelDriver` (≈2 973 строки) и `DeviceState` с impl переносятся последними, когда таблицы и
+константы уже вынесены.
