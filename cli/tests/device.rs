@@ -3743,6 +3743,7 @@ mod tests {
             "twsStatus",
             "volumeAdjustments",
             "hostDevice",
+            "touchTone",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4201,6 +4202,12 @@ mod tests {
             "transparencyModeInCycle",
             "voicePrompt",
             "volumeAdjustments",
+            "manualNoiseCanceling",
+            "manualTransparency",
+            "noiseCancelingMode",
+            "singlePress",
+            "transparencyMode",
+            "windNoiseSuppression",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4297,6 +4304,7 @@ mod tests {
             "twsStatus",
             "volumeAdjustments",
             "hostDevice",
+            "touchTone",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4846,6 +4854,13 @@ mod tests {
             "transparencyModeInCycle",
             "voicePrompt",
             "volumeAdjustments",
+            "adaptiveNoiseCanceling",
+            "autoPlayPause",
+            "manualNoiseCanceling",
+            "manualTransparency",
+            "noiseCancelingMode",
+            "singlePress",
+            "windNoiseSuppression",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -4957,6 +4972,14 @@ mod tests {
             "voicePrompt",
             "volumeAdjustments",
             "isCharging",
+            "adaptiveNoiseCanceling",
+            "dolbyAudio",
+            "manualNoiseCanceling",
+            "manualTransparency",
+            "noiseCancelingMode",
+            "sideTone",
+            "singlePress",
+            "windNoiseSuppression",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -6111,6 +6134,7 @@ mod tests {
             "hostDevice",
             "isChargingLeft",
             "isChargingRight",
+            "autoPlayPause",
         ];
         wanted.sort_unstable();
         assert_eq!(
@@ -6702,6 +6726,14 @@ mod tests {
             "volumeAdjustments",
             "isChargingLeft",
             "isChargingRight",
+            "adaptiveNoiseCanceling",
+            "manualNoiseCanceling",
+            "multiSceneNoiseCanceling",
+            "noiseCancelingMode",
+            "realTimeAdaptiveNoiseCanceling",
+            "spatialAudioMode",
+            "transparencyMode",
+            "windNoiseSuppression",
         ];
         wanted.sort_unstable();
         assert_eq!(

@@ -178,6 +178,57 @@ fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
     })
 }
 
+/// The value the measured packed block reports for one managed sound-mode field.
+///
+/// The A3062 stores its five control bytes as measured; the levels keep the
+/// legacy clamp so a synthetic state cannot report a strength the legacy
+/// structure would not. A byte outside the model's legacy table reports nothing.
+pub fn managed_value(controls: [u8; 5], field: crate::ManagedSoundModeField) -> Option<u8> {
+    use crate::ManagedSoundModeField as Field;
+    let [
+        packed,
+        _echo,
+        noise_canceling_mode,
+        wind,
+        custom_transparency,
+    ] = controls;
+    match field {
+        Field::ManualNoiseCanceling => Some((packed >> 4).clamp(1, 5)),
+        Field::AdaptiveNoiseCancelingLevel => Some((packed & 0x0f).clamp(1, 5)),
+        Field::ManualTransparency => Some(custom_transparency.clamp(1, 5)),
+        Field::NoiseCancelingMode => (noise_canceling_mode <= 1).then_some(noise_canceling_mode),
+        Field::WindNoiseSuppression => (wind <= 1).then_some(wind),
+        Field::TransparencyMode
+        | Field::MultiSceneNoiseCanceling
+        | Field::RealTimeAdaptiveNoiseCanceling => None,
+    }
+}
+
+/// Builds the measured ambient sound-mode body with one managed field changed.
+///
+/// Every other field is echoed from the confirmed controls. A field the packed
+/// block does not report, or a value outside the model's legacy range, is a
+/// typed refusal before any frame.
+pub fn managed_write(
+    mode: SoundMode,
+    controls: [u8; 5],
+    field: crate::ManagedSoundModeField,
+    value: u8,
+) -> Result<[u8; 6], ModelError> {
+    use crate::ManagedSoundModeField as Field;
+    let mut controls = controls;
+    match field {
+        Field::ManualNoiseCanceling if (1..=5).contains(&value) => {
+            controls[0] = (value << 4) | (controls[0] & 0x0f);
+        }
+        Field::ManualTransparency if (1..=5).contains(&value) => controls[4] = value,
+        Field::NoiseCancelingMode if value <= 1 => controls[2] = value,
+        Field::WindNoiseSuppression if value <= 1 => controls[3] = value,
+        _ => return Err(ModelError::InvalidSoundModeWrite),
+    }
+    ambient_sound_mode_write(mode, controls)
+}
+
 /// Reads the confirmed flags and button configuration the legacy driver exposes.
 ///
 /// The side tone flag is published as [`DeviceState::side_tone`], next to the

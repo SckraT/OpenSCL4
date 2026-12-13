@@ -586,7 +586,7 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -594,7 +594,7 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}},
     {"id": "batteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_five_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
     {
      "id": "serialNumber",
@@ -623,17 +623,17 @@
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "manualTransparency", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}},
+    {"id": "manualTransparency", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}},
     {
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}
     },
     {
      "id": "presetEqualizerProfile",
@@ -681,7 +681,7 @@
     },
     {"id": "ldac", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
     {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
-    {"id": "autoPlayPause", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "autoPlayPause", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}},
     {"id": "powerOnBatteryNotice", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
     {"id": "voicePrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}}
    ]
@@ -703,7 +703,7 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}},
     {"id": "batteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
     {
      "id": "serialNumber",
@@ -732,25 +732,25 @@
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}},
     {
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}
     },
-    {"id": "manualTransparency", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "manualTransparency", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -805,7 +805,7 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -813,7 +813,7 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
     },
-    {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "singlePress", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
     {"id": "isCharging", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_five_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
     {
@@ -843,17 +843,17 @@
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
-    {"id": "manualTransparency", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
+    {"id": "manualTransparency", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
     {
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::a_managed_row_edit_is_the_catalog_command_and_the_device_confirms_it", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}
     },
     {
      "id": "presetEqualizerProfile",
@@ -895,9 +895,9 @@
     },
     {"id": "ldac", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
     {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
-    {"id": "dolbyAudio", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "dolbyAudio", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
     {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
-    {"id": "sideTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "sideTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
     {"id": "voicePrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}}
    ]
   },
@@ -1069,7 +1069,7 @@
      "desktop-pilot": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]},
      "cli": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]}
     },
-    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages", "test:core/crates/models/tests/wave3_controls.rs::the_paired_layouts_report_the_measured_touch_tone"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_paired_layouts_report_the_measured_touch_tone"]}},
     {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
     {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}}
    ]
@@ -1149,7 +1149,7 @@
      "desktop-pilot": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]},
      "cli": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]}
     },
-    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages", "test:core/crates/models/tests/wave3_controls.rs::the_paired_layouts_report_the_measured_touch_tone"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_paired_layouts_report_the_measured_touch_tone"]}},
     {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {"id": "resetButtonsToDefault", "group": "actions", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/actions"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}}
    ]
@@ -1785,8 +1785,8 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -1825,10 +1825,10 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_dual_six_byte_family_gets_tiles_and_its_typed_ambient_write"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}
     },
-    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -2137,7 +2137,7 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -2180,30 +2180,30 @@
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}
     },
     {
      "id": "transportationMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {
      "id": "environmentDetection",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}
     },
     {
@@ -2244,7 +2244,7 @@
     {"id": "gamingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {"id": "soundLeakCompensation", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {"id": "surroundSound", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "autoPlayPause", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "autoPlayPause", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::a_packed_family_write_is_confirmed_by_a_fresh_read"]}},
     {"id": "wearingTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {"id": "touchLock", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {"id": "lowBatteryPrompt", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
@@ -2505,7 +2505,7 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -2544,10 +2544,10 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_dual_six_byte_family_gets_tiles_and_its_typed_ambient_write"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}
     },
-    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -2646,7 +2646,7 @@
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3953/demoSettings/controls"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::family_models_expose_the_settings_their_state_reports"]}
     },
     {"id": "normalModeInCycle", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3953/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_six_liberty_four_controls_its_confirmed_state"]}},
@@ -3058,10 +3058,10 @@
      "id": "adaptiveNoiseCanceling",
      "group": "information",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/information"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3955_adaptive_noise_canceling_is_read_only_information"]}
     },
-    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
+    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -3104,26 +3104,26 @@
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
-    {"id": "ancPersonalizedToEarCanal", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
+    {"id": "ancPersonalizedToEarCanal", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "multiSceneNoiseCanceling",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}
     },
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -3192,7 +3192,7 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -3231,11 +3231,11 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}
     },
-    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "transportationMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "transportationMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -3306,14 +3306,14 @@
      "id": "adaptiveNoiseCanceling",
      "group": "information",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/information"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_exposes_the_noise_canceling_mode_multi_scene_and_adaptive_reads"]}
     },
     {
      "id": "windNoiseDetected",
      "group": "information",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/information"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_reports_the_wind_detection_and_adaptive_sensitivity_reads"]}
     },
     {
@@ -3357,35 +3357,35 @@
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_anc_mode_and_multi_scene_writes_are_confirmed_by_json_reads"]}
     },
     {
      "id": "manualNoiseCanceling",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_anc_subfields_are_written_and_read_back"]}
     },
     {
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_reports_the_wind_detection_and_adaptive_sensitivity_reads"]}
     },
     {
      "id": "adaptiveNoiseCancelingSensitivityLevel",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
-     "desktop-pilot": "unknown",
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_reports_the_wind_detection_and_adaptive_sensitivity_reads"]}
     },
     {
      "id": "multiSceneNoiseCanceling",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not offered as rows by this page yet"]},
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3959_anc_mode_and_multi_scene_writes_are_confirmed_by_json_reads"]}
     },
     {
@@ -3447,8 +3447,8 @@
     "variants": []
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "windNoiseDetected", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
     {
      "id": "exportCustomEqualizerProfilesOutput",
      "group": "information",
@@ -3487,10 +3487,10 @@
      "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::the_dual_six_byte_family_gets_tiles_and_its_typed_ambient_write"]},
      "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}
     },
-    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
-    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "transparencyMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "noiseCancelingMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
+    {"id": "windNoiseSuppression", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -3629,7 +3629,7 @@
     "variants": ["sharedDriverWithD1202C", "sharedFamilySerial", "ambiguousWithoutConnectionMetadata", "p31iMeasuredState"]
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}},
     {
      "id": "windNoiseDetected",
      "group": "information",
@@ -3679,32 +3679,32 @@
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}},
     {
      "id": "multiSceneNoiseCanceling",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
     {
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
-    {"id": "realTimeAdaptiveNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "realTimeAdaptiveNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::the_d1202_real_time_toggle_is_the_catalog_command", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -3748,7 +3748,7 @@
      "cli": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]}
     },
     {"id": "spatialAudio", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "spatialAudioMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "spatialAudioMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read"]}},
     {"id": "ldac", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
@@ -3766,7 +3766,7 @@
     "variants": ["recordedServiceMetadata", "ambiguousWithoutConnectionMetadata", "r60iNcMeasuredState"]
    },
    "capabilities": [
-    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/information"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "adaptiveNoiseCanceling", "group": "information", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/information"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}},
     {
      "id": "windNoiseDetected",
      "group": "information",
@@ -3816,32 +3816,32 @@
      "id": "transparencyMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
     {
      "id": "noiseCancelingMode",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
-    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "manualNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}},
     {
      "id": "multiSceneNoiseCanceling",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
     {
      "id": "windNoiseSuppression",
      "group": "controls",
      "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]},
-     "desktop-pilot": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]},
-     "cli": {"status": "missing", "evidence": ["doc:docs/development.md::not decoded as user settings"]}
+     "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]},
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}
     },
-    {"id": "realTimeAdaptiveNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "realTimeAdaptiveNoiseCanceling", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_modes.rs::every_remaining_ambient_contract_has_one_fixture_on_the_page", "test:desktop/src/pilot/app_modes.rs::the_d1202_real_time_toggle_is_the_catalog_command", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read", "test:core/crates/models/tests/wave3_controls.rs::the_d1202_family_reports_its_measured_seven_byte_block"]}},
     {
      "id": "presetEqualizerProfile",
      "group": "controls",
@@ -3885,7 +3885,7 @@
      "cli": {"status": "exception", "exception": "EXC-003", "evidence": ["doc:docs/development.md::because the peer list publishes Bluetooth addresses", "doc:docs/development.md::no address, serial or Bluetooth name on a card"]}
     },
     {"id": "spatialAudio", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
-    {"id": "spatialAudioMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": "unknown", "cli": "unknown"},
+    {"id": "spatialAudioMode", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_catalog_rows_reach_their_device_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_d1202_family_lists_its_confirmed_block", "test:cli/tests/wave3_controls.rs::a_d1202_family_write_is_confirmed_by_a_fresh_read"]}},
     {"id": "ldac", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "autoPowerOff", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "touchTone", "group": "controls", "release-desktop": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},

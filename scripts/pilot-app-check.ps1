@@ -4091,7 +4091,8 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         # accessibility tree before using it. A control outside the viewport is not in the tree at all.
         Check 'the library phase opens the Equalizer page' (Invoke-Named "^$eqName$")
         $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
-        $transferTree = Scroll-Tree ([regex]::Escape($words.importExport))
+        # The transfer panel is taller than the viewport: scroll its action into the tree, not only its heading.
+        $transferTree = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.openFile)'"))
         Save-Screenshot 'equalizer-transfer'
         Check 'the Equalizer page offers the wired import and export panels' (
             ($transferTree -match [regex]::Escape($words.importExport)) -and
@@ -4106,10 +4107,9 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         # #345: the preview's confirm action is enabled in the accessibility tree while every profile can be used.
         Check 'the import preview is announced enabled' (($importTree -match [regex]::Escape("Button name='$($words.importButton)'")) -and -not ($importTree -match [regex]::Escape("Button name='$($words.importButton)' disabled")))
         Check 'the import preview can be confirmed' (Invoke-Named "^$([regex]::Escape($words.importButton))$")
-        $importedTree = Wait-Tree-Condition {
-            param($tree)
-            $tree -match [regex]::Escape($words.importNote)
-        } 20
+        # The page republishes after the import and puts the note above the scrolled transfer panel, so scroll the
+        # note into the tree instead of reading only the part of the page the import left on screen.
+        $importedTree = Scroll-Until-Tree ([regex]::Escape($words.importNote)) 20
         Check 'the import is confirmed with its own note' ($importedTree -match [regex]::Escape($words.importNote))
         # #345: a dialog action the preview blocks is announced disabled. The same preview opened on a file whose
         # profiles cannot be used with this device draws the blocked note and a disabled import action; the state is
@@ -4119,7 +4119,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             [ordered]@{ name = $altProfileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) }
         ) | ConvertTo-Json -AsArray
         Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $blockedProfiles -Encoding utf8
-        $null = Scroll-Tree ([regex]::Escape($words.importExport))
+        $null = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.openFile)'"))
         Check 'the import file action opens a second preview' (Invoke-Named "^$([regex]::Escape($words.openFile))$")
         $blockedTree = Wait-Tree ([regex]::Escape($words.importTitle)) 20
         Check 'the blocked preview names the unusable profiles' ($blockedTree -match 'красн|red')
@@ -4155,7 +4155,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         # existing page. The preset captures the confirmed mode and the imported profile's curve; both change before
         # the card is applied, so the confirmed restore is measurable.
         Check 'the sidebar Overview entry opens the sound page' (Invoke-Named "^$overviewName$")
-        $overviewTree = Scroll-Tree ([regex]::Escape($words.allPresets))
+        $overviewTree = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.allPresets)'"))
         Check 'the Overview offers the quick-presets block from the saved library' ($overviewTree -match [regex]::Escape($words.allPresets))
         Check 'the All presets shortcut opens the Quick presets page' (Invoke-Named "^$([regex]::Escape($words.allPresets))$")
         $presetsTree = Wait-Tree ([regex]::Escape($words.createPreset)) 20
@@ -4198,7 +4198,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         # Apply the saved preset from its own card. The applied mark is the session's confirmed end: the card is
         # marked only after the fresh snapshot reports the preset's mode and curve.
         Check 'the sidebar Overview entry opens the preset page again' (Invoke-Named "^$overviewName$")
-        $null = Scroll-Tree ([regex]::Escape($words.allPresets))
+        $null = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.allPresets)'"))
         Check 'the All presets shortcut opens the preset card again' (Invoke-Named "^$([regex]::Escape($words.allPresets))$")
         $null = Wait-Tree "Button name='$($words.apply)'"
         $presetReady = Read-Tree
@@ -4237,7 +4237,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
 
         # Export the whole saved library through the Equalizer page's own "Save to file" action, and read the written
         # release-format file back: the profiles and their gains must be the ones the import stored.
-        $transferTree = Scroll-Tree ([regex]::Escape($words.saveToFile))
+        $transferTree = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.saveToFile)'"))
         Check 'the saved profiles can be exported from the Equalizer page' (Invoke-Named "^$([regex]::Escape($words.saveToFile))$")
         $exportedTree = Wait-Tree-Condition {
             param($tree)

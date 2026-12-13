@@ -189,6 +189,92 @@ fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
     })
 }
 
+/// The value the measured packed block reports for one managed sound-mode field.
+///
+/// The measured controls are already decoded; the manual transparency byte keeps
+/// the legacy clamp so a synthetic state cannot report a strength the legacy
+/// structure would not. A byte outside the model's legacy table reports nothing.
+pub fn managed_value(controls: [u8; 5], field: crate::ManagedSoundModeField) -> Option<u8> {
+    use crate::ManagedSoundModeField as Field;
+    let [
+        packed,
+        transparency_mode,
+        noise_canceling_mode,
+        wind,
+        manual_transparency,
+    ] = controls;
+    match field {
+        Field::ManualNoiseCanceling => Some((packed >> 4).clamp(1, 5)),
+        Field::AdaptiveNoiseCancelingLevel => Some((packed & 0x0f).clamp(0, 5)),
+        Field::ManualTransparency => Some(manual_transparency.clamp(1, 5)),
+        Field::NoiseCancelingMode => (noise_canceling_mode <= 1).then_some(noise_canceling_mode),
+        Field::TransparencyMode => (transparency_mode <= 1).then_some(transparency_mode),
+        Field::WindNoiseSuppression => (wind <= 1).then_some(wind),
+        Field::MultiSceneNoiseCanceling | Field::RealTimeAdaptiveNoiseCanceling => None,
+    }
+}
+
+/// Builds the measured sound-mode body with one managed field changed.
+///
+/// Every other field is echoed from the confirmed controls. A field the packed
+/// block does not report, or a value outside the model's legacy range, is a
+/// typed refusal before any frame.
+pub fn managed_write(
+    mode: SoundMode,
+    controls: [u8; 5],
+    field: crate::ManagedSoundModeField,
+    value: u8,
+) -> Result<[u8; 6], ModelError> {
+    use crate::ManagedSoundModeField as Field;
+    let [
+        packed,
+        transparency_mode,
+        noise_canceling_mode,
+        wind,
+        manual_transparency,
+    ] = controls;
+    let (packed, transparency_mode, noise_canceling_mode, wind, manual_transparency) = match field {
+        Field::ManualNoiseCanceling if (1..=5).contains(&value) => (
+            (value << 4) | (packed & 0x0f),
+            transparency_mode,
+            noise_canceling_mode,
+            wind,
+            manual_transparency,
+        ),
+        Field::ManualTransparency if (1..=5).contains(&value) => {
+            (packed, transparency_mode, noise_canceling_mode, wind, value)
+        }
+        Field::NoiseCancelingMode if value <= 1 => {
+            (packed, transparency_mode, value, wind, manual_transparency)
+        }
+        Field::TransparencyMode if value <= 1 => (
+            packed,
+            value,
+            noise_canceling_mode,
+            wind,
+            manual_transparency,
+        ),
+        Field::WindNoiseSuppression if value <= 1 => (
+            packed,
+            transparency_mode,
+            noise_canceling_mode,
+            value,
+            manual_transparency,
+        ),
+        _ => return Err(ModelError::InvalidSoundModeWrite),
+    };
+    sound_mode_write(
+        mode,
+        [
+            packed,
+            transparency_mode,
+            noise_canceling_mode,
+            wind,
+            manual_transparency,
+        ],
+    )
+}
+
 fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
     let [enabled, db_limit, refresh_rate]: [u8; 3] =
         body.get(A3040_LIMIT_HIGH_VOLUME)?.try_into().ok()?;

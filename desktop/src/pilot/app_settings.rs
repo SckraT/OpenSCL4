@@ -1638,6 +1638,12 @@ pub(super) fn information_rows(
         SettingId::IsChargingRight,
         SettingId::TwsStatus,
         SettingId::HostDevice,
+        // Wave 3: the read-only sub-mode information of the packed families and
+        // the D1202 family, and the wind-detection flag of the extended blocks,
+        // reported by the same catalog as the other rows.
+        SettingId::AdaptiveNoiseCanceling,
+        SettingId::SinglePress,
+        SettingId::WindNoiseDetected,
     ] {
         let Some(LibrarySetting::Information {
             translated_value, ..
@@ -2241,6 +2247,148 @@ mod tests {
                 assert!(
                     pages.contains(&group),
                     "{model:?} offers the {group:?} page: {pages:?}"
+                );
+            }
+        }
+    }
+
+    /// The wave-3 product rows that already existed in the catalog reach their
+    /// release pages for the models that report them.
+    #[test]
+    fn the_wave_three_catalog_rows_reach_their_device_pages() {
+        let runtime = build_runtime().expect("the session runtime");
+        let cases: Vec<(DeviceState, Vec<(SettingGroup, &str)>)> = vec![
+            // The A3062 registers its own Dolby Audio and side tone flags.
+            (
+                confirmed_state(&runtime, VirtualA3062),
+                vec![
+                    (SettingGroup::SoundEffects, "dolbyAudio"),
+                    (SettingGroup::Comfort, "sideTone"),
+                ],
+            ),
+            // The A3035 and A3947 report the auto play/pause flag their
+            // registrations write.
+            (
+                confirmed_state(&runtime, VirtualA3035),
+                vec![(SettingGroup::Comfort, "autoPlayPause")],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3947),
+                vec![(SettingGroup::Comfort, "autoPlayPause")],
+            ),
+            // The paired layouts report the measured touch-tone flag.
+            (
+                confirmed_state(&runtime, VirtualA3330),
+                vec![(SettingGroup::Controls, "touchTone")],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3388),
+                vec![(SettingGroup::Controls, "touchTone")],
+            ),
+            // The D1202 family reports the spatial-audio controls and their mode.
+            (
+                confirmed_state_with_service(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
+                vec![
+                    (SettingGroup::SoundEffects, "spatialAudio"),
+                    (SettingGroup::SoundEffects, "spatialAudioMode"),
+                ],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
+                vec![
+                    (SettingGroup::SoundEffects, "spatialAudio"),
+                    (SettingGroup::SoundEffects, "spatialAudioMode"),
+                ],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let grouped = catalog_groups(&state, &Readout::default());
+            for (group, id) in expected {
+                let listed: Vec<&'static str> = grouped
+                    .iter()
+                    .find(|(known, _)| *known == group)
+                    .map(|(_, settings)| {
+                        settings
+                            .iter()
+                            .map(|id| {
+                                let name: &'static str = (*id).into();
+                                name
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                assert!(
+                    listed.contains(&id),
+                    "{model:?} publishes {id} on the {group:?} page: {listed:?}"
+                );
+            }
+        }
+    }
+
+    /// The wave-3 read-only information lands on the About page.
+    #[test]
+    fn the_wave_three_information_rows_are_published_on_about() {
+        let runtime = build_runtime().expect("the session runtime");
+        let window = headless_window();
+        let localized = window.global::<LocalizedText>();
+        let cases: Vec<(DeviceState, Vec<&str>)> = vec![
+            (
+                confirmed_state(&runtime, VirtualA3035),
+                vec!["adaptiveNoiseCanceling", "singlePress"],
+            ),
+            (confirmed_state(&runtime, VirtualA3040), vec!["singlePress"]),
+            (
+                confirmed_state(&runtime, VirtualA3062),
+                vec!["adaptiveNoiseCanceling", "singlePress"],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
+                vec!["adaptiveNoiseCanceling"],
+            ),
+            (
+                confirmed_state_with_service(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
+                vec!["adaptiveNoiseCanceling"],
+            ),
+            // The extended blocks report the read-only adaptive level and the
+            // wind-detection flag their registrations expose.
+            (
+                confirmed_state(&runtime, VirtualA3947),
+                vec!["adaptiveNoiseCanceling"],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3955),
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3959),
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3952),
+                vec!["adaptiveNoiseCanceling"],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3936),
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3968),
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
+            ),
+            (
+                confirmed_state(&runtime, VirtualA3957),
+                vec!["windNoiseDetected"],
+            ),
+        ];
+        for (state, expected) in cases {
+            let model = state.model;
+            let rows = information_rows(&state, &Readout::default(), &localized);
+            let ids: Vec<String> = rows.iter().map(|row| row.id.to_string()).collect();
+            for id in expected {
+                assert!(
+                    ids.iter().any(|known| known == id),
+                    "{model:?} publishes the {id} information row: {ids:?}"
                 );
             }
         }

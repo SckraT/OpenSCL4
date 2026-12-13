@@ -16,7 +16,7 @@ use openscl4_models::{
     FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience,
     LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
+    ListeningMode, ManagedSoundModeWrite, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
     PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
     SURROUND_SOUND_COMMAND, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
@@ -122,6 +122,13 @@ pub enum SessionCommand {
     SetSoundMode(SoundModeSetting),
     /// Change strength only if the fresh pre-read still reports the selected mode.
     SetSoundModeStrength(SoundModeSetting),
+    /// Change one field of the model's managed sound-mode block.
+    ///
+    /// The packed A3035/A3040/A3062 families and the D1202 family report their
+    /// sub-modes in the `06 81` body; the session echoes every field the request
+    /// does not change from the fresh complete state and confirms the requested
+    /// value with the read-back.
+    SetManagedSoundMode(ManagedSoundModeWrite),
     /// Set the ambient mode on a device without a position scale.
     SetAmbientSoundMode(SoundMode),
     /// Change the noise-canceling sub-mode of the shared four-byte ambient block.
@@ -467,6 +474,15 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidNoiseCancelingModeWrite)
             }
+            // The managed block writes only the fields the confirmed state reports;
+            // the body builder refuses a value outside the model's legacy range.
+            Self::SetManagedSoundMode(write)
+                if !model.has_managed_sound_modes()
+                    || device.managed_sound_mode_value(write.field).is_none() =>
+            {
+                Err(ModelError::InvalidSoundModeWrite)
+            }
+            Self::SetManagedSoundMode(_) => Ok(()),
             Self::SetGamingMode(_) if !capabilities.gaming_mode_write => {
                 Err(ModelError::InvalidGamingModeWrite)
             }
@@ -1160,6 +1176,8 @@ pub struct ResolvedWrite {
     /// The ambient mode and sub-mode a read-back must report for a
     /// noise-canceling sub-mode write.
     pub expected_ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
+    /// The managed sound-mode field a read-back must report.
+    pub expected_managed_sound_mode: Option<ManagedSoundModeWrite>,
     /// The ambient block a read-back must report for a transparency sub-mode
     /// write.
     pub expected_ambient_transparency: Option<AmbientTransparencyExpectation>,
@@ -1206,6 +1224,8 @@ pub struct ExpectedValues {
     /// The ambient mode and sub-mode a read-back must report for a
     /// noise-canceling sub-mode write.
     pub ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
+    /// The managed sound-mode field a read-back must report.
+    pub managed_sound_mode: Option<ManagedSoundModeWrite>,
     /// The ambient block a read-back must report for a transparency sub-mode
     /// write.
     pub ambient_transparency: Option<AmbientTransparencyExpectation>,
@@ -1261,6 +1281,8 @@ pub enum WriteTarget {
     SoundModeStrength(SoundModeSetting),
     /// An ambient-mode change without a scale.
     AmbientMode(SoundMode),
+    /// One managed sound-mode field change.
+    ManagedSoundMode(ManagedSoundModeWrite),
     /// A noise-canceling sub-mode change of the shared four-byte ambient block.
     AmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
     /// A gaming-mode flag change.
@@ -1414,6 +1436,7 @@ impl WriteTarget {
             Self::SoundMode(_)
             | Self::SoundModeStrength(_)
             | Self::AmbientMode(_)
+            | Self::ManagedSoundMode(_)
             | Self::AmbientNoiseCancelingMode(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
@@ -1531,6 +1554,7 @@ impl WriteTarget {
             expected_auto_power_off: None,
             expected_easy_chat: None,
             expected_ambient_noise_canceling: None,
+            expected_managed_sound_mode: None,
             expected_ambient_transparency: None,
             expected_spatial_audio: None,
             expected_equalizer: None,
@@ -1598,6 +1622,10 @@ impl WriteTarget {
             }
             Self::AmbientMode(mode) => {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
+            }
+            Self::ManagedSoundMode(write) => {
+                resolved.expected_managed_sound_mode = Some(write);
+                request(SOUND_MODE_COMMAND, state.managed_sound_mode_write(write)?)
             }
             Self::AmbientNoiseCancelingMode(mode) => {
                 let current_block = state
@@ -2029,6 +2057,9 @@ impl WriteTarget {
                 state.sound_mode_setting() == Some(setting)
             }
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
+            Self::ManagedSoundMode(_) => expected
+                .managed_sound_mode
+                .is_some_and(|expected| state.managed_sound_mode_matches(expected)),
             Self::AmbientNoiseCancelingMode(_) => expected
                 .ambient_noise_canceling
                 .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
@@ -2521,6 +2552,16 @@ pub enum CommandError {
         requested: A3959SoundModeSetting,
         /// The sub-field value reported by the device, if it reported one.
         observed: Option<A3959SoundModeSetting>,
+    },
+    /// The read-back did not match the requested managed sound-mode field.
+    #[error(
+        "managed sound mode sub-field did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    ManagedSoundModeMismatch {
+        /// The field and value requested by the command.
+        requested: ManagedSoundModeWrite,
+        /// The value the device reported for the field, if it reported one.
+        observed: Option<u8>,
     },
     /// The read-back did not match the requested family button action.
     #[error(

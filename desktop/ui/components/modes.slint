@@ -2,7 +2,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ModeOption, RowKind, SettingRow } from "../types.slint";
-import { Icon, Chip, Panel, PanelHeading } from "basics.slint";
+import { Icon, Chip, Panel, PanelHeading, Toggle } from "basics.slint";
 import { RangeSlider, Segmented, SettingText } from "settings.slint";
 
 export global ModeText {
@@ -173,7 +173,7 @@ export component ModeScale inherits VerticalLayout {
     }
 }
 
-// a setting of the current mode: a choice between ways it works, or its strength
+// a setting of the current mode: a choice between ways it works, its strength, or a toggle
 export component ModeRow inherits VerticalLayout {
     in property <SettingRow> setting;
     private property <string> label: SettingText.short-label(setting.id) != "" ? SettingText.short-label(setting.id) : setting.label;
@@ -219,6 +219,23 @@ export component ModeRow inherits VerticalLayout {
             value: root.setting.value;
             label: root.label;
             committed(value) => { Actions.set-number(root.setting.id, value); }
+        }
+    }
+    if root.setting.kind == RowKind.toggle: HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+        Toggle {
+            checked: root.setting.checked;
+            enabled: root.setting.enabled;
+            label: root.label;
+            toggled(on) => { Actions.set-toggle(root.setting.id, on); }
         }
     }
 }

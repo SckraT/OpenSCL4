@@ -381,6 +381,61 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u
     Ok(body)
 }
 
+/// The value the measured seven-byte block reports for one managed field.
+///
+/// The legacy structures decode the manual noise-canceling strength through
+/// their 1..=5 clamp and the adaptive strength as a named enum, so an adaptive
+/// byte outside the three documented values reports the enum's default, exactly
+/// as the legacy parser does. The booleans require the two documented bytes.
+pub fn managed_value(controls: [u8; 7], field: crate::ManagedSoundModeField) -> Option<u8> {
+    use crate::ManagedSoundModeField as Field;
+    match field {
+        Field::ManualNoiseCanceling => Some((controls[0] >> 4).clamp(1, 5)),
+        // The legacy `AdaptiveNoiseCancelingNamedStrength::from_byte` maps an
+        // unrecognized byte to its default, `Weak`.
+        Field::AdaptiveNoiseCancelingLevel => Some(match controls[0] & 0x0f {
+            known @ 0..=2 => known,
+            _ => 0,
+        }),
+        Field::TransparencyMode => (controls[1] <= 1).then_some(controls[1]),
+        Field::NoiseCancelingMode => (controls[2] <= 2).then_some(controls[2]),
+        Field::WindNoiseSuppression => Some(controls[3] & 1),
+        Field::MultiSceneNoiseCanceling => (controls[5] <= 2).then_some(controls[5]),
+        Field::RealTimeAdaptiveNoiseCanceling => (controls[6] <= 1).then_some(controls[6]),
+        Field::ManualTransparency => None,
+    }
+}
+
+/// Builds the family's sound-mode body with one managed field changed.
+///
+/// Every other byte of the seven-byte block is echoed from the confirmed state;
+/// the wind byte keeps its detection bit. A field the block does not report, or
+/// a value outside the family's documented values, is a typed refusal before any
+/// frame.
+pub fn managed_write(
+    mode: SoundMode,
+    controls: [u8; 7],
+    field: crate::ManagedSoundModeField,
+    value: u8,
+) -> Result<[u8; 8], ModelError> {
+    use crate::ManagedSoundModeField as Field;
+    let mut controls = controls;
+    match field {
+        Field::ManualNoiseCanceling if (1..=5).contains(&value) => {
+            controls[0] = (value << 4) | (controls[0] & 0x0f);
+        }
+        Field::TransparencyMode if value <= 1 => controls[1] = value,
+        Field::NoiseCancelingMode if value <= 2 => controls[2] = value,
+        Field::WindNoiseSuppression if value <= 1 => {
+            controls[3] = (controls[3] & !1) | value;
+        }
+        Field::MultiSceneNoiseCanceling if value <= 2 => controls[5] = value,
+        Field::RealTimeAdaptiveNoiseCanceling if value <= 1 => controls[6] = value,
+        _ => return Err(ModelError::InvalidSoundModeWrite),
+    }
+    ambient_sound_mode_write(mode, controls)
+}
+
 /// Builds the measured equalizer write from a fresh state response.
 ///
 /// The write carries both channels, re-encodes the state's hear-id fields the

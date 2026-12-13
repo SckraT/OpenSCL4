@@ -7,7 +7,18 @@ use crate::{
 /// Body length of the measured A3028/A3029 state without extra fields.
 pub const STATE_LENGTH: usize = 60;
 /// Body length of the same state with the documented extra fields.
+///
+/// The seven-byte `ExtraFields` block is the layout the legacy parser decodes;
+/// the committed GitHub issue 141 capture carries exactly this block.
 pub const STATE_LENGTH_WITH_EXTRA_FIELDS: usize = 67;
+/// Body length of the flathub issue 34 capture.
+///
+/// That capture carries a ten-byte tail after the serial instead of the
+/// documented seven-byte `ExtraFields` block. The legacy parser drops the tail
+/// as unread bytes (`A3028StateUpdatePacket::take` does not require a complete
+/// body), so the capture proves the base state but not the auto power off
+/// fields; this decoder accepts the length and reports no auto power off value.
+pub const STATE_LENGTH_FROM_FLATHUB_ISSUE_34: usize = 70;
 /// The family's eight-band equalizer write command.
 pub const A3028_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
 /// Body offsets of the sound mode and its controls in the measured layout.
@@ -38,7 +49,10 @@ pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
 }
 
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
-    matches!(body.len(), STATE_LENGTH | STATE_LENGTH_WITH_EXTRA_FIELDS)
+    matches!(
+        body.len(),
+        STATE_LENGTH | STATE_LENGTH_WITH_EXTRA_FIELDS | STATE_LENGTH_FROM_FLATHUB_ISSUE_34
+    )
 }
 
 pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, ModelError> {
@@ -137,6 +151,10 @@ pub fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
 /// Reads auto power off only when the documented extra fields are present and
 /// both the flag and the duration index are recognized. An unparsed field is
 /// not reported as a confirmed value.
+///
+/// The flathub issue 34 capture carries a ten-byte tail that is not the
+/// documented seven-byte block, so it is accepted as a base state but reports no
+/// auto power off value: the capture does not prove the fields.
 fn auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
     if body.len() != STATE_LENGTH_WITH_EXTRA_FIELDS {
         return None;
