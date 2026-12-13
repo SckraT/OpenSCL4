@@ -556,3 +556,95 @@ rustdoc крейта совпадают после нормализации то
 `CaseFeatures` … `ColorfulLights` (2380–2706, 327 строк) в отдельный модуль тем же паттерном, затем
 второй срез (2708–3099, 392 строки); `DeviceState` с impl (3101–5036, ≈1 936 строк) и
 `impl ModelDriver` (272–2378, ≈2 107 строк) переносятся последними.
+
+## 10. Ф1: пятый структурный split `models/src/lib.rs` → `value_types.rs`
+
+Пятый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§9:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-values1-split`, worktree `D:\OpenSCL4-wt\phase2-values1-split`, база
+`8c6298b3` (`origin/master` после четвёртого split), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-values1-split`.
+
+Выбран следующий блок из §Ф1 плана — первые типы значений, которые §9 называл следующим кандидатом
+(«первым срезом `CaseFeatures` … `ColorfulLights` (2380–2706, 327 строк)»). На этой базе блок занимает
+строки 2380–2706 (327 строк): 6 публичных структур (`CaseFeatures`, `AirPressure`, `EasyChat`,
+`TwsStatus`, `RgbColor`, `ColorfulLights`) и 5 публичных перечислений (`CaseLanguage`,
+`EasyChatWaitTime`, `EasyChatSetting`, `HostDevice`, `ColorfulLightsMode`) с их `impl`-блоками,
+включая `impl std::fmt::Display for AirPressure`. Поведение методов блока — чистые преобразования
+собственных полей; единственная внешняя зависимость — корневой `optional_bool`. `DeviceState` с impl,
+`impl ModelDriver` и остальные типы значений в этот PR не входят.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/value_types.rs`](../core/crates/models/src/value_types.rs); корень crate
+объявляет `mod value_types;` и реэкспортирует 11 публичных типов через
+`pub use value_types::{AirPressure, CaseFeatures, CaseLanguage, ColorfulLights, ColorfulLightsMode,
+EasyChat, EasyChatSetting, EasyChatWaitTime, HostDevice, RgbColor, TwsStatus};`. Публичные пути
+`openscl4_models::<Тип>` не изменились; поля, варианты, атрибуты и doc-комментарии перенесённых строк
+не менялись, кроме трёх правок, обязательных при переезде:
+
+- 4 приватных хелпера получили `pub(crate)` в приватном модуле, чтобы корень и соседний
+  `dual_with_peers.rs` продолжали их вызывать: `CaseFeatures::decode`, `CaseLanguage::decode`,
+  `CaseLanguage::wire`, `ColorfulLightsMode::decode`. Публичных имён это не добавляет: модуль
+  приватный, а `pub(crate)` в rustdoc не попадает;
+- `EasyChat::from_wire` вызывает корневой `optional_bool`, поэтому модуль импортирует
+  `use crate::optional_bool;`;
+- одна intra-doc ссылка `[DeviceState::tws_connected]` переписана как
+  `[DeviceState::tws_connected](crate::DeviceState::tws_connected)`: rustdoc резолвит ссылки
+  относительно модуля объявления, а `DeviceState` остаётся в корне. Видимый текст и цель ссылки
+  прежние, отрендеренная страница `struct.TwsStatus.html` совпадает с базовой после нормализации
+  `Source`-ссылок.
+
+`SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                                 |                        До |                     После |
+| ------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки         |                     7 851 |                     7 528 |
+| `core/crates/models/src/lib.rs`, физические строки      |                     9 142 |                     8 819 |
+| `core/crates/models/src/value_types.rs`, product-строки |                         — |                       331 |
+| `core/crates`, product-строки                           |                    31 494 |                    31 502 |
+| `core/crates`, product-файлов / исходных файлов         |                  54 / 120 |                  55 / 121 |
+| Максимальный product-файл                               | `models/src/lib.rs` 7 851 | `models/src/lib.rs` 7 528 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 323 строки (327 перенесённых + 1
+разделитель − 5 строк `mod`/`pub use`); product-строки `core/crates` выросли на 8 = 331 строка нового
+модуля (327 перенесённых + 4 строки шапки: doc, `use crate::optional_bool;` и два разделителя) − 328
+удалённых из `lib.rs` + 5 строк `mod`/`pub use` в корне, а не новый код. Порог 1 500 product-строк
+`lib.rs` пока превышает (7 528): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-values1-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же тестов, сколько на базе до изменения (1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 327 удалённых из `lib.rs` строк блока побайтово равны телу нового
+модуля, кроме 5 строк из списка выше (4 `pub(crate)` и путь doc-ссылки); `lib.rs` точно
+восстанавливается из базовой версии удалением блока с разделителем и добавлением 5 строк
+(`mod value_types;` и `pub use` на 4 строки), других удалений и добавлений в `lib.rs` нет (3 хунка,
+−328/+5). `git diff --color-moved=dimmed-zebra` распознаёт 322 из 327 строк блока с обеих сторон;
+нераспознанные 5 удалений — те же 4 `pub(crate)` и doc-ссылка, нераспознанное удаление — пустой
+разделитель; нераспознанные добавления — 5 изменённых строк нового модуля, 4 строки шапки модуля и
+5 строк `mod`/`pub use` в корне. Публичная поверхность сверена по rustdoc, собранному на базе и на
+ветке: полный индекс элементов crate `all.html` совпадает побайтово, все 933 общих файла rustdoc
+крейта совпадают после нормализации только `Source`-ссылок (файл и диапазон строк), удалённых
+страниц нет, новых страниц — 11 redirect-страниц `value_types/<вид>.<Имя>.html` на
+`../../openscl4_models/<вид>.<Имя>.html` (по одной на каждый реэкспортированный тип). Новых публичных
+имён нет, публичные пути прежние; rustdoc на ветке выдаёт то же единственное предупреждение
+`private_intra_doc_links` о `dual_with_peers` (строка 977), что и база (строка 972).
+
+Следующий split по §Ф1 — второй срез типов значений, строки 2385–2776 (392 строки): `BUTTON_GESTURES`,
+`button_index`, парные кнопочные типы (`PairedButtonStatus`, `PairedButtonConfiguration`,
+`PairedButtonWrite`, `PairedButtonTable`, `PairedButtonExpectation`), `ColorfulLightsSetting` и
+`ColorfulLightsWrite`, `VolumeBalanceWrite`, `PairedState`, `ManagedSoundModeField` и
+`ManagedSoundModeWrite`, `SoundModeControls`, `EqualizerWrite`, `IdentityFirmware` и
+`A3954SoundModeControls`. Затем `DeviceState` с impl и `impl ModelDriver` переносятся последними.
