@@ -417,3 +417,71 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 Следующий split по §Ф1 — `enum ModelDriver` (строки 270–352, ≈83 строки) с типами значений;
 `impl ModelDriver` (≈2 973 строки) и `DeviceState` с impl переносятся последними, когда таблицы и
 константы уже вынесены.
+
+## 8. Ф1: третий структурный split `models/src/lib.rs` → `driver.rs`
+
+Третий PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6 и §7:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-driver-split`, worktree `D:\OpenSCL4-wt\phase2-driver-split`, база
+`8d92f233` (`origin/master` после второго split), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-driver-split`.
+
+Выбран следующий связный блок из §Ф1 плана — `enum ModelDriver`, который §7 называл следующим
+кандидатом («строки 270–352, ≈83 строки»). На этой базе блок занимает строки 268–351 (84 строки):
+doc-комментарий, `#[derive(Clone, Copy, Debug, PartialEq, Eq)]` и 40 вариантов перечисления от
+`A3004` до `D1301`. В блоке нет логики, данных и вложенных типов, поэтому примыкающие
+`WireRequest`/`WireRequests` остаются в корне, а `impl ModelDriver` (строки 270–2376, ≈2 107 строк)
+по плану переезжает последним и в этот PR не входит.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/driver.rs`](../core/crates/models/src/driver.rs); корень crate объявляет
+`mod driver;` и реэкспортирует перечисление через `pub use driver::ModelDriver;`. Публичный путь
+`openscl4_models::ModelDriver` не изменился, варианты, атрибуты и doc-комментарии перенесённых
+строк не менялись; `SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                            |                        До |                     После |
+| -------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки    |                     8 074 |                     7 991 |
+| `core/crates/models/src/lib.rs`, физические строки |                     9 365 |                     9 282 |
+| `core/crates/models/src/driver.rs`, product-строки |                         — |                        86 |
+| `core/crates`, product-строки                      |                    31 488 |                    31 491 |
+| `core/crates`, product-файлов / исходных файлов    |                  52 / 118 |                  53 / 119 |
+| Максимальный product-файл                          | `models/src/lib.rs` 8 074 | `models/src/lib.rs` 7 991 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 83 строки (84 перенесённые + 1
+разделитель − 2 строки `mod`/`pub use`); product-строки `core/crates` выросли на 3 = 86 строк нового
+модуля (84 перенесённые + 2 строки шапки) − 84 удалённые из `lib.rs` + 2 строки `mod`/`pub use` в
+корне − 1 удалённый разделитель, а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает
+(7 991): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-driver-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же тестов, сколько на базе до изменения (1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись;
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 84 удалённые из `lib.rs` строки блока побайтово равны строкам нового
+модуля (перенос без изменения видимости и атрибутов); `lib.rs` точно восстанавливается из базовой
+версии удалением блока с разделителем и добавлением `mod driver;` и `pub use driver::ModelDriver;`,
+других удалений и добавлений в `lib.rs` нет. Набор публичных имён корня (прямые `pub`-объявления,
+395 реэкспортированных имён и два `pub mod`; `pub(crate)` не входит) до/после — 480 = 480, вывод
+rustdoc-поверхности крейта совпадает построчно, новых публичных имён нет, все 40 вариантов
+перечисления на месте. Счётчик §7, включавший 16 `pub(crate)`-хелперов и не считавший два `pub mod`,
+даёт те же 494 = 494. `git diff --color-moved` распознаёт все 85 удалённых строк (84 строки блока и
+пустой разделитель) и 85 из 86 строк нового модуля; единственная новая строка — doc-комментарий
+модуля. Сверх блока коммит добавляет 2 строки `mod`/`pub use` в корне.
+
+Следующий split по §Ф1 — блок типов значений, который начинается сразу после `impl ModelDriver`:
+первым срезом `Capabilities` (строки 2378–2518, ≈141 строка) в отдельный модуль тем же паттерном;
+затем остальные типы значений (2520–3239, ≈720 строк) за один-два PR; `impl ModelDriver` (270–2376,
+≈2 107 строк) и `DeviceState` с impl (3241–5177, ≈1 937 строк) переносятся последними.
