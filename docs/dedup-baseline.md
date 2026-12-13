@@ -277,3 +277,71 @@ cargo build --locked -p openscq30-desktop --bin openscl4
 ```
 
 Сверка с планом: `python scripts/dedup_metrics.py --root <дерево на d7f9eb8e4>`; получаются 29 793 для `core/crates` и 8 542 для `desktop/ui`.
+
+## 6. Phase 2: первый структурный split `models/src/lib.rs`
+
+Первый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`): чистый структурный
+раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API и данных. Ветка
+`codex/phase2-models-split`, worktree `D:\OpenSCL4-wt\phase2-models-split`, база `45a3ba7d0`
+(`origin/master` после закрытия parity-гейта), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-models-split`.
+
+Выбран один связный блок из §Ф1 плана — «константы A3954» (`:384-481`, 98 строк на ревизии
+плана): измеренная раскладка состояния A3954 (`A3954_STATE_LENGTH`, `A3954_SOUND_MODE`,
+`A3954_HEAR_ID_*`, `A3954_CASE_*`, `A3954_EQUALIZER_*`, `A3954_BUTTONS*`, `A3954_SPATIAL_AUDIO`,
+…) и команды записи его настроек (`CASE_FEATURES_COMMAND`, `CASE_LANGUAGE_COMMAND`,
+`SOUND_LEAK_COMPENSATION_COMMAND`, `EASY_CHAT_COMMAND`). На этой базе блок занимает строки
+381–477 (97 строк): 32 публичные и 12 внутренних констант.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/a3954_constants.rs`](../core/crates/models/src/a3954_constants.rs);
+корень crate объявляет `mod a3954_constants;`, реэкспортирует 32 публичные константы через
+`pub use` и импортирует 12 внутренних обычным `use`. Публичные пути
+`openscl4_models::A3954_*` не изменились, внутренние константы остались видимыми в crate, но
+не публичными: 12 строк получили `pub` в приватном модуле только ради импорта из корня.
+Типы, значения, атрибуты и doc-комментарии перенесённых строк не менялись; `SettingId`, его
+хеши и сериализация не затронуты.
+
+| Метрика                                                     |                        До |                     После |
+| ----------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки             |                     8 297 |                     8 219 |
+| `core/crates/models/src/lib.rs`, физические строки          |                     9 588 |                     9 510 |
+| `core/crates/models/src/a3954_constants.rs`, product-строки |                         — |                       102 |
+| `core/crates`, product-строки                               |                    31 438 |                    31 462 |
+| `core/crates`, product-файлов / исходных файлов             |                  50 / 116 |                  51 / 117 |
+| Максимальный product-файл                                   | `models/src/lib.rs` 8 297 | `models/src/lib.rs` 8 219 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 78 строк (97 перенесённых +
+1 разделитель − 20 строк `mod`/`use`); product-строки `core/crates` выросли на 24 — это шапка
+нового модуля (doc и `use`), а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает
+(8 219): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в worktree-каталоге `D:\OpenSCL4-target\phase2-models-split`):
+
+- `cargo fmt --all --check` — exit 0; `cargo test --locked -p openscl4-models -p openscl4-session`
+  — **1 391 passed, 0 failed**, ровно столько же тестов, сколько перечислено на базе до
+  изменения (1 391); `cargo test --locked -p openscl4-models -p openscl4-session -p
+openscl4-transport-mock` — exit 0 (пути перенесённых констант резолвятся из другого crate);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed,
+  2 ignored** (doctests);
+- `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
+--all-targets -- -D warnings` — 0 предупреждений; `cargo clippy --locked -p openscl4-models
+--all-targets -- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись;
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: удалённые из `lib.rs` строки побайтово равны строкам нового
+модуля (кроме `pub` у 12 внутренних констант), из `lib.rs` не удалено ничего другого, все 32
+перенесённые публичные константы перечислены в реэкспорте корня, а набор `pub const` корня
+до/после — 86 = 54 прямых + 32 реэкспортированных; новых публичных имён нет.
+`git diff --color-moved` распознаёт 85 из 97 строк как перенесённые; остальные 12 отличаются
+только добавленным `pub` у внутренних констант, логика в diff не меняется.
+
+Следующий split по §Ф1 — блок констант команд записи и таблиц действий кнопок
+(`*_COMMAND`, `*_ACTIONS`, строки 217–379, ≈162 строки) в
+`core/crates/models/src/commands.rs` тем же паттерном (`mod` + `pub use`). После них — `enum
+ModelDriver` и типы значений; `impl ModelDriver` (≈2 100 строк) и `DeviceState` с impl
+переносятся последними, когда таблицы и константы уже вынесены.
