@@ -16,8 +16,8 @@ Two modes, as the dedup plan requires:
   gate policy command: product dedup PRs do not start until it is green.
 
 Both modes fail on a broken document (unknown status, missing evidence,
-undeclared or unused exception, matrix drift) with exit code 2, so a malformed
-gate can never look green by accident.
+undeclared or unused exception, a stale exception scope, matrix drift) with
+exit code 2, so a malformed gate can never look green by accident.
 
 Usage::
 
@@ -679,10 +679,34 @@ def _check_exception_usage(self: Gate, declared: dict[str, dict]) -> None:
                     f"{label}: exception {exception_id} does not cover this surface"
                 )
     for exception_id, rule in declared.items():
-        if not used[exception_id]:
+        rows = used[exception_id]
+        if not rows:
             self.errors.append(
                 f"exception {exception_id} is declared but never used ({rule['reason']})"
             )
+            continue
+        used_scopes = {
+            "model": {model for _scope, model, _capability, _surface in rows if model is not None},
+            "capability": {
+                f"setting:{capability['id']}" if scope == "model" else capability["id"]
+                for scope, _model, capability, _surface in rows
+            },
+            "surface": {surface for _scope, _model, _capability, surface in rows},
+        }
+        for dimension, key in (
+            ("model", "models"),
+            ("capability", "capabilities"),
+            ("surface", "surfaces"),
+        ):
+            declared_values = rule[key]
+            if declared_values is None:
+                continue
+            unused = [value for value in declared_values if value not in used_scopes[dimension]]
+            if unused:
+                self.errors.append(
+                    f"exception {exception_id} declares {dimension}(s) no row uses: "
+                    + ", ".join(unused)
+                )
 
 
 # -- bind the check functions to the Gate class ----------------------------

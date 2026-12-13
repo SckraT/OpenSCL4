@@ -2,7 +2,8 @@
 
 The gate is only useful if it cannot pass by accident: these tests pin the
 schema, the evidence resolution, the matrix cross-check and the two-sided
-exception registry (declared vs used), plus the report/check exit codes.
+exception registry (declared vs used, including a stale scope whose declared
+models, capabilities or surfaces no row uses), plus the report/check exit codes.
 """
 
 import copy
@@ -13,7 +14,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 
 
@@ -84,23 +84,45 @@ class ValidDocumentTest(unittest.TestCase):
                         )
 
     def test_exception_rows_are_declared_and_scope_checked(self):
-        declared = {row["id"] for row in self.gate.exceptions}
-        used = Counter()
+        declared = {row["id"]: row for row in self.gate.exceptions}
+        used = {}
         for code, capability in model_capabilities(self.gate.data):
             for surface in surfaces.SURFACES:
                 entry = cell(capability, surface)
                 if entry["status"] != "exception":
                     continue
                 self.assertIn(entry["exception"], declared)
-                used[entry["exception"]] += 1
+                scopes = used.setdefault(
+                    entry["exception"],
+                    {"models": set(), "capabilities": set(), "surfaces": set()},
+                )
+                scopes["models"].add(code)
+                scopes["capabilities"].add(f"setting:{capability['id']}")
+                scopes["surfaces"].add(surface)
         for capability in self.gate.data["application"]:
             for surface in surfaces.APPLICATION_SURFACES:
                 entry = cell(capability, surface)
                 if entry["status"] != "exception":
                     continue
                 self.assertIn(entry["exception"], declared)
-                used[entry["exception"]] += 1
-        self.assertEqual(set(used), declared, "declared and used exceptions must match")
+                scopes = used.setdefault(
+                    entry["exception"],
+                    {"models": set(), "capabilities": set(), "surfaces": set()},
+                )
+                scopes["capabilities"].add(capability["id"])
+                scopes["surfaces"].add(surface)
+        self.assertEqual(set(used), set(declared), "declared and used exceptions must match")
+        for exception_id, row in declared.items():
+            for dimension in ("models", "capabilities", "surfaces"):
+                declared_values = surfaces.parse_scope(row[dimension])
+                if declared_values is None:
+                    continue
+                with self.subTest(exception=exception_id, dimension=dimension):
+                    self.assertEqual(
+                        set(),
+                        set(declared_values) - used[exception_id][dimension],
+                        "every declared scope entry needs at least one exception row",
+                    )
 
     def test_unknown_rows_claim_no_evidence(self):
         for code, capability in model_capabilities(self.gate.data):
@@ -312,7 +334,7 @@ class InvalidDocumentTest(unittest.TestCase):
         }
         self.assertIn("exception is only valid with status exception", self.errors())
 
-    def test_unused_exception_is_reported(self):
+    def test_unused_or_stale_exception_is_reported(self):
         self.gate.exceptions = list(self.gate.exceptions) + [
             {
                 "id": "EXC-099",
@@ -324,6 +346,30 @@ class InvalidDocumentTest(unittest.TestCase):
             }
         ]
         self.assertIn("never used", self.errors())
+
+        # EXC-098 is used, but it declares A3005 while only the A3004 row cites it.
+        model = _model(self.gate.data, "A3004")
+        capability = next(
+            entry for entry in model["capabilities"] if entry["id"] == "serialNumber"
+        )
+        capability["cli"] = {
+            "status": "exception",
+            "exception": "EXC-098",
+            "evidence": [
+                "doc:docs/development.md::Only the model and firmware are published"
+            ],
+        }
+        self.gate.exceptions = list(self.gate.exceptions) + [
+            {
+                "id": "EXC-098",
+                "models": "A3004, A3005",
+                "capabilities": "setting:serialNumber",
+                "surfaces": "cli",
+                "reason": "a test-only stale scope",
+                "evidence": "doc:docs/development.md::Only the model and firmware are published",
+            }
+        ]
+        self.assertIn("declares model(s) no row uses: A3005", self.errors())
 
     def test_matrix_drift_is_reported(self):
         model = _model(self.gate.data, "A3004")
