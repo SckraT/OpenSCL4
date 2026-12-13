@@ -1500,6 +1500,12 @@ msgstr "Уровень чувствительности адаптивного �
 msgid "Is Charging"
 msgstr "Заряжается"
 
+msgid "Is Charging (Left)"
+msgstr "Заряжается (левый)"
+
+msgid "Is Charging (Right)"
+msgstr "Заряжается (правый)"
+
 msgid "Battery Level"
 msgstr "Уровень заряда"
 

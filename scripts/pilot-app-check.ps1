@@ -2077,6 +2077,17 @@ try {
         }
         if ($name -eq 'about') {
             Check 'the About page shows the confirmed firmware row' ($tree -match '04\.29 / 04\.29 / 01\.58')
+            # The wave-1 information rows (#372): the confirmed A3954 state reports
+            # both per-earbud charging flags, the TWS status and the hosting side.
+            $chargingLeft = if ($Language -eq 'ru') { 'Заряжается (левый)' } else { 'Is Charging (Left)' }
+            $chargingRight = if ($Language -eq 'ru') { 'Заряжается (правый)' } else { 'Is Charging (Right)' }
+            $notCharging = if ($Language -eq 'ru') { 'Не заряжается' } else { 'Not Charging' }
+            $twsStatusLabel = if ($Language -eq 'ru') { 'Состояние соединения TWS' } else { 'True Wireless (TWS) Status' }
+            $connected = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
+            $hostLabel = if ($Language -eq 'ru') { 'Ведущий наушник' } else { 'Host Device' }
+            $hostRight = if ($Language -eq 'ru') { 'Правый' } else { 'Right' }
+            Check 'the About page shows the confirmed per-earbud charging rows (#372)' (($tree -match [regex]::Escape($chargingLeft)) -and ($tree -match [regex]::Escape($chargingRight)) -and ($tree -match [regex]::Escape($notCharging)))
+            Check 'the About page shows the confirmed TWS status and host device (#372)' (($tree -match [regex]::Escape($twsStatusLabel)) -and ($tree -match [regex]::Escape($connected)) -and ($tree -match [regex]::Escape($hostLabel)) -and ($tree -match [regex]::Escape($hostRight)))
             Check 'the About page no longer carries the diagnostics panel' ((-not ($tree -match 'Запись кадров|Capture frames')) -and (-not ($tree -match 'Экспорт|Export')))
         }
     }
