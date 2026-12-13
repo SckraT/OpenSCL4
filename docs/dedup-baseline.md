@@ -485,3 +485,74 @@ rustdoc-поверхности крейта совпадает построчн�
 первым срезом `Capabilities` (строки 2378–2518, ≈141 строка) в отдельный модуль тем же паттерном;
 затем остальные типы значений (2520–3239, ≈720 строк) за один-два PR; `impl ModelDriver` (270–2376,
 ≈2 107 строк) и `DeviceState` с impl (3241–5177, ≈1 937 строк) переносятся последними.
+
+## 9. Ф1: четвёртый структурный split `models/src/lib.rs` → `capabilities.rs`
+
+Четвёртый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§8:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-capabilities-split`, worktree `D:\OpenSCL4-wt\phase2-capabilities-split`,
+база `2787a4d1b` (`origin/master` после третьего split), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-capabilities-split`.
+
+Выбран следующий блок из §Ф1 плана — `Capabilities`, который §8 называл следующим кандидатом
+(«строки 2378–2518, ≈141 строка»). На этой базе блок занимает строки 2378–2518 (141 строка):
+doc-комментарий, `#[derive(Clone, Copy, Debug, PartialEq, Eq)]` и структура с 61 публичным полем
+`bool`. Логики, данных и вложенных типов в блоке нет, поэтому `impl ModelDriver` (≈2 107 строк),
+`DeviceState` с impl и остальные типы значений в этот PR не входят.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/capabilities.rs`](../core/crates/models/src/capabilities.rs); корень crate
+объявляет `mod capabilities;` и реэкспортирует структуру через `pub use capabilities::Capabilities;`.
+Публичный путь `openscl4_models::Capabilities` не изменился, поля, атрибуты и doc-комментарии
+перенесённых строк не менялись; `SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                                  |                        До |                     После |
+| -------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки          |                     7 991 |                     7 851 |
+| `core/crates/models/src/lib.rs`, физические строки       |                     9 282 |                     9 142 |
+| `core/crates/models/src/capabilities.rs`, product-строки |                         — |                       143 |
+| `core/crates`, product-строки                            |                    31 491 |                    31 494 |
+| `core/crates`, product-файлов / исходных файлов          |                  53 / 119 |                  54 / 120 |
+| Максимальный product-файл                                | `models/src/lib.rs` 7 991 | `models/src/lib.rs` 7 851 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 140 строк (141 перенесённая + 1
+разделитель − 2 строки `mod`/`pub use`); product-строки `core/crates` выросли на 3 = 143 строки нового
+модуля (141 перенесённая + 2 строки шапки) + 2 строки `mod`/`pub use` в корне − 142 удалённые из
+`lib.rs` (141 блок + 1 разделитель), а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает
+(7 851): сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-capabilities-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же тестов, сколько на базе до изменения (1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0: путь `openscl4_models::Capabilities`
+  резолвится из другого crate;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр исключений
+  не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 141 удалённая из `lib.rs` строка блока побайтово равна телу нового
+модуля; `lib.rs` точно восстанавливается из базовой версии удалением блока с разделителем и
+добавлением `mod capabilities;` (после `mod a3968;`) и `pub use capabilities::Capabilities;` (перед
+`pub use commands`), других удалений и добавлений в `lib.rs` нет (3 хунка, −142/+2).
+`git diff --color-moved=dimmed-zebra` распознаёт все 141 строку блока с обеих сторон; четыре
+нераспознанных добавления — 2 строки шапки нового модуля и 2 строки `mod`/`pub use` в корне, одно
+нераспознанное удаление — пустой разделитель. Публичная поверхность сверена по rustdoc, собранному
+на базе и на ветке: полный индекс элементов crate `all.html` совпадает побайтово, все 932 общих файла
+rustdoc крейта совпадают после нормализации только `Source`-ссылок (файл и диапазон строк),
+единственная новая страница — redirect `capabilities/struct.Capabilities.html` на
+`../../openscl4_models/struct.Capabilities.html`; страница `struct.Capabilities.html` совпадает с
+базовой по модулю `Source`-ссылки. Новых публичных имён нет, публичный путь прежний.
+
+Следующий split по §Ф1 — остальные типы значений, строки 2380–3099 (≈720 строк): первым срезом
+`CaseFeatures` … `ColorfulLights` (2380–2706, 327 строк) в отдельный модуль тем же паттерном, затем
+второй срез (2708–3099, 392 строки); `DeviceState` с impl (3101–5036, ≈1 936 строк) и
+`impl ModelDriver` (272–2378, ≈2 107 строк) переносятся последними.
