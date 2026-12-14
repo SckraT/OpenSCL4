@@ -2762,3 +2762,111 @@ crate: `src-files.js` получил новую страницу, `src/openscl4_
 (2 701). Следующий кандидат по §Ф2 — `desktop/src/pilot/app_wiring.rs` (2 701, общий максимум) или
 `models/src/device_state.rs` (2 093, максимум `core/crates`); `machine_impl.rs` — 1 467, `driver.rs`
 — 1 297.
+
+## 33. Ф2: четырнадцатый структурный split `desktop/src/pilot/app_settings.rs` → `app_settings/requests.rs` и `app_settings/pages.rs`
+
+Четырнадцатый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§30: чистый структурный раскол `desktop/src/pilot/app_settings.rs` без
+изменения поведения, UI и публичного API. Ветка `codex/phase2-app-settings-split`, worktree
+`D:\OpenSCL4-wt\phase2-app-settings-split`, база `d5830a6dd` (`origin/master` после §30, PR #402),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-app-settings-split\check`.
+
+§30 назвала следующими кандидатами `desktop/src/pilot/app_wiring.rs` (2 701) и
+`models/src/device_state.rs` (2 093); этот PR берёт третий product-файл выше порога —
+`desktop/src/pilot/app_settings.rs` (2 079 product-строк). Файл разрезан на два связных приватных
+подмодуля в `desktop/src/pilot/app_settings/`; `pilot/mod.rs` не менялся, потому что подмодули
+объявлены в самом `app_settings.rs` (`mod pages; mod requests;`).
+
+Перенесённый блок 1 — базовые строки 57–262 (206 строк), от doc-комментария `SettingRequest` до
+закрывающей `}` `impl CaseFeature`: типы запросов и их перевод в команды (`SettingRequest`,
+`RowEdit`, `impl SettingRequest` с `setting`, `subject`, `area`, `command`, `SettingCommand`,
+`catalog_command`, `edit_value`, `CaseFeature` и `impl CaseFeature::apply`). Блок лежит в
+[`desktop/src/pilot/app_settings/requests.rs`](../desktop/src/pilot/app_settings/requests.rs):
+220 product-строк (10 строк шапки: doc-комментарий, 6 импортов и два пустых разделителя; 210 строк
+тела). Второй блок — базовые строки 1594–2078 (485 строк), от doc-комментария `catalog_groups` до
+закрывающей `}` `ldac_availability`: группировка каталога, строки About, построители
+`SettingsPanel`/`SettingRow`, подписи и availability, быстрые переключатели (`catalog_groups`,
+`information_rows`, `page_groups`, `setting_group_of`, `side_matches`, `panel_row_ids`,
+`split_catalog_panels`, `displayed_label`, `LIMIT_HIGH_VOLUME_IDS`, `MODE_CYCLE_IDS`,
+`setting_id_str`, `Side`, `family_setting_id`, `button_side`, `case_language_index`, `row_label`,
+`toggle_row`, `select_row`, `list_row`, `action_row`, `info_row`, `available_quick_toggle_ids`,
+`quick_toggles`, `quick_toggle_view`, `ldac_availability`). Он лежит в
+[`desktop/src/pilot/app_settings/pages.rs`](../desktop/src/pilot/app_settings/pages.rs):
+501 product-строка (13 строк шапки: doc-комментарий, 9 импортов и пустые разделители; 488 строк
+тела).
+
+В `app_settings.rs` остались шапка, типы `Blocked`/`PeerSlot`, `READOUT_ATTEMPTS`, `SettingsBinding`
+с методами жизненного цикла, страниц, отчётов, целенаправленных чтений и обработчиков, а также
+`TargetedReport`, `ReadoutReport`, `submit_sleep_audio`, `state_of` и весь `#[cfg(test)] mod tests`.
+Файл: 3 568 → 2 888 физических строк, 2 079 → 1 399 product-строк. Порог плана в 1 500 product-строк
+пройден. Шапка `app_settings.rs` урезана: импорты, нужные только перенесённым блокам, ушли в новые
+модули; добавлены `mod pages; mod requests;`, `pub(super) use` для прежних точек входа
+(`available_quick_toggle_ids`, `catalog_groups`, `information_rows`, `page_groups`, `quick_toggles`,
+`CaseFeature`, `RowEdit`, `SettingRequest`) и приватные `use` для помощников, вызываемых из
+`impl SettingsBinding` (`Side`, `action_row`, `button_side`, `case_language_index`,
+`displayed_label`, `family_setting_id`, `ldac_availability`, `list_row`, `panel_row_ids`,
+`select_row`, `setting_group_of`, `setting_id_str`, `side_matches`, `split_catalog_panels`,
+`toggle_row`, `SettingCommand`). Ни один вызов, сигнатура или тело логики не менялись.
+
+Неизменность доказана поимённо скриптом сравнения по строкам (лог
+`D:\OpenSCL4-target\phase2-app-settings-split\gate\structural-check.log`). Тела новых модулей
+совпадают с базовыми срезами построчно, кроме: 27 изменений видимости, одного пути
+`super::app_wiring` → `super::super::app_wiring` в `information_rows` и переноса строк rustfmt в
+двух сигнатурах (`SettingRequest::command`, `page_groups`) из-за удлинения квалификатора
+видимости; заголовки и закрывающие скобки не менялись. В `requests.rs` 7 изменений видимости:
+`SettingRequest`, `RowEdit`, `CaseFeature` и `subject` — `pub(super)` → `pub(in crate::pilot)`,
+`area`, `command` и `SettingCommand` — приватные → `pub(super)`; в `pages.rs` 20:
+`catalog_groups`, `information_rows`, `page_groups`, `available_quick_toggle_ids`, `quick_toggles`
+— `pub(super)` → `pub(in crate::pilot)`, а 15 приватных помощников (`setting_group_of`,
+`side_matches`, `panel_row_ids`, `split_catalog_panels`, `displayed_label`, `setting_id_str`,
+`Side`, `family_setting_id`, `button_side`, `case_language_index`, `toggle_row`, `select_row`,
+`list_row`, `action_row`, `ldac_availability`) — `pub(super)`. Это синтаксические послабления на
+границе приватных подмодулей: наружу подмодули не экспортируются, приватные помощники остаются
+приватными внутри `app_settings` (импортированы туда приватно), а бывшие `pub(super)` точки входа
+вернулись в `app_settings` тем же `pub(super) use`, поэтому эффективная видимость и пути
+сохранены. Остальная часть `app_settings.rs` (всё от `Blocked` до `state_of` и весь блок тестов)
+побайтово равна базовым строкам 264–1593 и 2080–3568; ни одного нового `pub(crate)`/`pub`, ни
+новых имён или путей нет.
+
+Публичная поверхность crate не изменилась: модуль `app_settings` остаётся приватным
+(`mod app_settings;` в `pilot/mod.rs` не тронут), внешние потребители
+(`app_wiring.rs` — `CaseFeature`, `RowEdit`, `SettingsBinding`, `information_rows`;
+`app_modes.rs` — `page_groups`; `banner.rs` — `SettingRequest`; `pilot/mod.rs` — `ReadoutReport`)
+видят те же имена и сигнатуры через прежний путь `crate::pilot::app_settings::*`. Публичный API
+diff — 0; тесты `pilot::app_settings::tests` не менялись и остались на месте.
+
+Гейт на ветке (логи в `D:\OpenSCL4-target\phase2-app-settings-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**;
+- `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — exit 0, 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- UIA не запускался: перенос чисто структурный, UI, разметка, тексты и поведение не менялись.
+
+| Метрика                                                         |                    До |                 После |
+| --------------------------------------------------------------- | --------------------: | --------------------: |
+| `desktop/src/pilot/app_settings.rs`, product-строки             |                 2 079 |                 1 399 |
+| `desktop/src/pilot/app_settings.rs`, физические строки          |                 3 568 |                 2 888 |
+| `desktop/src/pilot/app_settings/requests.rs`, product-строки    |                     — |                   220 |
+| `desktop/src/pilot/app_settings/requests.rs`, физические строки |                     — |                   220 |
+| `desktop/src/pilot/app_settings/pages.rs`, product-строки       |                     — |                   501 |
+| `desktop/src/pilot/app_settings/pages.rs`, физические строки    |                     — |                   501 |
+| `desktop/src/pilot`, product-строки                             |                15 032 |                15 073 |
+| `desktop/src/pilot`, product-файлов / исходных файлов           |               21 / 22 |               23 / 24 |
+| Всего, product-строки                                           |               105 607 |               105 648 |
+| Максимальный product-файл `desktop/src/pilot`                   | `app_wiring.rs` 2 701 | `app_wiring.rs` 2 701 |
+| Максимальный product-файл всего                                 | `app_wiring.rs` 2 701 | `app_wiring.rs` 2 701 |
+
+Числа — `python scripts/dedup_metrics.py`. `app_settings.rs` уменьшился на 680 product-строк:
+691 перенесённая строка минус 11 строк новой шапки/реэкспортов; сумма `app_settings` (1 399),
+`requests.rs` (220) и `pages.rs` (501) равна 2 120, то есть `desktop/src/pilot` вырос на 41
+product-строку (220 + 501 − 680), всего — на 41. `desktop/src/pilot` теперь 23 product-файла и 24
+исходных файла. Выше порога в 1 500 product-строк остаются `desktop/src/pilot/app_wiring.rs`
+(2 701, общий максимум) и `models/src/device_state.rs` (2 093). Следующий кандидат по §Ф2 —
+`desktop/src/pilot/app_wiring.rs` или `models/src/device_state.rs`; `app_settings.rs` — 1 399,
+`app_library.rs` — 1 097.
