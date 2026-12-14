@@ -537,6 +537,7 @@ pub fn is_legacy_preset(setting: EqualizerSetting) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN};
 
     /// The legacy R50i request body for the Piano preset:
     /// `lib/src/devices/soundcore/a3949.rs::r50i_set_eq_matches_soundcore_app`.
@@ -567,6 +568,234 @@ mod tests {
             equalizer_write_body(setting, body).expect("measured layout"),
             PIANO_WRITE_BODY
         );
+    }
+
+    /// The shared arithmetic vector in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; 10] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];
+    /// A3949 rounds the accumulated value directly: band 6 is 20, not 21.
+    const DIRECTLY_ROUNDED_VECTOR: [i16; 10] = [9, -8, -5, 14, -18, -1, 20, -9, 0, -120];
+
+    #[test]
+    fn drc_curve_uses_direct_rounding() {
+        // Band 6 accumulates to 20.499999999999996; `.round()` gives 20. The
+        // divide-then-scale step used by the other seven implementations would
+        // yield 20.5 and therefore 21. This is an arithmetic characterization,
+        // not a claim of a device fault.
+        let curve = drc_curve(ROUNDING_VECTOR);
+        assert_eq!(curve, DIRECTLY_ROUNDED_VECTOR);
+        assert_eq!(curve[6], 20);
+    }
+
+    #[test]
+    fn drc_curve_zero_keeps_the_two_inactive_band_defaults() {
+        assert_eq!(drc_curve([0; 10]), [0, 0, 0, 0, 0, 0, 0, 0, 0, -120]);
+    }
+
+    #[test]
+    fn drc_curve_preserves_the_shared_range_bounds() {
+        assert_eq!(
+            drc_curve([EQUALIZER_MIN_GAIN; 10]),
+            [-10, -6, -7, -7, -7, -7, -7, -13, 0, -120]
+        );
+        assert_eq!(
+            drc_curve([EQUALIZER_MAX_GAIN; 10]),
+            [11, 7, 8, 8, 8, 8, 8, 14, 0, -120]
+        );
+    }
+
+    #[test]
+    fn drc_curve_ignores_inactive_band_inputs() {
+        let mut curve = ROUNDING_VECTOR;
+        curve[8] = 100;
+        curve[9] = 100;
+        assert_eq!(drc_curve(curve), DIRECTLY_ROUNDED_VECTOR);
+    }
+
+    #[test]
+    fn drc_curve_clamps_results_to_the_shared_range() {
+        assert_eq!(
+            drc_curve([i16::MAX; 10]),
+            [134, 134, 134, 134, 134, 134, 134, 134, 0, -120]
+        );
+        assert_eq!(
+            drc_curve([i16::MIN; 10]),
+            [-120, -120, -120, -120, -120, -120, -120, -120, 0, -120]
+        );
+    }
+
+    /// Full expected 22-byte write bodies for the 22 legacy presets: the
+    /// little-endian preset id, ten requested band bytes (gain + 120), and ten
+    /// DRC bytes (gain + 120). The expected DRC gains come from the legacy
+    /// `VolumeAdjustments::apply_drc` table, computed independently of this
+    /// module.
+    const PRESET_WRITE_BODIES: [[u8; 22]; 22] = [
+        [
+            0, 0, 120, 120, 120, 120, 120, 120, 120, 120, 120, 0, 120, 120, 120, 120, 120, 120,
+            120, 120, 120, 0,
+        ], // 0 SoundcoreSignature
+        [
+            1, 0, 160, 130, 140, 140, 160, 160, 160, 140, 120, 0, 125, 118, 123, 120, 124, 122,
+            124, 121, 120, 0,
+        ], // 1 Acoustic
+        [
+            2, 0, 160, 150, 130, 120, 120, 120, 120, 120, 120, 0, 123, 122, 120, 120, 120, 120,
+            120, 120, 120, 0,
+        ], // 2 BassBooster
+        [
+            3, 0, 80, 90, 110, 120, 120, 120, 120, 120, 120, 0, 117, 118, 120, 120, 120, 120, 120,
+            120, 120, 0,
+        ], // 3 BassReducer
+        [
+            4, 0, 150, 150, 100, 100, 120, 140, 150, 160, 120, 0, 122, 124, 116, 119, 120, 122,
+            121, 125, 120, 0,
+        ], // 4 Classical
+        [
+            5, 0, 90, 140, 160, 160, 150, 140, 120, 100, 120, 0, 116, 123, 122, 123, 121, 122, 120,
+            117, 120, 0,
+        ], // 5 Podcast
+        [
+            6, 0, 140, 90, 110, 130, 140, 140, 130, 90, 120, 0, 124, 115, 120, 120, 122, 121, 123,
+            115, 120, 0,
+        ], // 6 Dance
+        [
+            7, 0, 140, 130, 150, 150, 140, 100, 80, 70, 120, 0, 122, 119, 123, 121, 123, 118, 118,
+            115, 120, 0,
+        ], // 7 Deep
+        [
+            8, 0, 150, 140, 100, 140, 130, 140, 150, 150, 120, 0, 122, 123, 115, 125, 119, 122,
+            122, 123, 120, 0,
+        ], // 8 Electronic
+        [
+            9, 0, 100, 100, 110, 120, 120, 120, 100, 100, 120, 0, 118, 119, 119, 120, 120, 121,
+            118, 118, 120, 0,
+        ], // 9 Flat
+        [
+            10, 0, 140, 150, 110, 110, 140, 110, 140, 150, 120, 0, 121, 124, 118, 118, 125, 116,
+            123, 123, 120, 0,
+        ], // 10 HipHop
+        [
+            11, 0, 140, 140, 100, 100, 120, 140, 150, 160, 120, 0, 121, 123, 117, 119, 120, 122,
+            121, 125, 120, 0,
+        ], // 11 Jazz
+        [
+            12, 0, 120, 120, 100, 100, 100, 120, 150, 170, 120, 0, 120, 121, 118, 119, 118, 120,
+            122, 126, 120, 0,
+        ], // 12 Latin
+        [
+            13, 0, 110, 140, 160, 150, 120, 100, 140, 130, 120, 0, 118, 122, 123, 122, 120, 116,
+            124, 120, 120, 0,
+        ], // 13 Lounge
+        [
+            14, 0, 120, 150, 150, 140, 160, 170, 150, 160, 120, 0, 119, 123, 122, 120, 123, 124,
+            120, 125, 120, 0,
+        ], // 14 Piano
+        [
+            15, 0, 110, 130, 150, 150, 130, 110, 100, 90, 120, 0, 119, 121, 122, 122, 121, 119,
+            119, 117, 120, 0,
+        ], // 15 Pop
+        [
+            16, 0, 180, 140, 100, 100, 140, 150, 150, 160, 120, 0, 126, 121, 118, 117, 123, 122,
+            121, 125, 120, 0,
+        ], // 16 RnB
+        [
+            17, 0, 150, 140, 110, 110, 130, 150, 160, 170, 120, 0, 122, 122, 118, 119, 121, 122,
+            122, 126, 120, 0,
+        ], // 17 Rock
+        [
+            18, 0, 160, 150, 130, 120, 100, 90, 80, 80, 120, 0, 123, 122, 120, 121, 118, 118, 117,
+            116, 120, 0,
+        ], // 18 SmallSpeakers
+        [
+            19, 0, 90, 100, 130, 140, 140, 130, 120, 90, 120, 0, 118, 118, 122, 121, 122, 120, 121,
+            116, 120, 0,
+        ], // 19 SpokenWord
+        [
+            20, 0, 100, 100, 100, 110, 130, 140, 140, 160, 120, 0, 118, 119, 119, 119, 121, 122,
+            120, 125, 120, 0,
+        ], // 20 TrebleBooster
+        [
+            21, 0, 120, 120, 120, 100, 90, 80, 80, 60, 120, 0, 120, 120, 121, 118, 119, 117, 119,
+            113, 120, 0,
+        ], // 21 TrebleReducer
+    ];
+
+    #[test]
+    fn every_legacy_preset_matches_its_full_reference_write_body() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        for (preset, expected) in PRESETS.iter().zip(PRESET_WRITE_BODIES.iter()) {
+            let setting = EqualizerSetting {
+                preset_id: preset.id,
+                volume_adjustments: preset.volume_adjustments,
+            };
+            assert_eq!(
+                equalizer_write_body(setting, body),
+                Ok(expected.to_vec()),
+                "{}",
+                preset.name
+            );
+        }
+    }
+
+    #[test]
+    fn equalizer_write_rejects_an_arbitrary_curve() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        for setting in [
+            EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: ROUNDING_VECTOR,
+            },
+            EqualizerSetting {
+                preset_id: 0x000e,
+                volume_adjustments: ROUNDING_VECTOR,
+            },
+            EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: PIANO_CURVE,
+            },
+        ] {
+            assert_eq!(
+                equalizer_write_body(setting, body),
+                Err(ModelError::InvalidEqualizerWrite),
+                "{setting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn equalizer_write_rejects_a_missing_band_block() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut body = state[9..state.len() - 1].to_vec();
+        body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
+        let setting = EqualizerSetting {
+            preset_id: 0x000e,
+            volume_adjustments: PIANO_CURVE,
+        };
+        assert_eq!(
+            equalizer_write_body(setting, &body),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+    }
+
+    #[test]
+    fn equalizer_write_rejects_a_disconnected_pair() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut body = state[9..state.len() - 1].to_vec();
+        let setting = EqualizerSetting {
+            preset_id: 0x000e,
+            volume_adjustments: PIANO_CURVE,
+        };
+        // Disconnected and unrecognized TWS connection bytes both leave the
+        // pair unconfirmed, so the write is refused before any frame.
+        for connection in [0, 2] {
+            body[TWS_STATUS.start + 1] = connection;
+            assert_eq!(
+                equalizer_write_body(setting, &body),
+                Err(ModelError::InvalidEqualizerWrite),
+                "connection byte {connection}"
+            );
+        }
     }
 
     /// The legacy state parser reads the ten-band block through

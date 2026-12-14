@@ -505,3 +505,64 @@ impl fmt::Display for FirmwareVersion {
         write!(f, "{:02}.{:02}", self.major, self.minor)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shared rounding vector in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BANDS] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];
+    /// Wire bytes of the independently rounded divide-then-scale result.
+    const ROUNDED_VECTOR_BYTES: [u8; EQUALIZER_BANDS] =
+        [129, 112, 115, 134, 102, 119, 141, 111, 120, 0];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21 (byte 141).
+        // A direct round would give 20 (byte 140); this records arithmetic,
+        // not a device fault.
+        let bytes = drc_band_bytes(ROUNDING_VECTOR);
+        assert_eq!(bytes, ROUNDED_VECTOR_BYTES);
+        assert_eq!(bytes[6], 141);
+    }
+
+    #[test]
+    fn zero_curve_keeps_the_two_invisible_band_defaults() {
+        assert_eq!(
+            drc_band_bytes([0; EQUALIZER_BANDS]),
+            [120, 120, 120, 120, 120, 120, 120, 120, 120, 0]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            drc_band_bytes([EQUALIZER_MIN_GAIN; EQUALIZER_BANDS]),
+            [110, 114, 113, 113, 113, 113, 113, 107, 120, 0]
+        );
+        assert_eq!(
+            drc_band_bytes([EQUALIZER_MAX_GAIN; EQUALIZER_BANDS]),
+            [131, 127, 128, 128, 128, 128, 128, 134, 120, 0]
+        );
+    }
+
+    #[test]
+    fn hidden_band_inputs_are_replaced_with_the_defaults() {
+        let mut curve = ROUNDING_VECTOR;
+        curve[8] = 100;
+        curve[9] = 100;
+        assert_eq!(drc_band_bytes(curve), ROUNDED_VECTOR_BYTES);
+    }
+
+    #[test]
+    fn results_are_clamped_to_the_shared_range() {
+        assert_eq!(
+            drc_band_bytes([i16::MAX; EQUALIZER_BANDS]),
+            [254, 254, 254, 254, 254, 254, 254, 254, 120, 0]
+        );
+        assert_eq!(
+            drc_band_bytes([i16::MIN; EQUALIZER_BANDS]),
+            [0, 0, 0, 0, 0, 0, 0, 0, 120, 0]
+        );
+    }
+}
