@@ -5,6 +5,7 @@
 mod command;
 mod diagnostics;
 mod machine;
+mod machine_types;
 mod runner;
 
 use std::sync::Arc;
