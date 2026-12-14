@@ -1114,3 +1114,88 @@ redirect-страниц `openscl4_models/family_button_values/<вид>.<Имя>.
 
 Следующий split по §Ф1 — `ModelError` (на этой ветке строки 4488–4705, 218 строк), затем приватные
 функции декодирования, `DeviceState` с impl и `impl ModelDriver` переносятся последними.
+
+## 16. Ф1: одиннадцатый структурный split `models/src/lib.rs` → `model_error.rs`
+
+Одиннадцатый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§15:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-model-error-split`, worktree
+`D:\OpenSCL4-wt\phase2-model-error-split`, база `26e1e7c9c` (`origin/master` после десятого split,
+§15), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-model-error-split`.
+
+Выбран следующий кандидат из §Ф1 плана — `ModelError`, который §15 называл следующим. На этой базе
+блок занимает строки 4488–4705 (218 строк): doc-комментарий типа и `pub enum ModelError` из 64
+вариантов с `#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]`. Собственных
+`impl`-блоков у типа нет: `Display` создаёт derive `thiserror::Error`, а `From<ModelError>` для
+ошибок сессии объявлен на их стороне (`#[from]` в `openscl4-session`), поэтому переносится только
+enum. `DeviceState` с impl, `impl ModelDriver` и идущая после блока зона приватных функций
+декодирования в этот PR не входят.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/model_error.rs`](../core/crates/models/src/model_error.rs); корень crate
+объявляет `mod model_error;` и реэкспортирует тип через `pub use model_error::ModelError;`.
+Публичный путь `openscl4_models::ModelError` не изменился; поля, варианты, атрибуты и
+doc-комментарии перенесённых строк не менялись ни в одной строке. Шапка модуля — doc-комментарий,
+`use crate::SoundMode;` (единственное имя, нужное телу: поле `SoundModeChanged`) и разделители.
+Строк видимости не потребовалось: enum и его варианты публичны и в корне, и в приватном модуле, а
+подмодули crate (`registry.rs`, `dual_connections.rs`, `a3959.rs` и остальные) уже импортируют
+`crate::ModelError`, поэтому их код и doc-ссылки вида
+[`ModelError::InvalidDualConnectionsPeer`] резолвятся через корневой реэкспорт без правок.
+
+| Метрика                                                 |                        До |                     После |
+| ------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки         |                     5 159 |                     4 942 |
+| `core/crates/models/src/lib.rs`, физические строки      |                     6 450 |                     6 233 |
+| `core/crates/models/src/model_error.rs`, product-строки |                         — |                       222 |
+| `core/crates`, product-строки                           |                    31 557 |                    31 562 |
+| `core/crates`, product-файлов / исходных файлов         |                  59 / 125 |                  60 / 126 |
+| Максимальный product-файл                               | `models/src/lib.rs` 5 159 | `models/src/lib.rs` 4 942 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 217 product-строк: 219 удалённых
+физических строк (218 строк блока + 1 пустой разделитель) минус 2 строки чистого роста корня
+(`mod model_error;` и `pub use model_error::ModelError;`). Product-строки `core/crates` выросли на
+5 = 222 строки нового модуля (218 перенесённых + 4 строки шапки) + 2 строки корня − 219 удалённых,
+а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает (4 942): сплит рассчитан на
+несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-model-error-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (тем же прогоном измерено 1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: путь
+  `openscl4_models::ModelError` резолвится из другого crate;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: все 218 удалённых из `lib.rs` строк блока побайтово равны телу
+нового модуля, строк видимости и doc-ссылок в блоке нет. `lib.rs` точно восстанавливается из
+базовой версии удалением блока с разделителем и добавлением 2 строк (`mod model_error;` и
+`pub use model_error::ModelError;`), других удалений и добавлений в `lib.rs` нет (3 хунка,
+−219/+2). `git diff --color-moved=zebra` распознаёт 218 из 218 строк блока с обеих сторон;
+непарное удаление одно — пустой разделитель, 6 добавлений — 2 строки корня и 4 строки шапки
+модуля.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: полный индекс элементов
+crate `all.html` совпадает побайтово, все **1 009** общих файлов `openscl4_models/` совпадают после
+нормализации только `Source`-ссылок (файл и диапазон строк; 1 002 из них совпадают побайтово,
+7 отличаются только этими ссылками). Удалённых страниц нет, новая одна: redirect-страница
+`model_error/enum.ModelError.html` на `../../openscl4_models/enum.ModelError.html`; в `src/`
+добавилась страница исходника `model_error.rs.html` (48 общих страниц исходников). Новых публичных
+имён нет, публичные пути прежние. Rustdoc на ветке выдаёт то же единственное предупреждение
+`private_intra_doc_links` о `dual_with_peers` (строка 1 012), что и база (строка 1 010; разница в
+2 строки — чистый рост корня).
+
+Следующий split по §Ф1 — зона crate-приватных функций декодирования после `ModelError` (на этой
+ветке строки 4487–4941, 455 строк): `decode_extended_sound_modes`, helper-функции A3954/A3953/A3957,
+`RedactedSerial` с `impl`, `optional_bool`, `battery_charging`, `host_device` и `battery_percent`;
+`DeviceState` с impl и `impl ModelDriver` переносятся последними.
