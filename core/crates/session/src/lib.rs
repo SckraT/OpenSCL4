@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod command;
+mod command_types;
 mod diagnostics;
 mod machine;
 mod machine_impl;
