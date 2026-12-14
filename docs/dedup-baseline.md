@@ -2502,3 +2502,128 @@ product-файл `core/crates` — `machine_impl.rs` (2 690), общий мак�
 Следующий кандидат по §Ф2 — `desktop/src/pilot/app_wiring.rs` (2 701, общий максимум) или
 `session/src/machine_impl.rs` (2 690, максимум `core/crates`); `command.rs` порог больше не
 превышает.
+
+## 29. Ф2: десятый структурный split `session/src/machine_impl.rs` → `machine_protocol.rs`
+
+Десятый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§28: чистый структурный раскол `core/crates/session/src/machine_impl.rs` без
+изменения поведения, публичного API и данных. Ветка `codex/phase2-machine-impl2-split`, worktree
+`D:\OpenSCL4-wt\phase2-machine-impl2-split`, база `43f3259f8` (`origin/master` после §28, PR #400),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-machine-impl2-split\check`.
+
+§28 назвала следующим кандидатом `session/src/machine_impl.rs` (2 690 product-строк, максимум
+`core/crates`). Перенесён связный блок peer/write/aux-методов — строки 1305–2520 (1 216 строк), от
+doc-комментария `begin_peer_sync` до закрывающей `}` `mark_write_attempt`: 33 метода (`begin_peer_sync`,
+`on_peer_list_frame`, `on_peer_action_frame`, `finish_peer_sync`, `resolve_peer_action`,
+`finish_peer_sync_timeout`, `begin_peer_action`, `unidentified`, `send_write`,
+`equalizer_ack_is_ambiguous`, `ack_write`, `reject_write`, `read_back`, `observe_write`,
+`read_back_state`, `confirm_step`, `finish_write`, `finish_confirmed`, `observe_targeted`,
+`finish_targeted`, `reject_targeted_snapshot`, `reject_targeted`, `continue_live_eq`,
+`reply_deadline_for`, `decode_aux_read`, `aux_read_current`, `aux_read_back`, `aux_observe`,
+`finish_aux`, `aux_mismatch`, `handle_aux_timeout`, `aux_read_timeout`, `mark_write_attempt`). В
+`machine_impl.rs` остались шапка, `new`…`apply_evidence` (строки 1–1304), `terminal_command_error`,
+`fail`, `stop_with`, `stop_powered_off`, `limit_to_recovery`, `limit_to_peer_deadline` и `transition`
+(строки 2522–2690); `on_frame`, `on_timer`, `confirm_state`, `fail` и тела остальных оставшихся
+методов не менялись, у пяти из них расширена только видимость. Ни одна строка не разрезана.
+
+Блок дословно перенесён в новый приватный модуль
+[`core/crates/session/src/machine_protocol.rs`](../core/crates/session/src/machine_protocol.rs) как
+отдельный `impl SessionMachine`. Корень crate получил одну строку — `mod machine_protocol;` после
+`mod machine_impl;` (`lib.rs`: 105 → 106 строк). Шапка нового модуля — 26 строк до первой строки
+тела: doc-комментарий, 20 строк импорта 51 имени (1 `std`, 12 `openscl4_models`, 1
+`openscl4_protocol`, 28 `crate::machine`, 9 `crate`), четыре пустых разделителя и
+`impl SessionMachine {`. Шапка `machine_impl.rs` урезана с 32 до 26 строк до `impl`: импорт
+85 имён → 65 (3 `std`, 2 `openscl4_diagnostics`, 13 `openscl4_models`, 4 `openscl4_protocol`,
+`TransportError`, 33 `crate::machine`, 9 `crate`). В двух шапках 116 имён: все 85 прежних имён
+сохранены, 31 из них общее (`Duration`, `DeviceState`, `DualConnectionsPeers`, `ModelDriver`,
+`ModelError`, `D1301Setting`, `Frame`, 17 из `crate::machine` и семь из `crate`), 34 имени нужны
+только `machine_impl.rs`, 20 — только `machine_protocol.rs`; новых зависимостей нет.
+
+Строк видимости 29, и все они — только `fn` → `pub(super) fn` внутри приватных модулей: 24
+перенесённых метода вызываются оставшимся кодом, пять оставшихся (`publish_peer_list`,
+`drop_peer_list`, `apply_evidence`, `limit_to_peer_deadline`, `transition`) — перенесённым блоком;
+`next_effect` уже был `pub`. Остальные девять перенесённых методов (`finish_peer_sync`,
+`resolve_peer_action`, `reject_write`, `read_back_state`, `finish_confirmed`, `decode_aux_read`,
+`finish_aux`, `aux_mismatch`, `aux_read_timeout`) остались приватными в новом модуле: их зовут
+только методы перенесённого блока. Модуль `machine_protocol` приватный, поэтому эффективная
+видимость не выходит за crate: новых публичных имён нет, rustdoc их не показывает.
+
+Добавление `pub(super)` в 24 сигнатуры — единственное отличие перенесённого тела от базы: 18
+сигнатур остались в одну строку, шесть (`on_peer_list_frame`, `on_peer_action_frame`,
+`confirm_step`, `finish_write`, `observe_targeted`, `aux_read_current`) rustfmt переразбил на шесть
+строк с переносом параметров и завершающей запятой (+5 строк каждая, итого +30). Остальные 1 192
+строки блока побайтово равны базе. В `machine_impl.rs` пять оставшихся сигнатур получили
+`pub(super)` в той же строке; 1 435 из 1 440 строк тела (базовые 34–1304 и 2522–2690) побайтово
+равны базе, изменена только шапка и удалён пустой разделитель 2521.
+
+| Метрика                                              |                      До |                 После |
+| ---------------------------------------------------- | ----------------------: | --------------------: |
+| `session/src/machine_impl.rs`, product-строки        |                   2 690 |                 1 467 |
+| `session/src/machine_impl.rs`, физические строки     |                   2 690 |                 1 467 |
+| `session/src/machine_protocol.rs`, product-строки    |                       — |                 1 273 |
+| `session/src/machine_protocol.rs`, физические строки |                       — |                 1 273 |
+| `core/crates`, product-строки                        |                  31 730 |                31 781 |
+| `core/crates`, product-файлов / исходных файлов      |                67 / 133 |              68 / 134 |
+| Всего, product-строки                                |                 105 544 |               105 595 |
+| Максимальный product-файл `core/crates`              | `machine_impl.rs` 2 690 |     `driver.rs` 2 219 |
+| Максимальный product-файл всего                      |   `app_wiring.rs` 2 701 | `app_wiring.rs` 2 701 |
+
+Числа — `python scripts/dedup_metrics.py`. `machine_impl.rs` уменьшился на 1 223 product-строки:
+1 216 перенесённых строк, удалённый пустой разделитель 2521 и шесть строк разницы шапки (32 → 26 до
+`impl`). `machine_protocol.rs` — 1 273 product-строки: 1 216 перенесённых, 30 строк от шести
+переразбитых сигнатур, 26 строк шапки (включая `impl SessionMachine {`) и закрывающая `}`.
+`core/crates` вырос на 51 строку = 1 273 нового модуля − 1 223 у `machine_impl.rs` + строка
+объявления в `lib.rs`. `lib`, `desktop/src/pilot` и `desktop/ui` не менялись.
+
+Неизменность доказана поимённо скриптом сравнения по строкам. Блок базы 1305–2520 против тела
+нового модуля (строки 27–1272): 1 192 строки совпадают побайтово, 24 строки сигнатур отличаются
+только `pub(super)` (18 — в той же строке, шесть — переразбиты rustfmt), других отличий нет.
+Оставшееся тело `machine_impl.rs` (базовые 34–1304 и 2522–2690) против нового файла: пять строк
+`fn` → `pub(super) fn`, остальные 1 435 совпадают побайтово; шапка переписана, пустой разделитель
+2521 удалён. Скрипт восстанавливает базовый `machine_impl.rs` побайтово: старая шапка (32 строки) и
+`impl`, базовые 34–1304, тело нового модуля с обратной заменой 24 сигнатур на базовые, пустой
+разделитель 2521 и базовые 2522–2690 — все 2 690 строк совпадают. `git diff --cached
+--color-moved=zebra` распознаёт перенос как перемещённые блоки; поимённая сверка выше — точное
+доказательство.
+
+Публичная поверхность сверена по rustdoc на базе и на ветке с `RUSTDOCFLAGS=-D warnings`:
+`cargo doc --locked -p openscl4-session --no-deps` завершился с exit 0 на обеих ревизиях. В
+`openscl4_session` 116 страниц на обеих ревизиях; `all.html` совпадает побайтово. Из 116 общих
+страниц 112 совпадают побайтово, четыре отличаются только `Source`-ссылками на `lib.rs`, где
+номера строк сдвинулись на +1 из-за `mod machine_protocol;`: `enum.IoStage.html` (#48 → #49,
+#49–58 → #50–59), `enum.SessionError.html` (#61 → #62, #62–83 → #63–84, #76 → #77, #79 → #80),
+`enum.SessionEvent.html` (#90 → #91, #91–105 → #92–106) и `index.html` (#1–105 → #1–106). Ссылки
+`SessionError` на `command.rs` (#897, #412) не сдвинулись. Остальные файлы rustdoc — 172 файла
+`search.index`, `crates.js`, `help.html`, `settings.html`, `static.files`, `trait.impl`, `type.impl` —
+совпадают побайтово; `src-files.js` пополнился новой страницей, страниц исходников 10 → 11:
+`lib.rs.html` и `machine_impl.rs.html` изменены, добавилась `machine_protocol.rs.html`, остальные
+восемь совпадают побайтово. Новых публичных имён, сигнатур и редиректов нет.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `machine_impl.rs` в матрице нет, `--check`
+остаётся зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-machine-impl2-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §28);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §28);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `cargo doc --locked -p openscl4-session --no-deps` с `RUSTDOCFLAGS=-D warnings` — exit 0 на обеих
+  ревизиях;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+Порог плана в 1 500 product-строк `machine_impl.rs` теперь проходит: после среза — 1 467
+product-строк (1 467 физических); максимум `core/crates` — `models/src/driver.rs` (2 219), общий
+максимум — `desktop/src/pilot/app_wiring.rs` (2 701). Выше порога остаются четыре product-файла:
+`app_wiring.rs` (2 701), `driver.rs` (2 219), `models/src/device_state.rs` (2 093) и
+`desktop/src/pilot/app_settings.rs` (2 079). Следующий кандидат по §Ф2 —
+`desktop/src/pilot/app_wiring.rs` (2 701, общий максимум) или `models/src/driver.rs` (2 219,
+максимум `core/crates`).
