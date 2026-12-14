@@ -9,6 +9,7 @@ mod command_writes;
 mod diagnostics;
 mod machine;
 mod machine_impl;
+mod machine_protocol;
 mod machine_types;
 mod runner;
 
