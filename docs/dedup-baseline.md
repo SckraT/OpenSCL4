@@ -1023,3 +1023,93 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 `ButtonWriteFrame`), на этой ветке строки 4348–4765 (418 строк); затем
 `AmbientSoundModeCycleWrite`/`AmbientSoundModeCycleState` (4767–4788) и `ModelError` (4924–5141);
 `DeviceState` с impl и `impl ModelDriver` переносятся последними.
+
+## 15. Ф1: десятый структурный split `models/src/lib.rs` → `family_button_values.rs`
+
+Десятый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§14:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного
+API и данных. Ветка `codex/phase2-family-buttons-split`, worktree
+`D:\OpenSCL4-wt\phase2-family-buttons-split`, база `db2baedb6` (`origin/master` после девятого
+split, §14), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-family-buttons-split`.
+
+Выбран следующий связный блок из §Ф1 плана — семейные и парные кнопочные типы после
+`impl DeviceState`, который §14 называл следующим кандидатом. На этой базе блок занимает строки
+4348–4788 (441 строка): типы семейной раскладки `FamilyButton`, `FamilyButtonStatus`,
+`FAMILY_BUTTON_COUNT`, `FamilyButtonConfiguration`, `FamilyButtonExpectation` и
+`FamilyButtonWrite`, парные типы `DualButton`, `DualButtonStatus`, `DualButtonConfiguration`,
+`ButtonWriteFrame` и `DualButtonWrite`, а также `AmbientSoundModeCycleWrite` и
+`AmbientSoundModeCycleState` с их `impl`-блоками. `ModelError` (4488–4705) и идущая за ним зона
+приватных функций декодирования, `DeviceState` с impl и `impl ModelDriver` в этот PR не входят.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/family_button_values.rs`](../core/crates/models/src/family_button_values.rs);
+корень crate объявляет `mod family_button_values;` и реэкспортирует 12 публичных типов и
+`FAMILY_BUTTON_COUNT` через `pub use family_button_values::{…}`. Публичные пути
+`openscl4_models::<Имя>` не изменились; поля, варианты, атрибуты и doc-комментарии перенесённых
+строк не менялись, кроме трёх строк: поля `FamilyButtonWrite` (`body`, `enabled`, `expected`)
+получили видимость `pub(crate)`. Приватное поле в корне crate видно всему crate (корень — предок
+всех модулей), а в приватном дочернем модуле — только его поддереву; корень собирает
+`FamilyButtonWrite` структурным литералом в `DeviceState::family_button_write`, поэтому
+`pub(crate)` возвращает прежнюю эффективную видимость. Публичных имён это не добавляет: поле
+недоступно вне crate, как и раньше, и в rustdoc не попадает. Crate-приватных свободных функций в
+блоке нет, поэтому `use`-импорта корня не понадобилось; crate-приватные методы (`new`, `set`,
+`decode`, `tws_low_bits`, `tws_low_bits_with_flags`, `action_byte`, `with_current_action`,
+`with_current_enabled`, `enabled_byte`, `half`) переехали вместе с impl и остались `pub(crate)`.
+
+| Метрика                                                          |                        До |                     После |
+| ---------------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки                  |                     5 595 |                     5 159 |
+| `core/crates/models/src/lib.rs`, физические строки               |                     6 886 |                     6 450 |
+| `core/crates/models/src/family_button_values.rs`, product-строки |                         — |                       445 |
+| `core/crates`, product-строки                                    |                    31 548 |                    31 557 |
+| `core/crates`, product-файлов / исходных файлов                  |                  58 / 124 |                  59 / 125 |
+| Максимальный product-файл                                        | `models/src/lib.rs` 5 595 | `models/src/lib.rs` 5 159 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 436 product-строк: 442 удалённые
+физические строки (441 строка блока + 1 пустой разделитель) минус 6 строк чистого роста корня
+(строка `mod family_button_values;` и 5-строчный `pub use family_button_values::{…}`);
+product-строки `core/crates` выросли на 9 = 445 строк нового модуля (441 перенесённая + 4 строки
+шапки: doc-комментарий модуля, `use` и два разделителя) + 6 строк корня − 442 удалённых, а не
+новый код. Порог 1 500 product-строк `lib.rs` пока превышает (5 159): сплит рассчитан на
+несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-family-buttons-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе до изменения (тем же прогоном измерено 1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: пути
+  `openscl4_models::FamilyButton`, `openscl4_models::DualButton` и соседние резолвятся из
+  другого crate;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 438 из 441 удалённой из `lib.rs` строки блока побайтово равны телу
+нового модуля; остальные 3 — строки видимости полей `FamilyButtonWrite`. `lib.rs` точно
+восстанавливается из базовой версии удалением блока с разделителем и добавлением 6 строк
+(`mod family_button_values;` и 5-строчный `pub use family_button_values::{…}`), других удалений и
+добавлений в `lib.rs` нет (3 хунка, −442/+6). `git diff --color-moved=zebra` распознаёт 438 из
+441 строки блока с обеих сторон; непарные 3 удаления и 3 добавления — строки видимости, ещё 4
+добавления — шапка модуля, 6 добавлений — строка `mod` и `pub use` корня, одно непарное удаление —
+пустой разделитель. Публичная поверхность сверена по rustdoc, собранному на базе и на ветке:
+полный индекс элементов crate `all.html` совпадает побайтово, все **996** общих файлов
+`openscl4_models/` совпадают после нормализации только `Source`-ссылок (файл и диапазон строк;
+20 страниц отличаются только ими), удалённых страниц нет, новых страниц — **14**: 13
+redirect-страниц `openscl4_models/family_button_values/<вид>.<Имя>.html` на
+`../../openscl4_models/<вид>.<Имя>.html` (по одной на каждый реэкспортированный публичный элемент:
+12 типов и константа `FAMILY_BUTTON_COUNT`) и новая страница исходника
+`family_button_values.rs.html`. Новых публичных имён нет, публичные пути прежние. Rustdoc на ветке
+выдаёт то же единственное предупреждение `private_intra_doc_links` о `dual_with_peers` (строка
+1 010), что и база (строка 1 004; разница в 6 строк — чистый рост корня).
+
+Следующий split по §Ф1 — `ModelError` (на этой ветке строки 4488–4705, 218 строк), затем приватные
+функции декодирования, `DeviceState` с impl и `impl ModelDriver` переносятся последними.
