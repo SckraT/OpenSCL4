@@ -2143,3 +2143,125 @@ crate на базе и 298 на ветке (272 HTML-страницы элеме
 - `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
 - `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
 - `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+## 26. Ф2: седьмой структурный split `session/src/command.rs` → `command_types.rs`
+
+Седьмой PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§25: чистый структурный раскол `core/crates/session/src/command.rs` без
+изменения поведения, публичного API и данных. Ветка `codex/phase2-command-split`, worktree
+`D:\OpenSCL4-wt\phase2-command-split`, база `45a5ea48a` (`origin/master` после §25, PR #397),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-command-split`.
+
+§25 назвала следующим кандидатом `session/src/command.rs` (2 871 product-строка, 2 871
+физическая). Первым срезом взят связный верхний блок типов строк 31–446 (416 строк): `CommandId`,
+`QuickPresetValues` с inline-`impl` (`first_field`, `mode_unsupported`), `AlarmChange` с
+inline-`impl` (`command`, `write_body`) и `SessionCommand`. Перед блоком — 29 строк импортов и
+пустой разделитель (30); после — пустой разделитель (447) и `impl SessionCommand` (448–1025, 578
+строк), которые в PR не входят. `impl SessionCommand`, `WriteStep`/`WriteTarget`, разрешённые
+записи, типы результата и ошибки остаются в `command.rs` дословно. В `command.rs` нет
+`#[cfg(test)]`-кода, поэтому product- и физические строки совпадают на обеих ревизиях.
+
+Блок дословно перенесён в новый приватный модуль
+[`core/crates/session/src/command_types.rs`](../core/crates/session/src/command_types.rs). Корень
+crate получил одну строку — объявление `mod command_types;` рядом с `mod command;`. В `command.rs`
+добавлен реэкспорт `pub use crate::command_types::{AlarmChange, CommandId, QuickPresetValues,
+SessionCommand};` — `command` остаётся модулем-фасадом со своими прежними публичными путями
+(`crate::command::…`), а `lib.rs` по-прежнему реэкспортирует те же девять имён через `command`,
+поэтому `crate::SessionCommand` и остальные публичные пути не менялись. Шапка нового
+модуля — 18 строк: doc-комментарий, `ProbeId` из `openscl4_diagnostics`, импорт `openscl4_models`
+(32 записи: 30 типов, модуль `d1301` и `Alarm`), три crate-имени (`SoundMode`, `SoundModeSetting`,
+`WriteTarget`) и `#[cfg(doc)]`-импорт трёх имён.
+
+Строка видимости одна: приватный помощник `QuickPresetValues::mode_unsupported` стал
+`pub(crate) fn`, потому что его вызывает оставшийся в `command.rs` `impl SessionCommand::validate`,
+а приватное имя соседнего модуля родителю не видно. Модуль приватный, поэтому эффективная
+видимость не выходит за crate: новых публичных имён нет, rustdoc метод не показывает. Ещё две
+строки шапки — `#[cfg(doc)]` и импорт `CommandError`, `CommandOutcome`, `DispatchError`: эти три
+имени встречаются только во внутридоковых ссылках перенесённых doc-комментариев (семь ссылок).
+Обычный импорт дал бы `unused_imports`, потому что rustc не считает doc-ссылки использованием, а
+без импорта rustdoc не разрешает ссылки; `#[cfg(doc)]` оставляет импорт видимым только rustdoc.
+Сам текст doc-комментариев не менялся.
+
+Шапка `command.rs` переписана: ушли 24 строки старого импорта — десять модельных имён
+(`A3959MultiScene`, `A3959NoiseCancelingMode`, `Capabilities`, `ListeningMode`,
+`MultiSceneNoiseCanceling`, `NoiseCancelingMode`, `PeerId`, `PostSleepAudio`, `TransportationMode`)
+и модуль `d1301` из `openscl4_models`, а также `ProbeId` из `openscl4_diagnostics`. `Alarm` и
+`D1301Setting` остались (`CommandOutcome::Alarms`, D1301-помощники), поэтому строка `d1301`
+сменилась с `d1301::{self, Alarm, D1301Setting}` на `d1301::{Alarm, D1301Setting}`; `ProbeResult`
+тоже остался. Из 29 строк старого импорта пять совпали с новыми побайтово, а 24 заменены;
+новых строк шапки — 23: импорт диагностики, сжатый на строку список моделей, реэкспорт и
+crate-импорт. Число строк шапки не изменилось — 30, сжатый список моделей освободил строку
+под реэкспорт.
+
+| Метрика                                           |                 До |                   После |
+| ------------------------------------------------- | -----------------: | ----------------------: |
+| `session/src/command.rs`, product-строки          |              2 871 |                   2 454 |
+| `session/src/command.rs`, физические строки       |              2 871 |                   2 454 |
+| `session/src/command_types.rs`, product-строки    |                  — |                     434 |
+| `session/src/command_types.rs`, физические строки |                  — |                     434 |
+| `core/crates`, product-строки                     |             31 687 |                  31 705 |
+| `core/crates`, product-файлов / исходных файлов   |           64 / 130 |                65 / 131 |
+| Всего, product-строки                             |            105 501 |                 105 519 |
+| Максимальный product-файл `core/crates`           | `command.rs` 2 871 | `machine_impl.rs` 2 690 |
+
+Числа — `python scripts/dedup_metrics.py`. `command.rs` уменьшился на 417 product-строк: 416 строк
+блока и пустой разделитель (447) ушли, а шапка осталась 30 строк. `command_types.rs` — 434
+product-строки: 416 строк тела (415 перенесённых побайтово и одна изменённая строка видимости) и 18
+строк шапки. `core/crates` вырос на 18 строк = 434 в новом модуле − 417 в `command.rs` + строка
+объявления в `lib.rs`, а не на новый код. В `lib`, `desktop/src/pilot` и `desktop/ui` числа не
+менялись.
+
+Неизменность доказана поимённо: 415 из 416 строк блока побайтово равны телу нового модуля;
+отличается одна строка — `fn mode_unsupported` → `pub(crate) fn mode_unsupported` (видимость).
+Других отличий нет. Хвост `command.rs` от `impl SessionCommand` до конца файла (2 424 строки)
+побайтово равен базе. Скрипт сравнения восстанавливает базовые файлы побайтово: убрать `mod
+command_types;` из `lib.rs` (все 102 строки совпадают), вернуть в `command.rs` базовую шапку
+импортов, вставить тело модуля без `pub(crate) `, пустой разделитель и хвост — все 2 871 строка
+совпадают с базой. `git diff --color-moved=zebra` распознаёт 415 перемещённых строк с каждой
+стороны. Из 440 удалённых строк `command.rs` непарны 25 — 24 строки старого импорта и изменённая
+строка сигнатуры; из 458 добавленных непарны 43 — 23 строки шапки `command.rs`, 18 строк шапки
+нового модуля, изменённая строка сигнатуры и строка `mod` в `lib.rs`.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: 116 файлов документации
+crate на обеих ревизиях, `all.html` совпадает побайтово; 99 из 112 общих файлов совпадают
+побайтово, 13 отличаются только `Source`-ссылками — у страниц перенесённых имён источник переехал
+с `command.rs` на `command_types.rs`, у остальных страниц `command.rs` номера строк сдвинулись на
+−417, а у страниц `lib.rs` — на +1 из-за объявления `mod command_types;`. Четыре
+страницы-редиректа публичных имён приватного модуля переехали из `command/` в `command_types/`
+вместе с именами (448–480 байт, содержимое побайтово одинаково, цель — прежняя публичная
+страница); пять редиректов типов, не входивших в срез, остались в `command/`. Новых публичных имён
+и сигнатур нет; rustdoc на обеих ревизиях без предупреждений (`cargo doc` на ветке с `-D warnings`).
+Страниц исходников 7 на базе и 8 на ветке: изменились `command.rs.html` (2 872 → 2 455 строк) и
+`lib.rs.html` (+1 строка), добавилась `command_types.rs.html` (47 055 байт); остальные пять совпадают
+побайтово, а служебный `src-files.js` пополнился новой страницей.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `command.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-command-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §25);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §25);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `cargo doc --locked -p openscl4-session --no-deps` с `RUSTDOCFLAGS=-D warnings` — exit 0;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+Порог плана в 1 500 product-строк `command.rs` по-прежнему превышает: после среза — 2 454
+product-строки (2 454 физических). Выше порога остаются шесть product-файлов:
+`desktop/src/pilot/app_wiring.rs` (2 701), `session/src/machine_impl.rs` (2 690),
+`session/src/command.rs` (2 454), `models/src/driver.rs` (2 219), `models/src/device_state.rs`
+(2 093) и `desktop/src/pilot/app_settings.rs` (2 079). Максимальный product-файл `core/crates`
+теперь `machine_impl.rs` (2 690), общий максимум — `app_wiring.rs` (2 701). Следующий кандидат по
+§Ф2 — `impl SessionCommand` (на этой ветке строки 31–608, 578 строк) в отдельный модуль; после
+него `command.rs` — шапка, `WriteStep`/`WriteTarget` и разрешённые записи, типы результата и
+ошибки: около 1 876 product-строк, всё ещё выше порога, поэтому второй срез `command.rs` остаётся
+следующим шагом.
