@@ -1054,7 +1054,8 @@ split, §14), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-family-buttons-split`.
 недоступно вне crate, как и раньше, и в rustdoc не попадает. Crate-приватных свободных функций в
 блоке нет, поэтому `use`-импорта корня не понадобилось; crate-приватные методы (`new`, `set`,
 `decode`, `tws_low_bits`, `tws_low_bits_with_flags`, `action_byte`, `with_current_action`,
-`with_current_enabled`, `enabled_byte`, `half`) переехали вместе с impl и остались `pub(crate)`.
+`with_current_enabled`, `enabled_byte`) переехали вместе с impl и остались `pub(crate)`, как и
+приватный `half`.
 
 | Метрика                                                          |                        До |                     После |
 | ---------------------------------------------------------------- | ------------------------: | ------------------------: |
