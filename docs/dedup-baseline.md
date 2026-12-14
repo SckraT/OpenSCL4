@@ -1797,3 +1797,102 @@ product-строк (2 832 физических). Следующий кандид
 хелперы `targeted_setting`…`parse_alarm_wake_up_tune` (строки 1354–1606, ≈253 строки) в отдельный
 модуль; второй кандидат §Ф2 — `session/src/command.rs` (2 871). Кнопочные, звуковые и световые
 хелперы остаются на следующие срезы.
+
+## 23. Ф2: четвёртый структурный split `lib/src/client/catalog.rs` → `catalog/alarms.rs`
+
+Четвёртый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§22: чистый структурный раскол `lib/src/client/catalog.rs` без изменения
+поведения, публичного API и данных. Ветка `codex/phase2-catalog-alarms-split`, worktree
+`D:\OpenSCL4-wt\phase2-catalog-alarms-split`, база `d9cf165a9` (`origin/master` после §22, PR #394),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-catalog-alarms-split\check`.
+
+§22 назвала следующим кандидатом alarm/auto-stop-хелперы `targeted_setting`…`parse_alarm_wake_up_tune`
+(строки 1354–1606, ≈253 строки). Это второй срез `catalog.rs` (первый — §22): взят связный блок
+строк 1354–1605 (252 строки) — `targeted_setting`, `targeted_command`, константы `ALARM_DAYS`,
+`ALARM_DAY_BITS` и `ALARM_TUNES`, `enum AlarmField` и приватные помощники `alarm_field`,
+`alarm_tune_code`, `parse_alarm_wake_up_tune`. Перед блоком — `impl std::error::Error for
+CommandTranslationError` (1352) и пустой разделитель (1353); после — пустой разделитель (1606) и
+`fn local_command` (1607), которые в PR не входят. `Readout`, `Command`, `LocalWrite`,
+`CommandTranslationError`, `MAX_ALARMS` и общие помощники `toggle`/`i32_range`/`select` остаются в
+`catalog.rs`; модуль импортирует константу и помощников.
+
+Блок дословно перенесён в новый приватный подмодуль
+[`lib/src/client/catalog/alarms.rs`](../lib/src/client/catalog/alarms.rs): `catalog.rs` остаётся
+файлом и получает `mod alarms;`. Прежние вызовы сохранены: `setting()` и `command()` в родителе
+вызывают два помощника, поэтому родитель получает приватный `use
+alarms::{targeted_command, targeted_setting};`, а сами функции — `pub(super) fn`; остальные
+перенесённые имена приватны и видны только внутри модуля. Шапка модуля — doc-комментарий, пять строк
+импортов (`std`, `openscl4_models`, `openscl4_session`, `openscq30_lib::settings`,
+`super::{CommandTranslationError, MAX_ALARMS, Readout, i32_range, select, toggle}`) и четыре пустые
+строки, всего 10 строк. Из импорта `openscl4_models` в `catalog.rs` ушли три имени — `AlarmRepeat`,
+`AlarmWakeUpTune` и `AutoStopTimerSetting`; `Alarm` остался: на нём объявлено поле `Readout::alarms`.
+
+Строк видимости две, и обе — расширение видимости внутри приватного подмодуля: два помощника стали
+`pub(super) fn`, потому что приватные имена подмодуля родителю не видны. Rustfmt сигнатуры не
+переносил. Модуль приватный, поэтому эффективная видимость не выходит за `client::catalog`: новых
+публичных имён нет, rustdoc их не показывает.
+
+| Метрика                                               |                 До |              После |
+| ----------------------------------------------------- | -----------------: | -----------------: |
+| `lib/src/client/catalog.rs`, product-строки           |              2 725 |              2 473 |
+| `lib/src/client/catalog.rs`, физические строки        |              2 832 |              2 580 |
+| `lib/src/client/catalog/alarms.rs`, product-строки    |                  — |                262 |
+| `lib/src/client/catalog/alarms.rs`, физические строки |                  — |                262 |
+| `lib`, product-строки                                 |             50 153 |             50 163 |
+| `lib`, product-файлов / исходных файлов               |          518 / 522 |          519 / 523 |
+| Всего, product-строки                                 |            105 423 |            105 433 |
+| Максимальный product-файл `lib`                       | `catalog.rs` 2 725 | `catalog.rs` 2 473 |
+
+Числа — `python scripts/dedup_metrics.py`. `catalog.rs` уменьшился на 252 product-строки: 253
+удалённых (252 строки блока и пустой разделитель), две добавленные строки обвязки (`mod alarms;` и
+приватный `use`) и один удалённый rustfmt-перенос в импорте `openscl4_models`. `catalog/alarms.rs` —
+262 product-строки: 252 перенесённые и 10 строк шапки. `lib` вырос на 10 строк = 262 в новом модуле
+− 252 в `catalog.rs`, а не на новый код.
+
+Неизменность доказана поимённо: 250 из 252 строк блока побайтово равны телу нового модуля;
+отличаются две строки сигнатур — обе получили только префикс `pub(super) `, переносов rustfmt не
+добавил. Других отличий нет. Скрипт сравнения восстанавливает базовый `catalog.rs` побайтово: убрать
+`mod alarms;` и приватный `use alarms::…`, вернуть импорт `openscl4_models` к базовому виду, вставить
+блок с пустым разделителем — все 2 832 строки совпадают с базой. `git diff --color-moved=zebra`
+распознаёт 250 перемещённых строк с каждой стороны; из 263 удалённых строк `catalog.rs` непарны 13 —
+десять строк импорта, две сигнатуры и пустой разделитель; из 273 добавленных непарны 23 — девять
+строк того же импорта, `mod alarms;`, приватный `use`, десять строк шапки и две сигнатуры.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: 296 страниц элементов на
+обеих ревизиях, `all.html` совпадает побайтово; 285 из 296 общих страниц совпадают побайтово, 11
+отличаются только `Source`-ссылками — у страниц с кодом до точки вставки номера строк выросли на 1
+(две строки обвязки против одного rustfmt-переноса в импорте), у страниц после блока уменьшились на
+252, у `index.html` диапазон модуля сменился с 2 832 на 2 580 строк; после нормализации одних только
+этих ссылок совпадают все 296. Новых страниц элементов нет: перенесённые имена приватны. Страниц
+исходников 511 на базе и 512 на ветке: изменилась только `src/openscq30_lib/client/catalog.rs.html`,
+добавилась `src/openscq30_lib/client/catalog/alarms.rs.html` (30 643 байта), остальные 510 совпадают
+побайтово, а служебный `src-files.js` пополнился новой страницей. Rustdoc на обеих ревизиях без
+предупреждений.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `catalog.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-catalog-alarms-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §22);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §22);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+Порог плана в 1 500 product-строк `catalog.rs` по-прежнему превышает: после среза — 2 473
+product-строки (2 580 физических). Выше порога остаются семь product-файлов: `session/src/command.rs`
+(2 871), `desktop/src/pilot/app_wiring.rs` (2 701), `session/src/machine_impl.rs` (2 690),
+`catalog.rs` (2 473), `models/src/driver.rs` (2 219), `models/src/device_state.rs` (2 093) и
+`desktop/src/pilot/app_settings.rs` (2 079). Следующий кандидат — продолжение `catalog.rs`: кнопочные
+хелперы от `enum ButtonLayout` до `fn call_button_command` (строки 1388–1668, 281 строка) в
+отдельный модуль; следом — double-press, световые и звуковые помощники. Второй кандидат §Ф2 —
+`session/src/command.rs` (2 871).
