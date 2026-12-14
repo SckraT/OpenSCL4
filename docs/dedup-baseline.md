@@ -1393,3 +1393,110 @@ tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
 
 Следующий split по §Ф1 — `DeviceState` со своим impl (на этой ветке строки 320–2386, 2 067 строк)
 в отдельный модуль; после него `lib.rs` — корень, импорты и тесты.
+
+## 19. Ф1: четырнадцатый структурный split `models/src/lib.rs` → `device_state.rs`
+
+Четырнадцатый и последний крупный PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`),
+продолжение §6–§18: чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения,
+публичного API и данных. Ветка `codex/phase2-device-state-split`, worktree
+`D:\OpenSCL4-wt\phase2-device-state-split`, база `3623de08b` (`origin/master` после тринадцатого split,
+§18), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-device-state-split\check`.
+
+Выбран следующий кандидат из §Ф1 плана — `DeviceState` с impl, который §18 назвал следующим и последним
+крупным блоком. Диапазон уточнён по файлу: блок занимает строки 318–2386 (2 069 строк): doc-комментарий
+(318), `#[derive]` (319), `pub struct DeviceState` (320–437), `impl DeviceState` (438–1961) и три
+помощника (эффективно crate-приватные) `band_byte`, `band_gain`, `apply_drc` (1962–2386). §18 оценивал 320–2386
+(2 067 строк) — прежняя оценка не считала doc-комментарий и `#[derive]` структуры. Перед блоком —
+`type WireRequests` (316) и пустой разделитель (317); после — пустой разделитель (2387) и
+`#[cfg(test)] mod tests` (2388), которые в этот PR не входят.
+
+Блок дословно перенесён в новый приватный модуль
+[`core/crates/models/src/device_state.rs`](../core/crates/models/src/device_state.rs). Корень crate
+получил три строки: объявление `mod device_state;` (рядом с `mod decode_helpers;`),
+`pub use device_state::DeviceState;` (рядом с `pub use driver::ModelDriver;`) и приватный реэкспорт
+`use device_state::{apply_drc, band_byte, band_gain};` — три помощника вызываются другими модулями
+crate по пути `crate::apply_drc`/`crate::band_byte`/`crate::band_gain`, и этот реэкспорт сохраняет
+пути без правки вызовов. Шапка модуля — 1 строка doc-комментария, 21-строчный `use crate::{…}`
+(93 имени: константы, типы, helper-функции, таблицы действий и модули семейств) и два пустых
+разделителя — 24 добавленные строки.
+
+Строк видимости четыре. Поле `sound_mode_controls` было приватным в корне crate (то есть видимым
+всему crate, ведь все модули — потомки корня) и стало `pub(crate)`: 27 конструкторов `DeviceState`
+в модулях семейств и декодерах и чтение поля в `a3957` требуют его. Три помощника `band_byte`,
+`band_gain`, `apply_drc` были `pub(crate) fn` в корне и стали `pub fn` в приватном модуле — этого
+требует `clippy::redundant_pub_crate` для `pub(crate)` внутри приватного модуля. Эффективная
+видимость в обоих случаях не меняется: модуль приватный, новые имена в rustdoc не попадают,
+публичных имён не добавляется.
+
+| Метрика                                                  |                             До |                          После |
+| -------------------------------------------------------- | -----------------------------: | -----------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки          |                          2 387 |                            320 |
+| `core/crates/models/src/lib.rs`, физические строки       |                          3 680 |                          1 613 |
+| `core/crates/models/src/device_state.rs`, product-строки |                              — |                          2 093 |
+| `core/crates`, product-строки                            |                         31 611 |                         31 637 |
+| `core/crates`, product-файлов / исходных файлов          |                       61 / 127 |                       62 / 128 |
+| Максимальный product-файл                                | `session/src/machine.rs` 3 739 | `session/src/machine.rs` 3 739 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 2 067 product-строк: 2 069 строк
+блока и пустой разделитель минус 3 добавленные строки. `device_state.rs` — 2 093 product-строки:
+2 069 перенесённых + 24 строки шапки. Product-строки `core/crates` выросли на 26 = 2 093 добавленных
+в `device_state.rs` + 3 в `lib.rs` − 2 070 удалённых из `lib.rs`, а не новый код.
+
+Порог плана в 1 500 product-строк `lib.rs` теперь **соблюдает: 320**. §18 предсказывал, что ниже
+порога файл опустится только после переноса `DeviceState`, — предсказание подтвердилось. Порог
+по-прежнему превышают 7 product-файлов: `session/src/machine.rs` 3 739, `lib/src/client/catalog.rs`
+2 952, `session/src/command.rs` 2 871, `desktop/src/pilot/app_wiring.rs` 2 701, `models/src/driver.rs`
+2 219, `models/src/device_state.rs` 2 093 и `desktop/src/pilot/app_settings.rs` 2 079. Для §Ф1 это
+ожидаемо: план называл `DeviceState` последним крупным блоком `lib.rs`; дробление оставшихся файлов —
+предмет следующих волн.
+
+Неизменность доказана поимённо: 2 065 из 2 069 строк блока побайтово равны телу нового модуля;
+отличаются 4 строки видимости — поле `sound_mode_controls` (приватное → `pub(crate)`) и три
+сигнатуры помощников (`pub(crate) fn` → `pub fn`). `lib.rs` точно восстанавливается из базовой
+версии удалением блока с пустым разделителем и вставкой трёх строк — проверено отдельным скриптом
+сравнения. `git diff --color-moved=zebra` распознаёт 2 065 перенесённых строк с каждой стороны;
+из 2 070 удалённых строк `lib.rs` непарны пять — пустой разделитель и четыре прежние строки
+видимости; из 2 093 добавленных в `device_state.rs` непарны 28 — 24 строки шапки и четыре новые
+строки видимости; в `lib.rs` непарны три добавленные строки.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: `all.html` совпадает
+побайтово; страниц crate — 1 010 на базе и 1 011 на ветке, причём единственная добавленная —
+452-байтовая страница-редирект `device_state/struct.DeviceState.html` для приватного модуля, такой
+же служебный артефакт, как `driver/enum.ModelDriver.html` (444 байта) на базе. Из 1 010 общих
+страниц 1 005 совпадают побайтово, 5 отличаются только `Source`-ссылками (сдвиг диапазонов строк
+`lib.rs`): `struct.DeviceState.html`, `index.html`, `constant.LEGACY_CUSTOM_PRESET_ID.html`,
+`type.WireRequest.html`, `type.WireRequests.html`; после нормализации одних только этих ссылок
+совпадают все 1 010. Служебные артефакты rustdoc отличаются ожидаемо: добавлена страница
+`src/openscl4_models/device_state.rs.html`, изменена `src/openscl4_models/lib.rs.html`; в реестрах
+реализаций трейтов у `DeviceState` изменился канонический путь определения
+(`device_state::DeviceState`) и длины фрагментов. Rustdoc на ветке выдаёт то же единственное
+предупреждение `private_intra_doc_links` о `dual_with_peers` (`driver.rs:813:11`), что и база.
+
+Исходные ссылки parity-метаданных на переехавшие символы обновлены: `docs/model-parity-1.2.json`
+теперь цитирует `device_state.rs::ambient_transparency_write_steps` (4 строки) и
+`device_state.rs::a3959_submode_writes` (1 строка), было `lib.rs::…`. Ссылки на
+`VOICE_PROMPT_FLAG_COMMAND`, `SURROUND_SOUND_COMMAND` и весь `lib.rs` не менялись: эти имена
+по-прежнему реэкспортируются или лежат в `lib.rs`. Сама матрица не менялась: `--check` остаётся
+зелёным, 3 403/3 403 (3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-device-state-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §18);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §18);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: публичная поверхность
+  `openscl4_models` резолвится из другого crate без изменений;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3 403/3 403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+На этом §Ф1 закрыт: в `lib.rs` остались корень, импорты и тесты — 320 product-строк (1 613
+физических), — а весь `DeviceState` с impl и его помощники живут в отдельном модуле.
