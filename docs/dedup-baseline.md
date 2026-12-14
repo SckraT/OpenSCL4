@@ -1199,3 +1199,107 @@ crate `all.html` совпадает побайтово, все **1 009** общ�
 ветке строки 4487–4941, 455 строк): `decode_extended_sound_modes`, helper-функции A3954/A3953/A3957,
 `RedactedSerial` с `impl`, `optional_bool`, `battery_charging`, `host_device` и `battery_percent`;
 `DeviceState` с impl и `impl ModelDriver` переносятся последними.
+
+## 17. Ф1: двенадцатый структурный split `models/src/lib.rs` → `decode_helpers.rs`
+
+Двенадцатый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§16:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-decode-split`, worktree `D:\OpenSCL4-wt\phase2-decode-split`, база
+`d52c90796` (`origin/master` после одиннадцатого split, §16),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-decode-split`.
+
+Выбран следующий кандидат из §Ф1 плана — зона crate-приватных функций декодирования после
+`ModelError`. Диапазон уточнён по P3 ревью #388: на этой базе блок занимает строки 4490–4941
+(452 строки), а не 4487–4941 (455 строк) из §16 — прежняя оценка прихватывала пустой разделитель и
+`}` предыдущей функции. Блок: 22 функции (`decode_extended_sound_modes`; A3954 —
+`a3954_equalizer_channels`, `a3954_equalizer_preset`, `a3954_equalizer_channel`,
+`a3954_auto_power_off`, `a3954_limit_high_volume`, `a3954_spatial_audio_mode_wire`,
+`a3954_spatial_audio_mode`, `a3954_spatial_audio_music_mode`, `a3954_spatial_audio`,
+`a3954_spatial_audio_enable_command`, `a3954_equalizer_write_body`,
+`a3954_spatial_audio_disable_body`, `a3954_state_serial_is_recognized`; A3953/A3957 —
+`a3953_buttons` и `a3957_buttons`; `a3954_button_actions` и `a3954_buttons`; `optional_bool`,
+`battery_charging`, `host_device` и `battery_percent`), константа `LIBERTY_PRESS_BUTTONS` и
+структура `RedactedSerial` с тремя `impl`-блоками (inherent, `Display`, `Debug`) — 24 элемента.
+`DeviceState` с impl, `impl ModelDriver` и тесты корня в этот PR не входят.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/decode_helpers.rs`](../core/crates/models/src/decode_helpers.rs); корень
+crate объявляет `mod decode_helpers;` и импортирует 17 имён через `use decode_helpers::{…}`, чтобы
+прежние пути `crate::<helper>` у соседних модулей (`a3004`, `a3027`, …, `d1301`, `dual.rs`,
+`registry.rs`) и вызовы `super::decode_extended_sound_modes` резолвились без правок их кода;
+тестовый модуль корня импортирует `a3954_button_actions` напрямую. Публичных путей и имён не
+добавилось: модуль приватный. Шапка модуля — doc-комментарий, `use std::fmt;`, 14-строчный
+`use crate::{…}` и разделители: 19 строк.
+
+Строк видимости 22. Пять элементов были `pub(crate)` и стали `pub` (`a3954_equalizer_channels`,
+`a3954_spatial_audio_mode_wire`, `optional_bool`, `battery_charging`, `host_device`); тринадцать
+приватных функций и `RedactedSerial` стали `pub`, три метода `RedactedSerial` (`parse`,
+`identifies`, `starts_with`) — `pub(crate)`. Для элемента приватного модуля clippy
+`redundant_pub_crate` требует `pub` вместо `pub(crate)` (тот же приём, что в §6–§7 и §14), а
+родительский модуль не видит приватные элементы дочернего; эффективная видимость осталась
+crate-приватной, публичных имён это не добавляет — модуль приватный, в rustdoc его `pub`-элементы
+не попадают. `SettingId`, его хеши и сериализация не затронуты.
+
+| Метрика                                                    |                        До |                     После |
+| ---------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки            |                     4 942 |                     4 495 |
+| `core/crates/models/src/lib.rs`, физические строки         |                     6 233 |                     5 788 |
+| `core/crates/models/src/decode_helpers.rs`, product-строки |                         — |                       471 |
+| `core/crates`, product-строки                              |                    31 562 |                    31 586 |
+| `core/crates`, product-файлов / исходных файлов            |                  60 / 126 |                  61 / 127 |
+| Максимальный product-файл                                  | `models/src/lib.rs` 4 942 | `models/src/lib.rs` 4 495 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 447 product-строк: 455 удалённых
+(452 строки блока + пустой разделитель + `use std::fmt;` + пустая строка, которую rustfmt слил с
+соседней) минус 8 добавленных product-строк (`mod decode_helpers;` и 7-строчный
+`use decode_helpers::{…}`); ещё 2 добавленные строки — test-only импорт в тестовом модуле, в
+product они не входят. Физически `lib.rs` уменьшился на 445 строк. Product-строки `core/crates`
+выросли на 24 = 471 строка нового модуля (452 перенесённые + 19 строк шапки) + 8 строк корня −
+455 удалённых, а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает (4 495): сплит
+рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-decode-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391, тем же прогоном до изменения);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: публичная поверхность
+  `openscl4_models` резолвится из другого crate без изменений;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 430 из 452 удалённых из `lib.rs` строк блока побайтово равны телу
+нового модуля; остальные 22 — строки видимости выше. `lib.rs` точно восстанавливается из базовой
+версии удалением блока с разделителем и `use std::fmt;` с пустой строкой, добавлением 8 строк
+(`mod decode_helpers;` и 7-строчный `use decode_helpers::{…}`) и 2 test-only строк (пустая строка и
+`use crate::decode_helpers::a3954_button_actions;`), других удалений и добавлений нет (4 хунка,
+−455/+10). `git diff --color-moved=zebra` распознаёт 430 строк с каждой стороны; непарные 22
+удаления и 22 добавления — строки видимости, ещё 19 добавлений — шапка модуля, 8 — `mod`/`use`
+корня, 2 — test-only импорт; непарных удалений 3 — пустой разделитель, `use std::fmt;` и пустая
+строка после него.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: полный индекс элементов
+crate `all.html` совпадает побайтово; набор страниц тот же (1 010 файлов `openscl4_models/`, 0
+удалённых и 0 новых), 1 004 файла совпадают побайтово, а 6 отличаются только `Source`-ссылками на
+`lib.rs` (сдвиг диапазонов строк): `constant.LEGACY_CUSTOM_PRESET_ID.html`, `enum.ModelDriver.html`,
+`struct.DeviceState.html`, `type.WireRequest.html`, `type.WireRequests.html` и `index.html`; после
+нормализации одних этих ссылок совпадают все 1 010. Новых страниц нет: приватный модуль не
+содержит документированных публичных элементов, поэтому rustdoc не создаёт ни redirect-страниц,
+ни страницы исходника `decode_helpers.rs.html`. Новых публичных имён нет, публичные пути прежние.
+Rustdoc на ветке выдаёт то же единственное предупреждение `private_intra_doc_links` о
+`dual_with_peers` (строка 1 018), что и база (строка 1 012; разница в 6 строк — чистый рост корня
+от `mod`/`use`).
+
+Следующий split по §Ф1 — `impl ModelDriver` (на этой ветке строки 318–2427, 2 110 строк) в
+`driver.rs`, где уже лежит enum `ModelDriver`; затем `DeviceState` с impl (2428–4494, 2 067 строк)
+в отдельный модуль. Это последние два крупных блока плана: после них `lib.rs` — корень, импорты и
+тесты.
