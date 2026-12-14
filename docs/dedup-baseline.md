@@ -1603,3 +1603,99 @@ crate получил одну строку — объявление `mod machine
 Следующий кандидат по §Ф2 — `impl SessionMachine` (на этой ветке строки 124–2781, 2 658 строк) в
 отдельный модуль; после него `machine.rs` — шапка, `SessionMachine` (48 строк), пять помощников
 (396 строк) и тесты: около 517 product-строк, то есть ниже порога.
+
+## 21. Ф2: второй структурный split `session/src/machine.rs` → `machine_impl.rs`
+
+Второй PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§20: чистый структурный раскол `core/crates/session/src/machine.rs` без
+изменения поведения, публичного API и данных. Ветка `codex/phase2-machine-impl-split`, worktree
+`D:\OpenSCL4-wt\phase2-machine-impl-split`, база `5aedfd105` (`origin/master` после §20, PR #392),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-machine-impl-split\check`.
+
+§20 оставила `machine.rs` на 3 175 product-строках (5 252 физических) и назвала следующий срез:
+весь `impl SessionMachine`. Он и перенесён — строки 124–2781 (2 658 строк), от `impl
+SessionMachine {` до его закрывающей `}`. В `machine.rs` остались шапка, doc-комментарий (75–76) и
+`pub struct SessionMachine` (77–122), пять помощников и тесты; ни одна строка не разрезана.
+
+Блок дословно перенесён в новый приватный модуль
+[`core/crates/session/src/machine_impl.rs`](../core/crates/session/src/machine_impl.rs). Корень
+crate получил одну строку — объявление `mod machine_impl;` рядом с `mod machine;`. Шапка модуля —
+одна строка doc-комментария, импорты (85 имён: 3 из `std`, 2 из `openscl4_diagnostics`, 20 из
+`openscl4_models`, 4 из `openscl4_protocol`, `TransportError` из `openscl4_transport`, 44 из
+`crate::machine` — 24 типа, 14 констант, пять помощников и `SessionMachine` — и 11 из `crate`) и
+пустые разделители — 32 строки; итого 2 690 product-строк.
+
+Строк видимости 40, и все они — только расширение видимости внутри приватных модулей: 12 констант
+(`CONNECT_TIMEOUT`…`PEER_ACTION_POLL_INTERVAL`) и пять помощников стали `pub`, 23 поля
+`SessionMachine` — `pub`. Иначе нельзя: `impl` в соседнем модуле не видит приватные поля, константы
+и помощники `machine.rs`. Три константы (`SEND_TIMEOUT`, `QUEUE_TIMEOUT`, `CLOSE_TIMEOUT`) уже были
+`pub` и не менялись. Модуль `machine` приватный, поэтому эффективная видимость не выходит за crate:
+новых публичных имён нет, rustdoc их не показывает.
+
+Шапка `machine.rs` переписана: product-импорты урезаны до того, что осталось у полей и помощников, а
+имена, которые были нужны только перенесённому `impl` (команды `DUAL_CONNECTIONS_*`,
+`IDENTITY_COMMAND`, `LDAC_STATE_COMMAND`, `STATE_COMMAND`, `PeerId`, `Direction`, `Frame`,
+`CommandOutcome`, `SessionCommand`), импортируются под `#[cfg(test)]`: тесты видят их через
+`use super::*`. Реэкспорт `pub use crate::machine_types::{…}` (24 имени) не менялся — он сохраняет
+прежние пути `crate::machine::Effect`/`Input`/`QueuedCommand`, которыми пользуются `runner.rs` и
+перенесённый `impl`.
+
+| Метрика                                          |                             До |                          После |
+| ------------------------------------------------ | -----------------------------: | -----------------------------: |
+| `session/src/machine.rs`, product-строки         |                          3 175 |                            507 |
+| `session/src/machine.rs`, физические строки      |                          5 252 |                          2 590 |
+| `session/src/machine_impl.rs`, product-строки    |                              — |                          2 690 |
+| `session/src/machine_impl.rs`, физические строки |                              — |                          2 690 |
+| `core/crates`, product-строки                    |                         31 664 |                         31 687 |
+| `core/crates`, product-файлов / исходных файлов  |                       63 / 129 |                       64 / 130 |
+| Максимальный product-файл `core/crates`          | `session/src/machine.rs` 3 175 | `session/src/command.rs` 2 871 |
+
+Числа — `python scripts/dedup_metrics.py`. `machine.rs` уменьшился на 2 668 product-строк: 2 658 —
+перенесённый impl, 8 — урезанные product-импорты (28 → 20 строк) и 2 — пустые разделители вокруг
+ушедшего блока. `machine_impl.rs` — 2 690 product-строк: 2 658 перенесённых + 32 строки шапки. Рост
+`core/crates` на 23 строки — это 2 690 нового модуля минус 2 668 у `machine.rs` плюс строка
+объявления в `lib.rs`.
+
+Неизменность доказана поимённо (скрипт сравнения по строкам): все 2 658 строк impl побайтово равны
+строкам 124–2781 базы; хвост `machine.rs` от doc-комментария `is_link_end` до конца файла (2 470
+строк, включая тестовый модуль на 2 073 строки) побайтово равен базе, отличаются только пять строк
+`fn` → `pub fn`; блок констант и структуры (90 строк: 40 строк констант, 48 строк структуры и два
+пустых разделителя) отличается только 12 `pub const` и 23 `pub` полями. Изменена только шапка
+`machine.rs`. `git diff --color-moved=zebra` распознаёт перенос: 2 663 строки помечены перемещёнными
+с каждой стороны — 2 657 из 2 658 строк impl (закрывающая `}` спарилась иначе) и шесть одинаковых
+строк шапки.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: файлов 116 и там, и там;
+112 страниц совпадают побайтово, а `enum.IoStage.html`, `enum.SessionError.html`,
+`enum.SessionEvent.html` и `index.html` отличаются только `Source`-ссылками на `lib.rs` — сдвиг
+строк на +1 из-за объявления `mod machine_impl;`. Других отличий нет: новых публичных имён и
+сигнатур нет; rustdoc на обеих ревизиях без предупреждений.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `machine.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-machine-impl-split`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §20);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §20);
+- `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0.
+
+Порог плана в 1 500 product-строк по-прежнему превышают семь product-файлов, но `machine.rs` среди
+них больше нет: `lib/src/client/catalog.rs` 2 952, `session/src/command.rs` 2 871,
+`session/src/machine_impl.rs` 2 690, `desktop/src/pilot/app_wiring.rs` 2 701,
+`models/src/driver.rs` 2 219, `models/src/device_state.rs` 2 093 и
+`desktop/src/pilot/app_settings.rs` 2 079. `machine.rs` — 507 product-строк (2 590 физических), ниже
+порога.
+
+Следующие кандидаты по §Ф2 — `lib/src/client/catalog.rs` (2 952) и `session/src/command.rs` (2 871):
+оба ещё выше порога. `machine_impl.rs` — перенесённый `impl`; его дальнейшее деление по фазам
+протокола — уже не чистый перенос, а отдельный шаг.
