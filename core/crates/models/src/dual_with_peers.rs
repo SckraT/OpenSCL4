@@ -968,4 +968,51 @@ mod tests {
             [120, 120, 120, 120, 120, 121, 116, 129, 120, 0]
         );
     }
+
+    /// Wire bytes of the shared rounding vector (gains plus 120).
+    const ROUNDING_VECTOR_BYTES: [u8; 10] = [176, 70, 87, 157, 8, 116, 246, 106, 120, 0];
+    /// Independent wire-byte expectations of the divide-then-scale step.
+    const ROUNDED_VECTOR_BYTES: [u8; 10] = [129, 112, 115, 134, 102, 119, 141, 111, 120, 0];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21 (byte 141).
+        // A direct round would give 20 (byte 140); this records arithmetic,
+        // not a device fault.
+        let bytes = drc_bands(ROUNDING_VECTOR_BYTES);
+        assert_eq!(bytes, ROUNDED_VECTOR_BYTES);
+        assert_eq!(bytes[6], 141);
+    }
+
+    #[test]
+    fn zero_curve_keeps_the_two_hidden_band_defaults() {
+        // Byte 120 decodes to the neutral 0 dB gain. The hidden byte 9 still
+        // becomes the minimum-gain default, byte 0.
+        assert_eq!(
+            drc_bands([120; 10]),
+            [120, 120, 120, 120, 120, 120, 120, 120, 120, 0]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        // Byte 0 is the -120 minimum, byte 254 is the 134 maximum.
+        assert_eq!(
+            drc_bands([0; 10]),
+            [110, 114, 113, 113, 113, 113, 113, 107, 120, 0]
+        );
+        assert_eq!(
+            drc_bands([254; 10]),
+            [131, 127, 128, 128, 128, 128, 128, 134, 120, 0]
+        );
+    }
+
+    #[test]
+    fn hidden_band_bytes_are_ignored_and_replaced_with_the_defaults() {
+        let mut curve = ROUNDING_VECTOR_BYTES;
+        curve[8] = 220;
+        curve[9] = 230;
+        assert_eq!(drc_bands(curve), ROUNDED_VECTOR_BYTES);
+    }
 }

@@ -328,3 +328,85 @@ fn apply_drc(curve: [i16; EQUALIZER_BAND_COUNT]) -> [i16; EQUALIZER_BAND_COUNT] 
         value.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN)
     })
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN};
+
+    /// The first eight entries of the shared rounding vector, in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BAND_COUNT] = [56, -50, -33, 37, -112, -4, 126, -14];
+    /// Independent expectations of the divide-then-scale rounding step.
+    const ROUNDED_VECTOR: [i16; EQUALIZER_BAND_COUNT] = [9, -8, -5, 14, -18, -1, 21, -9];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21. A direct
+        // round would give 20; this records arithmetic, not a device fault.
+        let rounded = apply_drc(ROUNDING_VECTOR);
+        assert_eq!(rounded, ROUNDED_VECTOR);
+        assert_eq!(rounded[6], 21);
+    }
+
+    #[test]
+    fn zero_curve_stays_zero() {
+        assert_eq!(
+            apply_drc([0; EQUALIZER_BAND_COUNT]),
+            [0; EQUALIZER_BAND_COUNT]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            apply_drc([EQUALIZER_MIN_GAIN; EQUALIZER_BAND_COUNT]),
+            [-10, -6, -7, -7, -7, -7, -7, -13]
+        );
+        assert_eq!(
+            apply_drc([EQUALIZER_MAX_GAIN; EQUALIZER_BAND_COUNT]),
+            [11, 7, 8, 8, 8, 8, 8, 14]
+        );
+    }
+
+    #[test]
+    fn results_are_clamped_to_the_shared_range() {
+        assert_eq!(
+            apply_drc([i16::MAX; EQUALIZER_BAND_COUNT]),
+            [134; EQUALIZER_BAND_COUNT]
+        );
+        assert_eq!(
+            apply_drc([i16::MIN; EQUALIZER_BAND_COUNT]),
+            [-120; EQUALIZER_BAND_COUNT]
+        );
+    }
+
+    #[test]
+    fn eight_band_write_requires_zero_inactive_slots() {
+        let setting = EqualizerSetting {
+            preset_id: 7,
+            volume_adjustments: [56, -50, -33, 37, -112, -4, 126, -14, 0, 0],
+        };
+        let body = equalizer_write_body(setting, &[]).expect("eight active bands");
+        assert_eq!(body.len(), 34);
+        assert_eq!(&body[..2], &[7, 0]);
+        let curve = [176, 70, 87, 157, 8, 116, 246, 106];
+        assert_eq!(&body[2..10], &curve);
+        assert_eq!(&body[10..18], &curve);
+        let drc = [129, 112, 115, 134, 102, 119, 141, 111];
+        assert_eq!(&body[18..26], &drc);
+        assert_eq!(&body[26..34], &drc);
+
+        let mut hidden = setting;
+        hidden.volume_adjustments[8] = 1;
+        assert_eq!(
+            equalizer_write_body(hidden, &[]),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+        let mut hidden = setting;
+        hidden.volume_adjustments[9] = -120;
+        assert_eq!(
+            equalizer_write_body(hidden, &[]),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+    }
+}

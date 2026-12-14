@@ -1368,3 +1368,62 @@ pub fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
     result[EQUALIZER_BANDS - 1] = -120;
     result
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shared rounding vector in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BANDS] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];
+    /// Independent expectations of the divide-then-scale rounding step.
+    const ROUNDED_VECTOR: [i16; EQUALIZER_BANDS] = [9, -8, -5, 14, -18, -1, 21, -9, 0, -120];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21. A direct
+        // round would give 20; this records arithmetic, not a device fault.
+        let rounded = apply_drc(ROUNDING_VECTOR);
+        assert_eq!(rounded, ROUNDED_VECTOR);
+        assert_eq!(rounded[6], 21);
+    }
+
+    #[test]
+    fn zero_curve_keeps_the_two_hidden_band_defaults() {
+        assert_eq!(
+            apply_drc([0; EQUALIZER_BANDS]),
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, -120]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            apply_drc([EQUALIZER_MIN_GAIN; EQUALIZER_BANDS]),
+            [-10, -6, -7, -7, -7, -7, -7, -13, 0, -120]
+        );
+        assert_eq!(
+            apply_drc([EQUALIZER_MAX_GAIN; EQUALIZER_BANDS]),
+            [11, 7, 8, 8, 8, 8, 8, 14, 0, -120]
+        );
+    }
+
+    #[test]
+    fn hidden_band_inputs_are_replaced_with_the_defaults() {
+        let mut curve = ROUNDING_VECTOR;
+        curve[8] = 100;
+        curve[9] = 100;
+        assert_eq!(apply_drc(curve), ROUNDED_VECTOR);
+    }
+
+    #[test]
+    fn results_are_clamped_to_the_shared_range() {
+        assert_eq!(
+            apply_drc([i16::MAX; EQUALIZER_BANDS]),
+            [134, 134, 134, 134, 134, 134, 134, 134, 0, -120]
+        );
+        assert_eq!(
+            apply_drc([i16::MIN; EQUALIZER_BANDS]),
+            [-120, -120, -120, -120, -120, -120, -120, -120, 0, -120]
+        );
+    }
+}
