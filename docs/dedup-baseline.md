@@ -924,3 +924,102 @@ redirect-страниц `equalizer_button_values/<вид>.<Имя>.html` на
 `ButtonWriteFrame`), затем `ButtonAction`/`DoublePressConfiguration`, `SettingsSnapshot`,
 `AutoPowerOff*`, `FirmwareVersion` и `ModelError`; `DeviceState` с impl и `impl ModelDriver`
 переносятся последними.
+
+## 14. Ф1: девятый структурный split `models/src/lib.rs` → `settings_values.rs`
+
+Девятый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§13:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного
+API и данных. Ветка `codex/phase2-button-values-split`, worktree
+`D:\OpenSCL4-wt\phase2-button-values-split`, база `33a194a20` (`origin/master` после восьмого split,
+§13), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-button-values-split`.
+
+Выбран следующий связный блок из §Ф1 плана — срез кнопочно-настроечных value-типов после
+`impl DeviceState`, который §13 называл в числе следующих кандидатов. На этой базе блок занимает
+строки 4914–5411 (498 строк): `ButtonAction`, `DoublePressConfiguration`, `AmbientSoundModeCycle`,
+`VolumeLimitRefreshRate`, `LimitHighVolume`, `SettingsSnapshot`, `AutoPowerOff`,
+`AutoPowerOffSetting`, `AutoPowerOffWrite` и `FirmwareVersion` с их `impl`-блоками, а также семь
+crate-приватных helper-функций, лежащих в том же срезе: `canonical_band_bytes`, `drc_band_bytes`,
+`decode_flag`, `auto_power_off_fields`, `ambient_sound_mode_controls`,
+`clamp_custom_noise_canceling`, `ambient_sound_mode_write_body`. Семейные и парные кнопочные типы
+(`FamilyButton` … `DualButtonWrite`, `ButtonWriteFrame`), `AmbientSoundModeCycleWrite`/
+`AmbientSoundModeCycleState` и `ModelError` в этот PR не входят; `DeviceState` с impl и
+`impl ModelDriver` не трогаются.
+
+Блок дословно перенесён в приватный модуль
+[`core/crates/models/src/settings_values.rs`](../core/crates/models/src/settings_values.rs); корень
+crate объявляет `mod settings_values;`, реэкспортирует 10 публичных типов через
+`pub use settings_values::{…}` и импортирует семь crate-приватных функций через
+`use settings_values::{…}`. Публичные пути `openscl4_models::<Имя>` не изменились; поля, варианты,
+атрибуты и doc-комментарии перенесённых строк не менялись, кроме восьми строк. Семь
+crate-приватных helper-функций объявлены `pub` вместо `pub(crate)`: clippy `redundant_pub_crate`
+требует `pub` для элемента приватного модуля, чья видимость и так ограничена crate (§6 применял
+тот же приём к внутренним константам); эффективная видимость не изменилась, публичных имён это не
+добавляет — модуль приватный, в rustdoc его `pub`-элементы не попадают. Восьмая строка — doc-ссылка:
+комментарий `DoublePressConfiguration` ссылался на `[`ButtonConfiguration`]`, а в новом модуле это
+имя не в области видимости, поэтому ссылка записана как
+`[`ButtonConfiguration`](crate::ButtonConfiguration)` с прежним текстом — отрисованная страница не
+изменилась. Строк видимости на публичных полях и методах не потребовалось: корень собирает
+`SettingsSnapshot`, `AutoPowerOff` и `LimitHighVolume` только из публичных полей, а
+`AutoPowerOffWrite` и `FirmwareVersion` — через публичные конструкторы (`AutoPowerOffWrite::new`,
+`FirmwareVersion::new`) и `pub(crate)`-методы, переехавшие вместе с их impl. `SettingId`, его хеши и
+сериализация не затронуты.
+
+| Метрика                                                     |                        До |                     После |
+| ----------------------------------------------------------- | ------------------------: | ------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки             |                     6 084 |                     5 595 |
+| `core/crates/models/src/lib.rs`, физические строки          |                     7 375 |                     6 886 |
+| `core/crates/models/src/settings_values.rs`, product-строки |                         — |                       507 |
+| `core/crates`, product-строки                               |                    31 530 |                    31 548 |
+| `core/crates`, product-файлов / исходных файлов             |                  57 / 123 |                  58 / 124 |
+| Максимальный product-файл                                   | `models/src/lib.rs` 6 084 | `models/src/lib.rs` 5 595 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 489 строк (498 перенесённых + 1
+разделитель − 10 строк чистого роста корня: строка `mod settings_values;`, 5-строчный
+`pub use settings_values::{…}` и 4-строчный `use settings_values::{…}`); product-строки
+`core/crates` выросли на 18 = 507 строк нового модуля (498 перенесённых + 9 строк шапки) + 10 строк
+корня − 499 удалённых, а не новый код. Порог 1 500 product-строк `lib.rs` пока превышает (5 595):
+сплит рассчитан на несколько PR.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-button-values-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе до изменения (тем же прогоном измерено 1 391);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: пути
+  `openscl4_models::ButtonAction`, `openscl4_models::SettingsSnapshot` и соседние резолвятся из
+  другого crate;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3403/3403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: 490 из 498 удалённых из `lib.rs` строк блока побайтово равны телу
+нового модуля; остальные 8 — семь строк видимости (`pub(crate)` → `pub`) и строка doc-ссылки выше,
+у которой меняется только цель ссылки при прежнем тексте. `lib.rs` точно восстанавливается из
+базовой версии удалением блока с разделителем и добавлением 10 строк (`mod settings_values;`,
+`pub use settings_values::{…}` и `use settings_values::{…}`), других удалений и добавлений в
+`lib.rs` нет (3 хунка, −499/+10). `git diff --color-moved=zebra` распознаёт 490 из 498 строк блока
+с обеих сторон; непарные 8 удалений и 8 добавлений — семь строк видимости и строка doc-ссылки, одно
+непарное удаление — пустой разделитель, 10 добавлений — строка `mod` и `pub use`/`use` корня, 9
+добавлений — шапка модуля. Публичная поверхность сверена по rustdoc, собранному на базе и
+на ветке: полный индекс элементов crate
+`all.html` совпадает побайтово, все **986** общих файлов `openscl4_models/` совпадают после
+нормализации только `Source`-ссылок (файл и диапазон строк; 30 страниц отличаются только ими),
+удалённых страниц нет, новых страниц — **11**: 10 redirect-страниц
+`openscl4_models/settings_values/<вид>.<Имя>.html` на `../<вид>.<Имя>.html` (по одной на каждый
+реэкспортированный публичный элемент) и новая страница исходника `settings_values.rs.html`. Новых
+публичных имён нет, публичные пути прежние. Rustdoc на ветке выдаёт то же единственное
+предупреждение `private_intra_doc_links` о `dual_with_peers` (строка 1 004), что и база (строка
+994; разница в 10 строк — чистый рост корня).
+
+Следующий split по §Ф1 — семейные и парные кнопочные типы (`FamilyButton` … `DualButtonWrite`,
+`ButtonWriteFrame`), на этой ветке строки 4348–4765 (418 строк); затем
+`AmbientSoundModeCycleWrite`/`AmbientSoundModeCycleState` (4767–4788) и `ModelError` (4924–5141);
+`DeviceState` с impl и `impl ModelDriver` переносятся последними.
