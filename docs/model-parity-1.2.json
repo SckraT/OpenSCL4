@@ -6713,7 +6713,7 @@
                 {
                     "operation": "writeTransparencySubmode",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/models/src/device_state.rs::ambient_transparency_write_steps",
+                    "outbound": "core/crates/models/src/device_state_sound.rs::ambient_transparency_write_steps",
                     "inbound": "core/crates/session/tests/a3931_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
@@ -6823,7 +6823,7 @@
                 {
                     "operation": "writeTransparencySubmode",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/models/src/device_state.rs::ambient_transparency_write_steps",
+                    "outbound": "core/crates/models/src/device_state_sound.rs::ambient_transparency_write_steps",
                     "inbound": "core/crates/session/tests/a3933_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
@@ -6942,7 +6942,7 @@
                 {
                     "operation": "writeTransparencySubmode",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/models/src/device_state.rs::ambient_transparency_write_steps",
+                    "outbound": "core/crates/models/src/device_state_sound.rs::ambient_transparency_write_steps",
                     "inbound": "core/crates/session/tests/a3931_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
@@ -7312,7 +7312,7 @@
                 {
                     "operation": "writeTransparencySubmode",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/models/src/device_state.rs::ambient_transparency_write_steps",
+                    "outbound": "core/crates/models/src/device_state_sound.rs::ambient_transparency_write_steps",
                     "inbound": "core/crates/session/tests/a3933_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
@@ -9731,7 +9731,7 @@
                     "operation": "writeNoiseCancelingSubmode",
                     "core": "protocolFixture",
                     "firmware": "01.64",
-                    "outbound": "core/crates/models/src/device_state.rs::a3959_submode_writes",
+                    "outbound": "core/crates/models/src/device_state_sound.rs::a3959_submode_writes",
                     "inbound": "core/crates/session/tests/a3944_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_run_the_ordered_legacy_migration_steps",

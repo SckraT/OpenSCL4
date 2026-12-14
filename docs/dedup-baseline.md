@@ -2763,6 +2763,139 @@ crate: `src-files.js` получил новую страницу, `src/openscl4_
 `models/src/device_state.rs` (2 093, максимум `core/crates`); `machine_impl.rs` — 1 467, `driver.rs`
 — 1 297.
 
+## 31. Ф2: двенадцатый структурный split `models/src/device_state.rs` → `device_state_sound.rs`
+
+Двенадцатый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§30: чистый структурный раскол `core/crates/models/src/device_state.rs` без
+изменения поведения, публичного API и данных. Ветка `codex/phase2-device-state-methods-split`,
+worktree `D:\OpenSCL4-wt\phase2-device-state-methods-split`, база
+`d5830a6ddcb021321bdb17c26116eb9c97724c7c` (`origin/master` после #402),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-device-state-methods-split\check`.
+
+§30 назвала кандидатом `models/src/device_state.rs` (2 093 product-строки, максимум `core/crates`).
+Перенесён связный блок sound-mode/ANC-методов — базовые строки 425–1141 (717 строк), от
+doc-комментария `sound_mode_setting` до закрывающей `}` `anc_personalized_to_ear_canal_matches`:
+40 методов (`sound_mode_setting`, `sound_mode_write`, `ambient_sound_mode_write`,
+`sound_modes_write`, `ambient_sound_mode_block`, `ambient_noise_canceling_mode`,
+`ambient_noise_canceling_write_steps`, `ambient_transparency_mode`,
+`ambient_transparency_write_steps`, `managed_sound_mode_value`, `managed_sound_mode_write`,
+`managed_sound_mode_matches`, `managed_adaptive_noise_canceling_level`, `single_press_action`,
+`a3959_sound_mode_write`, `a3959_sound_modes`, `a3959_submode_writes`, `a3959_submode_write`,
+`a3959_submode_write_target`, `a3959_submode_controls_match`, `a3959_submode_matches`,
+`a3959_submode_observed`, `a3004_sound_mode_write`, `wearing_detection_write`, `touch_tone_write`,
+`low_battery_prompt_write`, `wearing_tone_write`, `ambient_sound_prompt_write`,
+`dual_connections_write`, `extended_sound_mode_write`, `extended_submode_write`,
+`extended_submode_writes`, `extended_submode_write_target`, `extended_submode_controls_match`,
+`extended_submode_matches`, `extended_submode_observed`, `extended_adaptive_noise_canceling`,
+`extended_wind_noise_detected`, `anc_personalized_to_ear_canal_write`,
+`anc_personalized_to_ear_canal_matches`). В `device_state.rs` остались шапка, `struct DeviceState`
+(строки 20–138), `impl DeviceState` с `with_identity_firmware`…`reports_equalizer_channels`
+(строки 140–418) и `button_action`…`ambient_sound_mode_cycle_matches` (строки 420–1236);
+`button_*`, `equalizer_*`, `decode`-helpers и свободные функции `band_byte`, `band_gain`,
+`apply_drc` не менялись. В обоих файлах нет `#[cfg(test)]`-кода, поэтому product- и физические
+строки совпадают.
+
+Блок дословно перенесён в новый приватный модуль
+[`core/crates/models/src/device_state_sound.rs`](../core/crates/models/src/device_state_sound.rs)
+как отдельный `impl DeviceState`. Корень crate получил одну строку — `mod device_state_sound;`
+после `mod device_state;` (`lib.rs`: 1 614 → 1 615 строк). Шапка нового модуля — 11 строк до
+первого метода: doc-комментарий, 7 строк импорта 30 имён из `crate` (включая `DeviceState`),
+пустой разделитель и `impl DeviceState {`. Шапка `device_state.rs` урезана с 24 до 19 строк до
+`/// State reported…`, импорт — с 93 до 71 имени (21 → 16 строк). В двух шапках 101 импортированное
+имя: 71 в `device_state.rs` и 30 в `device_state_sound.rs`; все 93 прежних имени сохранены, семь
+из них общие (`ModelDriver`, `ModelError`, `SoundMode`, `SoundModeControls`, `a3953`, `a3955`,
+`d1202`), 64 только в `device_state.rs`, 22 только в новом модуле, плюс `DeviceState` в новом
+модуле (в `device_state.rs` struct объявлен локально). Новых зависимостей нет.
+
+Строк видимости 0: все 40 перенесённых методов уже были `pub fn`; вызываемые между двумя
+`impl`-блоками методы тоже публичные; ни одного `pub(super)`/`pub(crate)` не добавлено. Модуль
+`device_state_sound` приватный, поэтому новых публичных имён и путей нет: методы остаются на
+`DeviceState` с теми же сигнатурами.
+
+Неизменность доказана поимённо скриптом сравнения по строкам. Тело нового модуля (строки 12–728)
+против базовых 425–1141: все 717 строк совпадают побайтово. Оставшееся тело `device_state.rs`
+после новой шапки (строки 20–1370) побайтово равно базовым строкам 25–424 и 1143–2093 (400 + 951
+строка); шапка переписана (24 → 19 строк), пустой разделитель 1142 удалён. Обратная сборка —
+базовая шапка (24 строки), базовые 25–424, тело нового модуля (717 строк), пустой разделитель
+1142 и базовые 1143–2093 — даёт базовый `device_state.rs` байт-в-байт (2 093 строки). `git diff
+--cached --color-moved=zebra` распознаёт перенос как перемещённые блоки; поимённая сверка выше —
+точное доказательство.
+
+Публичная поверхность сверена по rustdoc на базе и ветке. `cargo doc --locked -p openscl4-models
+--no-deps` с `RUSTDOCFLAGS=-D warnings` завершается exit 101 на обеих ревизиях из-за единственного
+уже существующего предупреждения `private_intra_doc_links`: `has_paired_layout` ссылается на
+приватный `dual_with_peers` (`driver.rs:806:11` на обеих ревизиях); новых предупреждений нет. Без
+`-D warnings` — exit 0 на обеих ревизиях и по одному тому же предупреждению. В `openscl4_models`
+1 011 страниц на обеих ревизиях; 1 006 из 1 011 общих страниц совпадают побайтово. Четыре
+страницы отличаются только сдвигом `Source`-ссылок в `lib.rs` на +1 из-за
+`mod device_state_sound;`: `index.html` (#1–1614 → #1–1615),
+`constant.LEGACY_CUSTOM_PRESET_ID.html` (#64 → #65), `type.WireRequest.html` (#317 → #318),
+`type.WireRequests.html` (#320 → #321). Пятая, `struct.DeviceState.html`, отличается только
+`Source`-ссылками и группировкой: все 106 методов на месте, их объявления и doc-комментарии после
+вычета `Source`-ссылок совпадают; 40 перенесённых методов теперь ссылаются на
+`device_state_sound.rs` и собраны во втором блоке `impl DeviceState` (якорь `impl-DeviceState-1`),
+поэтому их порядок на странице изменился; сигнатур и публичных имён не изменилось. Вне страниц
+crate: `src-files.js` получил новую страницу,
+`src/openscl4_models/device_state_sound.rs.html` добавлена (52 → 53 страницы исходников),
+`src/openscl4_models/device_state.rs.html` и `src/openscl4_models/lib.rs.html` изменены; в
+`search.index` 217 файлов на обеих ревизиях, 216 общих, 215 из них совпадают побайтово, `root.js`
+изменён и один старый шард заменён одним новым. Всего файлов rustdoc 1 340 → 1 341: 1 339 общих,
+9 отличаются, добавлена одна страница исходника, заменён один search-шард. `crates.js`,
+`help.html`, `settings.html`, `.lock`, `static.files`, `trait.impl` и `type.impl` совпадают
+побайтово.
+
+Публичная матрица паритета меняет только пути у пяти ссылок: поле `outbound` у
+`ambient_transparency_write_steps` (4 вхождения) и `a3959_submode_writes` (1 вхождение) переведено
+с `core/crates/models/src/device_state.rs::…` на
+`core/crates/models/src/device_state_sound.rs::…`; остальные данные матрицы не менялись.
+`python scripts/model_parity_surfaces.py --check` — green (3 403/3 403: 3 231 `verified`,
+172 `exception`, 0 blocking).
+
+Гейт на ветке (логи в `D:\OpenSCL4-target\phase2-device-state-methods-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §30);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §30);
+- `cargo clippy --locked -p openscl4-models -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `cargo doc --locked -p openscl4-models --no-deps` — exit 0 на обеих ревизиях с одним прежним
+  предупреждением; с `RUSTDOCFLAGS=-D warnings` — exit 101 на обеих из-за того же
+  предупреждения `private_intra_doc_links`, новых предупреждений нет;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+| Метрика                                            |                      До |                   После |
+| -------------------------------------------------- | ----------------------: | ----------------------: |
+| `models/src/device_state.rs`, product-строки       |                   2 093 |                   1 370 |
+| `models/src/device_state.rs`, физические строки    |                   2 093 |                   1 370 |
+| `models/src/device_state_sound.rs`, product-строки |                       — |                     729 |
+| `models/src/device_state_sound.rs`, физ. строки    |                       — |                     729 |
+| `core/crates`, product-строки                      |                  31 793 |                  31 800 |
+| `core/crates`, product-файлов / исходных файлов    |                69 / 135 |                70 / 136 |
+| Всего, product-строки                              |                 105 607 |                 105 614 |
+| Максимальный product-файл `core/crates`            | `device_state.rs` 2 093 | `machine_impl.rs` 1 467 |
+| Максимальный product-файл всего                    |   `app_wiring.rs` 2 701 |   `app_wiring.rs` 2 701 |
+
+Числа — `python scripts/dedup_metrics.py`. `device_state.rs` уменьшился на 723 product-строки: 717
+перенесённых строк, удалённый пустой разделитель 1142 и пять строк разницы шапки (24 → 19).
+`device_state_sound.rs` — 729 product-строк: 717 перенесённых, 11 строк шапки (включая
+`impl DeviceState {`) и закрывающая `}`. `core/crates` вырос на 7 строк = 729 нового модуля − 723
+у `device_state.rs` + строка объявления в `lib.rs`. `lib`, `desktop/src/pilot` и `desktop/ui` не
+менялись.
+
+Порог плана в 1 500 product-строк `device_state.rs` теперь проходит: после среза — 1 370
+product-строк (1 370 физических). Выше порога остаются два product-файла:
+`desktop/src/pilot/app_wiring.rs` (2 701) и `desktop/src/pilot/app_settings.rs` (2 079).
+Максимум `core/crates` — `session/src/machine_impl.rs` (1 467), общий максимум —
+`app_wiring.rs` (2 701). Следующий кандидат по §Ф2 — `desktop/src/pilot/app_wiring.rs` (2 701,
+общий максимум) или `desktop/src/pilot/app_settings.rs` (2 079); `device_state.rs` — 1 370,
+`driver.rs` — 1 297.
+
 ## 32. Ф2: структурный split `desktop/src/pilot/app_wiring.rs` → `app_wiring_backend.rs`
 
 Очередной PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
