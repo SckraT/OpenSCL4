@@ -1699,3 +1699,101 @@ crate получил одну строку — объявление `mod machine
 Следующие кандидаты по §Ф2 — `lib/src/client/catalog.rs` (2 952) и `session/src/command.rs` (2 871):
 оба ещё выше порога. `machine_impl.rs` — перенесённый `impl`; его дальнейшее деление по фазам
 протокола — уже не чистый перенос, а отдельный шаг.
+
+## 22. Ф2: третий структурный split `lib/src/client/catalog.rs` → `catalog/equalizer.rs`
+
+Третий PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§21: чистый структурный раскол `lib/src/client/catalog.rs` без изменения
+поведения, публичного API и данных. Ветка `codex/phase2-catalog-split`, worktree
+`D:\OpenSCL4-wt\phase2-catalog-split`, база `703a30130` (`origin/master` после §21, PR #393),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-catalog-split\check`.
+
+§21 назвала следующие кандидаты — `catalog.rs` (2 952 product-строки) и `session/src/command.rs`
+(2 871). Первым срезом `catalog.rs` взят связный EQ/profile-блок, строки 1343–1579 (237 строк):
+doc-комментарий и `pub fn equalizer_bands`, публичные `local_profiles_available`,
+`profile_constraints`, `visible_curve` и 14 приватных помощников — `equalizer_scale`, `user_curve`,
+`state_curve`, `custom_preset_id`, `export_profiles_json`, `current_custom_profile`,
+`normalized_profile_curve`, `custom_equalizer_profile_setting`, `custom_profile_writable`,
+`custom_curve_writable`, `custom_curve`, `preset_table`, `preset_equalizer_profile_setting`,
+`preset_equalizer_profile`. Перед блоком — `impl std::error::Error for CommandTranslationError` и
+пустой разделитель (1341–1342); после — пустой разделитель (1580) и alarm/auto-stop-помощники
+`targeted_setting`/`targeted_command` (1581–1736), которые в PR не входят. `Command`, `LocalWrite`,
+`CommandTranslationError` и константы `NINE_BAND_HZ`/`CUSTOM_PRESET_ID` остаются в `catalog.rs`;
+константы модуль импортирует.
+
+Блок дословно перенесён в новый приватный подмодуль
+[`lib/src/client/catalog/equalizer.rs`](../lib/src/client/catalog/equalizer.rs): `catalog.rs`
+остаётся файлом и получает `mod equalizer;`. Прежние публичные пути сохранены реэкспортом
+`pub use equalizer::{equalizer_bands, local_profiles_available, profile_constraints, visible_curve};`,
+а девять помощников, которые вызывают `setting()` и `command()`, — приватным
+`use equalizer::{…}`. Шапка модуля — одна строка doc-комментария и восемь строк импортов (`std`,
+`openscl4_models`, `openscq30_lib::settings`, `super::{CUSTOM_PRESET_ID, CommandTranslationError,
+NINE_BAND_HZ, Readout}`). Публичный модуль `client/equalizer.rs` не трогается: в нём живут общие
+правила эквалайзера, а перенесённый блок — правила каталога настроек.
+
+Строк видимости девять, и все — расширение видимости внутри приватного подмодуля: девять
+помощников стали `pub(super) fn`, потому что `setting()` и `command()` в родителе вызывают их, а
+приватные имена подмодуля родителю не видны. Две их сигнатуры rustfmt перенёс на строки
+параметров. Модуль приватный, поэтому эффективная видимость не выходит за `client::catalog`:
+новых публичных имён нет, rustdoc их не показывает.
+
+| Метрика                                                  |                 До |              После |
+| -------------------------------------------------------- | -----------------: | -----------------: |
+| `lib/src/client/catalog.rs`, product-строки              |              2 952 |              2 725 |
+| `lib/src/client/catalog.rs`, физические строки           |              3 059 |              2 832 |
+| `lib/src/client/catalog/equalizer.rs`, product-строки    |                  — |                252 |
+| `lib/src/client/catalog/equalizer.rs`, физические строки |                  — |                252 |
+| `lib`, product-строки                                    |             50 128 |             50 153 |
+| `lib`, product-файлов / исходных файлов                  |          517 / 521 |          518 / 522 |
+| Всего, product-строки                                    |            105 398 |            105 423 |
+| Максимальный product-файл `lib`                          | `catalog.rs` 2 952 | `catalog.rs` 2 725 |
+
+Числа — `python scripts/dedup_metrics.py`. `catalog.rs` уменьшился на 227 product-строк: 238
+удалённых (237 строк блока и пустой разделитель) и 11 добавленных (строка `mod equalizer;`, две
+реэкспортные группы после rustfmt и пустой разделитель). `catalog/equalizer.rs` — 252
+product-строки: 237 перенесённых, шесть добавленных переносом двух сигнатур и девять строк шапки.
+`lib` вырос на 25 строк = 252 в новом модуле − 227 в `catalog.rs`, а не на новый код.
+
+Неизменность доказана поимённо: 228 из 237 строк блока побайтово равны телу нового модуля;
+отличаются девять строк сигнатур — семь получили только префикс `pub(super) `, а две rustfmt
+перенёс на три строки параметров (восемь строк вместо двух). Других отличий нет. Скрипт сравнения
+восстанавливает базовый `catalog.rs` побайтово: убрать реэкспортные строки, вернуть два имени в
+импорт `openscl4_models`, вставить блок с разделителем и прогнать rustfmt — все 3 059 строк
+совпадают с базой. `git diff --color-moved=zebra` распознаёт 228 перенесённых строк с каждой
+стороны; из 246 удалённых строк `catalog.rs` непарны 18 — восемь строк импорта, девять сигнатур и
+пустой разделитель; из 271 добавленной непарны 43 — 19 в `catalog.rs` (11 строк обвязки и восемь
+строк импорта) и 24 в новом модуле (15 строк сигнатур и девять строк шапки).
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: страниц crate 292 на базе
+и 296 на ветке; `all.html` совпадает побайтово; 277 из 292 общих страниц совпадают побайтово, 15
+отличаются только `Source`-ссылками — у четырёх перенесённых публичных функций источник теперь
+`catalog/equalizer.rs`, у остальных страниц сдвинулись строки `catalog.rs` (+11); после
+нормализации одних только этих ссылок совпадают все 292. Четыре добавленные страницы —
+520–564-байтовые редиректы `client/catalog/equalizer/fn.*.html` на прежние публичные страницы,
+такой же служебный артефакт, как страницы-редиректы приватных модулей в §19–§20. Новых публичных
+имён и сигнатур нет; rustdoc на обеих ревизиях без предупреждений.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `catalog.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-catalog-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §21);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §21);
+- `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+Порог плана в 1 500 product-строк `catalog.rs` по-прежнему превышает: после среза — 2 725
+product-строк (2 832 физических). Следующий кандидат — продолжение `catalog.rs`: alarm/auto-stop
+хелперы `targeted_setting`…`parse_alarm_wake_up_tune` (строки 1354–1606, ≈253 строки) в отдельный
+модуль; второй кандидат §Ф2 — `session/src/command.rs` (2 871). Кнопочные, звуковые и световые
+хелперы остаются на следующие срезы.
