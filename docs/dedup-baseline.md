@@ -2001,3 +2001,145 @@ double-press и световые/цветовые помощники от `fn do
 1388–1504, 117 строк); двойное нажатие логично дослать в `catalog/buttons.rs`, свет — в новый
 `catalog/lights.rs`. Следом — звуковые помощники (`fn sound_mode_options`…`fn parse_sound_mode`) и
 остальные setting-помощники. Второй кандидат §Ф2 — `session/src/command.rs` (2 871).
+
+## 25. Ф2: шестой структурный split `lib/src/client/catalog.rs` → `catalog/helpers.rs`
+
+Шестой PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§24: чистый структурный раскол `lib/src/client/catalog.rs` без изменения
+поведения, публичного API и данных. Ветка `codex/phase2-catalog-helpers-split`, worktree
+`D:\OpenSCL4-wt\phase2-catalog-helpers-split`, база `a77921ca9` (`origin/master` после §24, PR #396),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-catalog-helpers-split\check`.
+
+§24 назвала следующим кандидатом double-press и световые/цветовые помощники (строки 1388–1504,
+117 строк), а следом — звуковые и остальные setting-помощники. Это четвёртый и финальный срез
+`catalog.rs` (первый — §22, второй — §23, третий — §24): взят весь оставшийся связный блок
+helper-функций строк 1357–2190 (834 строки) — от doc-комментария и `fn local_command` до
+`parse_easy_chat_wait_time` включительно. В блок вошли `local_command`; double-press-помощники
+`double_press_setting`/`double_press_command`; световые `lights_setting`/`lights_command`,
+`parse_lights_mode`, `hue_to_color`/`color_hue`; конструкторы опций `optional_select`,
+`optional_select_with_labels`, `information`, `information_with_translation`, `charging_text`,
+`sleep_audio_code`, `toggle`, `i32_range`, `select`, `select_with_labels`, `displayed_option`;
+звуковые `sound_mode_options`, `ambient_sound_mode_command`, `a3959_multi_scene_code`,
+`ambient_cycle`; `case_features`/`case_feature_command`, `spatial_audio`, `limit_high_volume`,
+`wind_noise_suppression`/`wind_noise_detected`,
+`manual_noise_canceling_setting`/`manual_transparency_setting`, `adaptive_noise_canceling_code`,
+`extended_noise_canceling_modes`, таблицы managed-режимов и `managed_noise_canceling_modes`,
+`managed_option_value`, `managed_transparency_modes`, `is_dual_battery`, `voice_prompt`,
+`low_battery_prompt`, `buttons_enabled`, `volume_balance`, `easy_chat_wait_time_code`,
+`auto_power_off_table`/`auto_power_off_setting`/`auto_power_off_command` и все `parse_*`-помощники.
+Перед блоком — `impl std::error::Error for CommandTranslationError` (1355) и пустой разделитель
+(1356); после — пустой разделитель (2191) и `#[cfg(test)]` (2192), которые в PR не входят.
+`categories`/`setting`/`command`, `Command`, `LocalWrite`, `CommandTranslationError`, таблицы и
+константы строк 76–172 (`ACTION_NAMES`, `CALL_ACTION_NAMES`, `LIGHTS_MODES`,
+`A3116_AUTO_POWER_OFF_*` и остальные) и тесты остаются в `catalog.rs`; модуль импортирует нужные
+таблицы и три общих элемента (`CommandTranslationError`, `LocalWrite`, `RememberedStrengths`).
+
+Блок дословно перенесён в новый приватный подмодуль
+[`lib/src/client/catalog/helpers.rs`](../lib/src/client/catalog/helpers.rs): `catalog.rs` остаётся
+файлом и получает `mod helpers;`. Прежние публичные пути сохранены реэкспортом `pub use
+helpers::{displayed_option, sleep_audio_code};` — это единственные публичные имена блока: других
+`pub` в перенесённом коде не было. Пятьдесят три приватных элемента стали `pub(super)` и
+импортированы в родителя приватным `use helpers::{…};`: 52 из них (50 функций и две константы
+`NAMED_MANUAL_LEVELS`, `D1202_ADAPTIVE_LEVELS`) вызывают `setting()` и `command()`; пятьдесят
+третья — `optional_select`: её вызывает `buttons.rs` через `super::optional_select`, поэтому
+родитель реимпортирует её приватно, а `catalog/buttons.rs` не меняется. `optional_select` —
+единственное имя в `use helpers`, которое сам `catalog.rs` не вызывает.
+
+Шапка модуля — одна строка doc-комментария и 27 строк импортов и пустых строк, всего 28 строк:
+`std::borrow::Cow`, десять строк `openscl4_models` (32 имени), `openscl4_session::SessionCommand`,
+строка `openscq30_lib::settings` (6 имён), `palette::{Hsv, IntoColor, Srgb, rgb::Rgb}`,
+`crate::i18n::fl` и семь строк `super::{…}` (14 констант и `CommandTranslationError`, `LocalWrite`,
+`RememberedStrengths`). Из импорта `openscl4_models` в `catalog.rs` ушли 22 имени; десять общих
+(`DeviceState`, `ExtendedSoundModeSetting`, `ManagedSoundModeField`, `ModelDriver`,
+`NoiseCancelingMode`, `PostSleepAudio`, `SoundMode`, `SoundModeSetting`, `TransparencyMode`,
+`TransportationMode`) остались в обоих модулях. Из `openscq30_lib::settings` в `catalog.rs` ушли
+`ModifiableSelectCommand` и `Range`, из `catalog.rs` целиком ушёл импорт `palette`; `use
+openscl4_session` в родителе по-прежнему импортирует оба имени (`QuickPresetValues` и
+`SessionCommand`).
+
+Строк видимости 53: 51 функция и две константы получили `pub(super)` — расширение видимости внутри
+приватного подмодуля, потому что приватные имена ребёнка родителю не видны. Rustfmt переразложил
+девять сигнатур (`select_with_labels`, `extended_noise_canceling_modes`, `managed_option_value`,
+`parse_a3959_multi_scene`, `parse_transparency_mode`, `parse_transportation_mode`,
+`parse_spatial_audio_mode`, `parse_refresh_rate`, `parse_easy_chat_wait_time`) на 30 строк вместо
+девяти (+21 строка); остальные 44 строки определений отличаются только префиксом `pub(super) `.
+Модуль приватный, поэтому эффективная видимость не выходит за `client::catalog`: новых публичных
+имён нет, rustdoc показывает только прежние `displayed_option` и `sleep_audio_code` на их прежних
+путях.
+
+| Метрика                                                |                 До |              После |
+| ------------------------------------------------------ | -----------------: | -----------------: |
+| `lib/src/client/catalog.rs`, product-строки            |              2 191 |              1 367 |
+| `lib/src/client/catalog.rs`, физические строки         |              2 298 |              1 474 |
+| `lib/src/client/catalog/helpers.rs`, product-строки    |                  — |                883 |
+| `lib/src/client/catalog/helpers.rs`, физические строки |                  — |                883 |
+| `lib`, product-строки                                  |             50 172 |             50 231 |
+| `lib`, product-файлов / исходных файлов                |          520 / 524 |          521 / 525 |
+| Всего, product-строки                                  |            105 442 |            105 501 |
+| Максимальный product-файл `lib`                        | `catalog.rs` 2 191 | `catalog.rs` 1 367 |
+
+Числа — `python scripts/dedup_metrics.py`. `catalog.rs` уменьшился на 824 product-строки: 848
+удалённых (834 строки блока, пустой разделитель и 13 строк импорта) и 24 добавленных (5 строк
+импорта, `mod helpers;`, 17-строчный приватный `use helpers::{…}` и однострочный `pub use
+helpers::{…}`). `catalog/helpers.rs` — 883 product-строки: 855 строк тела (834 перенесённые плюс
+21 строка переносов rustfmt) и 28 строк шапки. `lib` вырос на 59 строк = 883 в новом модуле − 824
+в `catalog.rs`, а не на новый код.
+
+Порог плана в 1 500 product-строк `catalog.rs` наконец ниже: 1 367 product-строк (1 474
+физических). Это по-прежнему самый большой product-файл `lib`, но в `lib` больше нет product-файлов
+выше порога: `helpers.rs` (883) занимает третье место после `catalog.rs` и
+`devices/soundcore/common/device.rs` (909). Выше порога остаются шесть product-файлов:
+`session/src/command.rs` (2 871), `desktop/src/pilot/app_wiring.rs` (2 701),
+`session/src/machine_impl.rs` (2 690), `models/src/driver.rs` (2 219),
+`models/src/device_state.rs` (2 093) и `desktop/src/pilot/app_settings.rs` (2 079). Файл
+`catalog.rs` закрыт: дальнейшее его деление — уже не необходимость порога, а отдельный шаг;
+следующий кандидат §Ф2 — `session/src/command.rs` (2 871).
+
+Неизменность доказана поимённо: 781 из 834 строк блока побайтово равны телу нового модуля;
+отличаются 53 строки определений — 44 получили только префикс `pub(super) `, а девять rustfmt
+переразложил на 30 строк (+21). Других отличий нет. Скрипт сравнения восстанавливает базовый
+`catalog.rs`: убрать `mod helpers;`, приватный `use helpers::{…}` и `pub use helpers::{…}`, вернуть
+базовые импорты, вставить тело `helpers.rs` без `pub(super) ` с разделителем и прогнать rustfmt —
+все 2 298 строк совпадают с базой побайтово. `git diff --color-moved=zebra` распознаёт 776
+перемещённых строк на стороне удаления (775 строк блока и строку импорта `palette`) и 778 на
+стороне добавления (те же 776 плюс две дублирующиеся строки параметров `select_with_labels`); из
+848 удалённых строк `catalog.rs` непарны 72 (12 строк импорта, 53 изменённые строки определений,
+шесть строк тел `toggle`/`spatial_audio`, которые git спарил с другими копиями, и пустой
+разделитель), из 907 добавленных строк непарны 129 (24 строки обвязки `catalog.rs` и 105 строк
+нового модуля: 27 строк шапки без перемещённой строки `palette`, 53 строки определений, 19 строк
+переносов rustfmt и те же шесть строк тел).
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: 296 файлов документации
+crate на базе и 298 на ветке (272 HTML-страницы элементов на обеих ревизиях, две добавленные
+страницы — 532-байтовые редиректы `client/catalog/helpers/fn.*.html` на прежние публичные страницы,
+такой же служебный артефакт, как в §22, и 24 `sidebar-items.js`). `all.html` совпадает побайтово;
+285 из 296 общих файлов совпадают побайтово, 11 отличаются только `Source`-ссылками — у страниц с
+кодом до точки вставки номера строк выросли на 11, у `client/catalog/index.html` диапазон модуля
+сменился с 2 298 на 1 474 строки, а у страниц `fn.displayed_option.html` и
+`fn.sleep_audio_code.html` источник переехал с `catalog.rs` на `helpers.rs`; после нормализации
+одних только этих ссылок совпадают все 296. Новых публичных имён и сигнатур нет; rustdoc на обеих
+ревизиях без предупреждений. Страниц исходников 513 на базе и 514 на ветке: изменилась только
+`src/openscq30_lib/client/catalog.rs.html`, добавилась
+`src/openscq30_lib/client/catalog/helpers.rs.html` (96 691 байт), остальные 512 совпадают
+побайтово.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `catalog.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-catalog-helpers-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §24);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §24);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0; дополнительно
+  `cargo check --locked -p openscq30-cli --all-targets` — exit 0 (CLI-потребитель каталога не входит
+  в обязательный гейт §24);
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
