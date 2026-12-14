@@ -1303,3 +1303,92 @@ Rustdoc на ветке выдаёт то же единственное пред
 `driver.rs`, где уже лежит enum `ModelDriver`; затем `DeviceState` с impl (2428–4494, 2 067 строк)
 в отдельный модуль. Это последние два крупных блока плана: после них `lib.rs` — корень, импорты и
 тесты.
+
+## 18. Ф1: тринадцатый структурный split `models/src/lib.rs` → `driver.rs`
+
+Тринадцатый PR фазы Ф1 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение §6–§17:
+чистый структурный раскол `core/crates/models/src/lib.rs` без изменения поведения, публичного API
+и данных. Ветка `codex/phase2-driver-impl-split`, worktree `D:\OpenSCL4-wt\phase2-driver-impl-split`,
+база `dea458883` (`origin/master` после двенадцатого split, §17),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-driver-impl-split`.
+
+Выбран следующий кандидат из §Ф1 плана — весь `impl ModelDriver`, который §17 называл следующим.
+Диапазон уточнён по P3 ревью #389: на этой базе блок занимает строки 318–2424 (2 107 строк), а не
+318–2427 (2 110 строк) из §17 — прежняя оценка прихватывала пустой разделитель и doc-комментарий
+`DeviceState`. Блок: 61 метод (60 `pub` и один приватный помощник `decode_a3954_state`); атрибутов,
+связанных констант и типов в нём нет. Перед блоком — `type WireRequests` (316), после — пустой
+разделитель (2425) и `DeviceState` (2426): они в этот PR не входят.
+
+Блок дословно перенесён в уже существующий приватный модуль
+[`core/crates/models/src/driver.rs`](../core/crates/models/src/driver.rs), рядом с `enum ModelDriver`,
+который лежит там с §8; корень crate уже объявляет `mod driver;` и `pub use driver::ModelDriver;` —
+эти строки не менялись. Шапка модуля — прежний doc-комментарий, 24-строчный `use crate::{…}`
+(76 имён и 35 модулей: константы, типы, helper-функции, таблицы действий и модули семейств) и два
+пустых разделителя — 26 добавленных строк. Строк видимости нет: 60 публичных методов остались `pub`,
+приватный `decode_a3954_state` остался приватным (его вызывают только методы перенесённого impl,
+вне блока вызовов нет). Эффективная видимость помощника сузилась с крейта до модуля `driver`, но
+новых публичных имён это не добавляет: модуль приватный, в rustdoc его `pub`-элементы не попадают.
+Импорты корня менять не пришлось: все прежние `use`/`pub use` по-прежнему используются остатком
+`lib.rs`, поэтому хунк `lib.rs` — чистое удаление.
+
+Единственное изменение вне двух файлов crate — исходные ссылки parity-метаданных на переехавшие
+символы: `docs/model-parity-1.2.json` и `scripts/tests/test_model_parity.py` теперь цитируют
+`core/crates/models/src/driver.rs::equalizer_is_writable` (было `lib.rs::…`), а
+`docs/model-parity-fill-a3954.md` называет `driver.rs` для `decode_a3954_state`. Сама матрица не
+менялась: `--check` остаётся зелёным, 3 403/3 403 (3 231 `verified`, 172 `exception`).
+
+| Метрика                                            |                        До |                          После |
+| -------------------------------------------------- | ------------------------: | -----------------------------: |
+| `core/crates/models/src/lib.rs`, product-строки    |                     4 495 |                          2 387 |
+| `core/crates/models/src/lib.rs`, физические строки |                     5 788 |                          3 680 |
+| `core/crates/models/src/driver.rs`, product-строки |                        86 |                          2 219 |
+| `core/crates`, product-строки                      |                    31 586 |                         31 611 |
+| `core/crates`, product-файлов / исходных файлов    |                  61 / 127 |                       61 / 127 |
+| Максимальный product-файл                          | `models/src/lib.rs` 4 495 | `session/src/machine.rs` 3 739 |
+
+Числа — `python scripts/dedup_metrics.py`. `lib.rs` уменьшился на 2 108 product-строк: 2 107 строк
+блока и пустой разделитель; добавленных строк в `lib.rs` нет. `driver.rs` вырос с 86 до 2 219
+product-строк: 2 107 перенесённых + 24 строки `use crate::{…}` + 2 пустые строки-разделителя.
+Product-строки `core/crates` выросли на 25 = 2 133 добавленных в `driver.rs` − 2 108 удалённых из
+`lib.rs`, а не новый код. Порог 1 500 product-строк `lib.rs` больше не превышает (2 387), и `lib.rs`
+перестал быть самым большим product-файлом; после переноса `DeviceState` (2 067 строк) в `lib.rs`
+останутся корень, импорты и тесты.
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-driver-impl-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §17);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §17);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings` — 0 предупреждений;
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `cargo test --locked -p openscl4-transport-mock` — exit 0, 8 тестов: публичная поверхность
+  `openscl4_models` резолвится из другого crate без изменений;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0: матрица и реестр
+  исключений не менялись (3 403/3 403);
+- `prettier --check --end-of-line auto README.md README.ru.md CHANGELOG.md docs/*.md
+tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md` — OK.
+
+Неизменность доказана поимённо: все 2 107 строк блока побайтово равны телу нового модуля; `lib.rs`
+точно восстанавливается из базовой версии удалением блока с пустым разделителем, других удалений и
+добавлений нет (1 хунк, −2 108). `driver.rs` получает только вставки (2 хунка, +2 133): 24 строки
+`use crate::{…}` и 2 пустые строки-разделителя, остальное — перенесённый блок; тело enum (84 строки)
+и doc-комментарий модуля не менялись. `git diff --color-moved=zebra` распознаёт 2 107 строк с каждой
+стороны; из 2 108 удалённых строк непарная одна — пустой разделитель, из 2 133 добавленных непарны
+26 (24 строки импорта и 2 пустые строки-разделителя).
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: набор страниц тот же
+(1 010 файлов на базе и на ветке, 0 удалённых и 0 новых); полный индекс элементов crate `all.html`
+совпадает побайтово; 1 007 файлов совпадают побайтово, а 3 отличаются только `Source`-ссылками на
+`lib.rs`/`driver.rs` (сдвиг диапазонов строк): `enum.ModelDriver.html`, `index.html` и
+`struct.DeviceState.html`; после нормализации одних этих ссылок совпадают все 1 010. Новых публичных
+имён нет, публичные пути прежние. Rustdoc на ветке выдаёт то же единственное предупреждение
+`private_intra_doc_links` о `dual_with_peers`, что и база, но теперь с адресом `driver.rs:813:11`
+(было `lib.rs:1018:11`).
+
+Следующий split по §Ф1 — `DeviceState` со своим impl (на этой ветке строки 320–2386, 2 067 строк)
+в отдельный модуль; после него `lib.rs` — корень, импорты и тесты.
