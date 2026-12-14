@@ -7,13 +7,13 @@ use crate::{
     BatteryLevels, Button, ButtonAction, ButtonConfiguration, ButtonExpectation, ButtonWrite,
     ButtonWriteFrame, CaseFeatures, CaseLanguage, ColorfulLightsSetting, ColorfulLightsWrite,
     DISABLED_ACTION, DualButton, DualButtonConfiguration, DualButtonStatus, DualButtonWrite,
-    EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EasyChat, EqualizerSetting,
-    ExtendedSoundModes, FamilyButton, FamilyButtonConfiguration, FamilyButtonExpectation,
-    FamilyButtonWrite, FirmwareVersion, Gesture, HostDevice, IdentityFirmware, ImmersiveExperience,
-    ListeningMode, ModelDriver, ModelError, PairedButtonExpectation, PairedButtonTable,
-    PairedButtonWrite, PairedState, SettingsSnapshot, SleepAudio, SoundMode, SoundModeControls,
-    SpatialAudioCommand, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite, StereoEqualizer,
-    TwsStatus, VOICE_PROMPT_FLAG_COMMAND, VolumeBalanceWrite, a3116, a3936, a3952, a3953,
+    EQUALIZER_BANDS, EQUALIZER_MIN_GAIN, EasyChat, EqualizerSetting, ExtendedSoundModes,
+    FamilyButton, FamilyButtonConfiguration, FamilyButtonExpectation, FamilyButtonWrite,
+    FirmwareVersion, Gesture, HostDevice, IdentityFirmware, ImmersiveExperience, ListeningMode,
+    ModelDriver, ModelError, PairedButtonExpectation, PairedButtonTable, PairedButtonWrite,
+    PairedState, SettingsSnapshot, SleepAudio, SoundMode, SoundModeControls, SpatialAudioCommand,
+    SpatialAudioMode, SpatialAudioState, SpatialAudioWrite, StereoEqualizer, TwsStatus,
+    VOICE_PROMPT_FLAG_COMMAND, VolumeBalanceWrite, a3116, a3936, a3952, a3953,
     a3954_spatial_audio_disable_body, a3954_spatial_audio_enable_command, a3955, a3968, d1202,
 };
 
@@ -1248,129 +1248,15 @@ pub fn band_gain(byte: u8) -> i16 {
 /// Applies the A3035/A3040 dynamic range compression to a requested curve.
 ///
 /// The legacy write sends the same curve through the compression before the
-/// device applies it; the last two hidden bands keep the family defaults.
+/// device applies it; the shared ten-band transform keeps the last two hidden
+/// bands at the family defaults.
 pub fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-
-    // The legacy curve keeps one fractional digit, so its integers are tenths
-    // of a decibel and the matrix expects decibels.
-    let adjustments = gains.map(|gain| f64::from(gain) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-    let compressed: [f64; 8] = std::array::from_fn(|coefficient_index| {
-        let coefficients = BAND_COEFFICIENTS[coefficient_index];
-        let value = adjustments
-            .iter()
-            .take(8)
-            .enumerate()
-            .fold(0.0, |sum, (index, adjustment)| {
-                if (coefficient_index == 1 || coefficient_index == 3) && index == 2 {
-                    sum - lows_subtraction
-                } else if (coefficient_index == 4 || coefficient_index == 6) && index == 5 {
-                    sum - highs_subtraction
-                } else {
-                    sum + adjustment * coefficients[index]
-                }
-            });
-        value / 10.0
-    });
-    let mut result = [0_i16; EQUALIZER_BANDS];
-    for (index, band) in compressed.iter().enumerate() {
-        let tenths = (band * 10.0).round() as i16;
-        result[index] = tenths.clamp(EQUALIZER_MIN_GAIN, EQUALIZER_MAX_GAIN);
-    }
-    // The compression only affects the first eight bands; the two hidden bands
-    // keep their family defaults.
-    result[EQUALIZER_BANDS - 2] = 0;
-    result[EQUALIZER_BANDS - 1] = -120;
-    result
+    crate::drc::apply_drc(gains)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EQUALIZER_MAX_GAIN;
 
     /// The shared rounding vector in tenths of a decibel.
     const ROUNDING_VECTOR: [i16; EQUALIZER_BANDS] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];

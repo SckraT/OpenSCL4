@@ -289,107 +289,11 @@ pub fn equalizer_write_body(
 /// Only the first eight bands are transformed; the last two keep the driver's
 /// fixed defaults. See `lib/src/devices/soundcore/common/structures/volume_adjustments.rs`.
 fn drc_curve(volume_adjustments: [i16; 10]) -> [i16; 10] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; DRC_BAND_COUNT]; DRC_BAND_COUNT] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-
-    let adjustments: [f64; 10] = volume_adjustments.map(|adjustment| f64::from(adjustment) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-
+    let totals = crate::drc::active_band_totals(&volume_adjustments);
     let mut transformed = [0i16; 10];
-    for (band, coefficients) in BAND_COEFFICIENTS.iter().enumerate() {
-        let mut accumulated = 0.0;
-        for (index, adjustment) in adjustments.iter().take(DRC_BAND_COUNT).enumerate() {
-            if (band == 1 || band == 3) && index == 2 {
-                accumulated -= lows_subtraction;
-            } else if (band == 4 || band == 6) && index == 5 {
-                accumulated -= highs_subtraction;
-            } else {
-                accumulated += adjustment * coefficients[index];
-            }
-        }
+    // Unlike the other seven transforms, A3949 rounds the accumulated value
+    // directly instead of dividing by ten and multiplying back before rounding.
+    for (band, accumulated) in totals.iter().enumerate() {
         transformed[band] = accumulated.round().clamp(-120.0, 134.0) as i16;
     }
     for (band, default) in DRC_DEFAULT_BANDS.iter().enumerate().skip(DRC_BAND_COUNT) {

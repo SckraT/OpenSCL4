@@ -214,119 +214,12 @@ pub fn equalizer_write_body(
 
 /// The legacy `CommonVolumeAdjustments::apply_drc` transform for eight bands.
 ///
-/// The coefficients, the two band subtractions and the divide-then-scale step
-/// are copied from the legacy structure, including its rounding, so the write
+/// The shared coefficient matrix and eight-band pass live in `crate::drc`.
+/// This write keeps its own eight-slot result and output clamp so the write
 /// body reproduces the legacy encoder byte for byte.
 fn apply_drc(curve: [i16; EQUALIZER_BAND_COUNT]) -> [i16; EQUALIZER_BAND_COUNT] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; EQUALIZER_BAND_COUNT]; EQUALIZER_BAND_COUNT] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-    // The legacy structure stores tenths of a decibel and divides by
-    // `10^FRACTION_DIGITS` before applying the coefficients.
-    let adjustments = curve.map(|gain| f64::from(gain) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-    std::array::from_fn(|band| {
-        let coefficients = BAND_COEFFICIENTS[band];
-        let multiplied = coefficients
-            .iter()
-            .enumerate()
-            .fold(0.0, |acc, (index, coefficient)| {
-                if (band == 1 || band == 3) && index == 2 {
-                    acc - lows_subtraction
-                } else if (band == 4 || band == 6) && index == 5 {
-                    acc - highs_subtraction
-                } else {
-                    acc + adjustments[index] * coefficient
-                }
-            });
-        // Match the legacy `divide afterwards` step before scaling back to
-        // tenths of a decibel, including its floating-point rounding.
-        let reduced = multiplied / 10.0;
-        let value = (reduced * 10.0).round() as i16;
-        value.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN)
-    })
+    crate::drc::legacy_rounded_tenths(crate::drc::active_band_totals(&curve))
+        .map(|gain| gain.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN))
 }
 #[cfg(test)]
 mod tests {
