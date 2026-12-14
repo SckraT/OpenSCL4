@@ -1378,57 +1378,18 @@ mod tests {
     use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
+    use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
     use crate::test_window::hold_window;
-
-    /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
-    fn a3954_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3954-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3954
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3954 driver")
-    }
 
     /// The measured virtual Soundcore A3062 state from `core/data`, decoded by its own driver.
     fn a3062_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3062-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3062
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3062 driver")
-    }
-
-    /// The measured virtual P20i/P25i/R50i state from `core/data`, decoded by its own driver.
-    fn a3949_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3949-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3949
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3949 driver")
+        state_from_fixture(
+            ModelDriver::A3062,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3062-pilot-state.bin"
+            )),
+        )
     }
 
     /// An AppWindow started through the production first-start path with the migrated 1.x library and the virtual
@@ -1462,7 +1423,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let library = crate::pilot::open_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let events = start_for_test_with(
             &window,
             opener,
@@ -2260,7 +2221,7 @@ mod tests {
     #[test]
     fn the_a3062_sound_modes_page_writes_the_ambient_mode_through_the_one_session() {
         hold_window();
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -2330,7 +2291,7 @@ mod tests {
     #[test]
     fn the_a3949_equalizer_page_offers_factory_presets_and_a_read_only_curve() {
         hold_window();
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -2401,7 +2362,7 @@ mod tests {
     #[test]
     fn the_banner_retry_repeats_a_factory_preset_through_the_typed_command() {
         hold_window();
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -2445,7 +2406,7 @@ mod tests {
     #[test]
     fn a_one_earbud_equalizer_keeps_the_confirmed_preset_and_shows_the_restriction() {
         hold_window();
-        let window = headless_window();
+        let window = seeded_headless_window();
         let mut state = a3949_state();
         state.tws_connected = Some(false);
         publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
@@ -2565,24 +2526,9 @@ mod tests {
         );
     }
 
-    /// A window on the software platform, so the backend tests need no display and no window manager.
-    fn headless_window() -> AppWindow {
-        hold_window();
-        use slint::platform::{
-            Platform, PlatformError, WindowAdapter,
-            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-        };
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(
-                &self,
-            ) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        slint::platform::set_platform(Box::new(Headless))
-            .expect("this test thread's Slint context is free");
-        let window = AppWindow::new().expect("the release window opens in tests");
+    /// The release window on the shared headless platform, with the backend tests' default color seeded.
+    fn seeded_headless_window() -> AppWindow {
+        let window = crate::pilot::test_fixtures::headless_window();
         seed_state(&window, EarbudsColor::Silver);
         window
     }
@@ -2619,7 +2565,7 @@ mod tests {
 
     #[test]
     fn a_saved_1x_configuration_reaches_the_window_and_its_settings_page() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
@@ -2746,7 +2692,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let library = crate::pilot::open_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
@@ -2859,7 +2805,7 @@ mod tests {
     /// here as the acceptance criterion's own list, not read back from the pilot.
     #[test]
     fn the_pilot_and_the_release_window_publish_the_same_liberty_4_pro_navigation() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -2906,7 +2852,7 @@ mod tests {
     /// state, and the chooser's list of every on/off setting the device reports.
     #[test]
     fn the_overview_publishes_the_confirmed_quick_toggles() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -2951,7 +2897,7 @@ mod tests {
     /// while the saved layout keeps its format and value.
     #[test]
     fn choosing_a_quick_toggle_saves_the_storage_format_both_cores_read() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let path = test_config_path();
         std::fs::write(
             &path,
@@ -3070,7 +3016,7 @@ mod tests {
 
     #[test]
     fn the_settings_changes_apply_at_once_and_keep_the_one_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let path = test_config_path();
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
@@ -3244,7 +3190,7 @@ mod tests {
     /// saved positions are 5, 7 and 8.
     #[test]
     fn the_layout_editor_changes_the_card_it_lists() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let path = test_config_path();
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
@@ -3386,7 +3332,7 @@ mod tests {
 
     #[test]
     fn the_app_language_changes_live_in_the_same_window_and_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let path = test_config_path();
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
@@ -3544,7 +3490,7 @@ mod tests {
     /// source unchanged; the maintained Russian catalogue translates the same entries.
     #[test]
     fn the_localization_global_turns_model_names_and_values_into_window_words() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         // The window's language is process-wide; the test starts in the source language and restores it, like every
         // test that selects a bundled translation.
         crate::model::languages::apply(Some("en"));
@@ -3659,7 +3605,7 @@ mod tests {
 
     #[test]
     fn the_shared_controls_take_keyboard_focus_only_when_the_window_opts_in() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -3708,7 +3654,7 @@ mod tests {
             .position(|language| language.code == "ru")
             .expect("the bundled Russian translation") as i32
             + 1;
-        let window = headless_window();
+        let window = seeded_headless_window();
         let path = test_config_path();
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
@@ -3798,7 +3744,7 @@ mod tests {
 
     #[test]
     fn closing_the_window_follows_the_close_to_tray_choice_saved_in_the_settings_page() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let seams = TestSeams::default();
         let mut setup = seams.setup(
@@ -3833,7 +3779,7 @@ mod tests {
 
     #[test]
     fn the_settings_page_and_its_choices_are_reachable_with_the_keyboard() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -3895,7 +3841,7 @@ mod tests {
 
     #[test]
     fn the_pilot_installs_the_device_actions_it_offers_and_keeps_the_rest_behind_its_limit() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -3987,7 +3933,7 @@ mod tests {
 
     #[test]
     fn the_device_settings_pages_are_filled_from_the_confirmed_state() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -4121,7 +4067,7 @@ mod tests {
     /// twelve gesture ids individually, so this test names them instead of trusting a row count.
     #[test]
     fn the_a3954_controls_page_lists_every_confirmed_gesture_and_the_reset() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -4186,7 +4132,7 @@ mod tests {
 
     #[test]
     fn the_remaining_device_settings_pages_show_the_confirmed_rows() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -4355,7 +4301,7 @@ mod tests {
         // state can restrict is LDAC: its row uses the shared `ldac_availability` rule and keeps its confirmed value
         // with the shared read-only reason. The both-earbuds-gated settings (the equalizer curve and the saved preset
         // ids) belong to the Equalizer page's own binding, so no catalog page may carry them.
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -4386,7 +4332,7 @@ mod tests {
 
     #[test]
     fn a_comfort_toggle_and_a_power_select_are_confirmed_through_the_one_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -4429,7 +4375,7 @@ mod tests {
 
     #[test]
     fn the_sleep_earbuds_read_and_write_their_alarms_and_sleep_settings() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let catalog = catalog_with(vec![saved_entry(
             ModelDriver::D1301,
@@ -4622,7 +4568,7 @@ mod tests {
     /// wording table, and an id the table does not know keeps the declared `Action {n}` fallback.
     #[test]
     fn the_gesture_action_values_come_from_the_shared_option_table() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         // A window created without the backend starts on Slint's system-locale translation; the English assertions
         // below need both the library and the window in the source language.
         crate::model::languages::apply(Some("en"));
@@ -4671,7 +4617,7 @@ mod tests {
 
     #[test]
     fn the_light_and_prompt_families_show_their_own_settings() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let catalog = catalog_with(vec![
             saved_entry(ModelDriver::A3876, "Glow speaker · saved", 6),
@@ -4862,7 +4808,7 @@ mod tests {
 
     #[test]
     fn a_settings_result_of_the_previous_device_is_not_shown_under_the_new_one() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -4897,7 +4843,7 @@ mod tests {
 
     #[test]
     fn a_devices_button_write_goes_through_the_one_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -5260,7 +5206,7 @@ mod tests {
 
     #[test]
     fn the_diagnostics_page_runs_the_three_probes_and_saves_the_reviewed_archive() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let directory = tempfile::tempdir().expect("temporary export directory");
         let export = directory.path().join("diagnostics.zip");
         let chosen = export.clone();
@@ -5427,7 +5373,7 @@ mod tests {
 
     #[test]
     fn an_unidentified_device_offers_the_capture_without_probes() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let directory = tempfile::tempdir().expect("temporary export directory");
         let export = directory.path().join("diagnostics.zip");
         // The first save names a destination under a directory that does not exist, so the export fails while the
@@ -5564,7 +5510,7 @@ mod tests {
 
     #[test]
     fn cancelling_the_capture_leaves_no_review_or_result() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(ProbeOpener::new(ProbeKind::Slow));
         let events = start_for_test_with_catalog(&window, opener, probe_catalog(), test_setup());
         wait_for_connected(&window, &events);
@@ -5603,7 +5549,7 @@ mod tests {
 
     #[test]
     fn a_save_of_a_replaced_selection_never_changes_the_new_page() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let directory = tempfile::tempdir().expect("temporary export directory");
         let export = directory.path().join("diagnostics.zip");
         let chosen = export.clone();
@@ -5892,7 +5838,7 @@ mod tests {
 
     #[test]
     fn the_demo_device_is_named_as_simulated_on_the_diagnostics_page() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -5917,7 +5863,7 @@ mod tests {
         drop(legacy_database(&source));
         // the production first-start path: the import runs before the window opens the store
         let library = crate::pilot::open_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
@@ -6237,7 +6183,7 @@ mod tests {
 
     #[test]
     fn closing_the_appwindow_with_a_hosted_tray_hides_it_and_restores_without_a_second_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let seams = TestSeams::default();
         let events = start_for_test_with(
@@ -6361,7 +6307,7 @@ mod tests {
 
     #[test]
     fn an_ldac_write_and_a_case_feature_write_are_confirmed_through_the_appwindow() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -6402,7 +6348,7 @@ mod tests {
 
     #[test]
     fn the_case_language_select_writes_through_the_one_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -6429,7 +6375,7 @@ mod tests {
 
     #[test]
     fn a_remembered_source_action_reaches_the_one_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -6469,7 +6415,7 @@ mod tests {
 
     #[test]
     fn a_lost_link_keeps_the_confirmed_rows_visible_and_disables_their_inputs() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -6506,7 +6452,7 @@ mod tests {
 
     #[test]
     fn a_settings_write_on_a_stale_generation_is_refused_before_a_frame() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
@@ -6604,7 +6550,7 @@ mod tests {
     fn a_saved_model_without_a_driver_is_a_card_with_its_reason_and_no_connect() {
         use openscq30_lib::DeviceModel;
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         let catalog = test_catalog().with_unavailable(vec![devices::UnavailableRecord::no_driver(
             DeviceModel::SoundcoreDevelopment,
             RedactedMac::from_octets([0, 0, 0, 0, 0, 9]),
@@ -6673,7 +6619,7 @@ mod tests {
             }
         });
         let catalog = runtime.block_on(devices::load(directory.path()));
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_catalog_with(&window, catalog, opener, test_setup());
         wait_for_connected(&window, &events);
@@ -6721,7 +6667,7 @@ mod tests {
 
     #[test]
     fn a_saved_record_answered_as_another_model_stays_blocked_and_releases_its_session() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         // The saved A3062 record's address answers as the A3954 responder: the session confirms another model.
         opener.answer_as(2, ModelDriver::A3954);
@@ -6846,7 +6792,7 @@ mod tests {
         // virtual responder of its own model instead of one fixed device, so a saved record can be confirmed as the
         // record it is. A registered model without a virtual responder is a typed refusal, never another model
         // answering for it.
-        let window = headless_window();
+        let window = seeded_headless_window();
         let catalog = Catalog::new(
             vec![
                 saved_entry(ModelDriver::A3062, "Space One Pro · saved", 2),
@@ -6918,7 +6864,7 @@ mod tests {
             "the two public codes stay distinct in the shared registry"
         );
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         let catalog = Catalog::new(
             vec![saved_entry(ModelDriver::D1202, "P31i · saved", 5)],
             None,
@@ -6955,7 +6901,7 @@ mod tests {
 
     #[test]
     fn saved_records_of_three_models_switch_one_at_a_time_and_ignore_a_late_snapshot() {
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -7195,7 +7141,7 @@ mod tests {
 
         // The production first-start path: the 1.x import runs before the window opens the store.
         let library = crate::pilot::open_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
@@ -7780,7 +7726,7 @@ mod tests {
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let seams = TransferSeams::new(directory.path());
         let library = crate::pilot::open_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let events = start_for_test_with(
             &window,
             Arc::new(VirtualTestOpener::new()),
@@ -7891,7 +7837,7 @@ mod tests {
     fn a_partial_preset_names_the_fields_its_confirmed_snapshot_carries() {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let (library, store_path) = p30i_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let events = start_for_test_with_catalog(
             &window,
             Arc::new(ModelsOpener),
@@ -8195,7 +8141,7 @@ mod tests {
             .expect("a current-thread test runtime")
             .block_on(devices::load(directory.path()));
         let library = crate::pilot::open_library(directory.path());
-        let window = headless_window();
+        let window = seeded_headless_window();
         let mut setup = TestSeams::default().setup(
             TrayBinding::presence(false, false, true),
             test_config(),
@@ -8490,7 +8436,7 @@ mod tests {
     fn cancelling_disconnecting_and_reconnecting_keep_one_session_owner() {
         // Criterion 2: Cancel, Disconnect and a repeated Connect all go through the one worker; a late result of a
         // cancelled attempt never reaches the connected stage.
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -8585,7 +8531,7 @@ mod tests {
         // The other race of the same rule: the open attempt is not held, so the worker may already have the session
         // when the window cancels and has not applied any of its events yet. Cancel moves the epoch on before those
         // events are applied, so the queued Opened/ViewChanged of the cancelled attempt are stale.
-        let window = headless_window();
+        let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
@@ -8923,7 +8869,7 @@ mod tests {
             (ModelDriver::A3116, "100%", "38.39"),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         for (state, (model, battery, firmware)) in states.into_iter().zip(expected) {
             assert_eq!(model, state.model, "the responder names its own model");
             publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
@@ -9040,7 +8986,7 @@ mod tests {
             ),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         for (state, (model, batteries, firmware)) in states.into_iter().zip(expected) {
             assert_eq!(model, state.model, "the responder names its own model");
             publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
@@ -9135,7 +9081,7 @@ mod tests {
             ("A3945", &[(0, "0%"), (1, "0%"), (2, "0%")], "00.00 / 00.00"),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         for (state, (code, batteries, firmware)) in states.into_iter().zip(expected) {
             assert_eq!(
                 code,
@@ -9234,7 +9180,7 @@ mod tests {
             ("A3062", &[(3, "30%")], "04.39"),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         for (state, (code, batteries, firmware)) in states.into_iter().zip(expected) {
             assert_eq!(
                 code,
@@ -9342,7 +9288,7 @@ mod tests {
             ),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         for (state, (code, batteries, firmware)) in states.into_iter().zip(expected) {
             assert_eq!(
                 code,
@@ -9463,7 +9409,7 @@ mod tests {
             ),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         for (state, (code, batteries, firmware)) in states.into_iter().zip(expected) {
             assert_eq!(
                 code,
@@ -9653,7 +9599,7 @@ mod tests {
             ("isChargingRight", "Charging"),
         ];
 
-        let window = headless_window();
+        let window = seeded_headless_window();
         let localized = window.global::<LocalizedText>();
         for (state, (code, charging, tws, host)) in states.into_iter().zip(expected) {
             assert_eq!(code, state.model.code(), "the responder names its model");

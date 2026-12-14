@@ -43,6 +43,8 @@ mod migration;
 mod profiles;
 mod settings;
 #[cfg(test)]
+mod test_fixtures;
+#[cfg(test)]
 mod tests;
 
 use std::{cell::RefCell, path::Path, sync::Arc, time::Duration};

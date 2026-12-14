@@ -808,7 +808,6 @@ mod tests {
     use openscl4_models::{
         A3116_CUSTOM_PRESET_ID, D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_BANDS, ModelDriver,
     };
-    use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
@@ -823,22 +822,7 @@ mod tests {
     use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
     use super::*;
-
-    fn a3954_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3954-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3954
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3954 driver")
-    }
+    use crate::pilot::test_fixtures::{a3949_state, a3954_state};
 
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {
@@ -1342,22 +1326,6 @@ mod tests {
             state.outcome,
             "a settle deadline reports the write as unconfirmed, not as applied"
         );
-    }
-
-    fn a3949_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3949-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3949
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3949 driver")
     }
 
     fn factory_preset(model: ModelDriver, name: &str) -> FactoryPreset {

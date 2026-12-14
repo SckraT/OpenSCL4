@@ -349,25 +349,10 @@ pub(super) fn tone_of_dispatch_error(_error: &DispatchError) -> FailureTone {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openscl4_models::{DeviceState, EQUALIZER_BANDS, ModelDriver, SoundMode};
-    use openscl4_protocol::FrameDecoder;
+    use openscl4_models::{EQUALIZER_BANDS, SoundMode};
     use openscl4_session::SessionError;
 
-    fn a3954_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3954-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3954
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3954 driver")
-    }
+    use crate::pilot::test_fixtures::a3954_state;
 
     fn mode(position: u8) -> RetryAction {
         RetryAction::Mode(SoundModeSetting {
