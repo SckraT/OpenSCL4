@@ -5,6 +5,7 @@
 mod command;
 mod command_impl;
 mod command_types;
+mod command_writes;
 mod diagnostics;
 mod machine;
 mod machine_impl;

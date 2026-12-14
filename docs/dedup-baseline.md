@@ -2381,3 +2381,124 @@ product-файл `core/crates` — `machine_impl.rs` (2 690), общий мак�
 (`spatial_audio_expectation`, `spatial_audio_steps`, `button_configuration_matches`); для этого
 понадобится поднять видимость `WriteStep::{frame, from_wire}` и трёх помощников. После такого среза
 `command.rs` опустится примерно до 1 070 product-строк, ниже порога.
+
+## 28. Ф2: девятый структурный split `session/src/command.rs` → `command_writes.rs`
+
+Девятый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§27: чистый структурный раскол `core/crates/session/src/command.rs` без
+изменения поведения, публичного API и данных. Ветка `codex/phase2-command-writetarget-split`,
+worktree `D:\OpenSCL4-wt\phase2-command-writetarget-split`, база `084308e96` (`origin/master` после
+§27, PR #399), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-command-writetarget-split\check`.
+
+§27 назвала следующим кандидатом второй срез `command.rs`: `impl WriteTarget` (строки 414–1209,
+796 строк) вместе с нужными ему `WriteStep`/ожиданиями и помощниками. Перенесены: `WriteStep` с
+inline-`impl` (строки 30–76, 47 строк), `spatial_audio_expectation` (78–86, 9), `spatial_audio_steps`
+(88–125, 38), четыре expectation-типа `ExtendedSoundModeExpectation`,
+`AmbientNoiseCancelingExpectation`, `AmbientTransparencyExpectation`, `A3959SubmodeExpectation`
+(127–169, 43), `impl WriteTarget` (414–1209, 796) и `button_configuration_matches` (1211–1226, 16)
+— всего 949 строк. В `command.rs` остались `ResolvedWrite`, `ExpectedValues`, `Confirmation`,
+`WriteTarget` (строки 171–412), типы результата и ошибок (`CommandOutcome`, `DispatchError`,
+`PresetFieldMismatch`, `CommandError`, `CommandResult`, `impl CommandError`), реэкспорт
+`command_types` и шапка; ни одна строка не разрезана.
+
+Блоки дословно перенесены в новый приватный модуль
+[`core/crates/session/src/command_writes.rs`](../core/crates/session/src/command_writes.rs). Корень
+crate получил одну строку — объявление `mod command_writes;` после `mod command_types;`. Шапка
+модуля — 23 строки: doc-комментарий, импорт 48 имён из `openscl4_models` (17 строк, включая
+`d1301::D1301Setting`), импорт `Confirmation`, `ExpectedValues`, `ResolvedWrite`, `WriteTarget` из
+`crate::command` и `DeviceState`, `ModelDriver`, `SoundMode` из `crate`; итого 977 product-строк —
+949 перенесённых, 23 строки шапки и пять пустых разделителей.
+
+Строк видимости — ноль: перенесённые объявления, поля и методы сохранили прежнюю видимость;
+`WriteStep::{frame, from_wire}` и три помощника остались приватными в новом модуле, потому что
+вызываются только перенесёнными `spatial_audio_steps` и `impl WriteTarget`. Модуль `command_writes`
+приватный, поэтому эффективная видимость не меняется. Пути `crate::command::…` сохранены:
+`WriteStep` и четыре expectation-типа, которые `machine_types.rs` и `machine_impl.rs` импортируют
+через `command`, реэкспортированы строкой `pub use crate::command_writes::{…}` (пять имён);
+`ResolvedWrite`, `ExpectedValues`, `Confirmation` и `WriteTarget` остались определены в
+`command.rs`, поэтому `crate::command::WriteTarget` и остальные пути не менялись. `lib.rs`
+по-прежнему делает `pub(crate) use command::WriteTarget;`.
+
+Шапка `command.rs` переписана: из 29 строк старой шапки 23 строки импорта удалены (четыре строки
+списка моделей совпали с шапкой нового модуля), 14 строк добавлено — переразбитый список из 40
+модельных имён (10 строк), реэкспорт `command_writes` (4 строки) и crate-импорт `DeviceState`,
+`SessionError`, `SoundMode`, `SoundModeSetting`; шесть строк (`ProbeResult`, `use
+openscl4_models::{`, `};`, пустой разделитель после импорта, реэкспорт `command_types` и пустой
+разделитель перед первым типом) остались на месте. Всего в двух файлах 88 модельных имён: 79
+прежних и девять общих, нужных обеим частям (`ModelError`, `SpatialAudioState`,
+`ExtendedSoundModeSetting` и др.).
+
+| Метрика                                            |                      До |                   После |
+| -------------------------------------------------- | ----------------------: | ----------------------: |
+| `session/src/command.rs`, product-строки           |                   1 874 |                     910 |
+| `session/src/command.rs`, физические строки        |                   1 874 |                     910 |
+| `session/src/command_writes.rs`, product-строки    |                       — |                     977 |
+| `session/src/command_writes.rs`, физические строки |                       — |                     977 |
+| `core/crates`, product-строки                      |                  31 716 |                  31 730 |
+| `core/crates`, product-файлов / исходных файлов    |                66 / 132 |                67 / 133 |
+| Всего, product-строки                              |                 105 530 |                 105 544 |
+| Максимальный product-файл `core/crates`            | `machine_impl.rs` 2 690 | `machine_impl.rs` 2 690 |
+
+Числа — `python scripts/dedup_metrics.py`. `command.rs` уменьшился на 964 product-строки: в файле
+осталось 896 строк базы (шапка 29 → 20, блоки 171–412 и 1228–1874 без изменений, минус пустой
+разделитель 1227) и добавлено 14 строк шапки. `command_writes.rs` — 977 product-строк: 949
+перенесённых, 23 строки шапки и пять пустых разделителей. `core/crates` вырос на 14 строк = 977
+нового модуля − 964 у `command.rs` + строка объявления в `lib.rs`. В `lib`, `desktop/src/pilot` и
+`desktop/ui` числа не менялись.
+
+Неизменность доказана поимённо: все 949 строк перенесённых блоков побайтово равны базе (строки
+30–76, 78–86, 88–125, 127–169, 414–1209, 1211–1226); блоки, оставшиеся в `command.rs`, —
+`ResolvedWrite`, `ExpectedValues`, `Confirmation`, `WriteTarget`, `CommandOutcome`…`CommandError`
+и его `impl` (строки 171–412 и 1228–1874) — тоже побайтово равны базе. Скрипт сравнения
+восстанавливает базовый `command.rs` побайтово: старая шапка (29 строк), строки 24–163 и 165–977
+нового модуля, строки 20–263 и 264–910 `command.rs` и удалённый пустой разделитель 1227 — все
+1 874 строки совпадают. `git diff --color-moved=zebra` распознаёт 958 перемещённых строк с каждой
+стороны: 953 строки тела (949 строк кода и четыре пустых разделителя) и пять строк шапки (четыре
+строки импорта и пустой разделитель). Из 978 удалённых строк `command.rs` непарны 20 — 19 строк
+старой шапки и удалённый пустой разделитель; из 992 добавленных непарны 34 — 14 строк новой шапки
+`command.rs`, 18 строк шапки нового модуля, пустой разделитель и строка `mod command_writes;` в
+`lib.rs`.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке с `RUSTDOCFLAGS=-D
+warnings`: в `openscl4_session` 116 страниц на обеих ревизиях, `all.html` совпадает побайтово, 107
+из 116 общих страниц совпадают побайтово. Девять страниц отличаются только `Source`-ссылками: у
+шести страниц имён из `command.rs` (`CommandError`, `CommandOutcome`, `DispatchError`,
+`PresetFieldMismatch`, `CommandResult`, `SessionError`) номера строк сдвинулись на −964, у четырёх
+страниц `lib.rs` (`IoStage`, `SessionError`, `SessionEvent`, `index.html`) — на +1; `SessionError`
+входит в обе группы. `enum.SessionCommand.html` совпадает побайтово: все шесть методов
+`pub(crate)`, rustdoc их не публикует. Девять страниц-редиректов (пять в `command/`, четыре в
+`command_types/`) совпадают побайтово и ведут на прежние цели; новых редиректов нет — перенесённые
+`WriteStep` и expectation-типы не реэкспортировались публично. Страниц исходников 9 на базе и 10 на
+ветке: `command.rs.html` 210 050 → 100 096 байт, `lib.rs.html` 12 115 → 12 201 байт, добавилась
+`command_writes.rs.html` (110 830 байт), остальные семь совпадают побайтово; `src-files.js`
+пополнился новой страницей.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `command.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-command-writetarget-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §27);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §27);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `cargo doc --locked -p openscl4-session --no-deps` с `RUSTDOCFLAGS=-D warnings` — exit 0 на обеих
+  ревизиях;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+Порог плана в 1 500 product-строк `command.rs` теперь проходит: после среза — 910 product-строк
+(910 физических). Выше порога остаются пять product-файлов: `desktop/src/pilot/app_wiring.rs`
+(2 701), `session/src/machine_impl.rs` (2 690), `models/src/driver.rs` (2 219),
+`models/src/device_state.rs` (2 093) и `desktop/src/pilot/app_settings.rs` (2 079). Максимальный
+product-файл `core/crates` — `machine_impl.rs` (2 690), общий максимум — `app_wiring.rs` (2 701).
+Следующий кандидат по §Ф2 — `desktop/src/pilot/app_wiring.rs` (2 701, общий максимум) или
+`session/src/machine_impl.rs` (2 690, максимум `core/crates`); `command.rs` порог больше не
+превышает.
