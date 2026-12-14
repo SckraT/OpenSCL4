@@ -1,0 +1,933 @@
+//! The `ModelDriver` feature methods: supported modes, equalizer and button capabilities.
+
+use crate::ModelDriver;
+use crate::{
+    A3116_AUTO_POWER_OFF_COMMAND, A3116_EQUALIZER_BANDS_COMMAND, A3909_BUTTON_ACTIONS,
+    A3947_GAMING_MODE_COMMAND, A3954_BUTTON_ACTIONS, A3954_SLIDE_DOWN_ACTIONS,
+    A3954_SLIDE_UP_ACTIONS, A3957_GAMING_MODE_COMMAND, AUTO_POWER_OFF_COMMAND,
+    AmbientNoiseCancelingMode, Button, COMMON_BUTTON_ACTIONS,
+    COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES, D1202_EQUALIZER_COMMAND,
+    D1202_SINGLE_BUTTON_ACTIONS, DualButton, EQUALIZER_BANDS, EQUALIZER_COMMAND,
+    EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, FamilyButton, GAMING_MODE_COMMAND, Gesture,
+    ModelError, STATE_COMMAND, SoundMode, SpatialAudioMode, SpatialAudioMusicMode, StereoEqualizer,
+    TransparencyMode, WireRequests, a3028, a3035, a3040, a3116, a3909, a3930, a3931, a3933, a3936,
+    a3949, a3951, a3952, a3953, a3959, a3968, d1202, d1301, dual, dual_with_peers,
+    equalizer_with_drc, separate_identity,
+};
+
+impl ModelDriver {
+    /// Whether the legacy driver offers the given noise-canceling sub-mode.
+    ///
+    /// The parser accepts the fourth wire value (`Custom`) as a state value, but
+    /// none of the models in this family registers it as a selectable setting.
+    pub fn supports_ambient_noise_canceling_mode(self, mode: AmbientNoiseCancelingMode) -> bool {
+        self.ambient_noise_canceling_modes().contains(&mode)
+    }
+
+    /// The transparency sub-modes the legacy driver registers for the shared
+    /// four-byte ambient block.
+    ///
+    /// Only the A3931/A3935 and A3933/A3939 drivers register transparency
+    /// sub-modes; the A3027, A3028, A3030 and A3031 drivers keep the legacy
+    /// `transparency_modes` table empty, so a transparency selection is a typed
+    /// refusal for them.
+    pub const fn ambient_transparency_modes(self) -> &'static [TransparencyMode] {
+        match self {
+            Self::A3931 | Self::A3935 => a3931::AMBIENT_TRANSPARENCY_MODES,
+            Self::A3933 | Self::A3939 => a3933::AMBIENT_TRANSPARENCY_MODES,
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy driver offers the given transparency sub-mode.
+    pub fn supports_ambient_transparency_mode(self, mode: TransparencyMode) -> bool {
+        self.ambient_transparency_modes().contains(&mode)
+    }
+
+    /// The shared six-byte sound-mode layout of a dual-battery model, if the
+    /// model decodes one.
+    pub const fn dual_sound_mode_layout(self) -> Option<&'static dual::DualLayout> {
+        match self {
+            Self::A3936 => Some(&a3936::LAYOUT),
+            Self::A3952 => Some(&a3952::LAYOUT),
+            Self::A3968 => Some(&a3968::LAYOUT),
+            _ => None,
+        }
+    }
+
+    /// Whether the model reports the six-byte dual-battery sound-mode block.
+    pub const fn is_dual_sound_mode_layout(self) -> bool {
+        matches!(self, Self::A3936 | Self::A3952 | Self::A3968)
+    }
+
+    /// Whether the model can select the given ambient sound mode.
+    pub const fn supports_ambient_mode(self, mode: SoundMode) -> bool {
+        match self {
+            Self::A3004
+            | Self::A3027
+            | Self::A3030
+            | Self::A3031
+            | Self::A3028
+            | Self::A3029
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3931
+            | Self::A3933
+            | Self::A3935
+            | Self::A3936
+            | Self::A3939
+            | Self::A3952
+            | Self::A3953
+            | Self::A3957
+            | Self::A3959
+            | Self::A3947
+            | Self::A3955
+            | Self::A3968
+            | Self::D1202
+            | Self::D1202C => !matches!(mode, SoundMode::AirplaneMode),
+            Self::A3930 => a3930::supports_ambient_mode(mode),
+            Self::A3951 => a3951::supports_ambient_mode(mode),
+            Self::A3005
+            | Self::A3033
+            | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::A3909
+            | Self::A3926
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3954
+            | Self::D1101
+            | Self::D1301 => false,
+        }
+    }
+
+    /// Returns the request and reply command for the initial state.
+    pub const fn state_command(self) -> [u8; 2] {
+        STATE_COMMAND
+    }
+
+    /// Number of equalizer bands carried in the model's curve.
+    pub const fn equalizer_bands(self) -> usize {
+        match self {
+            Self::A3004 | Self::A3005 => equalizer_with_drc::BAND_COUNT,
+            Self::A3027 | Self::A3030 | Self::A3031 => a3028::EQUALIZER_BAND_COUNT,
+            Self::A3028 | Self::A3029 | Self::A3033 => a3028::EQUALIZER_BAND_COUNT,
+            Self::D1202 | Self::D1202C => EQUALIZER_BANDS,
+            Self::A3035 => a3035::EQUALIZER_BAND_COUNT,
+            Self::A3040 => a3040::EQUALIZER_BAND_COUNT,
+            Self::A3116 => a3116::EQUALIZER_BAND_COUNT,
+            Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951 => {
+                separate_identity::EQUALIZER_BAND_COUNT
+            }
+            Self::A3931 | Self::A3935 => a3931::EQUALIZER_BAND_COUNT,
+            Self::A3953 | Self::A3957 => a3953::VISIBLE_EQUALIZER_BANDS,
+            Self::A3062
+            | Self::A3947
+            | Self::A3955
+            | Self::A3933
+            | Self::A3936
+            | Self::A3939
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3952
+            | Self::A3954
+            | Self::A3959
+            | Self::A3968
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::D1101
+            | Self::D1301 => EQUALIZER_BANDS,
+        }
+    }
+
+    /// The wire command for the model's equalizer write.
+    ///
+    /// The separate-identity family picks between the hear-id and no-hear-id
+    /// commands from the state's age range; its resolved write carries the
+    /// command it selected.
+    pub const fn equalizer_command(self) -> [u8; 2] {
+        match self {
+            Self::A3004 | Self::A3005 => EQUALIZER_WITH_DRC_COMMAND,
+            Self::A3027 | Self::A3030 | Self::A3031 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3028 | Self::A3029 | Self::A3033 | Self::A3945 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3944 | Self::A3948 | Self::A3959 => EQUALIZER_WITH_DRC_COMMAND,
+            Self::A3116 => A3116_EQUALIZER_BANDS_COMMAND,
+            Self::A3909 => a3909::A3909_EQUALIZER_COMMAND,
+            Self::A3931 | Self::A3935 => a3931::EQUALIZER_COMMAND,
+            Self::A3933 | Self::A3939 => a3933::EQUALIZER_COMMAND,
+            Self::A3330 | Self::A3388 | Self::A3876 => [0x02, 0x83],
+            Self::D1101 => [0x02, 0x81],
+            Self::D1202 | Self::D1202C => D1202_EQUALIZER_COMMAND,
+            Self::A3949 => a3949::EQUALIZER_COMMAND,
+            Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3926
+            | Self::A3930
+            | Self::A3936
+            | Self::A3951
+            | Self::A3952
+            | Self::A3968
+            | Self::A3947
+            | Self::A3955
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957
+            | Self::D1301 => EQUALIZER_COMMAND,
+        }
+    }
+
+    /// The wire command for the model's gaming-mode write.
+    pub const fn gaming_mode_command(self) -> [u8; 2] {
+        match self {
+            Self::A3947 => A3947_GAMING_MODE_COMMAND,
+            Self::A3957 => A3957_GAMING_MODE_COMMAND,
+            _ => GAMING_MODE_COMMAND,
+        }
+    }
+
+    /// Number of equalizer channels the model's write format carries.
+    ///
+    /// Every channel of a stereo format receives the requested curve, so a
+    /// confirmation must compare them separately.
+    pub const fn equalizer_write_channels(self) -> usize {
+        match self {
+            Self::A3947
+            | Self::A3953
+            | Self::A3954
+            | Self::A3955
+            | Self::A3957
+            | Self::D1202
+            | Self::D1202C => 2,
+            Self::A3028 | Self::A3029 | Self::A3031 | Self::A3062 => 1,
+            Self::A3004
+            | Self::A3005
+            | Self::A3027
+            | Self::A3030
+            | Self::A3033
+            | Self::A3035
+            | Self::A3040
+            | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::A3909
+            | Self::A3926
+            | Self::A3930
+            | Self::A3931
+            | Self::A3933
+            | Self::A3935
+            | Self::A3936
+            | Self::A3939
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3951
+            | Self::A3952
+            | Self::A3959
+            | Self::A3968
+            | Self::D1101
+            | Self::D1301 => 1,
+        }
+    }
+
+    /// The wire command for the model's auto power off write.
+    pub const fn auto_power_off_command(self) -> [u8; 2] {
+        match self {
+            Self::A3116 => A3116_AUTO_POWER_OFF_COMMAND,
+            Self::A3909 | Self::A3926 | Self::A3930 | Self::A3931 | Self::A3935 | Self::A3951 => {
+                AUTO_POWER_OFF_COMMAND
+            }
+            Self::A3005
+            | Self::A3027
+            | Self::A3030
+            | Self::A3028
+            | Self::A3029
+            | Self::A3031
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3033
+            | Self::A3004
+            | Self::A3933
+            | Self::A3936
+            | Self::A3939
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3952
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957
+            | Self::A3959
+            | Self::A3947
+            | Self::A3955
+            | Self::A3968
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::D1101
+            | Self::D1202
+            | Self::D1202C
+            | Self::D1301 => AUTO_POWER_OFF_COMMAND,
+        }
+    }
+
+    /// Number of entries in the model's auto power off duration table.
+    ///
+    /// The A3028 family table is the half-hour table shared by the models that
+    /// report the extra field pair; the A3116 and A3959 keep their own tables.
+    pub const fn auto_power_off_duration_count(self) -> u8 {
+        match self {
+            Self::A3116 => a3116::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::D1202 | Self::D1202C => d1202::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::A3959 => a3959::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::A3931 | Self::A3935 => a3931::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::A3004
+            | Self::A3027
+            | Self::A3030
+            | Self::A3033
+            | Self::A3330
+            | Self::A3388
+            | Self::A3909
+            | Self::A3926
+            | Self::A3930
+            | Self::A3933
+            | Self::A3939
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3951
+            | Self::D1301 => 0,
+            Self::A3005
+            | Self::A3028
+            | Self::A3029
+            | Self::A3031
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3876
+            | Self::A3936
+            | Self::A3952
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957
+            | Self::A3947
+            | Self::A3955
+            | Self::A3968
+            | Self::D1101 => a3028::AUTO_POWER_OFF_DURATION_COUNT,
+        }
+    }
+
+    /// Whether the shared curve fits this model's wire and write format.
+    pub fn equalizer_is_writable(self, setting: EqualizerSetting) -> bool {
+        if !self.capabilities().equalizer_write {
+            return false;
+        }
+        if self == Self::A3909 {
+            return a3909::equalizer_is_writable(setting);
+        }
+        setting.is_writable()
+            && setting.volume_adjustments[self.equalizer_bands()..]
+                .iter()
+                .all(|gain| *gain == 0)
+            && match self {
+                Self::A3116 => a3116::equalizer_is_writable(setting),
+                Self::A3004
+                | Self::A3005
+                | Self::A3027
+                | Self::A3030
+                | Self::A3031
+                | Self::A3028
+                | Self::A3029
+                | Self::A3033
+                | Self::A3035
+                | Self::A3040
+                | Self::A3062
+                | Self::A3330
+                | Self::A3388
+                | Self::A3876
+                | Self::A3926
+                | Self::A3930
+                | Self::A3931
+                | Self::A3933
+                | Self::A3935
+                | Self::A3936
+                | Self::A3939
+                | Self::A3944
+                | Self::A3945
+                | Self::A3948
+                | Self::A3951
+                | Self::A3952
+                | Self::A3953
+                | Self::A3957
+                | Self::A3954
+                | Self::A3959
+                | Self::A3947
+                | Self::A3955
+                | Self::A3968
+                | Self::D1101 => true,
+                // The A3909 preset check returns above. The A3949 has no custom
+                // preset in its legacy registration, so only the preset-table
+                // curves are writable.
+                Self::A3909 => true,
+                Self::A3949 => a3949::is_legacy_preset(setting),
+                Self::D1202 | Self::D1202C => true,
+                Self::D1301 => false,
+            }
+    }
+
+    /// Whether the requested volume is inside this model's range.
+    pub const fn volume_is_writable(self, volume: u8) -> bool {
+        matches!(self, Self::A3116) && volume <= a3116::VOLUME_MAX
+    }
+
+    /// The wire requests for the model's equalizer write.
+    ///
+    /// Most models send one frame. The A3116 sends the preset and the band
+    /// block as two commands when both change.
+    pub fn equalizer_write_requests(
+        self,
+        setting: EqualizerSetting,
+        state: &[u8],
+    ) -> Result<WireRequests, ModelError> {
+        if !self.equalizer_is_writable(setting) {
+            return Err(ModelError::InvalidEqualizerWrite);
+        }
+        match self {
+            Self::A3116 => a3116::equalizer_write_requests(setting, state),
+            _ => Ok(vec![self.equalizer_write(setting, state)?.into_parts()]),
+        }
+    }
+
+    /// Whether the state reports one curve per earbud for the equalizer.
+    pub const fn equalizer_reports_both_channels(self) -> bool {
+        matches!(
+            self,
+            Self::A3876
+                | Self::A3926
+                | Self::A3930
+                | Self::A3931
+                | Self::A3933
+                | Self::A3935
+                | Self::A3936
+                | Self::A3939
+                | Self::A3945
+                | Self::A3951
+                | Self::A3031
+                | Self::A3952
+                | Self::A3953
+                | Self::A3954
+                | Self::A3957
+                | Self::A3968
+        )
+    }
+
+    /// Whether the model writes and confirms two equalizer channels.
+    ///
+    /// A mono model writes one eight-band block. A stereo model writes the same
+    /// curve to both channels, so a read-back must report both to confirm the
+    /// write and a mismatch reports both channels.
+    pub const fn equalizer_is_stereo(self) -> bool {
+        matches!(
+            self,
+            Self::A3031 | Self::A3947 | Self::A3953 | Self::A3954 | Self::A3955 | Self::A3957
+        )
+    }
+
+    /// Whether the legacy equalizer module gates writes on the TWS status.
+    ///
+    /// The shared family registration of the dual-state models and the
+    /// separate-identity earbuds refuse equalizer writes while the earbuds are
+    /// not connected to each other.
+    pub const fn equalizer_requires_connected_earbuds(self) -> bool {
+        matches!(
+            self,
+            Self::A3926
+                | Self::A3930
+                | Self::A3931
+                | Self::A3933
+                | Self::A3935
+                | Self::A3939
+                | Self::A3944
+                | Self::A3945
+                | Self::A3947
+                | Self::A3948
+                | Self::A3949
+                | Self::A3031
+                | Self::A3951
+                | Self::A3953
+                | Self::A3954
+                | Self::A3955
+                | Self::A3957
+                | Self::A3959
+        )
+    }
+
+    /// Whether a matching acknowledgement is the only evidence for a write.
+    ///
+    /// A3909 reports the custom preset id without the requested band gains.
+    pub fn equalizer_write_is_ack_only(self, setting: EqualizerSetting) -> bool {
+        self == Self::A3909 && setting.preset_id == a3909::CUSTOM_PRESET_ID
+    }
+
+    /// The curve a fresh state must report on each equalizer channel.
+    ///
+    /// A model whose write carries two channels expects the same requested
+    /// curve on both; a single-channel model leaves the second channel absent.
+    pub fn equalizer_expected_channels(
+        self,
+        setting: EqualizerSetting,
+    ) -> [Option<EqualizerSetting>; 2] {
+        if !self.capabilities().equalizer_write {
+            return [None; 2];
+        }
+        // The A3388 and D1101 legacy state models repeat the one measured curve
+        // for the second channel, so a read-back reports it there; the repeated
+        // value is not a second measurement but it is the value the state shows.
+        if self == Self::A3909
+            || self.equalizer_reports_both_channels()
+            || matches!(
+                self,
+                Self::A3388 | Self::A3947 | Self::A3954 | Self::A3955 | Self::D1101
+            )
+            || matches!(self, Self::D1202 | Self::D1202C)
+        {
+            [Some(setting), Some(setting)]
+        } else {
+            [Some(setting), None]
+        }
+    }
+
+    /// The equalizer channels a fresh read-back must report after writing
+    /// `setting`.
+    ///
+    /// The A3945 registration writes the curve into two channels and reports
+    /// both separately. The A3944, A3948 and A3959 layouts report one curve that
+    /// the driver writes once. Every other driver confirms through the single
+    /// decoded curve.
+    pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
+        match self {
+            // The family writes the requested curve into both channel blocks.
+            Self::D1202 | Self::D1202C => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 | Self::A3945 => {
+                StereoEqualizer {
+                    left: Some(setting),
+                    right: Some(setting),
+                }
+            }
+            Self::A3944 | Self::A3948 | Self::A3959 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            Self::A3031 => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            // The Liberty state may report one channel as the absent marker
+            // before the first write, so only the first channel is required for
+            // admission; the fresh read-back confirms both written channels.
+            // The measured capture may report the second channel as the
+            // absent marker before the first write, so only the first channel
+            // is required for admission; the fresh read-back confirms both
+            // written channels.
+            Self::A3953 | Self::A3954 | Self::A3957 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            Self::A3027 | Self::A3030 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            // The A3949 reports one measured curve that the driver writes once.
+            Self::A3949 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            // The paired layouts confirm the measured channel only; a layout
+            // that measures the second channel separately confirms both.
+            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => StereoEqualizer {
+                left: Some(setting),
+                right: dual_with_peers::layout(self)
+                    .is_some_and(|layout| layout.equalizer_right_bands.is_some())
+                    .then_some(setting),
+            },
+            _ => StereoEqualizer {
+                left: None,
+                right: None,
+            },
+        }
+    }
+
+    /// Whether the state reports the button, so a write can be confirmed.
+    pub const fn button_supported(self, button: FamilyButton) -> bool {
+        match self {
+            // The A3954 reports the full measured layout, including the two
+            // slide gestures of each earbud.
+            Self::A3954 => true,
+            // Liberty 4 exposes single, double and triple press only. Its
+            // long-press bytes are present but are not configurable.
+            Self::A3953 => button.index() < 6,
+            // Liberty 5 reports all eight press gestures and no slide gestures.
+            Self::A3957 => button.index() < 8,
+            // The D1202 family registers the eight press gestures and no slide
+            // gestures.
+            Self::D1202 | Self::D1202C => button.index() < 8,
+            Self::A3944 | Self::A3945 | Self::A3948 => matches!(
+                button,
+                FamilyButton::LeftSinglePress
+                    | FamilyButton::RightSinglePress
+                    | FamilyButton::LeftDoublePress
+                    | FamilyButton::RightDoublePress
+                    | FamilyButton::LeftLongPress
+                    | FamilyButton::RightLongPress
+            ),
+            Self::A3947 | Self::A3955 | Self::A3959 => true,
+            // The D1301 registration configures double and triple presses; it
+            // has no single or long press entries.
+            Self::D1301 => matches!(
+                button,
+                FamilyButton::LeftDoublePress
+                    | FamilyButton::RightDoublePress
+                    | FamilyButton::LeftTriplePress
+                    | FamilyButton::RightTriplePress
+            ),
+            _ => false,
+        }
+    }
+
+    /// The wire button id of this press kind for a model that writes buttons.
+    pub const fn button_wire_id(self, button: FamilyButton) -> Option<u8> {
+        if !self.button_supported(button) {
+            return None;
+        }
+        match button {
+            FamilyButton::LeftDoublePress | FamilyButton::RightDoublePress => Some(0),
+            FamilyButton::LeftLongPress | FamilyButton::RightLongPress => Some(1),
+            FamilyButton::LeftSinglePress | FamilyButton::RightSinglePress => Some(2),
+            FamilyButton::LeftTriplePress | FamilyButton::RightTriplePress => Some(5),
+            FamilyButton::LeftSlideUp | FamilyButton::RightSlideUp => Some(6),
+            FamilyButton::LeftSlideDown | FamilyButton::RightSlideDown => Some(7),
+        }
+    }
+
+    /// The action ids the model's legacy registration offers for this button.
+    ///
+    /// The A3944, A3945 and A3948 register
+    /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the A3959 registers
+    /// `COMMON_ACTIONS`, which also offers the ambient mode.
+    pub fn family_button_actions(self, button: FamilyButton) -> Option<&'static [u8]> {
+        if !self.button_supported(button) {
+            return None;
+        }
+        match self {
+            Self::A3954 => match button {
+                FamilyButton::LeftSlideUp | FamilyButton::RightSlideUp => {
+                    Some(A3954_SLIDE_UP_ACTIONS)
+                }
+                FamilyButton::LeftSlideDown | FamilyButton::RightSlideDown => {
+                    Some(A3954_SLIDE_DOWN_ACTIONS)
+                }
+                _ => Some(A3954_BUTTON_ACTIONS),
+            },
+            Self::A3947 | Self::A3953 | Self::A3955 | Self::A3957 => {
+                Some(&COMMON_BUTTON_ACTIONS[..])
+            }
+            // The D1202 registration offers the minimal table for single presses
+            // and the shared table for the other gestures.
+            Self::D1202 | Self::D1202C => match button {
+                FamilyButton::LeftSinglePress | FamilyButton::RightSinglePress => {
+                    Some(&D1202_SINGLE_BUTTON_ACTIONS[..])
+                }
+                _ => Some(&COMMON_BUTTON_ACTIONS[..]),
+            },
+            Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
+            Self::A3944 | Self::A3945 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            // The D1301 registration has its own table without the ambient
+            // sound mode or the voice-assistant action.
+            Self::D1301 => Some(&d1301::BUTTON_ACTION_IDS[..]),
+            _ => None,
+        }
+    }
+
+    /// Whether the legacy registration derives availability from the action
+    /// nibble instead of trusting the reported enabled flag.
+    pub const fn family_button_ignores_enabled_flag(self) -> bool {
+        // The D1301 registration has no enabled byte (`EnabledFlagKind::None`);
+        // a disabled button is encoded as the sentinel action, like A3953/A3954.
+        // The D1202 family registers the shared button module with
+        // `EnabledFlagKind::None` too, so its disabled state is the sentinel.
+        matches!(
+            self,
+            Self::A3953 | Self::A3954 | Self::D1202 | Self::D1202C | Self::D1301
+        )
+    }
+
+    /// The legacy action ids the model's button registration offers.
+    ///
+    /// The A3909 has its own table without the ambient-sound-mode action, the
+    /// A3930 registers the shared table without sound modes, and the A3926 and
+    /// A3951 register `COMMON_ACTIONS`.
+    pub fn button_actions(self) -> Option<&'static [u8]> {
+        match self {
+            Self::A3909 => Some(&A3909_BUTTON_ACTIONS[..]),
+            Self::A3926 | Self::A3951 => Some(&COMMON_BUTTON_ACTIONS[..]),
+            Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 => {
+                Some(&COMMON_BUTTON_ACTIONS[..])
+            }
+            Self::A3930 => Some(&COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES[..]),
+            // The A3949 legacy registration offers `COMMON_ACTIONS_WITHOUT_SOUND_MODES`
+            // for every one of its six gestures.
+            Self::A3949 => Some(&a3949::ACTION_IDS[..]),
+            Self::A3004
+            | Self::A3005
+            | Self::A3027
+            | Self::A3030
+            | Self::A3031
+            | Self::A3028
+            | Self::A3029
+            | Self::A3033
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3952
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957
+            | Self::A3959
+            | Self::A3947
+            | Self::A3955
+            | Self::A3968
+            | Self::D1101
+            | Self::D1202
+            | Self::D1202C
+            | Self::D1301 => None,
+        }
+    }
+
+    /// Whether the model's legacy button table offers an action id.
+    pub fn button_action_supported(self, action: u8) -> bool {
+        self.capabilities().button_configuration_write
+            && self
+                .button_actions()
+                .is_some_and(|actions| actions.contains(&action))
+    }
+
+    /// Whether the paired layer's legacy table offers an action for one gesture.
+    ///
+    /// The A3330 and A3388 share `COMMON_ACTIONS_WITHOUT_SOUND_MODES` for every
+    /// gesture, the A3876 offers `BUTTON_ACTIONS` for double, triple and long
+    /// presses and `COMMON_ACTIONS_MINIMAL` for single presses, and the D1101
+    /// offers `MULTI_PRESS_ACTIONS` for double and triple presses and
+    /// `LONG_PRESS_ACTIONS` for long presses.
+    pub fn paired_button_action_supported(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> bool {
+        self.capabilities().button_configuration_write
+            && dual_with_peers::button_table_action_supported(self, button, gesture, action)
+    }
+
+    /// Whether the model registers the call-button table entry of one gesture.
+    ///
+    /// The A3330 legacy driver registers a second action table for the buttons
+    /// pressed during a call: double and long presses of each side, written with
+    /// the separate `04 87` command.
+    pub fn call_button_supported(self, button: Button, gesture: Gesture) -> bool {
+        self.capabilities().call_button_configuration_write
+            && dual_with_peers::call_button_table_entry_supported(self, button, gesture)
+    }
+
+    /// Whether the call-button table offers an action id for one gesture.
+    pub fn call_button_action_supported(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> bool {
+        self.call_button_supported(button, gesture)
+            && dual_with_peers::call_button_table_action_supported(self, button, gesture, action)
+    }
+
+    /// Whether the model's legacy registration carries this press gesture.
+    ///
+    /// The A3909 button setting lists only the double and long presses.
+    pub const fn button_gesture_supported(self, gesture: Gesture) -> bool {
+        match self {
+            Self::A3909 => matches!(gesture, Gesture::Double | Gesture::Long),
+            Self::A3926 | Self::A3930 | Self::A3951 => true,
+            Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 => true,
+            // The A3949 registration configures single, double and long presses.
+            Self::A3949 => matches!(gesture, Gesture::Single | Gesture::Double | Gesture::Long),
+            Self::A3004
+            | Self::A3005
+            | Self::A3027
+            | Self::A3030
+            | Self::A3031
+            | Self::A3028
+            | Self::A3029
+            | Self::A3033
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3952
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957
+            | Self::A3959
+            | Self::A3947
+            | Self::A3955
+            | Self::A3968
+            | Self::D1101
+            | Self::D1202
+            | Self::D1202C
+            | Self::D1301 => false,
+        }
+    }
+
+    /// Whether the action byte of this press gesture packs both TWS halves.
+    ///
+    /// The six-entry registrations parse the double and long presses with
+    /// `ActionKind::TwsLowBits`; their single presses and every A3909 entry
+    /// carry one action id. The A3949 state packs both halves for every one of
+    /// its six gestures.
+    pub const fn button_packs_action_halves(self, gesture: Gesture) -> bool {
+        matches!(self, Self::A3949)
+            || (matches!(
+                self,
+                Self::A3926
+                    | Self::A3930
+                    | Self::A3931
+                    | Self::A3933
+                    | Self::A3935
+                    | Self::A3939
+                    | Self::A3951
+            ) && matches!(gesture, Gesture::Double | Gesture::Long))
+    }
+
+    /// Whether the model's button entries carry an enabled flag byte.
+    ///
+    /// The A3909 registration uses `EnabledFlagKind::None`: its disabled button
+    /// is encoded as the sentinel action and a single `04 81` re-enables it.
+    pub const fn button_reports_enabled_flag(self) -> bool {
+        matches!(
+            self,
+            Self::A3926
+                | Self::A3930
+                | Self::A3931
+                | Self::A3933
+                | Self::A3935
+                | Self::A3939
+                | Self::A3951
+        )
+    }
+
+    /// The action ids the legacy registration offers for one dual-battery button.
+    ///
+    /// A3936 and A3968 expose only the documented minimal set on the single
+    /// press; A3952 offers the common set on every press kind.
+    pub fn dual_button_actions(self, button: DualButton) -> &'static [u8] {
+        const MINIMAL: [u8; 5] = [0, 1, 2, 3, 6];
+        const COMMON: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+        const WITH_GAME_MODE: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 9];
+        match self {
+            Self::A3936 => {
+                if button.is_single_press() {
+                    &MINIMAL
+                } else {
+                    &WITH_GAME_MODE
+                }
+            }
+            Self::A3952 => &COMMON,
+            Self::A3968 => {
+                if button.is_single_press() {
+                    &MINIMAL
+                } else {
+                    &COMMON
+                }
+            }
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy registration offers an action for one dual-battery
+    /// button.
+    pub fn dual_button_action_supported(self, button: DualButton, action: u8) -> bool {
+        self.capabilities().button_configuration_write
+            && self.dual_button_actions(button).contains(&action)
+    }
+
+    /// Whether a button change also needs the separate enabled-flag command.
+    ///
+    /// A3936 and A3952 report a per-button enabled byte, so a disabled button
+    /// needs the `04 83` write in addition to the `04 81` action write.
+    pub const fn button_enabled_flags(self) -> bool {
+        matches!(self, Self::A3936 | Self::A3952 | Self::A3947)
+    }
+
+    /// The playback modes the model's spatial-audio setting accepts.
+    pub const fn spatial_audio_modes(self) -> &'static [SpatialAudioMode] {
+        const LIBERTY: [SpatialAudioMode; 2] = [SpatialAudioMode::Music, SpatialAudioMode::Movie];
+        const LIBERTY_PRO: [SpatialAudioMode; 4] = [
+            SpatialAudioMode::Music,
+            SpatialAudioMode::Podcast,
+            SpatialAudioMode::Movie,
+            SpatialAudioMode::Gaming,
+        ];
+        const D1202: [SpatialAudioMode; 3] = [
+            SpatialAudioMode::Music,
+            SpatialAudioMode::Movie,
+            SpatialAudioMode::Gaming,
+        ];
+        match self {
+            Self::A3953 => &LIBERTY,
+            Self::A3954 => &LIBERTY_PRO,
+            Self::D1202 | Self::D1202C => &D1202,
+            _ => &[],
+        }
+    }
+
+    /// The stage variants the model's spatial-audio controls carry.
+    pub const fn spatial_audio_music_modes(self) -> &'static [SpatialAudioMusicMode] {
+        const BOTH: [SpatialAudioMusicMode; 2] = [
+            SpatialAudioMusicMode::Fixed,
+            SpatialAudioMusicMode::HeadTracking,
+        ];
+        match self {
+            Self::A3953 | Self::A3954 => &BOTH,
+            _ => &[],
+        }
+    }
+}

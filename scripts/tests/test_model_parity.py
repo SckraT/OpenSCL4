@@ -114,7 +114,7 @@ class ModelParityTest(unittest.TestCase):
             if entry["models"] == ["A3949"]
             and entry["operation"] == "equalizer_with_drc_tws"
             and entry.get("availabilitySource")
-            == "core/crates/models/src/driver.rs::equalizer_is_writable"
+            == "core/crates/models/src/driver_features.rs::equalizer_is_writable"
         )
         for entry in (coverage, variant):
             self.assertEqual(entry["result"], "rejectedBeforeTransmission")

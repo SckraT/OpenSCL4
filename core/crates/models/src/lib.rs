@@ -41,6 +41,7 @@ mod decode_helpers;
 mod device_state;
 mod drc;
 mod driver;
+mod driver_features;
 mod dual;
 mod dual_connections;
 mod dual_with_peers;
