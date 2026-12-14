@@ -3978,7 +3978,7 @@
                 "A3949"
             ],
             "operation": "equalizer_with_drc_tws",
-            "availabilitySource": "core/crates/models/src/driver.rs::equalizer_is_writable",
+            "availabilitySource": "core/crates/models/src/driver_features.rs::equalizer_is_writable",
             "inbound": "core/crates/models/src/a3949.rs::PRESETS",
             "outbound": "lib/src/devices/soundcore/a3949.rs",
             "command": "0283",

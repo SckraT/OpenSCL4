@@ -2627,3 +2627,138 @@ product-строк (1 467 физических); максимум `core/crates` 
 `desktop/src/pilot/app_settings.rs` (2 079). Следующий кандидат по §Ф2 —
 `desktop/src/pilot/app_wiring.rs` (2 701, общий максимум) или `models/src/driver.rs` (2 219,
 максимум `core/crates`).
+
+## 30. Ф2: одиннадцатый структурный split `models/src/driver.rs` → `driver_features.rs`
+
+Одиннадцатый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§29: чистый структурный раскол `core/crates/models/src/driver.rs` без
+изменения поведения, публичного API и данных. Ветка `codex/phase2-driver-methods-split`, worktree
+`D:\OpenSCL4-wt\phase2-driver-methods-split`, база `760aaef47` (`origin/master` после §29, PR #401),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-driver-methods-split\check`.
+
+§29 назвала следующим кандидатом `models/src/driver.rs` (2 219 product-строк). Перенесён связный
+блок feature-методов — базовые строки 834–1747 (914 строк), от doc-комментария
+`supports_ambient_noise_canceling_mode` до закрывающей `}` `spatial_audio_music_modes`: 39 методов
+(`supports_ambient_noise_canceling_mode`, `ambient_transparency_modes`,
+`supports_ambient_transparency_mode`, `dual_sound_mode_layout`, `is_dual_sound_mode_layout`,
+`supports_ambient_mode`, `state_command`, `equalizer_bands`, `equalizer_command`,
+`gaming_mode_command`, `equalizer_write_channels`, `auto_power_off_command`,
+`auto_power_off_duration_count`, `equalizer_is_writable`, `volume_is_writable`,
+`equalizer_write_requests`, `equalizer_reports_both_channels`, `equalizer_is_stereo`,
+`equalizer_requires_connected_earbuds`, `equalizer_write_is_ack_only`,
+`equalizer_expected_channels`, `equalizer_expected_state`, `button_supported`, `button_wire_id`,
+`family_button_actions`, `family_button_ignores_enabled_flag`, `button_actions`,
+`button_action_supported`, `paired_button_action_supported`, `call_button_supported`,
+`call_button_action_supported`, `button_gesture_supported`, `button_packs_action_halves`,
+`button_reports_enabled_flag`, `dual_button_actions`, `dual_button_action_supported`,
+`button_enabled_flags`, `spatial_audio_modes`, `spatial_audio_music_modes`): поддержка режимов
+звука, команды и параметры эквалайзера и автовыключения, проверки записываемости и ожидаемого
+эквалайзера, таблицы кнопок и пространственного звука. В `driver.rs` остались шапка (20 строк до
+`/// A driver selected…`), `enum ModelDriver` с `identify`…`has_paired_layout` (строки 21–825),
+пустой разделитель 826 и `decode_state`…`equalizer_write_body` (строки 827–1297);
+`identify`, `service_id`, `decode_state`, `apply_state_read`, `decode_a3954_state`,
+`equalizer_write` и `equalizer_write_body` не менялись. В обоих файлах нет `#[cfg(test)]`-кода,
+поэтому product- и физические строки совпадают.
+
+Блок дословно перенесён в новый приватный модуль
+[`core/crates/models/src/driver_features.rs`](../core/crates/models/src/driver_features.rs) как
+отдельный `impl ModelDriver`. Корень crate получил одну строку — `mod driver_features;` после
+`mod driver;` (`lib.rs`: 1 613 → 1 614 строк). Шапка нового модуля — 18 строк до первой строки
+тела: doc-комментарий, 14 строк импорта (52 имени из `crate` и отдельный `use crate::ModelDriver;`),
+пустой разделитель и `impl ModelDriver {`. Шапка `driver.rs` урезана с 27 до 20 строк до
+`/// A driver selected…`, импорт — с 111 до 86 имён (24 → 17 строк). В двух шапках 139
+импортированных имён: 86 в `driver.rs` и 53 в `driver_features.rs`; все 111 прежних имён
+сохранены, 27 из них общие, 59 только в `driver.rs`, 25 только в новом модуле, плюс `ModelDriver`
+в новом модуле (в `driver.rs` enum объявлен локально). Новых зависимостей нет.
+
+Строк видимости 0: все 39 перенесённых методов уже были `pub`/`pub const fn`, а вызываемые между
+двумя `impl`-блоками методы (`capabilities`, `equalizer_write`, `ambient_noise_canceling_modes` и
+другие) тоже публичные; ни одного `pub(super)`/`pub(crate)` не добавлено. Приватный
+`decode_a3954_state` и остальные тела не затронуты. Модуль `driver_features` приватный, поэтому
+новых публичных имён и путей нет: методы остаются на `ModelDriver` с теми же сигнатурами.
+
+Неизменность доказана поимённо скриптом сравнения по строкам. Блок базы 834–1747 против тела
+нового модуля (строки 19–932): все 914 строк совпадают побайтово. Остальное тело `driver.rs`
+после новой шапки (20 строк) побайтово равно базовым строкам 28–833 и 1749–2219; шапка
+переписана (27 → 20 строк), пустой разделитель 1748 удалён. Обратная сборка — базовая шапка
+(27 строк), базовые 28–833, тело нового модуля (914 строк), пустой разделитель 1748 и базовые
+1749–2219 — даёт базовый `driver.rs` байт-в-байт (2 219 строк). `git diff --cached
+--color-moved=zebra` распознаёт перенос как перемещённые блоки; поимённая сверка выше — точное
+доказательство.
+
+Публичная поверхность сверена по rustdoc на базе и на ветке. `cargo doc --locked -p openscl4-models
+--no-deps` с `RUSTDOCFLAGS=-D warnings` завершается exit 101 на обеих ревизиях из-за единственного
+уже существующего предупреждения `private_intra_doc_links`: `has_paired_layout` ссылается на
+приватный `dual_with_peers` (на базе `driver.rs:813:11`, на ветке `driver.rs:806:11`); новых
+предупреждений нет. Без `-D warnings` — exit 0 на обеих ревизиях и по одному тому же
+предупреждению. В `openscl4_models` 1 011 страниц на обеих ревизиях; `all.html` совпадает
+побайтово; 1 006 из 1 011 общих страниц совпадают побайтово. Четыре страницы отличаются только
+сдвигом `Source`-ссылок в `lib.rs` на +1 из-за `mod driver_features;`: `index.html` (#1–1613 →
+#1–1614), `constant.LEGACY_CUSTOM_PRESET_ID.html` (#63 → #64), `type.WireRequest.html` (#316 →
+#317), `type.WireRequests.html` (#319 → #320). Пятая, `enum.ModelDriver.html`, отличается только
+`Source`-ссылками и группировкой: все 77 методов и 40 вариантов на месте, их объявления и
+doc-комментарии после вычета `Source`-ссылок совпадают; 39 перенесённых методов теперь ссылаются
+на `driver_features.rs` и собраны во втором блоке `impl ModelDriver` (якорь `impl-ModelDriver-1`),
+поэтому их порядок на странице изменился; сигнатур и публичных имён не изменилось. Вне страниц
+crate: `src-files.js` получил новую страницу, `src/openscl4_models/driver_features.rs.html`
+добавлена (51 → 52 страницы исходников), `src/openscl4_models/driver.rs.html` и
+`src/openscl4_models/lib.rs.html` изменены; в `search.index` 217 файлов на обеих ревизиях, 215 из
+216 общих совпадают побайтово, `root.js` изменён и один старый шард заменён одним новым. Всего
+файлов rustdoc 1 339 → 1 340: 1 338 общих, 9 отличаются, добавлена одна страница исходника,
+заменён один search-шард. `crates.js`, `help.html`, `settings.html`, `.lock`, `static.files`,
+`trait.impl` и `type.impl` совпадают побайтово.
+
+Публичная матрица паритета меняет одну ссылку: `availabilitySource` в
+`docs/model-parity-1.2.json` переведён с
+`core/crates/models/src/driver.rs::equalizer_is_writable` на
+`core/crates/models/src/driver_features.rs::equalizer_is_writable`, и та же строка-ожидание
+обновлена в `scripts/tests/test_model_parity.py` — матрица цитирует перенесённый символ. Остальные
+данные матрицы не менялись. `python scripts/model_parity_surfaces.py --check` — green
+(3 403/3 403: 3 231 `verified`, 172 `exception`, 0 blocking); `docs/model-parity-fill-a3954.md`
+по-прежнему называет `driver.rs` для оставшегося `decode_a3954_state`.
+
+Гейт на ветке (логи в `D:\OpenSCL4-target\phase2-driver-methods-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §29);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §29);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `cargo doc --locked -p openscl4-models --no-deps` — exit 0 на обеих ревизиях с одним прежним
+  предупреждением; с `RUSTDOCFLAGS=-D warnings` — exit 101 на обеих из-за того же
+  предупреждения `private_intra_doc_links`, новых предупреждений нет;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+| Метрика                                            |                    До |                   После |
+| -------------------------------------------------- | --------------------: | ----------------------: |
+| `models/src/driver.rs`, product-строки             |                 2 219 |                   1 297 |
+| `models/src/driver.rs`, физические строки          |                 2 219 |                   1 297 |
+| `models/src/driver_features.rs`, product-строки    |                     — |                     933 |
+| `models/src/driver_features.rs`, физические строки |                     — |                     933 |
+| `core/crates`, product-строки                      |                31 781 |                  31 793 |
+| `core/crates`, product-файлов / исходных файлов    |              68 / 134 |                69 / 135 |
+| Всего, product-строки                              |               105 595 |                 105 607 |
+| Максимальный product-файл `core/crates`            |     `driver.rs` 2 219 | `device_state.rs` 2 093 |
+| Максимальный product-файл всего                    | `app_wiring.rs` 2 701 |   `app_wiring.rs` 2 701 |
+
+Числа — `python scripts/dedup_metrics.py`. `driver.rs` уменьшился на 922 product-строки: 914
+перенесённых строк, удалённый пустой разделитель 1748 и семь строк разницы шапки (27 → 20).
+`driver_features.rs` — 933 product-строки: 914 перенесённых, 18 строк шапки (включая
+`impl ModelDriver {`) и закрывающая `}`. `core/crates` вырос на 12 строк = 933 нового модуля − 922
+у `driver.rs` + строка объявления в `lib.rs`. `lib`, `desktop/src/pilot` и `desktop/ui` не
+менялись.
+
+Порог плана в 1 500 product-строк `driver.rs` теперь проходит: после среза — 1 297 product-строк
+(1 297 физических). Выше порога остаются три product-файла: `desktop/src/pilot/app_wiring.rs`
+(2 701), `models/src/device_state.rs` (2 093) и `desktop/src/pilot/app_settings.rs` (2 079).
+Максимум `core/crates` — `models/src/device_state.rs` (2 093), общий максимум — `app_wiring.rs`
+(2 701). Следующий кандидат по §Ф2 — `desktop/src/pilot/app_wiring.rs` (2 701, общий максимум) или
+`models/src/device_state.rs` (2 093, максимум `core/crates`); `machine_impl.rs` — 1 467, `driver.rs`
+— 1 297.
