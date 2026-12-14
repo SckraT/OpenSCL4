@@ -2895,3 +2895,89 @@ product-строк (1 370 физических). Выше порога оста�
 `app_wiring.rs` (2 701). Следующий кандидат по §Ф2 — `desktop/src/pilot/app_wiring.rs` (2 701,
 общий максимум) или `desktop/src/pilot/app_settings.rs` (2 079); `device_state.rs` — 1 370,
 `driver.rs` — 1 297.
+
+## 32. Ф2: структурный split `desktop/src/pilot/app_wiring.rs` → `app_wiring_backend.rs`
+
+Очередной PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§30: чистый структурный раскол `desktop/src/pilot/app_wiring.rs` без изменения
+поведения, публичного API и UI. Ветка `codex/phase2-app-wiring-split`, worktree
+`D:\OpenSCL4-wt\phase2-app-wiring-split`, база `d5830a6ddcb021321bdb17c26116eb9c97724c7c`
+(`origin/master` после #402, PR #401), `CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-app-wiring-split\check`.
+
+§30 назвала следующим кандидатом `desktop/src/pilot/app_wiring.rs` (2 701 product-строк). Перенесён
+связный блок — базовые строки 783–2139 (1 357 строк): весь `impl Backend` (от `impl Backend {` до
+закрывающей `}` `shutdown`) и следующая функция `install_actions` до её закрывающей `}`. В
+`app_wiring.rs` остались только шапка модуля, интерфейс и точка входа (`run`, `start`, `stop`,
+`dispatch*`, tray-обработчики), список устройств `AppDevices` с `CardTarget`, объявление `Backend` и
+свободные помощники публикации состояния и отпечатков (строки 1–782 и 2140–2701 базы, кроме вызова
+`install_actions`). В `app_wiring.rs` нет кода под `#[cfg(test)]` до `mod tests`, поэтому
+product-строки до среза совпадают с физическими; после среза `mod tests` остался на месте.
+
+Блок дословно перенесён в новый приватный модуль
+[`desktop/src/pilot/app_wiring_backend.rs`](../desktop/src/pilot/app_wiring_backend.rs), объявленный
+внутри `app_wiring.rs` как `#[path = "app_wiring_backend.rs"] mod backend;`. Это дочерний приватный
+модуль, поэтому он видит приватные поля `Backend`, `AppDevices` и свободные помощники родителя
+через `super`; новых зависимостей нет. Шапка нового модуля — 34 строки до `impl Backend {`:
+doc-комментарий, явные импорты и пустой разделитель. Импорты `app_wiring.rs` урезаны до
+используемых родителем; `app_library` получил `self` в `use super::{...}`, чтобы две строки
+перенесённого кода `super::app_library::LibraryRequest::...` остались байт-в-байт прежними.
+
+Строк видимости 10: `pub(super)` получили девять методов `Backend` (`begin`, `on_event`, `publish`,
+`keep_title_bar`, `reopen`, `close_requested`, `show_window`, `quit`, `shutdown`) и функция
+`install_actions` — ровно те входы, которые вызывает родитель или тесты. Остальные 1 347 строк
+блока перенесены без изменений; эффективная область видимости не расширена, так как `backend` —
+приватный дочерний модуль `app_wiring`. `Backend`, `AppDevices`, `CardTarget`, `UNAVAILABLE_CARD`
+и свободные помощники остались на прежних местах и с прежними путями; `pub(super)`-элементы
+`app_wiring` (`interface`, `interface_from`, `run`, `stop`, `firmware_text`, `storage_model`) не
+менялись. Публичный API `desktop` не изменился: `app_wiring` и новый модуль приватны внутри
+`pub mod pilot`, публичных имён и путей не добавлено и не удалено. Модуль тестов и все пути
+`pilot::app_wiring::tests::*` сохранены; тестов не убавилось. В `mod tests` добавлены три явные
+строки импорта (`crate::Actions`, `crate::ControlSide`, `crate::pilot::banner::{self, RetryAction,
+tone_of_outcome}`), потому что раньше эти имена приходили через `use super::*` из шапки
+родителя; тело тестов не менялось.
+
+Неизменность доказана поимённо скриптом сравнения по строкам. Тело нового модуля против базовых
+строк 783–2139: 1 347 строк совпадают побайтово, 10 отличаются только добавленным `pub(super) `.
+В `app_wiring.rs` все строки после шапки до `#[cfg(test)]` совпадают с базовыми 117–782 и
+2140–2701, кроме `backend::install_actions(window);` (было `install_actions(window);`) и одного
+пустого разделителя, схлопнутого `rustfmt` на стыке; шапка переписана (импорты), добавлено
+объявление `mod backend;`. `git diff --cached --color-moved=zebra` распознаёт перенос как
+перемещённые блоки.
+
+Гейт на ветке (логи в `D:\OpenSCL4-target\phase2-app-wiring-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §30);
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §30);
+- `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK;
+- UIA не запускался: UI (`desktop/ui`), Slint-типы и поведение не менялись, это чистый перенос
+  product-кода без изменения логики.
+
+| Метрика                                                      |                    До |                   После |
+| ------------------------------------------------------------ | --------------------: | ----------------------: |
+| `desktop/src/pilot/app_wiring.rs`, product-строки            |                 2 701 |                   1 342 |
+| `desktop/src/pilot/app_wiring.rs`, физические строки         |                11 051 |                   9 695 |
+| `desktop/src/pilot/app_wiring_backend.rs`, product-строки    |                     — |                   1 391 |
+| `desktop/src/pilot/app_wiring_backend.rs`, физические строки |                     — |                   1 391 |
+| `desktop/src/pilot`, product-строки                          |                15 032 |                  15 064 |
+| `desktop/src/pilot`, product-файлов / исходных файлов        |               21 / 22 |                 22 / 23 |
+| Всего, product-строки                                        |               105 607 |                 105 639 |
+| Максимальный product-файл `desktop/src/pilot`                | `app_wiring.rs` 2 701 | `app_settings.rs` 2 079 |
+| Максимальный product-файл всего                              | `app_wiring.rs` 2 701 | `device_state.rs` 2 093 |
+
+Числа — `python scripts/dedup_metrics.py`. `app_wiring.rs` уменьшился на 1 359 product-строк
+(1 357 перенесённых и −2 строки шапки, объявления `mod backend;` и схлопнутого разделителя);
+`app_wiring_backend.rs` — 1 391 product-строка (1 357 перенесённых и 34 строки шапки).
+`desktop/src/pilot` вырос на 32
+product-строки и на один файл; `lib`, `core/crates` и `desktop/ui` не менялись. Порог плана в
+1 500 product-строк `app_wiring.rs` теперь проходит (1 342); выше порога остаются два
+product-файла: `models/src/device_state.rs` (2 093) и `desktop/src/pilot/app_settings.rs` (2 079).
+Общий максимум теперь `device_state.rs` (2 093), максимум `desktop/src/pilot` — `app_settings.rs`
+(2 079).
