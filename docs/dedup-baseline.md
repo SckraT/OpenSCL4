@@ -1896,3 +1896,108 @@ product-строки (2 580 физических). Выше порога ост�
 хелперы от `enum ButtonLayout` до `fn call_button_command` (строки 1388–1668, 281 строка) в
 отдельный модуль; следом — double-press, световые и звуковые помощники. Второй кандидат §Ф2 —
 `session/src/command.rs` (2 871).
+
+## 24. Ф2: пятый структурный split `lib/src/client/catalog.rs` → `catalog/buttons.rs`
+
+Пятый PR фазы Ф2 плана дедупликации («разрезать god-файлы», `Refs #312`), продолжение
+структурных split §6–§23: чистый структурный раскол `lib/src/client/catalog.rs` без изменения
+поведения, публичного API и данных. Ветка `codex/phase2-catalog-buttons-split`, worktree
+`D:\OpenSCL4-wt\phase2-catalog-buttons-split`, база `c626d638b` (`origin/master` после §23, PR #395),
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\phase2-catalog-buttons-split\check`.
+
+§23 назвала следующим кандидатом кнопочные хелперы от `enum ButtonLayout` до `fn
+call_button_command` (строки 1388–1668, 281 строка). Это третий срез `catalog.rs` (первый — §22,
+второй — §23): взят связный блок строк 1386–1668 (283 строки) — doc-комментарий и `enum
+ButtonLayout` с `button_layout`, а также `button_and_gesture`, `family_button`, `dual_button`,
+`call_button_and_gesture`, `call_action_name`/`call_action_id`, `action_name`/`action_id`,
+`button_setting`, `button_command`, `call_button_setting` и `call_button_command`. В диапазон §23 не
+попали две строки над `enum` — его doc-комментарий (1386) и `#[derive]` (1387); перенос без них
+оставил бы их висеть в родителе, поэтому блок начинается с них. Перед блоком — `fn local_command`
+(…1384) и пустой разделитель (1385); после — пустой разделитель (1669) и `double_press_setting` с doc-комментарием
+(1670–1671), которые в PR не входят. Легаси-таблицы `ACTION_NAMES` и `CALL_ACTION_NAMES` остаются в
+`catalog.rs`: они объявлены выше блока и в именованный срез не входят; модуль импортирует их вместе
+с общими `optional_select` и `CommandTranslationError`.
+
+Блок дословно перенесён в новый приватный подмодуль
+[`lib/src/client/catalog/buttons.rs`](../lib/src/client/catalog/buttons.rs): `catalog.rs` остаётся
+файлом и получает `mod buttons;`. Прежние вызовы сохранены: `setting()` и `command()` в родителе
+вызывают четыре помощника, поэтому родитель получает приватный `use buttons::{button_command,
+button_setting, call_button_command, call_button_setting};`, а сами функции — `pub(super) fn`;
+остальные перенесённые имена приватны и видны только внутри модуля. Шапка модуля — doc-комментарий,
+три строки импортов (`openscl4_models`, `openscl4_session`, `openscq30_lib::settings`), строка
+`super::{…}` и три пустые строки, всего восемь строк. Из импорта `openscl4_models` в `catalog.rs`
+ушли четыре имени — `Button`, `DualButton`, `FamilyButton` и `Gesture`; rustfmt переразложил
+оставшийся список на те же 11 строк, что и на базе.
+
+Строк видимости четыре, и все — расширение видимости внутри приватного подмодуля: четыре помощника
+стали `pub(super) fn`, потому что приватные имена подмодуля родителю не видны. Rustfmt сигнатуры не
+переносил. Модуль приватный, поэтому эффективная видимость не выходит за `client::catalog`: новых
+публичных имён нет, rustdoc их не показывает.
+
+| Метрика                                                |                 До |              После |
+| ------------------------------------------------------ | -----------------: | -----------------: |
+| `lib/src/client/catalog.rs`, product-строки            |              2 473 |              2 191 |
+| `lib/src/client/catalog.rs`, физические строки         |              2 580 |              2 298 |
+| `lib/src/client/catalog/buttons.rs`, product-строки    |                  — |                291 |
+| `lib/src/client/catalog/buttons.rs`, физические строки |                  — |                291 |
+| `lib`, product-строки                                  |             50 163 |             50 172 |
+| `lib`, product-файлов / исходных файлов                |          519 / 523 |          520 / 524 |
+| Всего, product-строки                                  |            105 433 |            105 442 |
+| Максимальный product-файл `lib`                        | `catalog.rs` 2 473 | `catalog.rs` 2 191 |
+
+Числа — `python scripts/dedup_metrics.py`. `catalog.rs` уменьшился на 282 product-строки: 284
+удалённых (283 строки блока и пустой разделитель) и две добавленные строки обвязки (`mod buttons;`
+и приватный `use`); переразложение импорта оставило те же 11 строк, поэтому счётчик не сдвинуло.
+`catalog/buttons.rs` — 291 product-строка: 283 перенесённые и восемь строк шапки. `lib` вырос на
+девять строк = 291 в новом модуле − 282 в `catalog.rs`, а не на новый код.
+
+Неизменность доказана поимённо: 279 из 283 строк блока побайтово равны телу нового модуля;
+отличаются четыре строки сигнатур — все получили только префикс `pub(super) `, переносов rustfmt не
+добавил. Других отличий нет. Скрипт сравнения восстанавливает базовый `catalog.rs` побайтово:
+убрать `mod buttons;` и приватный `use buttons::…`, вернуть импорт `openscl4_models` к базовому
+виду, вставить блок с пустым разделителем — все 2 580 строк совпадают с базой. `git diff
+--color-moved=zebra` распознаёт 279 перемещённых строк с каждой стороны; из 291 удалённой строки
+`catalog.rs` непарны 12 — семь строк импорта, четыре сигнатуры и пустой разделитель; из 300
+добавленных непарны 21 — семь строк того же импорта, `mod buttons;`, приватный `use`, восемь строк
+шапки и четыре сигнатуры.
+
+Публичная поверхность сверена по rustdoc, собранному на базе и на ветке: 272 страницы элементов на
+обеих ревизиях (296 файлов документации crate, включая 24 `sidebar-items.js`), `all.html` совпадает
+побайтово; 285 из 296 общих файлов совпадают побайтово, 11 отличаются только `Source`-ссылками — у
+страниц с кодом до точки вставки номера строк выросли на 2 (две строки обвязки), у страниц после
+блока уменьшились на 282, у `index.html` диапазон модуля сменился с 2 580 на 2 298 строк; после
+нормализации одних только этих ссылок совпадают все 296. Новых страниц элементов нет: перенесённые
+имена приватны. Страниц исходников 512 на базе и 513 на ветке: изменилась только
+`src/openscq30_lib/client/catalog.rs.html`, добавилась
+`src/openscq30_lib/client/catalog/buttons.rs.html` (33 624 байта), остальные 511 совпадают
+побайтово, а служебный `src-files.js` пополнился новой страницей. Rustdoc на обеих ревизиях без
+предупреждений.
+
+`docs/model-parity-1.2.json` не менялся: ссылок на `catalog.rs` в матрице нет, `--check` остаётся
+зелёным (3 403/3 403: 3 231 `verified`, 172 `exception`).
+
+Гейт на ветке (все шаги зелёные, логи в `D:\OpenSCL4-target\phase2-catalog-buttons-split\gate`):
+
+- `cargo fmt --all --check` — exit 0;
+- `cargo test --locked -p openscl4-models -p openscl4-session` — **1 391 passed, 0 failed**, ровно
+  столько же, сколько на базе (1 391 в §23);
+- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — **891 passed, 0 failed, 2 ignored**
+  (doctests), столько же, сколько на базе (891 + 2 в §23);
+- `cargo clippy --locked -p openscl4-models --all-targets -- -D warnings`,
+  `cargo clippy --locked -p openscl4-session --all-targets -- -D warnings` и
+  `cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets
+-- -D warnings` — 0 предупреждений;
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0;
+- `python -m unittest discover -s scripts/tests -v` — **113 тестов**, exit 0;
+- `python scripts/model_parity_surfaces.py --check` — **green**, exit 0;
+- `prettier --check --end-of-line auto docs/dedup-baseline.md` — OK.
+
+Порог плана в 1 500 product-строк `catalog.rs` по-прежнему превышает: после среза — 2 191
+product-строка (2 298 физических). Выше порога остаются семь product-файлов: `session/src/command.rs`
+(2 871), `desktop/src/pilot/app_wiring.rs` (2 701), `session/src/machine_impl.rs` (2 690),
+`models/src/driver.rs` (2 219), `catalog.rs` (2 191), `models/src/device_state.rs` (2 093) и
+`desktop/src/pilot/app_settings.rs` (2 079). Следующий кандидат — продолжение `catalog.rs`:
+double-press и световые/цветовые помощники от `fn double_press_setting` до `fn color_hue` (строки
+1388–1504, 117 строк); двойное нажатие логично дослать в `catalog/buttons.rs`, свет — в новый
+`catalog/lights.rs`. Следом — звуковые помощники (`fn sound_mode_options`…`fn parse_sound_mode`) и
+остальные setting-помощники. Второй кандидат §Ф2 — `session/src/command.rs` (2 871).
