@@ -39,6 +39,7 @@ mod d1202;
 pub mod d1301;
 mod decode_helpers;
 mod device_state;
+mod device_state_sound;
 mod drc;
 mod driver;
 mod driver_features;
