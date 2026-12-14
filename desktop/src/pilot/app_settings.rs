@@ -1415,28 +1415,8 @@ mod tests {
     };
 
     use super::*;
+    use crate::pilot::test_fixtures::{a3954_state, headless_window};
     use crate::pilot::{Dispatch, build_runtime, lifecycle};
-    use crate::test_window::hold_window;
-
-    /// A window on the software platform, so the binding publishes without a display.
-    fn headless_window() -> AppWindow {
-        hold_window();
-        use slint::platform::{
-            Platform, PlatformError, WindowAdapter,
-            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-        };
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(
-                &self,
-            ) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        slint::platform::set_platform(Box::new(Headless))
-            .expect("this test thread's Slint context is free");
-        AppWindow::new().expect("the release window opens in tests")
-    }
 
     /// The D1301's ready view, from the virtual responder the device-settings pages replay.
     fn ready_d1301(
@@ -1459,23 +1439,6 @@ mod tests {
                     .expect("the virtual session stays open");
             }
         })
-    }
-
-    /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
-    fn a3954_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3954-pilot-state.bin"
-        ));
-        let mut decoder = openscl4_protocol::FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3954
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3954 driver")
     }
 
     /// The confirmed state of one virtual model's session, with the link closed after the snapshot.

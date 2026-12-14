@@ -604,7 +604,6 @@ mod tests {
     use std::time::Duration;
 
     use openscl4_models::{DeviceState, ManagedSoundModeField, ModelDriver};
-    use openscl4_protocol::FrameDecoder;
     use openscl4_session::{ConnectionState, ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{
@@ -617,6 +616,7 @@ mod tests {
     use openscq30_lib::settings::{Setting, Value};
 
     use super::*;
+    use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
 
     /// The groups the settings binding passes to the live sound-page publication for a confirmed state, without a
     /// readout: the shared catalog's groups plus the About page the window fills from the confirmed identity.
@@ -624,38 +624,6 @@ mod tests {
         crate::pilot::app_settings::page_groups(
             state,
             &openscq30_lib::client::catalog::Readout::default(),
-        )
-    }
-
-    fn state_from_fixture(model: ModelDriver, bytes: &[u8]) -> DeviceState {
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        model
-            .decode_state(&frame.body)
-            .expect("the fixture is valid for its driver")
-    }
-
-    fn a3954_state() -> DeviceState {
-        state_from_fixture(
-            ModelDriver::A3954,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3954-pilot-state.bin"
-            )),
-        )
-    }
-
-    fn a3949_state() -> DeviceState {
-        state_from_fixture(
-            ModelDriver::A3949,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3949-pilot-state.bin"
-            )),
         )
     }
 
