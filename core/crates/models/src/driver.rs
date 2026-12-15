@@ -1109,14 +1109,10 @@ impl ModelDriver {
             (None, None)
         };
         Ok(DeviceState {
-            extended_sound_modes: None,
-            anc_personalized_to_ear_canal: None,
             model: self,
             battery,
-            battery_charging: None,
             battery_charging_left: Some(battery_charging(body[4])),
             battery_charging_right: Some(battery_charging(body[5])),
-            volume: None,
             sound_mode: Some(sound_mode),
             sound_mode_controls: Some(SoundModeControls::A3954(A3954SoundModeControls {
                 position: body[A3954_SOUND_MODE + 1],
@@ -1128,36 +1124,19 @@ impl ModelDriver {
             equalizer_right,
             tws_connected,
             host_device: host_device(body),
-            buttons: None,
             family_buttons: a3954_buttons(body),
-            touch_tone: None,
-            side_tone: None,
-            tws_status: None,
-            dual_buttons: None,
-            ambient_sound_mode_cycle: None,
-            gaming_mode: None,
             auto_power_off: a3954_auto_power_off(body),
             case_features: CaseFeatures::decode(&body[A3954_CASE_FEATURES]),
             spatial_audio: a3954_spatial_audio(body),
             sound_leak_compensation: optional_bool(body[A3954_SOUND_LEAK_COMPENSATION]),
-            surround_sound: None,
-            touch_lock: None,
             case_language: CaseLanguage::decode(body[A3954_CASE_LANGUAGE]),
             easy_chat: EasyChat::from_wire(
                 body[A3954_EASY_CHAT_ENABLED],
                 body[A3954_EASY_CHAT_WAIT_TIME],
             ),
             air_pressure: Some(AirPressure::from_hundredths(body[A3954_AIR_PRESSURE])),
-            press_sensitivity: None,
-            ldac: None,
-            voice_prompt: None,
             wearing_detection: optional_bool(body[A3954_WEARING_DETECTION]),
             dual_connections: optional_bool(body[A3954_DUAL_CONNECTIONS]),
-            listening_mode: None,
-            default_listening_mode: None,
-            noise_canceling: None,
-            sleep_audio: None,
-            firmware_device: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
             firmware_case: FirmwareVersion::parse(&body[A3954_CASE_FIRMWARE])?,
@@ -1170,7 +1149,7 @@ impl ModelDriver {
                 low_battery_prompt: optional_bool(body[A3954_LOW_BATTERY_PROMPT]),
                 ..SettingsSnapshot::default()
             },
-            paired: None,
+            ..DeviceState::empty(self)
         })
     }
 

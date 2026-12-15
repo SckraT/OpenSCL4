@@ -138,6 +138,69 @@ pub struct DeviceState {
 }
 
 impl DeviceState {
+    /// Returns a state with only the driver set and every reported field absent.
+    ///
+    /// Decoders start from this baseline and override the fields their response
+    /// actually reports. An explicit `Some(false)`, a zero value, or a present
+    /// block whose contents happen to be empty stays in the decoder instead of
+    /// being folded into the baseline.
+    pub(crate) fn empty(model: ModelDriver) -> Self {
+        Self {
+            model,
+            battery: BatteryLevels {
+                device: None,
+                left: None,
+                right: None,
+                case: None,
+            },
+            battery_charging: None,
+            battery_charging_left: None,
+            battery_charging_right: None,
+            volume: None,
+            sound_mode: None,
+            sound_mode_controls: None,
+            equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
+            host_device: None,
+            buttons: None,
+            family_buttons: None,
+            touch_tone: None,
+            side_tone: None,
+            tws_status: None,
+            dual_buttons: None,
+            ambient_sound_mode_cycle: None,
+            gaming_mode: None,
+            auto_power_off: None,
+            case_features: None,
+            spatial_audio: None,
+            sound_leak_compensation: None,
+            surround_sound: None,
+            touch_lock: None,
+            case_language: None,
+            easy_chat: None,
+            air_pressure: None,
+            press_sensitivity: None,
+            ldac: None,
+            voice_prompt: None,
+            wearing_detection: None,
+            dual_connections: None,
+            extended_sound_modes: None,
+            anc_personalized_to_ear_canal: None,
+            listening_mode: None,
+            default_listening_mode: None,
+            noise_canceling: None,
+            sleep_audio: None,
+            firmware_device: None,
+            firmware_left: None,
+            firmware_right: None,
+            firmware_case: None,
+            settings: SettingsSnapshot::default(),
+            paired: None,
+        }
+    }
+
     /// Returns the state with the firmware read from a separate identity body.
     pub fn with_identity_firmware(mut self, firmware: IdentityFirmware) -> Self {
         self.firmware_left = firmware.left;
@@ -1262,6 +1325,121 @@ mod tests {
     const ROUNDING_VECTOR: [i16; EQUALIZER_BANDS] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];
     /// Independent expectations of the divide-then-scale rounding step.
     const ROUNDED_VECTOR: [i16; EQUALIZER_BANDS] = [9, -8, -5, 14, -18, -1, 21, -9, 0, -120];
+
+    #[test]
+    fn empty_sets_only_the_model_and_leaves_every_report_absent() {
+        for model in crate::registry::DRIVERS {
+            let empty = DeviceState::empty(model);
+            assert_eq!(
+                empty,
+                DeviceState {
+                    model,
+                    battery: BatteryLevels {
+                        device: None,
+                        left: None,
+                        right: None,
+                        case: None,
+                    },
+                    battery_charging: None,
+                    battery_charging_left: None,
+                    battery_charging_right: None,
+                    volume: None,
+                    sound_mode: None,
+                    sound_mode_controls: None,
+                    equalizer: None,
+                    equalizer_left: None,
+                    equalizer_right: None,
+                    tws_connected: None,
+                    host_device: None,
+                    buttons: None,
+                    family_buttons: None,
+                    touch_tone: None,
+                    side_tone: None,
+                    tws_status: None,
+                    dual_buttons: None,
+                    ambient_sound_mode_cycle: None,
+                    gaming_mode: None,
+                    auto_power_off: None,
+                    case_features: None,
+                    spatial_audio: None,
+                    sound_leak_compensation: None,
+                    surround_sound: None,
+                    touch_lock: None,
+                    case_language: None,
+                    easy_chat: None,
+                    air_pressure: None,
+                    press_sensitivity: None,
+                    ldac: None,
+                    voice_prompt: None,
+                    wearing_detection: None,
+                    dual_connections: None,
+                    extended_sound_modes: None,
+                    anc_personalized_to_ear_canal: None,
+                    listening_mode: None,
+                    default_listening_mode: None,
+                    noise_canceling: None,
+                    sleep_audio: None,
+                    firmware_device: None,
+                    firmware_left: None,
+                    firmware_right: None,
+                    firmware_case: None,
+                    settings: SettingsSnapshot::default(),
+                    paired: None,
+                }
+            );
+            assert_eq!(empty.model, model);
+        }
+    }
+
+    #[test]
+    fn explicit_false_and_zero_values_stay_apart_from_the_empty_baseline() {
+        let empty = DeviceState::empty(ModelDriver::A3931);
+        let explicit = DeviceState {
+            battery: BatteryLevels {
+                device: Some(0),
+                left: Some(0),
+                right: None,
+                case: Some(0),
+            },
+            battery_charging: Some(false),
+            battery_charging_left: Some(false),
+            volume: Some(0),
+            equalizer: Some(EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [0; EQUALIZER_BANDS],
+            }),
+            tws_connected: Some(false),
+            gaming_mode: Some(false),
+            settings: SettingsSnapshot {
+                ldac: Some(false),
+                dual_connections: Some(false),
+                ..SettingsSnapshot::default()
+            },
+            ..DeviceState::empty(ModelDriver::A3931)
+        };
+
+        assert_eq!(empty.equalizer, None);
+        assert_eq!(explicit.battery.device, Some(0));
+        assert_eq!(explicit.battery.left, Some(0));
+        assert_eq!(explicit.battery.right, None);
+        assert_eq!(explicit.battery.case, Some(0));
+        assert_eq!(explicit.battery_charging, Some(false));
+        assert_eq!(explicit.battery_charging_left, Some(false));
+        assert_eq!(explicit.volume, Some(0));
+        assert_eq!(
+            explicit.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [0; EQUALIZER_BANDS],
+            })
+        );
+        assert_eq!(explicit.tws_connected, Some(false));
+        assert_eq!(explicit.gaming_mode, Some(false));
+        assert_eq!(explicit.settings.ldac, Some(false));
+        assert_eq!(explicit.settings.dual_connections, Some(false));
+        assert_eq!(explicit.model, ModelDriver::A3931);
+        assert_ne!(explicit, empty);
+    }
 
     #[test]
     fn rounding_vector_uses_the_divide_then_scale_step() {

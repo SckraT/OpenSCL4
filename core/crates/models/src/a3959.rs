@@ -589,13 +589,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     let firmware_left = FirmwareVersion::parse(&body[FIRMWARE_LEFT])?;
     let firmware_right = FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?;
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3959,
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[4])),
         battery_charging_right: Some(battery_charging(body[5])),
-        volume: None,
         battery: BatteryLevels {
             device: None,
             left: battery_percent(body[BATTERY_LEFT], BATTERY_SCALE, 0)?,
@@ -606,44 +602,22 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sound_mode_controls: Some(SoundModeControls::A3959(sound_modes)),
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
         tws_connected: Some(body[TWS_CONNECTED] == 1),
         host_device: host_device(body),
         family_buttons: buttons(body),
-        buttons: None,
         touch_tone: touch_tone(body, A3959_TOUCH_TONE),
-        side_tone: None,
-        wearing_detection: None,
-        tws_status: None,
-        dual_buttons: None,
         ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),
-        ldac: None,
-        voice_prompt: None,
         dual_connections: touch_tone(body, A3959_DUAL_CONNECTIONS),
         gaming_mode: gaming_mode(body, firmware_left, firmware_right),
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
         surround_sound: touch_tone(body, A3959_SURROUND_SOUND),
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left,
         firmware_right,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             low_battery_prompt: touch_tone(body, A3959_LOW_BATTERY_PROMPT),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3959)
     })
 }
 

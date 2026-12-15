@@ -10,7 +10,7 @@
 use crate::{
     BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EQUALIZER_BANDS,
     EqualizerSetting, FirmwareVersion, Gesture, HostDevice, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, battery_charging, battery_percent,
+    RedactedSerial, battery_charging, battery_percent,
 };
 
 /// Body length of the measured A3949 pilot state.
@@ -155,8 +155,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     }
     let equalizer = equalizer_setting(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3949,
         battery: BatteryLevels {
             device: None,
@@ -164,53 +162,22 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[BATTERY_RIGHT], BATTERY_SCALE, 0)?,
             case: None,
         },
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[4])),
         battery_charging_right: Some(battery_charging(body[5])),
-        volume: None,
-        sound_mode: None,
-        sound_mode_controls: None,
         equalizer,
         equalizer_left: equalizer,
-        equalizer_right: None,
         tws_connected: tws_connected(body),
         host_device: host_device(body),
         buttons: buttons(body),
-        family_buttons: None,
         touch_tone: touch_tone(body),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
         gaming_mode: match (body.len(), body[A3949_GAMING_MODE]) {
             (STATE_LENGTH, 0) => Some(false),
             (STATE_LENGTH, 1) => Some(true),
             _ => None,
         },
-        auto_power_off: None,
-        case_features: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE..FIRMWARE + 5])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE + 5..FIRMWARE + 10])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3949)
     })
 }
 

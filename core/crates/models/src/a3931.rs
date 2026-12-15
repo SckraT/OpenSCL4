@@ -71,8 +71,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     let controls = ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -80,10 +78,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: None,
         },
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[4])),
         battery_charging_right: Some(battery_charging(body[5])),
-        volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
         equalizer: equalizer_left.or(equalizer_right),
@@ -95,37 +91,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         tws_connected: decode_tws_status(body)?,
         host_device: host_device(body),
         buttons: decode_value_buttons(body, BUTTON_CONFIGURATION),
-        family_buttons: None,
         touch_tone: decode_flag(body[TOUCH_TONE]),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: crate::SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 

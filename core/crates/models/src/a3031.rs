@@ -1,8 +1,8 @@
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, Button,
     ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting, Gesture, HostDevice,
-    ModelDriver, ModelError, SettingsSnapshot, SoundMode, SoundModeControls, battery_charging,
-    battery_percent, optional_bool,
+    ModelDriver, ModelError, SoundMode, SoundModeControls, battery_charging, battery_percent,
+    optional_bool,
 };
 
 /// Body length of the measured A3031 state.
@@ -117,8 +117,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     // The public snapshot keeps the first confirmed channel.
     let equalizer = equalizer_left.or(equalizer_right);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3031,
         battery: BatteryLevels {
             device: None,
@@ -126,10 +124,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[BATTERY_LEVELS.start + 1], BATTERY_SCALE, 0)?,
             case: None,
         },
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[BATTERY_LEVELS.start + 2])),
         battery_charging_right: Some(battery_charging(body[BATTERY_LEVELS.start + 3])),
-        volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient([
             noise_canceling,
@@ -142,37 +138,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_connected,
         host_device: Some(host_device),
         buttons: Some(decode_buttons(body, tws_flag)),
-        family_buttons: None,
         touch_tone: optional_bool(body[A3031_TOUCH_TONE]),
         side_tone: optional_bool(body[A3031_SIDE_TONE]),
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3031)
     })
 }
 
