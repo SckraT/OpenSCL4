@@ -1,0 +1,81 @@
+# F4 ConfirmDialog: Windows gate
+
+Tree: branch `codex/f4-confirm-dialog`, base `f99973a6be02a02022fd2c18e9ca03f77497e35e` (`origin/master` after
+F4 audit #417). Product changes: `desktop/ui/pages/{add_device,equalizer,presets}.slint` and the `ConfirmDialog`
+row in `desktop/ui/UI_KIT.md`; headless accessibility tests, UIA scenario and evidence are test/documentation
+changes. Host: Microsoft Windows 11 Pro 10.0.26300, one 2560×1440 display at 125 % (`AppliedDPI` = 120),
+PowerShell 7.7.1. Toolchain: rustc 1.99.1 and cargo 1.99.1, Python 3.11.15 (64-bit); debug profile with
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\f4-confirm-dialog`. Commands ran from `D:\OpenSCL4-wt\f4-confirm-dialog` on
+2026-12-15, 07:20–07:29 MSK.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0 (no output)
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop unittests src/lib.rs: 447 passed (includes the two new confirm_dialogs tests)
+desktop unittests src/main.rs: 0 passed
+desktop tests/build_resources.rs: 2 passed
+desktop tests/device_art.rs: 1 passed
+desktop tests/entrypoint.rs: 6 passed
+desktop tests/translations.rs: 21 passed
+desktop tests/windows_console.rs: 1 passed
+lib unittests src/lib.rs: 395 passed
+lib tests/i18n.rs: 9 passed
+lib tests/profile_migration.rs: 10 passed
+lib doc-tests: 1 passed, 2 ignored
+desktop doc-tests: 0 passed
+total: 893 passed, 0 failed (891 existing + 2 new)
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings
+Finished dev profile [unoptimized + debuginfo] target(s) in 2m 18s
+exit 0, no warnings
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 113 tests in 49.975s
+OK
+exit 0
+
+$ python scripts/model_parity_surfaces.py --check
+model parity surface gate: green
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+Finished dev profile [unoptimized + debuginfo] target(s) in 18.11s
+exit 0
+```
+
+## UI Automation (virtual A3954, EN/RU, pilot and release entries)
+
+All four runs were made before the gate's `cargo test`/`cargo build`, on the debug binary
+`D:\OpenSCL4-target\f4-confirm-dialog\debug\openscl4.exe` with SHA-256
+`C5E3BE8063605FDF5929E8FE2FD64F161942593318EC28FCD0FD8DF347C627F4` (built 2026-12-15 05:48 MSK from the
+same UI sources). The gate's final `cargo build` relinked the same executable path to SHA-256
+`2EE0B202511357732120301BC27590A9000934C60A5292F51240C7E4A5E58C30` (same UI/Rust sources; `cargo fmt`
+reformatted only the `#[cfg(test)]` module in `desktop/src/accessibility.rs` between the first build and the gate).
+
+```text
+$ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 312 -ExePath <debug>/openscl4.exe -OutDir <out>
+PASSED: 887 checks; SUMMARY: PASS=887 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+exit 0
+
+$ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 312 -ExePath <debug>/openscl4.exe -OutDir <out>
+PASSED: 887 checks; SUMMARY: PASS=887 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+exit 0
+
+$ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 312 -ReleaseWindow -ExePath <debug>/openscl4.exe -OutDir <out>
+PASSED: 313 checks; SUMMARY: PASS=313 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+exit 0
+
+$ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 312 -ReleaseWindow -ExePath <debug>/openscl4.exe -OutDir <out>
+PASSED: 708 checks; SUMMARY: PASS=708 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+exit 0
+```
+
+Evidence files: `docs/evidence/312-{app-check,release-app-check}-{en,ru}-{checks,uia}.txt` and
+`docs/images/312-*.png` (269 screenshots, of which 45 are confirmation-specific: 33 release matrix and 12 pilot).
+The release matrix covers EN: 1280×820 / 100 % / light and 800×600 / 125 % / light; RU: 1280×820 / 100 % /
+light and 800×600 / 100, 110, 125 % in light and dark themes. Details are in `docs/dedup-f4-confirm-dialog.md`.

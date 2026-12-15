@@ -10,7 +10,9 @@
 //! inside the row. The same tree reports the geometry the managed layouts produce, so the page heading's breadcrumb
 //! test reads the vertical centres of the device-name link, the chevron and the section name instead of trusting a
 //! coordinate formula to keep them on one line, and the segmented choice's focus-ring test reads the rectangle the
-//! focused option draws and checks that it wraps that option, not the whole group.
+//! focused option draws and checks that it wraps that option, not the whole group. The destructive confirmations'
+//! test reads the three exported dialogs through `AppState` and checks their words, accessible buttons and button
+//! order, then invokes Cancel, Close and the action to check that each clears its own field and runs its own action.
 
 #[cfg(test)]
 mod headless {
@@ -24,6 +26,357 @@ mod headless {
     pub fn install_platform() {
         crate::test_window::hold_window();
         i_slint_backend_testing::init_no_event_loop();
+    }
+}
+
+#[cfg(test)]
+mod confirm_dialogs {
+    //! #312: the three destructive confirmations share `ConfirmDialog`; their words, accessible roles, button order
+    //! and state wiring must stay the ones each page had. The test opens each exported dialog through the window's
+    //! own `AppState` flag and reads the accessibility tree, so a swapped action, a lost label or an extra button
+    //! fails here. It also invokes the tree's default actions, which is how an assistive-technology client clicks a
+    //! button: Close and Cancel must only clear the dialog's field, and the action must call its own `Actions`
+    //! callback once with the original value and then clear the field.
+
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+    use slint::ComponentHandle;
+
+    use super::headless::install_platform;
+    use crate::{Actions, AppState, AppWindow};
+
+    const FORGET_MAC: &str = "AA:BB:CC:DD:EE:FF";
+    const FORGET_NAME: &str = "Studio Headphones";
+    const PROFILE_NAME: &str = "304 road";
+    const PRESET_NAME: &str = "304 preset";
+
+    const FORGET_DESCRIPTION_COMPUTER: &str = "The device leaves this list together with its profiles and presets in the app. Its pairing with this computer stays.";
+    const FORGET_DESCRIPTION_WINDOWS: &str = "The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.";
+    const PROFILE_DESCRIPTION: &str = "Are you sure you want to delete “304 road”?";
+    const PRESET_DESCRIPTION: &str =
+        "Delete “304 preset”? Your current device settings will be kept.";
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Dialog {
+        Forget,
+        Profile,
+        Preset,
+    }
+
+    impl Dialog {
+        const ALL: [Self; 3] = [Self::Forget, Self::Profile, Self::Preset];
+
+        fn field(self) -> &'static str {
+            match self {
+                Self::Forget => "confirm-forget-mac",
+                Self::Profile => "eq-deleting",
+                Self::Preset => "deleting-preset",
+            }
+        }
+
+        fn title(self) -> String {
+            match self {
+                Self::Forget => format!("Forget {FORGET_NAME}?"),
+                Self::Profile => "Delete equalizer profile?".into(),
+                Self::Preset => "Delete preset?".into(),
+            }
+        }
+
+        fn description(self, linux: bool) -> String {
+            match self {
+                Self::Forget => {
+                    if linux {
+                        FORGET_DESCRIPTION_COMPUTER
+                    } else {
+                        FORGET_DESCRIPTION_WINDOWS
+                    }
+                }
+                Self::Profile => PROFILE_DESCRIPTION,
+                Self::Preset => PRESET_DESCRIPTION,
+            }
+            .into()
+        }
+
+        fn action(self) -> &'static str {
+            match self {
+                Self::Forget => "Forget",
+                Self::Profile | Self::Preset => "Delete",
+            }
+        }
+
+        fn write_open_state(self, window: &AppWindow) {
+            let state = window.global::<AppState>();
+            match self {
+                Self::Forget => {
+                    state.set_confirm_forget_mac(FORGET_MAC.into());
+                    state.set_confirm_forget_name(FORGET_NAME.into());
+                }
+                Self::Profile => state.set_eq_deleting(PROFILE_NAME.into()),
+                Self::Preset => state.set_deleting_preset(PRESET_NAME.into()),
+            }
+        }
+
+        fn state(self, window: &AppWindow) -> String {
+            match self {
+                Self::Forget => window
+                    .global::<AppState>()
+                    .get_confirm_forget_mac()
+                    .to_string(),
+                Self::Profile => window.global::<AppState>().get_eq_deleting().to_string(),
+                Self::Preset => window
+                    .global::<AppState>()
+                    .get_deleting_preset()
+                    .to_string(),
+            }
+        }
+    }
+
+    fn settle(window: &AppWindow) {
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        window.show().expect("the window relayouts");
+    }
+
+    fn show_window() -> AppWindow {
+        install_platform();
+        let window = AppWindow::new().expect("the release window opens in tests");
+        slint::select_bundled_translation("en")
+            .expect("the window registers its bundled translations");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, 820.0));
+        window.show().expect("the window shows");
+        settle(&window);
+        window
+    }
+
+    fn open_dialog(window: &AppWindow, dialog: Dialog) {
+        let state = window.global::<AppState>();
+        state.set_confirm_forget_mac("".into());
+        state.set_eq_deleting("".into());
+        state.set_deleting_preset("".into());
+        dialog.write_open_state(window);
+        settle(window);
+    }
+
+    fn all_elements(window: &AppWindow) -> Vec<ElementHandle> {
+        ElementQuery::from_root(window)
+            .match_predicate(|_| true)
+            .find_all()
+    }
+
+    fn buttons(window: &AppWindow) -> Vec<ElementHandle> {
+        ElementQuery::from_root(window)
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all()
+    }
+
+    fn button_labels(window: &AppWindow) -> Vec<String> {
+        buttons(window)
+            .iter()
+            .map(|button| button.accessible_label().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn button(window: &AppWindow, label: &str) -> ElementHandle {
+        buttons(window)
+            .into_iter()
+            .find(|button| button.accessible_label().as_deref() == Some(label))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the accessibility tree has the {label:?} button: {:?}",
+                    button_labels(window)
+                )
+            })
+    }
+
+    fn position(window: &AppWindow, role: AccessibleRole, label: &str) -> usize {
+        all_elements(window)
+            .iter()
+            .position(|element| {
+                element.accessible_role() == Some(role)
+                    && element.accessible_label().as_deref() == Some(label)
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "the accessibility tree has {role:?} {label:?}: {:?}",
+                    all_elements(window)
+                        .iter()
+                        .filter_map(|element| element
+                            .accessible_label()
+                            .map(|label| format!("{:?} {label:?}", element.accessible_role())))
+                        .collect::<Vec<_>>()
+                )
+            })
+    }
+
+    /// The negative "Delete" dialog shares the Profile dialog's action label, and Slint drops the old dialog from the
+    /// tree when its state is cleared, so one button of each label is present and exactly three buttons were added.
+    #[test]
+    fn the_three_destructive_confirmations_publish_their_words_roles_and_button_order() {
+        let window = show_window();
+        let baseline_buttons = button_labels(&window);
+        let baseline_regions = all_elements(&window)
+            .iter()
+            .filter(|element| element.accessible_role() == Some(AccessibleRole::Region))
+            .count();
+        let state = window.global::<AppState>();
+
+        for linux in [false, true] {
+            state.set_linux(linux);
+            for dialog in Dialog::ALL {
+                open_dialog(&window, dialog);
+                let title = dialog.title();
+                let description = dialog.description(linux);
+                let action = dialog.action();
+
+                let labels = button_labels(&window);
+                for label in ["Close", "Cancel", action] {
+                    assert_eq!(
+                        1,
+                        labels.iter().filter(|other| *other == label).count(),
+                        "the {} dialog ({linux}) has one {label:?} button: {labels:?}",
+                        dialog.field(),
+                    );
+                }
+                assert_eq!(
+                    baseline_buttons.len() + 3,
+                    labels.len(),
+                    "the {} dialog ({linux}) adds only Close, Cancel and its action: {labels:?}",
+                    dialog.field(),
+                );
+                let regions = all_elements(&window)
+                    .iter()
+                    .filter(|element| element.accessible_role() == Some(AccessibleRole::Region))
+                    .count();
+                assert_eq!(
+                    baseline_regions,
+                    regions,
+                    "the {} dialog ({linux}) adds no region landmark",
+                    dialog.field(),
+                );
+
+                // The tree reads title, Close, description, Cancel, action, in that order.
+                let order = [
+                    (AccessibleRole::Text, title.as_str()),
+                    (AccessibleRole::Button, "Close"),
+                    (AccessibleRole::Text, description.as_str()),
+                    (AccessibleRole::Button, "Cancel"),
+                    (AccessibleRole::Button, action),
+                ];
+                let positions: Vec<usize> = order
+                    .iter()
+                    .map(|(role, label)| position(&window, *role, label))
+                    .collect();
+                assert!(
+                    positions.windows(2).all(|pair| pair[0] < pair[1]),
+                    "the {} dialog ({linux}) keeps the tree order title, Close, description, Cancel, action: {positions:?}",
+                    dialog.field(),
+                );
+            }
+        }
+        window.hide().expect("the window hides");
+    }
+
+    #[test]
+    fn close_and_cancel_clear_the_field_and_confirm_runs_its_own_action_once() {
+        let window = show_window();
+        let forgets: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+        let deletes: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+        let preset_deletes: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+        let calls = {
+            let forgets = forgets.clone();
+            let deletes = deletes.clone();
+            let preset_deletes = preset_deletes.clone();
+            move || {
+                [
+                    forgets.borrow().clone(),
+                    deletes.borrow().clone(),
+                    preset_deletes.borrow().clone(),
+                ]
+            }
+        };
+        {
+            let target = forgets.clone();
+            window
+                .global::<Actions>()
+                .on_forget(move |mac| target.borrow_mut().push(mac.to_string()));
+        }
+        {
+            let target = deletes.clone();
+            window
+                .global::<Actions>()
+                .on_eq_delete(move |name| target.borrow_mut().push(name.to_string()));
+        }
+        {
+            let target = preset_deletes.clone();
+            window
+                .global::<Actions>()
+                .on_preset_delete(move |name| target.borrow_mut().push(name.to_string()));
+        }
+
+        let baseline_buttons = button_labels(&window);
+        let no_calls = || [Vec::new(), Vec::new(), Vec::new()];
+
+        for dialog in Dialog::ALL {
+            for dismissal in ["Cancel", "Close"] {
+                open_dialog(&window, dialog);
+                button(&window, dismissal).invoke_accessible_default_action();
+                settle(&window);
+                assert_eq!(
+                    "",
+                    dialog.state(&window),
+                    "{dismissal} clears the {} dialog's field",
+                    dialog.field(),
+                );
+                assert_eq!(
+                    no_calls(),
+                    calls(),
+                    "{dismissal} on the {} dialog runs no action",
+                    dialog.field(),
+                );
+                assert_eq!(
+                    baseline_buttons,
+                    button_labels(&window),
+                    "{dismissal} closes the {} dialog",
+                    dialog.field(),
+                );
+            }
+
+            open_dialog(&window, dialog);
+            button(&window, dialog.action()).invoke_accessible_default_action();
+            settle(&window);
+            assert_eq!(
+                "",
+                dialog.state(&window),
+                "the {} dialog's action clears its field",
+                dialog.field(),
+            );
+            let mut expected = no_calls();
+            match dialog {
+                Dialog::Forget => expected[0] = vec![FORGET_MAC.to_string()],
+                Dialog::Profile => expected[1] = vec![PROFILE_NAME.to_string()],
+                Dialog::Preset => expected[2] = vec![PRESET_NAME.to_string()],
+            }
+            assert_eq!(
+                expected,
+                calls(),
+                "the {} dialog runs only its own action once with the dialog's value",
+                dialog.field(),
+            );
+            assert_eq!(
+                baseline_buttons,
+                button_labels(&window),
+                "the {} dialog closes after its action",
+                dialog.field(),
+            );
+            forgets.borrow_mut().clear();
+            deletes.borrow_mut().clear();
+            preset_deletes.borrow_mut().clear();
+        }
+        window.hide().expect("the window hides");
     }
 }
 
