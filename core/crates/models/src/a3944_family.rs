@@ -17,7 +17,7 @@ use crate::{
 /// Body offset of the TWS-connected flag shared by the family's state layout.
 const TWS_CONNECTED: usize = 1;
 /// Body offsets of the serial shared by the family's state layout.
-const SERIAL: Range<usize> = 16..32;
+pub const SERIAL: Range<usize> = 16..32;
 /// Body offsets of the left firmware version shared by the family's state layout.
 const FIRMWARE_LEFT: Range<usize> = 6..11;
 /// Body offsets of the right firmware version shared by the family's state layout.

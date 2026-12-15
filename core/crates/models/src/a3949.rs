@@ -26,6 +26,7 @@ pub const BATTERY_RIGHT: usize = 3;
 pub const FIRMWARE: usize = 6;
 /// Serial number, also read by the measured identity layout.
 pub const SERIAL_NUMBER: usize = 16;
+pub const SERIAL: std::ops::Range<usize> = SERIAL_NUMBER..SERIAL_NUMBER + 16;
 /// Equalizer preset identifier, little-endian.
 pub const A3949_EQUALIZER_PRESET: std::ops::Range<usize> = 32..34;
 /// Ten equalizer band values, one byte per band.
@@ -89,7 +90,7 @@ pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     if body.len() < STATE_LENGTH {
         return Err(ModelError::IncompleteState);
     }
-    RedactedSerial::parse(&body[SERIAL_NUMBER..SERIAL_NUMBER + 16])
+    RedactedSerial::parse(&body[SERIAL])
 }
 
 /// Reads the host-device byte of an A3949 state body.

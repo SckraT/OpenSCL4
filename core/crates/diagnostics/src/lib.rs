@@ -15,7 +15,7 @@ use std::{collections::VecDeque, num::NonZeroUsize, time::Duration};
 
 use bytes::Bytes;
 use openscl4_models::{
-    IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite,
+    IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite, registry,
 };
 use openscl4_protocol::{
     ChecksumKind, DecodeError, Direction, Frame, HEADER_LEN, encode_frame_with,
@@ -175,15 +175,18 @@ fn sanitized_frame(
     frame: &Frame,
 ) -> Option<Bytes> {
     let body = &frame.body;
-    let masks: &[(usize, usize)] = match (frame.direction, frame.command) {
+    let masks: Vec<(usize, usize)> = match (frame.direction, frame.command) {
         (Direction::Inbound, STATE_COMMAND) => state_identifiers(model?, body)?,
         (Direction::Inbound, IDENTITY_COMMAND)
             if ModelDriver::identify(body)
                 .is_ok_and(|identified| model.is_none_or(|confirmed| confirmed == identified)) =>
         {
-            &[(10, 26)]
+            vec![(
+                registry::IDENTITY_SERIAL.start,
+                registry::IDENTITY_SERIAL.end,
+            )]
         }
-        (Direction::Outbound, [0x0b, 0x81..=0x83]) if body.len() == 6 => &[(0, 6)],
+        (Direction::Outbound, [0x0b, 0x81..=0x83]) if body.len() == 6 => vec![(0, 6)],
         // A peer-list page carries a Bluetooth address and a name per record.
         // The page layout is derived from the legacy reader rather than measured
         // on a public device, so the export keeps only its metadata.
@@ -191,8 +194,10 @@ fn sanitized_frame(
         // The reviewed battery-level and battery-charging reports are one, two
         // or four level bytes and one or two charging flags; no identifier can
         // fit those measured widths. Any other body stays unreviewed.
-        (Direction::Inbound, BATTERY_LEVEL_COMMAND) if matches!(body.len(), 1 | 2 | 4) => &[],
-        (Direction::Inbound, BATTERY_CHARGING_COMMAND) if matches!(body.len(), 1 | 2) => &[],
+        (Direction::Inbound, BATTERY_LEVEL_COMMAND) if matches!(body.len(), 1 | 2 | 4) => {
+            Vec::new()
+        }
+        (Direction::Inbound, BATTERY_CHARGING_COMMAND) if matches!(body.len(), 1 | 2) => Vec::new(),
         (
             Direction::Outbound,
             STATE_COMMAND
@@ -200,94 +205,70 @@ fn sanitized_frame(
             | BATTERY_LEVEL_COMMAND
             | BATTERY_CHARGING_COMMAND
             | [0x0b, 0x01],
-        ) if body.is_empty() => &[],
-        (Direction::Inbound, SOUND_MODE_COMMAND) if body.is_empty() => &[],
+        ) if body.is_empty() => Vec::new(),
+        (Direction::Inbound, SOUND_MODE_COMMAND) if body.is_empty() => Vec::new(),
         (Direction::Outbound, SOUND_MODE_COMMAND)
             if model == Some(ModelDriver::A3954) && SoundModeWrite::decode(body).is_ok() =>
         {
-            &[]
+            Vec::new()
         }
         _ => return None,
     };
     let mut sanitized = body.to_vec();
-    for &(start, end) in masks {
+    for (start, end) in masks {
         sanitized[start..end].fill(0);
     }
     encode_frame_with(framing, frame.direction, frame.command, &sanitized).ok()
 }
 
-fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize, usize)]> {
-    // Use only the measured state layouts cited in core/data/README.md.
-    // The dual-state layouts carry their serial at body offsets 16-31. A3944
-    // keeps a 15-byte trailing block the legacy parser ignores, so only the
-    // complete measured response is a confirmed layout; A3945 documents its full
-    // body, and A3948 and A3959 document their full body including padding.
-    const DUAL_STATE_SERIAL: (usize, usize) = (16, 32);
-    const A3944_DOCUMENTED_LENGTH: usize = 88;
-    const A3945_DOCUMENTED_LENGTH: usize = 72;
-    const A3948_DOCUMENTED_LENGTH: usize = 88;
-    const A3959_DOCUMENTED_LENGTH: usize = 91;
-    let fields: &[(usize, usize)] = match model {
-        // The captured Q20i state is 61 bytes; the legacy parser reads a
-        // 39-byte prefix and the 16-byte serial sits at 7-22.
-        ModelDriver::A3004 if body.len() == 61 => &[(7, 23)],
-        // The captured Q11i state is 55 bytes; the legacy parser reads a
-        // 48-byte prefix and the 16-byte serial sits at 7-22.
-        ModelDriver::A3005 if body.len() == 55 => &[(7, 23)],
-        // The derived Life 2 Neo state is 34 bytes; the 16-byte serial sits at
-        // 17-32 after the battery, equalizer, firmware and before the
-        // wearing-detection flag.
-        ModelDriver::A3033 if body.len() == 34 => &[(17, 33)],
-        // The synthetic A3027/A3030 states are 61 or 62 bytes; the 16-byte serial
-        // sits at 44-59.
-        ModelDriver::A3027 | ModelDriver::A3030 if matches!(body.len(), 61 | 62) => &[(44, 60)],
+fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<Vec<(usize, usize)>> {
+    // Use only the reviewed measured state layouts cited in core/data/README.md.
+    // The reviewed export layout is the exact confirmed layout, unlike the
+    // wider discovery bounds of `registry::identify_state` (for example A3949
+    // from 88 bytes and A3062 through the shared A3035 serial from 95 bytes).
+    // `decode_confirmed_state` checks that exact layout, the serial and the
+    // complete decoder, while the reviewed list below keeps the 15 models
+    // without an export layout metadata-only. The serial ranges come from the
+    // model layout; only the extra identifier ranges of D1301 and A3954 stay
+    // explicit in diagnostics.
+    let serial = registry::state_serial_range(model).map(|range| (range.start, range.end));
+    let fields: Vec<(usize, usize)> = match model {
+        ModelDriver::A3004
+        | ModelDriver::A3005
+        | ModelDriver::A3027
+        | ModelDriver::A3030
+        | ModelDriver::A3033
+        | ModelDriver::A3062
+        | ModelDriver::A3116
+        | ModelDriver::A3330
+        | ModelDriver::A3388
+        | ModelDriver::A3876
+        | ModelDriver::D1101
+        | ModelDriver::A3944
+        | ModelDriver::A3945
+        | ModelDriver::A3947
+        | ModelDriver::A3948
+        | ModelDriver::A3949
+        | ModelDriver::A3953
+        | ModelDriver::A3955
+        | ModelDriver::A3957
+        | ModelDriver::A3959
+        | ModelDriver::D1202
+        | ModelDriver::D1202C => vec![serial?],
         // The A3031 state carries no identifier; its serial is in the separate
         // `01 05` identity response.
-        ModelDriver::A3031 if body.len() == 44 => &[],
-        ModelDriver::A3062 if body.len() == 95 => &[(7, 23)],
-        // The measured A3116 layout: a 36-byte body with the serial at 10–26.
-        ModelDriver::A3116 if body.len() == 36 => &[(10, 26)],
-        // The paired layouts carry their serial at body offsets 14-29.
-        ModelDriver::A3330 if body.len() == 70 => &[(14, 30)],
-        ModelDriver::A3388 if body.len() == 66 => &[(14, 30)],
-        ModelDriver::A3876 if body.len() == 94 => &[(14, 30)],
-        ModelDriver::D1101 if body.len() == 69 => &[(14, 30)],
-        ModelDriver::D1301 if body.len() == 150 => {
-            // The serial is at body offsets 14-29. The six unidentified bytes
-            // that follow have the width of a Bluetooth address, the legacy
-            // parser ignores them and the published fixtures zero them, so the
-            // export redacts them as well.
-            &[(14, 36)]
+        ModelDriver::A3031 => Vec::new(),
+        ModelDriver::D1301 => {
+            // The six unidentified bytes that follow the serial have the width
+            // of a Bluetooth address, the legacy parser ignores them and the
+            // published fixtures zero them, so the export redacts them as well.
+            vec![serial?, (30, 36)]
         }
-        ModelDriver::A3944 if body.len() == A3944_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
-        ModelDriver::A3945 if body.len() == A3945_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
-        ModelDriver::A3948 if body.len() == A3948_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
-        ModelDriver::A3947 if body.len() == 159 => &[(16, 32)],
-        ModelDriver::A3949 if body.len() == 88 => &[(16, 32)],
-        // The Liberty decoders accept one measured body length each and reject
-        // a serial from another model, so the trailing decode below makes these
-        // masks match decode_confirmed_state exactly.
-        ModelDriver::A3953 if body.len() == 158 => &[(16, 32)],
-        ModelDriver::A3957 if body.len() == 154 => &[(16, 32)],
-        ModelDriver::A3954 if body.len() == 165 && a3954_serial_is_recognized(&body[16..32]) => {
-            &[(16, 32), (38, 44)]
-        }
-        ModelDriver::A3959 if body.len() == A3959_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
-        ModelDriver::A3955 if body.len() == 155 => &[(16, 32)],
-        // Both public codes share one measured 152-byte layout; the mask is
-        // selected by the confirmed model, not by the body.
-        ModelDriver::D1202 | ModelDriver::D1202C if body.len() == 152 => &[(16, 32)],
+        // The A3954 state also carries a six-byte case serial after the device
+        // serial.
+        ModelDriver::A3954 => vec![serial?, (38, 44)],
         _ => return None,
     };
-    // The decoder admits only states whose serial names this model, so an
-    // A3944-sized body with another model's serial stays metadata-only.
-    model.decode_state(body).ok()?;
+    model.decode_confirmed_state(body)?;
     Some(fields)
-}
-
-fn a3954_serial_is_recognized(serial: &[u8]) -> bool {
-    // The published capture uses ASCII zeroes in place of the device serial.
-    serial == [b'0'; 16]
-        || ((serial.starts_with(b"3954") || serial.starts_with(b"A3954"))
-            && serial.iter().all(u8::is_ascii_alphanumeric))
 }

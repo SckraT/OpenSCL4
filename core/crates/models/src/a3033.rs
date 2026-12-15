@@ -19,7 +19,7 @@ use crate::{
 pub const STATE_LENGTH: usize = 34;
 const BATTERY_SCALE: u8 = 5;
 const FIRMWARE: Range<usize> = 12..17;
-const SERIAL: Range<usize> = 17..33;
+pub const SERIAL: Range<usize> = 17..33;
 
 /// Body offsets of the preset id in the derived layout.
 pub const A3033_EQUALIZER_PRESET: Range<usize> = 2..4;

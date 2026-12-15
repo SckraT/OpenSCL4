@@ -36,7 +36,7 @@ pub const PARSED_LENGTH: usize = 48;
 const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE: Range<usize> = 2..7;
-const SERIAL: Range<usize> = 7..23;
+pub const SERIAL: Range<usize> = 7..23;
 
 /// Body offsets of the preset id in the captured layout.
 pub const A3005_EQUALIZER_PRESET: Range<usize> = 23..25;

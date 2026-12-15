@@ -1,10 +1,15 @@
 //! Selection of the measured model drivers supported by the pilot.
 
+use std::ops::Range;
+
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
-    a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3955, a3957, a3959, d1202, d1301,
-    dual, dual_with_peers,
+    a3062, a3116, a3933, a3944, a3944_family, a3945, a3947, a3948, a3949, a3953, a3954_constants,
+    a3955, a3957, a3959, d1202, d1301, dual, dual_with_peers,
 };
+
+/// Body offsets of the serial in a measured `01 05` identity response.
+pub const IDENTITY_SERIAL: Range<usize> = 10..26;
 
 /// Models implemented by the new session.
 pub const DRIVERS: [ModelDriver; 40] = [
@@ -72,6 +77,49 @@ pub fn identify_service(service: &[u8; 16]) -> Option<ModelDriver> {
     d1202::identify_service(service)
 }
 
+/// Body range that carries the model serial in its measured state layout.
+///
+/// Returns `None` for layouts whose state carries no serial (the
+/// separate-identity family and the models without a state serial). This is a
+/// layout fact used by state parsing and redaction, not an export allowlist:
+/// some models with a state serial have no reviewed export layout, and an
+/// export can mask extra identifier bytes next to the serial.
+pub fn state_serial_range(model: ModelDriver) -> Option<Range<usize>> {
+    Some(match model {
+        ModelDriver::A3004 => a3004::SERIAL,
+        ModelDriver::A3005 => a3005::SERIAL,
+        ModelDriver::A3027 | ModelDriver::A3030 => a3027::SERIAL,
+        ModelDriver::A3028 | ModelDriver::A3029 => a3028::SERIAL,
+        ModelDriver::A3033 => a3033::SERIAL,
+        ModelDriver::A3035 => a3035::SERIAL,
+        ModelDriver::A3040 => a3040::SERIAL,
+        ModelDriver::A3062 => a3062::SERIAL,
+        ModelDriver::A3116 => a3116::SERIAL,
+        ModelDriver::A3330 | ModelDriver::A3388 | ModelDriver::A3876 | ModelDriver::D1101 => {
+            dual_with_peers::SERIAL
+        }
+        ModelDriver::A3933 | ModelDriver::A3939 => a3933::SERIAL,
+        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => dual::SERIAL,
+        ModelDriver::A3944 | ModelDriver::A3945 | ModelDriver::A3948 => a3944_family::SERIAL,
+        ModelDriver::A3947 => a3947::SERIAL,
+        ModelDriver::A3949 => a3949::SERIAL,
+        ModelDriver::A3953 => a3953::SERIAL,
+        ModelDriver::A3954 => a3954_constants::A3954_STATE_SERIAL,
+        ModelDriver::A3955 => a3955::SERIAL,
+        ModelDriver::A3957 => a3957::SERIAL,
+        ModelDriver::A3959 => a3959::SERIAL,
+        ModelDriver::D1202 | ModelDriver::D1202C => d1202::SERIAL,
+        ModelDriver::D1301 => d1301::STATE_SERIAL,
+        ModelDriver::A3031
+        | ModelDriver::A3909
+        | ModelDriver::A3926
+        | ModelDriver::A3930
+        | ModelDriver::A3931
+        | ModelDriver::A3935
+        | ModelDriver::A3951 => return None,
+    })
+}
+
 pub(crate) fn identify_identity(body: &[u8]) -> Result<ModelDriver, ModelError> {
     identify_identity_hinted(body, None)
 }
@@ -89,7 +137,10 @@ pub fn identify_identity_hinted(
     if !matches!(body.len(), 26 | 31) {
         return Err(ModelError::InvalidIdentity);
     }
-    let model = from_serial(&RedactedSerial::parse(&body[10..26])?, hint)?;
+    let model = from_serial(
+        &RedactedSerial::parse(&body[IDENTITY_SERIAL.start..IDENTITY_SERIAL.end])?,
+        hint,
+    )?;
     if body.len() == 31 && model != ModelDriver::A3954 {
         return Err(ModelError::InvalidIdentity);
     }

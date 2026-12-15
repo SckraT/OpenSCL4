@@ -9,7 +9,7 @@ const BATTERY: usize = 0;
 const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE: std::ops::Range<usize> = 2..7;
-const SERIAL: std::ops::Range<usize> = 7..23;
+pub const SERIAL: std::ops::Range<usize> = 7..23;
 const SOUND_MODE: usize = 69;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 70..75;
 /// Body length of the measured A3062 pilot state.
