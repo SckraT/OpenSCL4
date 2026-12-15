@@ -15,7 +15,7 @@
 
 | Файл                                                                                          | Роль                                                                                 |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [`model-parity-android.json`](model-parity-android.json)                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 191 строка. |
+| [`model-parity-android.json`](model-parity-android.json)                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки. |
 | [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                    | Единственный реестр принятых Android-исключений; на A0 пуст.                         |
 | [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                |
 | [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py) | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.      |
@@ -32,21 +32,34 @@
   `DeviceSettingsManager.writeSettings`, `read-settings-notification` в
   `NotificationBuilder` и `read-settings-widget` в `SettingWidget`.
   `write-settings` покрывает ровно `controls` и `actions` модели.
-- **31 прикладная строка** (системные действия и хранилища), не привязанная к
+- **34 прикладные строки** (системные действия и хранилища), не привязанные к
   коду модели: быстрые пресеты, слоты уведомления, уведомление, виджет,
   плитка LDAC, локальные профили, миграция 1.x, выбор/связывание/подключение/
   отключение/восстановление, автоподключение и присутствие, sqlite, Room,
   SharedPreferences, Glance DataStore.
-- **34 операции** (4 операции моделей и 30 прикладных), **20 мест вызова**,
+- **37 операций** (4 операции моделей и 33 прикладные), **22 места вызова**,
   **15 тикетов** (#297, #421–#431, #276, #278, #279).
 
-Итог по статусам на A0: `verified` 0, `gap` 191, `exception` 0, `unknown` 0.
-Все 191 строка — отслеживаемые пробелы нового пути с тикетом и причиной.
-`--check` (A0) зелёный; `--check --strict` (A6) намеренно красный: 191
-блокирующая строка. Это не ошибка инвентаризации: на ROOT_SHA штатный Android
-ещё работает через legacy `OpenScq30Session`, а каталог #423, экраны #424–#429
-и общий снимок #430 не подключены. Строка становится `verified` только с
-`test:`/`run:` доказательством на границе Android.
+Итог по статусам на A0: `verified` 0, `gap` 194, `exception` 0, `unknown` 0.
+Все 194 строки — отслеживаемые пробелы нового пути с тикетом и причиной; к ним
+добавляются 87 открытых `capabilityGaps`. `--check` (A0) зелёный;
+`--check --strict` (A6) намеренно красный: 281 блокирующий элемент (194 строки
+плюс 87 открытых `capabilityGaps`). Это не ошибка инвентаризации: на ROOT_SHA
+штатный Android ещё работает через legacy `OpenScq30Session`, а каталог #423,
+экраны #424–#429 и общий снимок #430 не подключены. Строка становится
+`verified` только с `test:`/`run:` доказательством на границе Android.
+
+Типы `Setting`, диапазоны, варианты и зависимые `Hidden`/`Disabled` в полях
+`values`/`availability` получены из фактического legacy-каталога Android на
+ROOT_SHA: демо-устройство каждой модели (`demo_device_registry().connect(nil)`)
+перечислило те же 1131 id, что и `demoSettings` реестра; `Setting` разобран по
+тому же `settingsByCategory()`, которым пользуется `DeviceSettingsManager`.
+Например, A3954 не содержит `HueColorPicker`/`TimeOfDay` (их нет в его
+`demoSettings`), `lightsColor` с `HueColorPicker` есть только у A3876, а у
+D1301 нет эквалайзера и `PresetEqualizerProfileSelect`, зато есть
+`autoStopTimerDuration [1..240, шаг 1]` и два `Action` (`createAlarm`,
+`resetButtonsToDefault`). Модели с одинаковым набором возможностей (например,
+D1202 и D1202C) закономерно имеют одинаковые типы, но не общий шаблон.
 
 ## Ключ, строка и статусы
 
@@ -62,18 +75,28 @@
 - `legacy` — ссылки на источник исходного поведения (legacy-драйвер модели,
   `lib/src`, место вызова Android, `matrix:docs/model-parity-1.2.json#<code>/demoSettings/<group>`);
 - `legacySha` — SHA исходного поведения, равен `sourceRevision`;
-- `availability` — условия доступности настройки (общее правило
-  `clientSettingAvailability`, `clientSettingsPresentation`,
-  `LocalSettingsReadOnly` при Recovering/Lost);
-- `values` — какие значения и типы отдаёт legacy-снимок и что возвращает
-  запись (`WriteOutcome`, `Setting.Action`, `ImportString` и т. д.);
-- `newPath` — ожидаемый результат модульного пути;
+- `availability` — условия доступности настройки этой модели: конкретные id
+  под `TwsStatus=Disconnected` (`controls` и `ldac` из
+  `clientSettingAvailability`), `Hidden`/`Disabled` из
+  `clientSettingsPresentation` для demo-снимка, `LocalSettingsReadOnly` при
+  Recovering/Lost;
+- `values` — фактические типы `Setting` этой модели с диапазонами и вариантами
+  (для `write-settings` — только `controls` и `actions`, для
+  `read-settings-widget` — отдельно редактируемые и читаемые типы) и
+  результат записи (`WriteOutcome`);
+- `newPath` — целевой результат модульного пути для этой модели: число
+  возможностей, подтверждение shared-поверхностей, список неподтверждённых
+  `capabilityGaps`, операции `coreCoverage`;
 - `status` — `verified`, `gap`, `exception` или `unknown`;
 - `evidence` — ссылки доказательства для `verified`/`exception`; для
   `verified` обязательны `test:` или `run:`;
 - `gap` — `{ticket, reason}` для `gap`; тикет обязан быть в `tickets`, причина
   непустая;
 - `exception` — id `AEXC-NNN` только для `exception`.
+
+`capabilityGaps[]` содержит `capability`, `status` (`gap` или `resolved`),
+`ticket`, `reason`, `sharedExceptions`; для `resolved` обязательны `evidence` с
+`test:`/`run:`, для открытого `gap` доказательства не принимаются.
 
 `unknown` не может нести доказательства. Ошибка в строке, неразрешимая ссылка
 или нарушение области исключения дают exit 2 в любом режиме.
@@ -83,10 +106,14 @@
 Гейт сверяет манифест с `docs/model-parity-1.2.json`:
 
 - набор кодов моделей равен 40 кодам реестра;
-- для каждой модели объединение `capabilities` строк **точно** равно её
-  `demoSettings` (лишняя или потерянная возможность — ошибка);
-- все возможности модели покрыты строкой `read-settings`, а все `controls` и
-  `actions` — строкой `write-settings`;
+- на каждую модель обязательны ровно четыре операции со своими местами
+  вызова: `read-settings` (`device-settings-read`), `write-settings`
+  (`device-settings-write`), `read-settings-notification` (`notification`),
+  `read-settings-widget` (`widget`);
+- `capabilities` каждой строки **точно** равны членству её операции:
+  `read-settings`, `read-settings-notification` и `read-settings-widget` — все
+  `demoSettings` модели, `write-settings` — только `controls` и `actions`
+  (добавление `information` в запись — ошибка);
 - `capabilityGaps` модели **точно** совпадает с возможностями, которые не
   подтверждены на обеих shared-поверхностях `desktop-pilot` и `cli` в
   `docs/model-parity-surfaces.json` (87 возможностей у 40 моделей), вместе с
@@ -114,10 +141,15 @@
 #431 и списком shared-исключений — это **пробелы Android**, а не исключения.
 Чтобы строка стала `exception`, нужна запись в
 [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md) с
-областью (модели, возможности, операции, места вызова), ссылкой на решение
-владельца, причиной и доказательством. Неиспользованное исключение,
-устаревшая область, строка вне области и исключение без решения владельца —
-ошибки гейта.
+областью (модели, возможности, операции, места вызова), причиной и
+доказательством, а колонка `Decision` должна называть запись `OD-NNN` из
+верхнеуровневого объекта `ownerDecisions` в `model-parity-android.json`.
+Запись `ownerDecisions` содержит `owner`, `decidedAt` (ГГГГ-ММ-ДД),
+`reference` (ссылку на конкретный комментарий issue/pull GitHub с якорем
+`#issuecomment-…` или `#discussion_r…`) и `summary`. Произвольный `#NNN` или
+простая ссылка на issue решением владельца не считаются; гейт отклоняет
+неизвестный, неуказанный или неиспользованный `OD-NNN`. Неиспользованное
+исключение, устаревшая область, строка вне области — тоже ошибки гейта.
 
 ## Системные действия и хранилища
 
@@ -143,7 +175,8 @@
   (`importCustomEqualizerProfiles`, `exportCustomEqualizerProfiles*`,
   `shareProfiles`), `DeviceSettingsManager.migrateLegacyEqualizerProfiles`,
   Room `LegacyEqualizerProfile`, `LegacyProfileMigration.start()` при старте
-  приложения (`profiles.json`, `profiles-migration.json`).
+  приложения (`profiles.json`, `profiles-migration.json`, резервная копия
+  `legacy-profiles.sqlite`).
 - **Устройство и связь**: `DeviceSelectionViewModel`
   (`listDevicesWithBackends` / `listDemoDevices` / `pair`),
   `OpenSCQ30RootViewModel.onDeviceUnpaired`, `DeviceService` +
@@ -155,10 +188,15 @@
   `AutoConnectPresence` / `AutoConnectStart` (загрузка и обновление).
 - **Хранилища**: `OpenSCQ30SessionModule` открывает
   `dataDir/openscq30_lib.sqlite` (`OpenSCQ30Database`: `paired_device`,
-  `quick_preset`, `equalizer_profile`); Room `AppDatabase` версии 13
-  (`custom_equalizer_profile`, слоты); `SharedPreferences("preferences")`
-  (`autoConnect`, тема, `lastDeviceMacAddress`, `soundModesView`,
-  `overviewLayout.*`, `quickToggles.*`); Glance DataStore виджета.
+  `quick_preset`, `equalizer_profile` — эти три таблицы создаёт
+  `lib/src/storage/migrations/0.sql`); Room `AppDatabase` версии 13
+  (`custom_equalizer_profile` — отдельно от sqlite `equalizer_profile` — и
+  слоты); `SharedPreferences("preferences")` (`autoConnect`, `theme`,
+  `dynamicColor`, `earbudsColor`, `lastDeviceMacAddress`, `soundModesView`,
+  `showOneEarbudBadge`, `systemBatteryMode`, legacy `systemBattery`,
+  `overviewLayout.*`, `quickToggles.*`); отдельный
+  `SharedPreferences("whats-new")` (`version2BreakingChangesMessageShown`);
+  резервная копия `dataDir/legacy-profiles.sqlite`; Glance DataStore виджета.
 
 ### Особые модели
 
@@ -220,15 +258,17 @@
   `docs/model-parity-1.2.json` (`demoSettings`, `coreCoverage`) и
   `docs/model-parity-surfaces.json` — вход и источник полноты матрицы.
 - **Хранилища**: `OpenSCQ30Database` (`lib/src/storage/`, sqlite
-  `paired_device`, `quick_preset`, `equalizer_profile`, `profile_migration`)
-  разделяется с Desktop/CLI по формату; Room `AppDatabase` версии 13
-  (`custom_equalizer_profile`, слоты) и `SharedPreferences("preferences")` —
-  Android-локальные; миграция 1.x `LegacyProfileMigration` вызывает общий
-  UniFFI `mergeLegacyProfileStore` (`android/src/modular/profiles.rs` →
-  `merge_legacy_profiles`). `docs/android-interface.md` описывает уже
-  существующий модульный пилот (`android/src/modular/`,
-  `features/modular/`, `ModularDeviceService`), потребляющий `SessionHandle`
-  отдельно от штатных экранов.
+  `paired_device`, `quick_preset`, `equalizer_profile`; ровно эти три таблицы
+  создаёт `lib/src/storage/migrations/0.sql`, а `profile_migration` — не
+  таблица, а Rust-модуль миграции) разделяется с Desktop/CLI по формату; Room
+  `AppDatabase` версии 13 (`custom_equalizer_profile`, слоты),
+  `SharedPreferences("preferences")`, `SharedPreferences("whats-new")` и бэкап
+  `legacy-profiles.sqlite` — Android-локальные; миграция 1.x
+  `LegacyProfileMigration` вызывает общий UniFFI `mergeLegacyProfileStore`
+  (`android/src/modular/profiles.rs` → `merge_legacy_profiles`).
+  `docs/android-interface.md` описывает уже существующий модульный пилот
+  (`android/src/modular/`, `features/modular/`, `ModularDeviceService`),
+  потребляющий `SessionHandle` отдельно от штатных экранов.
 
 Эти владельцы общих контрактов — вход для #422/#423/#426 и согласования с
 Desktop (#420): Android-код не дублирует правила `lib/src/client`, а
@@ -256,40 +296,51 @@ python scripts/model_parity_surfaces.py --check
 ```
 
 В CI #431 обязательна строгая команда `--check --strict`; на A0 и до
-заполнения строк её красный результат фиксируется как 191 отслеживаемый
-пробел, а `--check` остаётся зелёной проверкой структуры и полноты.
+заполнения строк её красный результат фиксируется как 281 блокирующий элемент
+(194 строки-пробела и 87 открытых `capabilityGaps`), а `--check` остаётся
+зелёной проверкой структуры и полноты.
 
 ### Отрицательные тесты
 
 `scripts/tests/test_model_parity_android.py` проверяет: удаление модели,
-строки и отдельной возможности (из строки и из `capabilityGaps`), дубликат
-модели, ключа и прикладной строки, неизвестные операцию/место вызова/поле,
-gap без тикета или причины и с неизвестным тикетом, `verified` без
-доказательства или только с `source:`, несуществующий файл, отсутствующий
-символ, неверный `matrix:`-якорь, недопустимый `run:`-лог, `legacy` без
-источника/matrix и с чужим SHA, а также исключения: необъявленное,
-Desktop-id `EXC-001`, вне области модели/возможности/операции/места вызова,
-неиспользованное, без решения владельца или ссылки на него, дубликат,
-причина/доказательство и id на строке не со статусом `exception`.
+строки (включая `read-settings-notification` и `read-settings-widget`) и
+отдельной возможности (из строки и из `capabilityGaps`), дубликат модели,
+ключа и прикладной строки, неизвестные операцию/место вызова/поле, добавление
+`information` в `write-settings`, потерю `control` из записи, неверное место
+вызова операции, gap без тикета или причины и с неизвестным тикетом,
+`verified` без доказательства или только с `source:`, несуществующий файл,
+отсутствующий символ, неверный `matrix:`-якорь, недопустимый `run:`-лог,
+`legacy` без источника/matrix и с чужим SHA, статус/доказательство
+`capabilityGaps` и блокировку строгого режима открытыми `capabilityGaps`.
+Проверяются также модельно-специфичные типы/диапазоны и различия строк,
+хранилища (`whats-new`, `equalizer_profile`, `legacy-profiles.sqlite`,
+ключи `preferences`), исключения (необъявленное, Desktop-id `EXC-001`, вне
+области модели/возможности/операции/места вызова, неиспользованное, дубликат,
+причина/доказательство, id на строке не со статусом `exception`, решение
+владельца только через `OD-NNN` и `ownerDecisions`) и структурно неверные
+типы JSON, которые обязаны давать exit 2 без traceback.
 
 ## Как обновлять в #425–#430 и #431
 
 Меняйте только строки своей модели/семейства: `newPath`, `evidence`,
 `status`, `gap`. `verified` ставится с `test:` или `run:` на границе Android
 (не по одному чтению исходника); `gap` остаётся с тикетом и причиной.
+Открытый `capabilityGap` закрывается переводом `status` в `resolved` с
+`evidence` (`test:`/`run:`); без этого он блокирует A6.
 Исключение возможно только после решения владельца в
-`model-parity-android-exceptions.md`. При изменении
+`model-parity-android-exceptions.md` и записи `ownerDecisions` в JSON. При изменении
 `docs/model-parity-1.2.json` или `docs/model-parity-surfaces.json` обновите
 `capabilities`, `capabilityGaps` и `sharedExceptions` тем же изменением:
 гейт назовёт точную модель и строку. На A6 открытых `gap`, `unknown` и
-неподтверждённых строк быть не должно; отдельно согласованные исключения
-перечисляются вместе с числом подтверждённых строк.
+открытых `capabilityGaps`, неподтверждённых строк быть не должно; отдельно
+согласованные исключения перечисляются вместе с числом подтверждённых строк.
 
 ## Ограничения A0
 
 Матрица фиксирует исходное поведение и целевой результат, но не меняет
 транспорт, `DeviceSettingsManager`, Room, виджеты, уведомления или поведение
 клиента. `verified`-строк на ROOT_SHA нет, поэтому строгая проверка #431
-остаётся красной до #425–#430 и приёмки #431. Виртуальные доказательства не
-заменяют аппаратную приёмку #276; UIA и эмулятор в #421 не требуются. В
-матрице нет MAC, серийников, имён источников и их байтовых представлений.
+остаётся красной (281 блокирующий элемент) до #425–#430 и приёмки #431.
+Виртуальные доказательства не заменяют аппаратную приёмку #276; UIA и
+эмулятор в #421 не требуются. В матрице нет MAC, серийников, имён источников
+и их байтовых представлений.

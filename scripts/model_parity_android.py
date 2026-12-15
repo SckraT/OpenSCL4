@@ -37,6 +37,9 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import model_parity_surfaces as parity_shared
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_RELATIVE = "docs/model-parity-android.json"
 REGISTRY_RELATIVE = "docs/model-parity-1.2.json"
@@ -49,11 +52,15 @@ STATUSES = ("verified", "gap", "exception", "unknown")
 FAILING_A0 = ("unknown",)
 FAILING_A6 = ("gap", "unknown")
 OPERATION_KINDS = ("read", "write", "system", "storage")
-EVIDENCE_KINDS = ("matrix", "source", "test", "doc", "run", "fixture")
 EXCEPTION_ID = re.compile(r"^AEXC-\d{3}$")
 TICKET = re.compile(r"^#\d+$")
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
-OWNER_DECISION = re.compile(r"(https://github\.com/SckraT/OpenSCL4/(issues|pull)/\d+(#[\w-]+)?|#\d+)")
+OWNER_DECISION_ID = re.compile(r"^OD-\d{3}$")
+OWNER_DECISION_REF = re.compile(
+    r"^https://github\.com/SckraT/OpenSCL4/(?:issues|pull)/\d+"
+    r"#(?:issuecomment-\d+|discussion_r\d+)$"
+)
+DECIDED_AT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # Fixed vocabulary.  The data file repeats these ids and kinds; the gate checks
 # that they agree so an operation cannot silently change meaning or disappear.
@@ -62,6 +69,12 @@ MODEL_OPERATIONS = {
     "write-settings": "write",
     "read-settings-notification": "read",
     "read-settings-widget": "read",
+}
+MODEL_OPERATION_CALLSITES = {
+    "read-settings": "device-settings-read",
+    "write-settings": "device-settings-write",
+    "read-settings-notification": "notification",
+    "read-settings-widget": "widget",
 }
 APPLICATION_OPERATIONS = {
     "quick-preset.activate": "write",
@@ -92,8 +105,11 @@ APPLICATION_OPERATIONS = {
     "autoconnect.presence": "system",
     "storage.paired-devices": "storage",
     "storage.quick-presets": "storage",
+    "storage.equalizer-profiles": "storage",
     "storage.preferences": "storage",
+    "storage.whats-new": "storage",
     "storage.widget-state": "storage",
+    "storage.profile-backup": "storage",
 }
 
 # Application-level rows are model-independent.  Like the Desktop gate's
@@ -129,8 +145,11 @@ APPLICATION_ROWS = (
     ("autoconnect.presence", "autoconnect-presence"),
     ("storage.paired-devices", "open-scq30-session"),
     ("storage.quick-presets", "legacy-storage"),
+    ("storage.equalizer-profiles", "legacy-storage"),
     ("storage.preferences", "preferences"),
+    ("storage.whats-new", "whats-new-store"),
     ("storage.widget-state", "widget"),
+    ("storage.profile-backup", "legacy-profile-migration"),
 )
 
 GATE_POLICY = {
@@ -158,10 +177,6 @@ EXCEPTIONS_HEADER = (
     "reason",
     "evidence",
 )
-RUN_EVIDENCE_PATH = re.compile(
-    r"^docs/evidence/[A-Za-z0-9._/-]+(?:-checks\.txt|-uia\.txt|-gate-windows\.txt|\.log)$"
-)
-RUN_EVIDENCE_ANCHOR = re.compile(r"^(?:PASS|FAIL)(?:\([^)]*\))? ")
 ROW_FIELDS = {
     "operation",
     "callSite",
@@ -178,42 +193,17 @@ ROW_FIELDS = {
 }
 APPLICATION_ROW_FIELDS = ROW_FIELDS - {"capabilities"}
 
-
-class GateError(Exception):
-    """A structurally unreadable document or registry."""
+GateError = parity_shared.GateError
 
 
 # -- loading ---------------------------------------------------------------
 
 
-def _root_of(path: Path) -> Path:
-    for parent in path.parents:
-        if (parent / "docs").is_dir() and (parent / "scripts").is_dir():
-            return parent
-    return path.parent
-
-
-def load_json(path: Path) -> dict:
-    try:
-        with path.open(encoding="utf-8") as handle:
-            value = json.load(handle)
-    except OSError as error:
-        raise GateError(f"cannot read {path.relative_to(_root_of(path))}: {error}") from error
-    except json.JSONDecodeError as error:
-        raise GateError(f"{path.relative_to(_root_of(path))} is not valid JSON: {error}") from error
-    if not isinstance(value, dict):
-        raise GateError(f"{path.relative_to(_root_of(path))} must be a JSON object")
-    return value
-
-
 def _split_scope(value: str, label: str) -> list[str] | None:
-    value = value.strip()
-    if value in ("all", "*"):
-        return None
-    items = [item.strip() for item in value.split(",") if item.strip()]
-    if not items:
-        raise GateError(f"{label}: scope {value!r} must be 'all' or a comma separated list")
-    return items
+    try:
+        return parity_shared.parse_scope(value)
+    except GateError as error:
+        raise GateError(f"{label}: {error}") from error
 
 
 def load_exceptions(path: Path) -> list[dict]:
@@ -284,9 +274,9 @@ class AndroidGate:
         self.registry_path = self.root / REGISTRY_RELATIVE
         self.shared_surfaces_path = self.root / SHARED_SURFACES_RELATIVE
         self.exceptions_path = self.root / EXCEPTIONS_RELATIVE
-        self.data = load_json(self.data_path)
-        self.matrix = load_json(self.registry_path)
-        self.shared = load_json(self.shared_surfaces_path)
+        self.data = parity_shared.load_json(self.data_path)
+        self.matrix = parity_shared.load_json(self.registry_path)
+        self.shared = parity_shared.load_json(self.shared_surfaces_path)
         self.exceptions = load_exceptions(self.exceptions_path)
         self.errors: list[str] = []
 
@@ -294,14 +284,19 @@ class AndroidGate:
 
     def validate(self) -> list[str]:
         self.errors = []
-        self._check_header()
-        self._check_operations()
-        self._check_call_sites()
-        self._check_models()
-        self._check_application()
-        exceptions_by_id = self._check_exceptions_registry()
-        self._check_exception_usage(exceptions_by_id)
-        self._check_declared_exceptions_stale(exceptions_by_id)
+        try:
+            self._check_header()
+            self._check_owner_decisions()
+            self._check_operations()
+            self._check_call_sites()
+            self._check_models()
+            self._check_application()
+            exceptions_by_id = self._check_exceptions_registry()
+            self._check_exception_usage(exceptions_by_id)
+        except (TypeError, AttributeError, KeyError, ValueError, IndexError) as error:
+            self.errors.append(
+                f"malformed document: {type(error).__name__}: {error}"
+            )
         return self.errors
 
     def report(self) -> dict:
@@ -310,6 +305,8 @@ class AndroidGate:
         exceptions_used = Counter()
         by_operation = defaultdict(Counter)
         capability_gaps = 0
+        open_capability_gaps = 0
+        resolved_capability_gaps = 0
         models = self.data.get("models", [])
         for model in models:
             for row in model.get("rows", []):
@@ -330,7 +327,12 @@ class AndroidGate:
                     )
                 if status == "exception":
                     exceptions_used[row.get("exception")] += 1
-            capability_gaps += len(model.get("capabilityGaps", []))
+            for entry in model.get("capabilityGaps", []):
+                capability_gaps += 1
+                if entry.get("status") == "resolved":
+                    resolved_capability_gaps += 1
+                else:
+                    open_capability_gaps += 1
         for row in self.data.get("application", []):
             status = row.get("status")
             totals[status] += 1
@@ -378,6 +380,8 @@ class AndroidGate:
             "operations": len(self.data.get("operations", [])),
             "callSites": len(self.data.get("callSites", [])),
             "capabilityGaps": capability_gaps,
+            "openCapabilityGaps": open_capability_gaps,
+            "resolvedCapabilityGaps": resolved_capability_gaps,
             "byStatus": {status: totals[status] for status in STATUSES},
             "byOperation": {
                 operation: {status: counts[status] for status in STATUSES}
@@ -385,7 +389,7 @@ class AndroidGate:
             },
             "exceptionsUsed": dict(sorted(exceptions_used.items())),
             "blockingA0": sum(totals[status] for status in FAILING_A0),
-            "blockingA6": sum(totals[status] for status in FAILING_A6),
+            "blockingA6": sum(totals[status] for status in FAILING_A6) + open_capability_gaps,
             "gaps": gaps,
         }
 
@@ -431,6 +435,40 @@ class AndroidGate:
                     self.errors.append(f"ticket key must match #NNN: {key!r}")
                 if not isinstance(value, str) or not value.strip():
                     self.errors.append(f"ticket {key!r} needs a non-empty title")
+
+    def _check_owner_decisions(self) -> dict:
+        decisions = self.data.get("ownerDecisions")
+        if not isinstance(decisions, dict):
+            self.errors.append("ownerDecisions must be an object")
+            return {}
+        for decision_id, decision in decisions.items():
+            if not isinstance(decision_id, str) or not OWNER_DECISION_ID.match(decision_id):
+                self.errors.append(f"owner decision id must match OD-NNN: {decision_id!r}")
+                continue
+            if not isinstance(decision, dict):
+                self.errors.append(f"{decision_id}: owner decision must be an object")
+                continue
+            unexpected = sorted(
+                set(decision) - {"owner", "decidedAt", "reference", "summary"}
+            )
+            if unexpected:
+                self.errors.append(f"{decision_id}: unexpected field(s) {unexpected}")
+            owner = decision.get("owner")
+            if not isinstance(owner, str) or not owner.strip():
+                self.errors.append(f"{decision_id}: owner is required")
+            decided_at = decision.get("decidedAt")
+            if not isinstance(decided_at, str) or not DECIDED_AT.match(decided_at):
+                self.errors.append(f"{decision_id}: decidedAt must be YYYY-MM-DD")
+            reference = decision.get("reference")
+            if not isinstance(reference, str) or not OWNER_DECISION_REF.match(reference):
+                self.errors.append(
+                    f"{decision_id}: reference must be a GitHub issue/pull comment link "
+                    "with an anchor"
+                )
+            summary = decision.get("summary")
+            if not isinstance(summary, str) or not summary.strip():
+                self.errors.append(f"{decision_id}: summary is required")
+        return decisions
 
     def _check_operations(self) -> None:
         operations = self.data.get("operations")
@@ -580,7 +618,6 @@ class AndroidGate:
             self.errors.append(f"{code}: rows must be a non-empty list")
             rows = []
         keys: list[tuple] = []
-        covered: list[str] = []
         for row in rows:
             if not isinstance(row, dict):
                 self.errors.append(f"{code}: every row must be an object")
@@ -614,8 +651,6 @@ class AndroidGate:
                     self.errors.append(
                         f"{label}: capability {capability!r} is not in {code}'s demoSettings"
                     )
-                else:
-                    covered.append(capability)
             self._check_row_common(label, row, legacy_matrix_code=code)
         duplicate_keys = [
             key for key, count in Counter(keys).items() if count > 1
@@ -625,47 +660,61 @@ class AndroidGate:
                 self.errors.append(
                     f"{code}/{operation}/{call_site}: duplicate key (model, operation, call site)"
                 )
-        missing = [capability for capability in expected if capability not in set(covered)]
-        if missing:
+        present_operations = [
+            row.get("operation") for row in rows if isinstance(row, dict)
+        ]
+        missing_operations = [
+            operation for operation in MODEL_OPERATIONS if operation not in present_operations
+        ]
+        if missing_operations:
             self.errors.append(
-                f"{code}: capability(ies) from demoSettings not covered by any row: "
-                + ", ".join(missing)
+                f"{code}: missing required model operation(s): "
+                + ", ".join(missing_operations)
             )
-        read_covered = {
-            capability
-            for row in rows
-            if isinstance(row, dict) and row.get("operation") == "read-settings"
-            for capability in row.get("capabilities", [])
+        for operation, expected_call_site in MODEL_OPERATION_CALLSITES.items():
+            for row in rows:
+                if not isinstance(row, dict) or row.get("operation") != operation:
+                    continue
+                if row.get("callSite") != expected_call_site:
+                    self.errors.append(
+                        f"{code}/{operation}: call site must be {expected_call_site!r}, "
+                        f"found {row.get('callSite')!r}"
+                    )
+        expected_by_operation = {
+            "read-settings": set(expected),
+            "read-settings-notification": set(expected),
+            "read-settings-widget": set(expected),
+            "write-settings": {
+                capability
+                for capability, group in expected.items()
+                if group in ("controls", "actions")
+            },
         }
-        missing_read = [capability for capability in expected if capability not in read_covered]
-        if missing_read:
-            self.errors.append(
-                f"{code}: capability(ies) from demoSettings not covered by a read-settings row: "
-                + ", ".join(missing_read)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            operation = row.get("operation")
+            wanted = expected_by_operation.get(operation)
+            if wanted is None:
+                continue
+            capabilities = row.get("capabilities")
+            actual = (
+                {capability for capability in capabilities if isinstance(capability, str)}
+                if isinstance(capabilities, list)
+                else set()
             )
-        writable = {
-            capability
-            for capability, group in expected.items()
-            if group in ("controls", "actions")
-        }
-        write_covered = {
-            capability
-            for row in rows
-            if isinstance(row, dict) and row.get("operation") == "write-settings"
-            for capability in row.get("capabilities", [])
-        }
-        missing_write = [capability for capability in sorted(writable) if capability not in write_covered]
-        if missing_write:
-            self.errors.append(
-                f"{code}: control/action capability(ies) not covered by a write-settings row: "
-                + ", ".join(missing_write)
-            )
-        referenced = set(covered)
-        extra = sorted(referenced - set(expected))
-        if extra:
-            self.errors.append(
-                f"{code}: capabilities not in demoSettings: {', '.join(extra)}"
-            )
+            missing = sorted(wanted - actual)
+            extra = sorted(actual - wanted)
+            if missing:
+                self.errors.append(
+                    f"{code}/{operation}: missing capabilities required for this operation: "
+                    + ", ".join(missing)
+                )
+            if extra:
+                self.errors.append(
+                    f"{code}/{operation}: capabilities outside this operation's membership: "
+                    + ", ".join(extra)
+                )
         self._check_capability_gaps(code, model, expected)
 
     def _check_capability_gaps(self, code: str, model: dict, expected: dict[str, str]) -> None:
@@ -681,7 +730,8 @@ class AndroidGate:
             capability = entry.get("capability")
             label = f"{code}/capabilityGaps/{capability}"
             unexpected = sorted(
-                set(entry) - {"capability", "ticket", "reason", "sharedExceptions"}
+                set(entry)
+                - {"capability", "ticket", "reason", "sharedExceptions", "status", "evidence"}
             )
             if unexpected:
                 self.errors.append(f"{label}: unexpected field(s) {unexpected}")
@@ -702,6 +752,31 @@ class AndroidGate:
                 self.errors.append(f"{label}: ticket {ticket} is not declared in tickets")
             if not isinstance(entry.get("reason"), str) or not entry["reason"].strip():
                 self.errors.append(f"{label}: reason is required")
+            status = entry.get("status")
+            if status not in ("gap", "resolved"):
+                self.errors.append(f"{label}: status must be 'gap' or 'resolved'")
+            evidence = entry.get("evidence", [])
+            if not isinstance(evidence, list) or not all(
+                isinstance(item, str) for item in evidence
+            ):
+                self.errors.append(f"{label}: evidence must be a list of strings")
+                evidence = []
+            for reference in evidence:
+                error = self._resolve_reference(reference)
+                if error:
+                    self.errors.append(f"{label}: {error}")
+            if status == "resolved":
+                if not evidence:
+                    self.errors.append(f"{label}: resolved capabilityGap needs evidence")
+                elif not any(
+                    reference.startswith(("test:", "run:")) for reference in evidence
+                ):
+                    self.errors.append(
+                        f"{label}: resolved capabilityGap needs test: or run: evidence, "
+                        "not source/doc only"
+                    )
+            elif status == "gap" and evidence:
+                self.errors.append(f"{label}: gap capabilityGap must not claim evidence")
         expected_gaps = self._expected_shared_gaps().get(code, {})
         missing = sorted(set(expected_gaps) - set(actual))
         extra = sorted(set(actual) - set(expected_gaps))
@@ -868,30 +943,6 @@ class AndroidGate:
             if "gap" in row or "exception" in row:
                 self.errors.append(f"{label}: unknown must not carry gap or exception")
 
-    def _check_declared_exceptions_stale(self, declared: dict[str, dict]) -> None:
-        used_operations: set[str] = set()
-        used_call_sites: set[str] = set()
-        rows = []
-        for model in self.data.get("models", []):
-            for row in model.get("rows", []):
-                rows.append((model.get("code"), row))
-        for row in self.data.get("application", []):
-            rows.append((None, row))
-        for _code, row in rows:
-            used_operations.add(row.get("operation"))
-            used_call_sites.add(row.get("callSite"))
-        for exception_id, rule in declared.items():
-            for operation in rule["operations"] or []:
-                if operation not in used_operations:
-                    self.errors.append(
-                        f"exception {exception_id} declares operation(s) no row uses: {operation}"
-                    )
-            for call_site in rule["call_sites"] or []:
-                if call_site not in used_call_sites:
-                    self.errors.append(
-                        f"exception {exception_id} declares call site(s) no row uses: {call_site}"
-                    )
-
     # -- evidence ------------------------------------------------------
 
     def _resolve_reference(
@@ -901,47 +952,14 @@ class AndroidGate:
         capability_id: str | None = None,
     ) -> str | None:
         kind, separator, rest = reference.partition(":")
-        if not separator or kind not in EVIDENCE_KINDS or not rest:
-            return f"evidence {reference!r} needs one of {list(EVIDENCE_KINDS)} and a target"
         if kind == "matrix":
+            if not separator or not rest:
+                return (
+                    f"evidence {reference!r} needs one of "
+                    f"{list(parity_shared.EVIDENCE_KINDS)} and a target"
+                )
             return self._resolve_matrix(rest, model_code, capability_id)
-        path_text, _, anchor = rest.partition("::")
-        if kind == "run":
-            return self._resolve_run(path_text, anchor)
-        path = self.root / path_text
-        if not path.is_file():
-            return f"evidence target {path_text} does not exist"
-        if not anchor:
-            return None
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
-            return f"evidence target {path_text} is unreadable: {error}"
-        if anchor not in text:
-            return f"evidence target {path_text} does not contain {anchor!r}"
-        return None
-
-    def _resolve_run(self, path_text: str, anchor: str) -> str | None:
-        if not RUN_EVIDENCE_PATH.match(path_text):
-            return (
-                f"run evidence {path_text!r} must point at a committed run log under "
-                "docs/evidence/ (*-checks.txt, *-uia.txt, *-gate-windows.txt or *.log)"
-            )
-        if not anchor or not RUN_EVIDENCE_ANCHOR.match(anchor):
-            return (
-                f"run evidence {path_text!r} needs a PASS/FAIL log line after ::, "
-                "not a whole file or a summary"
-            )
-        path = self.root / path_text
-        if not path.is_file():
-            return f"evidence target {path_text} does not exist"
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
-            return f"evidence target {path_text} is unreadable: {error}"
-        if anchor not in text:
-            return f"evidence target {path_text} does not contain {anchor!r}"
-        return None
+        return parity_shared.resolve_plain_evidence(self.root, reference)
 
     def _resolve_matrix(
         self, rest: str, model_code: str | None, capability_id: str | None
@@ -1018,11 +1036,13 @@ class AndroidGate:
                         f"{exception_id}: unknown call sites {', '.join(unknown)}"
                     )
             decision = row.get("decision", "").strip()
-            if not decision:
-                self.errors.append(f"{exception_id}: an owner decision is required")
-            elif not OWNER_DECISION.search(decision):
+            if not OWNER_DECISION_ID.match(decision):
                 self.errors.append(
-                    f"{exception_id}: owner decision must link an issue or pull reference"
+                    f"{exception_id}: decision must name an owner decision OD-NNN"
+                )
+            elif decision not in (self.data.get("ownerDecisions") or {}):
+                self.errors.append(
+                    f"{exception_id}: owner decision {decision} is not declared in ownerDecisions"
                 )
             if not row.get("reason", "").strip():
                 self.errors.append(f"{exception_id}: a reason is required")
@@ -1120,6 +1140,18 @@ class AndroidGate:
                         f"exception {exception_id} declares {dimension}(s) no row uses: "
                         + ", ".join(unused)
                     )
+        used_decisions = {
+            declared[exception_id]["decision"]
+            for exception_id, rows_used in used.items()
+            if rows_used and exception_id in declared
+        }
+        decisions = self.data.get("ownerDecisions")
+        if isinstance(decisions, dict):
+            for decision_id in decisions:
+                if decision_id not in used_decisions:
+                    self.errors.append(
+                        f"owner decision {decision_id} is not used by any exception"
+                    )
 
     @staticmethod
     def _row_label(code: str | None, row: dict) -> str:
@@ -1169,13 +1201,14 @@ def print_report(report: dict, max_gaps: int) -> None:
     )
     print(
         f"  covered:     {report['coveredCapabilities']}/{report['capabilities']} registry "
-        f"capabilities; {report['capabilityGaps']} shared-surface capability gaps"
+        f"capabilities; {report['capabilityGaps']} shared-surface capability gaps "
+        f"({report['openCapabilityGaps']} open, {report['resolvedCapabilityGaps']} resolved)"
     )
     for status in STATUSES:
         print(f"  {status:10s} {totals[status]:5d}")
     print(
         f"  blocking:    A0 {report['blockingA0']}, A6 strict {report['blockingA6']} "
-        f"(verified + owner-approved exception only)"
+        f"(rows + open capabilityGaps; verified + owner-approved exception only)"
     )
     if report["exceptionsUsed"]:
         print("Exceptions used:")
@@ -1205,6 +1238,9 @@ def main(argv: list[str] | None = None) -> int:
     except GateError as error:
         print(f"android parity inventory: {error}", file=sys.stderr)
         return 2
+    except (TypeError, AttributeError, KeyError, ValueError, IndexError) as error:
+        print(f"android parity inventory: malformed document: {error}", file=sys.stderr)
+        return 2
     if errors:
         print(f"android parity inventory: {len(errors)} structural error(s)", file=sys.stderr)
         for error in errors[:50]:
@@ -1222,8 +1258,11 @@ def main(argv: list[str] | None = None) -> int:
     blocking = report["blockingA6"] if args.strict else report["blockingA0"]
     mode = "A6 strict" if args.strict else "A0"
     if blocking:
+        row_blocking = report["blockingA6"] - report["openCapabilityGaps"] if args.strict else blocking
+        open_gaps = report["openCapabilityGaps"] if args.strict else 0
         print(
-            f"android parity inventory: {blocking} blocking row(s) in {mode} mode",
+            f"android parity inventory: {blocking} blocking item(s) in {mode} mode "
+            f"({row_blocking} row(s), {open_gaps} open capabilityGap(s))",
             file=sys.stderr,
         )
         for gap in report["gaps"]:
@@ -1242,7 +1281,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(
             f"android parity inventory: green in A0 mode "
-            f"({report['blockingA6']} tracked gap(s) remain for A6)"
+            f"({report['blockingA6']} blocking item(s) remain for A6: "
+            f"{report['blockingA6'] - report['openCapabilityGaps']} row gap(s), "
+            f"{report['openCapabilityGaps']} open capabilityGap(s))"
         )
     return 0
 
