@@ -6,7 +6,7 @@ use slint::ComponentHandle;
 use super::{App, with_app};
 use crate::{
     Actions, AppState, AppWindow, Strings, ToastKind,
-    config::{Accent, AppTheme, ContentScale, Settings, SoundModeView},
+    config::{Accent, AppTheme, ContentScale, Settings, SoundModeView, TrayPlatform},
     controller::Command,
     logs,
     model::{
@@ -71,12 +71,8 @@ pub(super) fn install_actions(window: &AppWindow) {
     actions.on_set_tray(|on| change(|settings| settings.tray = on));
     actions.on_set_close_to_tray(|on| change(|settings| settings.close_to_tray = on));
     actions.on_set_tray_item(|index, on| {
-        change(|settings| match index {
-            0 => settings.tray_items.battery = on,
-            1 => settings.tray_items.modes = on,
-            2 => settings.tray_items.presets = on,
-            3 => settings.tray_items.ldac = on,
-            _ => {}
+        change(|settings| {
+            settings.tray_items.set(index, on);
         });
     });
     actions.on_quit_app(|| with_app(App::quit));
@@ -164,6 +160,7 @@ impl App {
         state.set_tray_modes(settings.tray_items.modes);
         state.set_tray_presets(settings.tray_items.presets);
         state.set_tray_ldac(settings.tray_items.ldac);
+        state.set_app_tray_ldac_available(TrayPlatform::current().offers_ldac());
         state.set_app_version(env!("CARGO_PKG_VERSION").into());
         state.set_linux(cfg!(target_os = "linux"));
         state.set_system_settings_available(system_settings::available());

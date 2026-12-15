@@ -182,7 +182,8 @@ param(
 # rectangle stays one option inside its group and Tab moves the ring from option to option, with one screenshot per
 # scale and theme (#354). A third start on the Sound mode page checks the paragraph the section pages share with the
 # pilot (#355). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot run, and the
-# release checks are named separately.
+# release checks are named separately. On Windows the release window's tray settings list battery, sound modes and
+# quick presets without an LDAC row; the device's Sound and effects page keeps its LDAC row and check (#442).
 #
 # `-PilotSettings` runs only the pilot window's Settings page (#354): the closed pilot is the other entry path into the
 # same window and renders the same shared Settings page through the modular backend (#358), so the Theme, Content scale
@@ -1443,6 +1444,7 @@ function Invoke-ReleaseWindowScenario {
     $notificationTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
     $closeTrayTitle = if ($Language -eq 'ru') { 'Закрывать в область уведомлений' } else { 'Close to notification area' }
     $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
+    $modesItem = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
     $presetsItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
     $copyLogs = if ($Language -eq 'ru') { 'Скопировать логи' } else { 'Copy logs' }
     $openDiagnostics = if ($Language -eq 'ru') { 'Открыть диагностику' } else { 'Open diagnostics' }
@@ -1461,6 +1463,11 @@ function Invoke-ReleaseWindowScenario {
     $null = Dump-Tree 'Release window: Settings page'
     Save-Screenshot 'release-settings'
     Check 'the release window opens the Settings page of the demo device' ($tree -match [regex]::Escape($appearance))
+    Check 'the Windows tray settings offer battery, sound modes and presets without LDAC' (
+        ($tree -match "CheckBox name='$batteryItem'") -and
+        ($tree -match "CheckBox name='$modesItem'") -and
+        ($tree -match "CheckBox name='$presetsItem'") -and
+        -not ($tree -match "CheckBox name='LDAC'"))
     Check 'the release window keeps the legacy diagnostics panel on Settings' (
         ($tree -match [regex]::Escape("Button name='$copyLogs'")) -and
         -not ($tree -match [regex]::Escape("Button name='$openDiagnostics'")))
@@ -2822,6 +2829,7 @@ try {
     $paletteStates = @(Toggle-States @($purpleName, $sageName, $roseName))
     Check 'the accent swatches announce the selected palette' (($paletteStates -join ',') -eq 'On,Off,Off')
     Check 'the pilot offers no tray-menu choices it has no menu for' (-not (($settingsTree -match "CheckBox name='$batteryItem'") -or ($settingsTree -match "CheckBox name='$quickPresetItem'")))
+    Check 'the Windows pilot offers no LDAC tray choice' (-not ($settingsTree -match "CheckBox name='LDAC'"))
     Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
 
     # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice.

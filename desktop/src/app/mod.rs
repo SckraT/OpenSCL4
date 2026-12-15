@@ -1341,6 +1341,12 @@ mod tests {
     }
 
     fn with_headless_window(test: impl FnOnce(&AppWindow, &std::sync::mpsc::Receiver<Event>)) {
+        with_headless_window_at(|window, events, _config_dir| test(window, events));
+    }
+
+    fn with_headless_window_at(
+        test: impl FnOnce(&AppWindow, &std::sync::mpsc::Receiver<Event>, &Path),
+    ) {
         struct Headless;
         impl Platform for Headless {
             fn create_window_adapter(
@@ -1363,8 +1369,79 @@ mod tests {
             let _ = dispatch.send(event);
         })
         .unwrap();
-        test(&window, &events);
+        test(&window, &events, dir.path());
         stop();
+    }
+
+    /// The legacy Settings page publishes the saved tray switches and keeps the icon and close-to-tray choices.
+    /// Changing a switch applies without a restart and writes the same document; on Windows the hidden LDAC
+    /// switch is still kept, never reset by rendering or by toggling a neighbour.
+    #[test]
+    fn legacy_tray_item_changes_are_saved_live_and_keep_ldac() {
+        use crate::config::{TrayItems, TrayPlatform};
+
+        with_headless_window_at(|window, _events, config_dir| {
+            let path = config_dir.join("openscl4-config.toml");
+            let state = window.global::<AppState>();
+            with_app(|app| {
+                // The headless test does not create a platform tray icon.
+                app.tray_host = false;
+                app.config.settings.tray = true;
+                app.config.settings.close_to_tray = true;
+                app.config.settings.tray_items = TrayItems {
+                    battery: true,
+                    modes: false,
+                    presets: true,
+                    ldac: true,
+                };
+                app.config.save();
+                app.render();
+            });
+
+            assert!(state.get_app_tray());
+            assert!(state.get_app_tray_items_available());
+            assert!(state.get_app_close_to_tray());
+            assert_eq!(
+                TrayPlatform::current().offers_ldac(),
+                state.get_app_tray_ldac_available(),
+                "the settings composition hides LDAC only on Windows"
+            );
+            assert!(state.get_tray_battery());
+            assert!(!state.get_tray_modes());
+            assert!(state.get_tray_presets());
+            assert!(
+                state.get_tray_ldac(),
+                "LDAC's saved value stays published although its row is hidden on Windows"
+            );
+
+            window.global::<Actions>().invoke_set_tray_item(1, true);
+            assert!(
+                state.get_tray_modes(),
+                "the change applies without a restart"
+            );
+            assert!(state.get_tray_ldac(), "toggling modes leaves LDAC saved");
+            let saved = Config::load(path.clone()).settings;
+            assert!(saved.tray && saved.close_to_tray);
+            assert_eq!(
+                TrayItems {
+                    modes: true,
+                    ..TrayItems::default()
+                },
+                saved.tray_items
+            );
+
+            window.global::<Actions>().invoke_set_tray_item(0, false);
+            assert!(!state.get_tray_battery());
+            assert!(state.get_tray_ldac());
+            let saved = Config::load(path).settings;
+            assert_eq!(
+                TrayItems {
+                    battery: false,
+                    ..TrayItems::default()
+                },
+                saved.tray_items
+            );
+        });
     }
 
     /// The legacy backend's window state carries catalog messages, so the release window resolves the same
