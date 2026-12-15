@@ -55,9 +55,13 @@ dot-source. Он не меняет семантику существующего
 шагов дают `Complete = $false` и заполненный `Error`; неполное сканирование не может стать
 успехом. Накопленное дерево используется и для проверки наличия (панель, пустое состояние,
 оставшаяся запись), и для проверки отсутствия (совпадение в любом месте прокрутки означает, что
-запись реально ещё есть). Маркер низа передаётся в каждом вызове: `Button name='Open file'` для
-Equalizer, `Button name='Create preset'` для пустого Quick presets, заголовок/подпись пустого
-состояния или карточки Add card для My devices.
+запись реально ещё есть). Для Equalizer маркером служит `Button name='Open file'`, для My devices —
+заголовок или подпись пустого состояния либо карточки Add card.
+
+После удаления последнего пресета в Quick presets оба сценария (release и pilot) ждут
+`Text name='Your sound, in one preset'` или `Text name='Ваш звук — в одном пресете'`.
+Кнопка `Create preset` видна и в заголовке непустого списка, поэтому её наличие проверяется
+отдельно после сканирования.
 
 ### `Test-DeletionPostcondition`
 
@@ -117,9 +121,9 @@ Tab `Cancel` → действие, Enter на действии), `Focus-Named` �
 
 ## 4. Отрицательные тесты и контролируемые мутации
 
-Изолированные тесты helper'а: `scripts/tests/test_uia_delete_confirmation.py` (12 тестов; входят
-в общий `python -m unittest discover -s scripts/tests`). Каждый тест запускает `pwsh` с
-dot-source helper'а и подставляет управляемые чтения дерева/прокрутки:
+Тесты `scripts/tests/test_uia_delete_confirmation.py` входят в общий прогон
+`python -m unittest discover -s scripts/tests`. Для проверки поведения они запускают
+`pwsh` и подставляют управляемые чтения дерева и прокрутки.
 
 - `Wait-Tree-Confirmed` подтверждает только после наблюдения всего условия; открытый диалог,
   пустое/пробельное дерево и исключение чтения дают `Confirmed = false` (не таймаут-успех);
@@ -134,6 +138,10 @@ dot-source helper'а и подставляет управляемые чтени
   отсутствует панель/пустое состояние; пустое дерево;
 - отдельный тест проверяет синтаксический разбор обоих PowerShell-файлов парсером PowerShell, а
   также наличие helper-вызовов и `-Description` в сценарии.
+
+После приёмки B2 добавлена регрессия для Quick presets. На обоих языках при неподвижной
+прокрутке заголовок с кнопкой даёт `Complete = false`, а короткая страница с текстом пустого
+списка даёт `Complete = true`. Тест сценария проверяет выбор маркера в обоих вызовах.
 
 Контролируемые мутации helper'а (каждая применялась к `scripts/uia-postconditions.ps1` по одной,
 затем файл восстанавливался из исходных байт; `restored True`):
@@ -179,7 +187,8 @@ pwsh scripts/pilot-app-check.ps1 -Language en -ReleaseWindow `
 
 **Код:** `INTEGRATION_SHA` = `64a67ba1090bc71f5cd896ea83471bd9da9f634d` (ветка `audit/integration`,
 после merge A #432 и B #433). Product-код в B2 не менялся; evidence и документы — отдельный
-последующий evidence-коммит поверх `INTEGRATION_SHA`.
+последующий evidence-коммит поверх `INTEGRATION_SHA`. Эти прогоны предшествовали замене
+маркера Quick presets с кнопки на текст пустого списка.
 
 **Бинарник:** `D:\OpenSCL4-target\audit-integration\frozen\openscl4.exe` — копия
 `debug\openscl4.exe` после полного гейта; SHA-256

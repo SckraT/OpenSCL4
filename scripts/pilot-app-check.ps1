@@ -1671,7 +1671,6 @@ function Invoke-ReleaseWindowScenario {
     $confirmProfilesEmpty = if ($Language -eq 'ru') { 'Сохраните текущий звук, чтобы вернуться к нему позже.' } else { 'Save the current sound to come back to it later.' }
     $confirmPresetEmpty = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
     $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Открыть файл'" } else { "Button name='Open file'" }
-    $confirmPresetBottomPattern = "Button name='" + [regex]::Escape($confirmCreatePreset) + "'"
     $confirmDevicesBottomPattern = if ($Language -eq 'ru') { "Text name='Ваш звук начинается здесь.'|Text name='Модель и сопряжённое устройство'" } else { "Text name='Your sound starts here.'|Text name='A model, then its paired device'" }
     $confirmRuns = if ($Language -eq 'ru') {
         @(
@@ -1844,7 +1843,7 @@ closeToTray = false
                 $null = Invoke-Named "^$([regex]::Escape($confirmMyDevices))$"
                 $confirmPresetLeftTree = Wait-ScrolledTree $confirmDevicesPagePattern 12 15
                 $null = Invoke-Named "^$([regex]::Escape($confirmPresetsName))$"
-                $confirmPresetScan = Read-FullPageTree -TopPattern $confirmPresetPagePattern -BottomPattern $confirmPresetBottomPattern
+                $confirmPresetScan = Read-FullPageTree -TopPattern $confirmPresetPagePattern -BottomPattern $confirmPresetEmptyPattern
             }
             Check "the Quick presets page reopens after Delete preset $confirmCase" ($confirmPresetDeleted.Confirmed -and ($confirmPresetLeftTree -match $confirmDevicesPagePattern) -and $confirmPresetScan.Complete -and ($confirmPresetScan.Tree -match $confirmPresetPagePattern))
             $confirmPresetPost = Test-DeletionPostcondition -Tree $confirmPresetScan.Tree -DialogPattern $confirmPresetTitlePattern -RequiredPatterns @($confirmPresetPagePattern, $confirmCreatePattern, $confirmPresetEmptyPattern) -AbsentPatterns @($confirmPresetMorePattern, $confirmPresetTextPattern)
@@ -4928,7 +4927,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             $null = Invoke-Named "^$([regex]::Escape($deleteMyDevices))$"
             $presetLeftTree = Wait-ScrolledTree $deleteDevicesPagePattern 12 15
             $null = Invoke-Named "^$([regex]::Escape($presetsName))$"
-            $presetScan = Read-FullPageTree -TopPattern $deletePresetPagePattern -BottomPattern $deletePresetCreatePattern
+            $presetScan = Read-FullPageTree -TopPattern $deletePresetPagePattern -BottomPattern $presetEmptyPattern
         }
         Check 'the Quick presets page reopens after Delete preset' ($presetDeleted.Confirmed -and ($presetLeftTree -match $deleteDevicesPagePattern) -and $presetScan.Complete -and ($presetScan.Tree -match $deletePresetPagePattern))
         $presetPost = Test-DeletionPostcondition -Tree $presetScan.Tree -DialogPattern $presetDeleteTitlePattern -RequiredPatterns @($deletePresetPagePattern, $deletePresetCreatePattern, $presetEmptyPattern) -AbsentPatterns @($presetMorePattern, $presetTextPattern)
