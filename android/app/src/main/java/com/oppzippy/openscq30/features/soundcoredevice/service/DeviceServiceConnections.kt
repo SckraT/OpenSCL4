@@ -46,11 +46,13 @@ internal class DeviceServiceConnections(
      * The device and origin of the request in [selection] while it is still pending.
      *
      * A presence event and the DeviceService start of the same device are one request: the later
-     * trigger coalesces with the pending one, and a system origin is never downgraded by the manual
-     * start path. Disconnect, stop and another device replace the pending request.
+     * trigger coalesces with the pending one. A manual selection of the pending device marks it as
+     * manual: the autoconnect switch gates OS events only, so a manual request must still open when
+     * autoconnect is off. Disconnect, stop and another device replace the pending request.
      */
     private var pendingMacAddress: String? = null
     private var pendingFromSystemEvent = false
+    private var pendingManualRequested = false
 
     /** True once this service selected the closed mode; the legacy surfaces and disconnect cleanup follow it. */
     @Volatile
@@ -76,16 +78,24 @@ internal class DeviceServiceConnections(
             if (stopped) return
             if (closed && pendingMacAddress == address) {
                 // The presence event and the DeviceService start of one device are one request.
-                if (fromSystemEvent) pendingFromSystemEvent = true
+                if (fromSystemEvent) {
+                    pendingFromSystemEvent = true
+                } else {
+                    // A manual selection is not gated by the autoconnect switch and wins over a
+                    // pending presence request for the same device.
+                    pendingManualRequested = true
+                }
                 return
             }
             ++selection
             if (closed) {
                 pendingMacAddress = address
                 pendingFromSystemEvent = fromSystemEvent
+                pendingManualRequested = !fromSystemEvent
             } else {
                 pendingMacAddress = null
                 pendingFromSystemEvent = false
+                pendingManualRequested = false
             }
             selection
         }
@@ -124,6 +134,7 @@ internal class DeviceServiceConnections(
             ++selection
             pendingMacAddress = address
             pendingFromSystemEvent = true
+            pendingManualRequested = false
             selection
         }
         modularUsed = true
@@ -142,6 +153,7 @@ internal class DeviceServiceConnections(
             ++selection
             pendingMacAddress = null
             pendingFromSystemEvent = false
+            pendingManualRequested = false
         }
         transitions.withLock { releaseAllLocked() }
     }
@@ -153,6 +165,7 @@ internal class DeviceServiceConnections(
             ++selection
             pendingMacAddress = null
             pendingFromSystemEvent = false
+            pendingManualRequested = false
         }
         transitions.withLock { releaseAllLocked() }
     }
@@ -164,9 +177,13 @@ internal class DeviceServiceConnections(
                 if (!releaseLegacySafely()) return
                 if (!isCurrent(request)) return
                 if (!isClosedMode()) return
+                // Claim the origin and generation atomically before ownership or enqueue: a presence
+                // request arriving from here on is a new request instead of changing this one.
+                val fromSystemEvent = claimCurrentRequest(request) ?: return
+                // A system-originated open must pass the coordinator's admission checks before the
+                // shared surfaces and the ownership flag move to the modular presenter.
+                if (!modular.canOpenSavedDevice(fromSystemEvent)) return
                 takeModularOwnership()
-                if (!isCurrent(request)) return
-                val fromSystemEvent = synchronized(lock) { pendingFromSystemEvent }
                 modular.requestSavedDeviceOpen(macAddress, fromSystemEvent = fromSystemEvent)
             } finally {
                 finishPending(request)
@@ -226,11 +243,26 @@ internal class DeviceServiceConnections(
 
     private fun isCurrent(request: Long): Boolean = synchronized(lock) { selection == request }
 
+    /**
+     * Atomically claims [request]: returns its sealed origin (a manual request is never gated by the
+     * autoconnect switch, a pure system request is) and closes the pending window, or null when the
+     * request was superseded.
+     */
+    private fun claimCurrentRequest(request: Long): Boolean? = synchronized(lock) {
+        if (selection != request) return null
+        val fromSystemEvent = pendingFromSystemEvent && !pendingManualRequested
+        pendingMacAddress = null
+        pendingFromSystemEvent = false
+        pendingManualRequested = false
+        fromSystemEvent
+    }
+
     private fun finishPending(request: Long) {
         synchronized(lock) {
             if (selection == request) {
                 pendingMacAddress = null
                 pendingFromSystemEvent = false
+                pendingManualRequested = false
             }
         }
     }

@@ -191,6 +191,17 @@ class AutoConnectCoordinator private constructor(
         pilotSession().requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision, fromSystemEvent)
 
     /**
+     * Whether a saved-device open with this origin would pass the coordinator's admission checks now:
+     * the closed mode is always required, an OS-event (system) request also needs the autoconnect switch
+     * and an idle or lost phase, and a manual request is not gated by autoconnect.
+     *
+     * The service handover asks before it moves the shared surfaces and the ownership flag to modular,
+     * so a request the coordinator would refuse leaves them with the legacy presenter.
+     */
+    internal fun canOpenSavedDevice(fromSystemEvent: Boolean): Boolean =
+        pilot?.canOpenSavedDevice(fromSystemEvent) ?: false
+
+    /**
      * An allowed OS Bluetooth or companion-presence event that asks for the pilot's session.
      *
      * The legacy autoconnect path calls this for the same event that starts the legacy device service, after
@@ -285,6 +296,7 @@ class AutoConnectCoordinator private constructor(
         /** The session that currently owns the displayed state, if any. */
         private var currentToken: ModularSessionToken? = service.publishedSession.value.token
 
+        @Volatile
         private var phase: Phase = Phase.Idle
         private var epoch = 0L
         private var lastConfirmed: ModularSnapshot? = null
@@ -386,6 +398,13 @@ class AutoConnectCoordinator private constructor(
 
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
+        /** The admission rule of a saved-device open; see [AutoConnectCoordinator.canOpenSavedDevice]. */
+        fun canOpenSavedDevice(fromSystemEvent: Boolean): Boolean {
+            if (!closedMode()) return false
+            if (fromSystemEvent && (!isAutoConnectEnabled() || !canStart())) return false
+            return true
+        }
+
         private fun isInProgress(): Boolean =
             phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active
 
@@ -429,8 +448,7 @@ class AutoConnectCoordinator private constructor(
         private suspend fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
             // Re-read after the awaited handover: queued OS events and the closed-mode switch can change
             // while the legacy connection is released, and the request must not open a session then.
-            if (!closedMode()) return
-            if (fromSystemEvent && (!isAutoConnectEnabled() || !canStart())) return
+            if (!canOpenSavedDevice(fromSystemEvent)) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
                 // The request coincides with the attempt that is already running for this device.

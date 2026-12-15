@@ -699,6 +699,8 @@ class DeviceServiceConnectionsTest {
             "autoconnect turned off during the legacy release must not open a modular session",
             fixture.bridges.created.isEmpty(),
         )
+        assertFalse("a rejected presence takes no modular ownership", fixture.connections.modularActive)
+        assertFalse("a rejected presence releases no legacy surfaces", "released" in events)
         assertFalse(fixture.service.isOpen)
     }
 
@@ -908,6 +910,8 @@ class DeviceServiceConnectionsTest {
             "the coalesced system request must re-check autoconnect after the release",
             fixture.bridges.created.isEmpty(),
         )
+        assertFalse("a rejected system request takes no modular ownership", fixture.connections.modularActive)
+        assertFalse("a rejected system request releases no legacy surfaces", "released" in events)
         assertFalse(fixture.service.isOpen)
     }
 
@@ -950,11 +954,13 @@ class DeviceServiceConnectionsTest {
             "the presence request joining the pending system start must keep the system origin",
             fixture.bridges.created.isEmpty(),
         )
+        assertFalse("a rejected system request takes no modular ownership", fixture.connections.modularActive)
+        assertFalse("a rejected system request releases no legacy surfaces", "released" in events)
         assertFalse(fixture.service.isOpen)
     }
 
     @Test
-    fun aManualSelectOfThePendingPresenceDeviceDoesNotDowngradeTheSystemOrigin() = runTest {
+    fun aManualSelectOfAPendingPresenceDeviceOpensWithAutoConnectOff() = runTest {
         var closedMode = false
         var autoConnect = true
         val events = mutableListOf<String>()
@@ -979,19 +985,24 @@ class DeviceServiceConnectionsTest {
         closedMode = true
         fixture.coordinator.requestSessionSystemEvent(ADDRESS)
         runCurrent()
+        assertTrue(fixture.bridges.created.isEmpty())
 
+        autoConnect = false
         fixture.connections.select(ADDRESS)
         runCurrent()
-        autoConnect = false
         releaseGate.complete(Unit)
         runCurrent()
 
         assertTrue("legacy-close" in events)
-        assertTrue(
-            "a manual start for the pending presence device must not drop its system origin",
-            fixture.bridges.created.isEmpty(),
+        assertEquals(
+            "the manual selection of the pending device opens one modular session",
+            1,
+            fixture.bridges.created.size,
         )
-        assertFalse(fixture.service.isOpen)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertTrue(fixture.connections.modularActive)
+        assertTrue(fixture.service.isOpen)
     }
 
     @Test
@@ -1048,6 +1059,8 @@ class DeviceServiceConnectionsTest {
             "turning autoconnect off during the service-start release must not open a modular session",
             fixture.bridges.created.isEmpty(),
         )
+        assertFalse("a rejected service start takes no modular ownership", fixture.connections.modularActive)
+        assertFalse("a rejected service start releases no legacy surfaces", "released" in events)
         assertFalse(fixture.service.isOpen)
     }
 
@@ -1079,6 +1092,52 @@ class DeviceServiceConnectionsTest {
         assertFalse(fixture.connections.modularActive)
     }
 
+    @Test
+    fun aPresenceSubmittedDuringTheSurfaceHandoverDoesNotChangeTheSealedManualOrigin() = runTest {
+        var closedMode = false
+        var autoConnect = true
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        var surfaceSubmit: Boolean? = null
+        lateinit var fixture: Fixture
+        fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = {
+                withContext(NonCancellable) { releaseGate.await() }
+                lateManager
+            },
+            surfaces = events,
+            installGate = true,
+            autoConnect = { autoConnect },
+            onLegacySurfacesReleased = {
+                if (surfaceSubmit == null) surfaceSubmit = fixture.connections.submitPresenceOpen(ADDRESS)
+            },
+        )
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        closedMode = true
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        assertTrue(fixture.bridges.created.isEmpty())
+
+        autoConnect = false
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertEquals("the presence submitted during the handover is taken as its own request", true, surfaceSubmit)
+        assertTrue("legacy-close" in events)
+        assertEquals("the sealed manual request opens exactly one modular session", 1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertTrue(fixture.connections.modularActive)
+        assertTrue(fixture.service.isOpen)
+    }
+
     private class Fixture(
         val bridges: FakeModularSessions,
         val service: ModularDeviceService,
@@ -1099,6 +1158,7 @@ class DeviceServiceConnectionsTest {
         autoConnect: () -> Boolean = { true },
         releaseFailures: MutableList<Exception>? = null,
         legacyOverride: DeviceConnectionController? = null,
+        onLegacySurfacesReleased: (() -> Unit)? = null,
     ): Fixture {
         val bridges = FakeModularSessions()
         val service = ModularDeviceService(
@@ -1129,7 +1189,10 @@ class DeviceServiceConnectionsTest {
             modular = coordinator,
             isClosedMode = closedMode,
             scope = backgroundScope,
-            onLegacySurfacesReleased = { surfaces?.add("released") },
+            onLegacySurfacesReleased = {
+                surfaces?.add("released")
+                onLegacySurfacesReleased?.invoke()
+            },
             onLegacySurfacesAcquired = { surfaces?.add("acquired") },
             onLegacyReleaseFailure = { failure -> releaseFailures?.add(failure) },
         )

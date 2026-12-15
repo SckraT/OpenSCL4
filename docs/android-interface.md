@@ -227,8 +227,13 @@ and the DeviceService start it triggers for the same device are one pending
 request: the start carries a system-event origin through the service intent and
 coalesces with the pending presence (or upgrades a pending start of the same
 device), so the autoconnect and idle-state checks still apply after the release.
-A failed legacy release also aborts a switch back to legacy before another legacy
-connection starts. With `ReconnectPolicy::External` the
+A manual selection of that pending device marks the request as manual: the
+autoconnect switch gates OS events only, so a manual request still opens while
+autoconnect is off. The origin is claimed atomically before ownership, and the
+shared surfaces and ownership flag move to the modular presenter only after the
+coordinator's admission checks pass. A failed legacy release also aborts a switch
+back to legacy before another legacy connection starts. With
+`ReconnectPolicy::External` the
 loss of an active session starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
