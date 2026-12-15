@@ -46,21 +46,26 @@ function Wait-Tree-Confirmed {
 # Scrolls the page from the top to the bottom and keeps every accessibility-tree observation. The tree only contains
 # the part of the page inside the viewport, so a single read cannot prove that a record is absent: a record below the
 # fold is missing from the top tree while it still exists. `Complete` is true only after the expected top was seen,
-# every read was non-empty and the tree stayed unchanged at the bottom for `StableReads` reads (not when the notch
-# budget ran out). `Tree` is the concatenation of every observation, so a pattern match proves the element was
-# reachable at some scroll position and a missing pattern proves it was reachable nowhere on the scanned page.
+# every read was non-empty, the tree stayed unchanged for `StableReads` reads and an explicit `-BottomPattern` (a
+# footer/end-state marker that is only visible at the real bottom, or anywhere on a short page that fits the viewport)
+# is in the tree. The marker is what tells a legitimate short page from a scroll that did not move: five identical
+# trees alone are not evidence that the bottom was reached. `Tree` is the concatenation of every observation, so a
+# pattern match proves the element was reachable at some scroll position and a missing pattern proves it was
+# reachable nowhere on the scanned page.
 function Read-FullPageTree {
     param(
         [scriptblock]$ReadTree = { Read-Tree },
         [scriptblock]$ScrollTop = { Scroll-Top },
         [scriptblock]$ScrollDown = { Scroll-Window 1 },
         [string]$TopPattern = '',
+        [string]$BottomPattern = '',
         [int]$MaxNotches = 60,
         [int]$StableReads = 5,
         [int]$TopAttempts = 3
     )
     $observations = New-Object System.Collections.Generic.List[string]
     $steps = 0
+    $stalledWithoutBottom = $false
     try {
         $atTop = $false
         for ($attempt = 0; $attempt -lt $TopAttempts; $attempt++) {
@@ -90,19 +95,29 @@ function Read-FullPageTree {
             if ($tree -eq $previous) { $unchanged++ } else { $unchanged = 0 }
             $previous = $tree
             if ($unchanged -ge $StableReads) {
-                return [pscustomobject]@{
-                    Complete = $true
-                    Tree = ($observations -join "`n---`n")
-                    Steps = $steps
-                    Error = ''
+                if (-not [string]::IsNullOrEmpty($BottomPattern) -and ($tree -match $BottomPattern)) {
+                    return [pscustomobject]@{
+                        Complete = $true
+                        Tree = ($observations -join "`n---`n")
+                        Steps = $steps
+                        Error = ''
+                    }
                 }
+                $stalledWithoutBottom = $true
             }
+        }
+        $errorText = if ([string]::IsNullOrEmpty($BottomPattern)) {
+            'no bottom pattern was supplied; the bottom of the page cannot be confirmed'
+        } elseif ($stalledWithoutBottom) {
+            'the tree stopped changing without the required bottom pattern; scrolling may not have moved the page'
+        } else {
+            'the scan reached its notch limit before the required bottom pattern'
         }
         return [pscustomobject]@{
             Complete = $false
             Tree = ($observations -join "`n---`n")
             Steps = $steps
-            Error = 'the scan reached its notch limit before the bottom of the page'
+            Error = $errorText
         }
     } catch {
         return [pscustomobject]@{

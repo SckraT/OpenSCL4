@@ -1670,6 +1670,9 @@ function Invoke-ReleaseWindowScenario {
     $confirmDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
     $confirmProfilesEmpty = if ($Language -eq 'ru') { 'Сохраните текущий звук, чтобы вернуться к нему позже.' } else { 'Save the current sound to come back to it later.' }
     $confirmPresetEmpty = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
+    $confirmEqBottomPattern = if ($Language -eq 'ru') { "Button name='Открыть файл'" } else { "Button name='Open file'" }
+    $confirmPresetBottomPattern = "Button name='" + [regex]::Escape($confirmCreatePreset) + "'"
+    $confirmDevicesBottomPattern = if ($Language -eq 'ru') { "Text name='Ваш звук начинается здесь.'|Text name='Модель и сопряжённое устройство'" } else { "Text name='Your sound starts here.'|Text name='A model, then its paired device'" }
     $confirmRuns = if ($Language -eq 'ru') {
         @(
             @{ Size = '1280x820'; Width = 1280; Height = 820; Scale = '100'; Theme = 'light' },
@@ -1775,7 +1778,7 @@ closeToTray = false
                 $null = Invoke-Named "^$([regex]::Escape($confirmMyDevices))$"
                 $confirmProfileLeftTree = Wait-ScrolledTree $confirmDevicesPagePattern 12 15
                 $null = Invoke-Named "^$([regex]::Escape($confirmEqName))$"
-                $confirmProfileScan = Read-FullPageTree -TopPattern $confirmEqPagePattern
+                $confirmProfileScan = Read-FullPageTree -TopPattern $confirmEqPagePattern -BottomPattern $confirmEqBottomPattern
             }
             Check "the Equalizer page reopens after Delete profile $confirmCase" ($confirmProfileDeleted.Confirmed -and ($confirmProfileLeftTree -match $confirmDevicesPagePattern) -and $confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmEqPagePattern))
             $confirmProfilePost = Test-DeletionPostcondition -Tree $confirmProfileScan.Tree -DialogPattern $confirmProfileTitlePattern -RequiredPatterns @($confirmEqPagePattern, $confirmProfilePanelPattern, $confirmProfileEmptyPattern) -AbsentPatterns @($confirmProfileMorePattern, $confirmProfileRowPattern)
@@ -1841,7 +1844,7 @@ closeToTray = false
                 $null = Invoke-Named "^$([regex]::Escape($confirmMyDevices))$"
                 $confirmPresetLeftTree = Wait-ScrolledTree $confirmDevicesPagePattern 12 15
                 $null = Invoke-Named "^$([regex]::Escape($confirmPresetsName))$"
-                $confirmPresetScan = Read-FullPageTree -TopPattern $confirmPresetPagePattern
+                $confirmPresetScan = Read-FullPageTree -TopPattern $confirmPresetPagePattern -BottomPattern $confirmPresetBottomPattern
             }
             Check "the Quick presets page reopens after Delete preset $confirmCase" ($confirmPresetDeleted.Confirmed -and ($confirmPresetLeftTree -match $confirmDevicesPagePattern) -and $confirmPresetScan.Complete -and ($confirmPresetScan.Tree -match $confirmPresetPagePattern))
             $confirmPresetPost = Test-DeletionPostcondition -Tree $confirmPresetScan.Tree -DialogPattern $confirmPresetTitlePattern -RequiredPatterns @($confirmPresetPagePattern, $confirmCreatePattern, $confirmPresetEmptyPattern) -AbsentPatterns @($confirmPresetMorePattern, $confirmPresetTextPattern)
@@ -1912,7 +1915,7 @@ closeToTray = false
                 $confirmForgetLeft = $confirmForgetSettingsTree -match [regex]::Escape($confirmAppearance)
                 $null = Invoke-Named "^$([regex]::Escape($confirmMyDevices))$"
                 $confirmForgetReopenedTree = Wait-ScrolledTree $confirmDevicesPagePattern 12 15
-                $confirmForgetScan = Read-FullPageTree -TopPattern $confirmDevicesPagePattern
+                $confirmForgetScan = Read-FullPageTree -TopPattern $confirmDevicesPagePattern -BottomPattern $confirmDevicesBottomPattern
             }
             Check "the My devices page reopens after Forget $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetLeft -and ($confirmForgetReopenedTree -match $confirmDevicesPagePattern) -and $confirmForgetScan.Complete)
             $confirmForgetPost = Test-DeletionPostcondition -Tree $confirmForgetScan.Tree -DialogPattern $confirmForgetTitlePattern -RequiredPatterns @($confirmDevicesPagePattern) -AbsentPatterns @($confirmForgetPattern, [regex]::Escape('SOUNDCORE · A3954'))
@@ -3045,6 +3048,7 @@ try {
     $spaceOneProTextPattern = "Text name='" + [regex]::Escape($spaceOnePro) + "'"
     $connectedTextPattern = "Text name='" + [regex]::Escape($connectedLabel) + "'"
     $disconnectedTextPattern = "Text name='" + [regex]::Escape($disconnectedLabel) + "'"
+    $devicesBottomPattern = if ($Language -eq 'ru') { "Text name='Модель и сопряжённое устройство'" } else { "Text name='A model, then its paired device'" }
     Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 3)
     $forgetDialogWait = Wait-Tree-Confirmed -Condition {
         param($tree)
@@ -3102,7 +3106,7 @@ try {
         $null = Invoke-Named "^$([regex]::Escape($myDevices))$"
         $forgottenReopenedTree = Wait-ScrolledTree $devicesPagePattern 12 15
         $forgottenReopened = $forgottenLeft -and ($forgottenReopenedTree -match $devicesPagePattern)
-        $forgottenScan = Read-FullPageTree -TopPattern $devicesPagePattern
+        $forgottenScan = Read-FullPageTree -TopPattern $devicesPagePattern -BottomPattern $devicesBottomPattern
     }
     Check 'the My devices page reopens after forgetting the active record' ($forgottenState.Confirmed -and $forgottenReopened -and $forgottenScan.Complete)
     $forgottenPost = Test-DeletionPostcondition -Tree $forgottenScan.Tree -DialogPattern $forgetTitlePattern -RequiredPatterns @($devicesPagePattern) -AbsentPatterns @($spaceOneProTextPattern)
@@ -4824,6 +4828,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $deleteDevicesPagePattern = if ($Language -eq 'ru') { "Text name='Все знакомые наушники в одном месте.'" } else { "Text name='All your familiar headphones in one place.'" }
         $deleteMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         $deletePresetCreatePattern = "Button name='" + [regex]::Escape($createPresetName) + "'"
+        $deleteEqBottomPattern = "Button name='" + [regex]::Escape($words.openFile) + "'"
         $profileDeleteTitlePattern = "Text name='" + [regex]::Escape($profileDeleteTitle) + "'"
         $profileMoreAltPattern = "name='" + [regex]::Escape($moreProfileAlt) + "'"
         $profileAltRowPattern = "name='" + [regex]::Escape($altProfileName) + "'"
@@ -4873,7 +4878,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             $null = Invoke-Named "^$([regex]::Escape($deleteMyDevices))$"
             $profileLeftTree = Wait-ScrolledTree $deleteDevicesPagePattern 12 15
             $null = Invoke-Named "^$([regex]::Escape($eqName))$"
-            $profileScan = Read-FullPageTree -TopPattern $deleteEqPagePattern
+            $profileScan = Read-FullPageTree -TopPattern $deleteEqPagePattern -BottomPattern $deleteEqBottomPattern
         }
         Check 'the Equalizer page reopens after Delete profile' ($profileDeleted.Confirmed -and ($profileLeftTree -match $deleteDevicesPagePattern) -and $profileScan.Complete -and ($profileScan.Tree -match $deleteEqPagePattern))
         $profilePost = Test-DeletionPostcondition -Tree $profileScan.Tree -DialogPattern $profileDeleteTitlePattern -RequiredPatterns @($deleteEqPagePattern, $profilePanelPattern, $profileOtherMenuPattern, $profileOtherRowPattern) -AbsentPatterns @($profileMoreAltPattern, $profileAltRowPattern)
@@ -4923,7 +4928,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             $null = Invoke-Named "^$([regex]::Escape($deleteMyDevices))$"
             $presetLeftTree = Wait-ScrolledTree $deleteDevicesPagePattern 12 15
             $null = Invoke-Named "^$([regex]::Escape($presetsName))$"
-            $presetScan = Read-FullPageTree -TopPattern $deletePresetPagePattern
+            $presetScan = Read-FullPageTree -TopPattern $deletePresetPagePattern -BottomPattern $deletePresetCreatePattern
         }
         Check 'the Quick presets page reopens after Delete preset' ($presetDeleted.Confirmed -and ($presetLeftTree -match $deleteDevicesPagePattern) -and $presetScan.Complete -and ($presetScan.Tree -match $deletePresetPagePattern))
         $presetPost = Test-DeletionPostcondition -Tree $presetScan.Tree -DialogPattern $presetDeleteTitlePattern -RequiredPatterns @($deletePresetPagePattern, $deletePresetCreatePattern, $presetEmptyPattern) -AbsentPatterns @($presetMorePattern, $presetTextPattern)

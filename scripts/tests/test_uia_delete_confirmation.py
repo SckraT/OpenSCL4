@@ -46,6 +46,8 @@ PANEL_PATTERN = rx("Text name='My profiles'")
 OTHER_PATTERNS = [rx("name='304 road'"), rx("name='More for \u201c304 road\u201d'")]
 TARGET_PATTERNS = [rx("name='304 alt'"), rx("name='More for \u201c304 alt\u201d'")]
 REQUIRED = [PAGE_PATTERN, PANEL_PATTERN] + OTHER_PATTERNS
+BOTTOM = "Button name='Open file'\n"
+BOTTOM_PATTERN = rx("Button name='Open file'")
 
 
 class PowerShellHelperTestCase(unittest.TestCase):
@@ -158,7 +160,7 @@ $throwing = Wait-Tree-Confirmed -Condition { param($tree) $true } -TimeoutSecond
 
 
 class ReadFullPageTreeTests(PowerShellHelperTestCase):
-    def scan_script(self, trees, top_pattern="", max_notches=10, stable_reads=2, throws_at=-1):
+    def scan_script(self, trees, top_pattern="", bottom_pattern="", max_notches=10, stable_reads=2, throws_at=-1):
         return f"""
 $script:reads = {ps_strings(trees)}
 $script:index = 0
@@ -170,7 +172,7 @@ $reader = {{
     if ($i -eq $script:throwsAt) {{ throw 'window gone' }}
     return $script:reads[$i]
 }}
-$scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ $script:scrolls = $script:scrolls + 100 }} -ScrollDown {{ $script:scrolls = $script:scrolls + 1 }} -TopPattern {ps_quote(top_pattern)} -MaxNotches {max_notches} -StableReads {stable_reads}
+$scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ $script:scrolls = $script:scrolls + 100 }} -ScrollDown {{ $script:scrolls = $script:scrolls + 1 }} -TopPattern {ps_quote(top_pattern)} -BottomPattern {ps_quote(bottom_pattern)} -MaxNotches {max_notches} -StableReads {stable_reads}
 [pscustomobject]@{{
     Complete = $scan.Complete
     Tree = $scan.Tree
@@ -182,20 +184,21 @@ $scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ $script:scrolls = $scr
     def test_scan_accumulates_every_scroll_step_and_completes_at_a_stable_bottom(self):
         top = PAGE + OTHER
         middle = PAGE + OTHER + TARGET
-        bottom = PAGE + OTHER
-        result = self.run_ps(self.scan_script([top, middle, bottom, bottom, bottom], top_pattern=PAGE_PATTERN))
+        bottom = PAGE + OTHER + BOTTOM
+        result = self.run_ps(self.scan_script([top, middle, bottom, bottom, bottom], top_pattern=PAGE_PATTERN, bottom_pattern=BOTTOM_PATTERN))
         self.assertTrue(result["Complete"])
         self.assertEqual("", result["Error"])
         self.assertGreaterEqual(result["Steps"], 5)
         self.assertIn("Equalizer bands: 8", result["Tree"])
         self.assertIn("More for \u201c304 alt\u201d", result["Tree"])
+        self.assertIn("Open file", result["Tree"])
 
     def test_record_only_below_the_fold_is_found_by_the_full_page_scan(self):
         top = PAGE + OTHER
         middle = PAGE + OTHER + TARGET
-        bottom = PAGE + OTHER
+        bottom = PAGE + OTHER + BOTTOM
         result = self.run_ps(
-            self.scan_script([top, middle, bottom, bottom, bottom], top_pattern=PAGE_PATTERN)
+            self.scan_script([top, middle, bottom, bottom, bottom], top_pattern=PAGE_PATTERN, bottom_pattern=BOTTOM_PATTERN)
             + f"""
 $fromTop = Test-DeletionPostcondition -Tree {ps_quote(top)} -DialogPattern {ps_quote(TITLE_PATTERN)} -RequiredPatterns {ps_strings(REQUIRED)} -AbsentPatterns {ps_strings(TARGET_PATTERNS)}
 $fromScan = Test-DeletionPostcondition -Tree $scan.Tree -DialogPattern {ps_quote(TITLE_PATTERN)} -RequiredPatterns {ps_strings(REQUIRED)} -AbsentPatterns {ps_strings(TARGET_PATTERNS)}
@@ -215,10 +218,58 @@ $fromScan = Test-DeletionPostcondition -Tree $scan.Tree -DialogPattern {ps_quote
         self.assertFalse(result["FullPagePassed"])
         self.assertGreater(result["Remaining"], 0)
 
-    def test_incomplete_scans_are_not_successes(self):
+    def test_noop_scroll_cannot_prove_the_bottom_of_a_long_page(self):
+        # The record is below the viewport; the bottom marker is only there too. A no-op wheel keeps returning the
+        # top tree, which alone satisfies the postcondition because it contains the page, panel and other record.
+        top = PAGE + OTHER
         result = self.run_ps(
             f"""
-$empty = Read-FullPageTree -ReadTree {{ return '' }} -ScrollTop {{ }} -ScrollDown {{ }} -MaxNotches 3 -StableReads 2
+$reader = {{ return {ps_quote(top)} }}
+$script:scrolls = 0
+$scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ }} -ScrollDown {{ $script:scrolls = $script:scrolls + 1 }} -TopPattern {ps_quote(PAGE_PATTERN)} -BottomPattern {ps_quote(BOTTOM_PATTERN)} -MaxNotches 4 -StableReads 2
+$post = Test-DeletionPostcondition -Tree $scan.Tree -DialogPattern {ps_quote(TITLE_PATTERN)} -RequiredPatterns {ps_strings(REQUIRED)} -AbsentPatterns {ps_strings(TARGET_PATTERNS)}
+[pscustomobject]@{{
+    Complete = $scan.Complete
+    Error = $scan.Error
+    PostPassed = $post.Passed
+    Pipeline = ($scan.Complete -and $post.Passed)
+    Scrolls = $script:scrolls
+}} | ConvertTo-Json -Compress
+"""
+        )
+        # The viewport-only predicate still passes, exactly as the old check did.
+        self.assertTrue(result["PostPassed"])
+        # The confirmed postcondition adds Complete and it is false: no bottom marker was observed.
+        self.assertFalse(result["Complete"])
+        self.assertFalse(result["Pipeline"])
+        self.assertIn("bottom", result["Error"])
+        self.assertEqual(4, result["Scrolls"])
+
+    def test_a_short_page_with_its_bottom_marker_is_not_broken_by_noop_scroll(self):
+        short = PAGE + OTHER + BOTTOM
+        result = self.run_ps(
+            f"""
+$reader = {{ return {ps_quote(short)} }}
+$scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ }} -ScrollDown {{ }} -TopPattern {ps_quote(PAGE_PATTERN)} -BottomPattern {ps_quote(BOTTOM_PATTERN)} -MaxNotches 4 -StableReads 2
+$post = Test-DeletionPostcondition -Tree $scan.Tree -DialogPattern {ps_quote(TITLE_PATTERN)} -RequiredPatterns {ps_strings(REQUIRED)} -AbsentPatterns {ps_strings(TARGET_PATTERNS)}
+[pscustomobject]@{{
+    Complete = $scan.Complete
+    Error = $scan.Error
+    PostPassed = $post.Passed
+    Pipeline = ($scan.Complete -and $post.Passed)
+}} | ConvertTo-Json -Compress
+"""
+        )
+        self.assertTrue(result["Complete"])
+        self.assertEqual("", result["Error"])
+        self.assertTrue(result["PostPassed"])
+        self.assertTrue(result["Pipeline"])
+
+    def test_incomplete_scans_are_not_successes(self):
+        never = ps_quote("NEVER_A_BOTTOM_MARKER")
+        result = self.run_ps(
+            f"""
+$empty = Read-FullPageTree -ReadTree {{ return '' }} -ScrollTop {{ }} -ScrollDown {{ }} -BottomPattern {never} -MaxNotches 3 -StableReads 2
 $script:reads = {ps_strings([PAGE + OTHER, TARGET])}
 $script:index = 0
 $script:throwsAt = 1
@@ -228,7 +279,7 @@ $reader = {{
     if ($i -eq $script:throwsAt) {{ throw 'window gone' }}
     return $script:reads[$i]
 }}
-$throwing = Read-FullPageTree -ReadTree $reader -ScrollTop {{ }} -ScrollDown {{ }} -MaxNotches 3 -StableReads 2
+$throwing = Read-FullPageTree -ReadTree $reader -ScrollTop {{ }} -ScrollDown {{ }} -BottomPattern {never} -MaxNotches 3 -StableReads 2
 $script:reads = {ps_strings([PAGE + OTHER, PAGE + OTHER + TARGET, PAGE + OTHER, PAGE + OTHER + TARGET, PAGE + OTHER])}
 $script:index = 0
 $reader2 = {{
@@ -236,7 +287,7 @@ $reader2 = {{
     [void]$script:index++
     return $script:reads[$i]
 }}
-$limit = Read-FullPageTree -ReadTree $reader2 -ScrollTop {{ }} -ScrollDown {{ }} -MaxNotches 3 -StableReads 2
+$limit = Read-FullPageTree -ReadTree $reader2 -ScrollTop {{ }} -ScrollDown {{ }} -BottomPattern {never} -MaxNotches 3 -StableReads 2
 [pscustomobject]@{{
     EmptyComplete = $empty.Complete
     EmptyError = $empty.Error
@@ -364,6 +415,7 @@ $helperErrors = $null
         self.assertIn("uia-postconditions.ps1", source)
         self.assertGreaterEqual(source.count("Wait-Tree-Confirmed"), 20)
         self.assertGreaterEqual(source.count("Read-FullPageTree"), 6)
+        self.assertGreaterEqual(source.count("-BottomPattern"), 6)
         self.assertGreaterEqual(source.count("Test-DeletionPostcondition"), 6)
         self.assertIn("-Description $confirmProfileDeleteDescription", source)
         self.assertIn("-Description $confirmPresetDeleteDescription", source)
