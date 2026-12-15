@@ -1,8 +1,10 @@
 //! Characterization of the five ordered sound-mode migration schedulers.
 //!
 //! The expected byte sequences below are independent golden data. They pin
-//! both `bfs_bidirectional` search directions, the equal-shortest-path
-//! neighbour order, no-op writes and the treatment of unknown control bytes.
+//! the equal-shortest-path neighbour order, no-op writes and the treatment of
+//! unknown control bytes. They do not distinguish which of the two
+//! `bfs_bidirectional` closures supplies the meeting point; see
+//! `docs/dedup-r3-tests.md` §3.2.
 
 #![forbid(unsafe_code)]
 
@@ -78,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn a3947_scheduler_pins_search_directions_ties_and_refusals() {
+    fn a3947_scheduler_pins_golden_paths_ties_and_refusals() {
         // Equal shortest paths: from the Normal ambient both the Transparency
         // ambient (1) and the NoiseCanceling ambient (0) enable wind. The
         // ambient children are declared Transparency, NoiseCanceling, Wind, so
@@ -93,8 +95,8 @@ mod tests {
             ])
         );
 
-        // Forward search meets the target: enter the Transparency ambient,
-        // change the sub-mode and restore the NoiseCanceling ambient.
+        // Enter the Transparency ambient, change the sub-mode and restore the
+        // NoiseCanceling ambient.
         assert_eq!(
             a3947([0x00, 0x50, 0x00, 0x00, 0x01, 0x01, 0x03]).extended_submode_writes(
                 ExtendedSoundModeSetting::Transparency(TransparencyMode::VocalMode)
@@ -106,9 +108,9 @@ mod tests {
             ])
         );
 
-        // Reverse search meets the forward frontier: from the Transparency
-        // ambient the plan enters NoiseCanceling, changes the sub-mode and
-        // restores Transparency. The ambient change precedes the child change.
+        // From the Transparency ambient the plan enters NoiseCanceling, changes
+        // the sub-mode and restores Transparency. The ambient change precedes the
+        // child change.
         assert_eq!(
             a3947([0x01, 0x50, 0x01, 0x00, 0x01, 0x01, 0x03]).extended_submode_writes(
                 ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Adaptive)
@@ -157,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn a3955_scheduler_pins_search_directions_ties_and_refusals() {
+    fn a3955_scheduler_pins_golden_paths_ties_and_refusals() {
         // Equal shortest paths from Normal: the P40i child order is the same
         // Transparency, NoiseCanceling, Wind order, so wind is reached through
         // the Transparency ambient (1), not through the equal ambient-0 path.
@@ -171,8 +173,8 @@ mod tests {
             ])
         );
 
-        // Forward search meeting point: Transparency is entered, changed and
-        // the NoiseCanceling ambient restored.
+        // Transparency is entered, changed and the NoiseCanceling ambient
+        // restored.
         assert_eq!(
             a3955([0x00, 0x51, 0x00, 0x00, 0x01, 0xff, 0x01]).extended_submode_writes(
                 ExtendedSoundModeSetting::Transparency(TransparencyMode::VocalMode)
@@ -184,9 +186,9 @@ mod tests {
             ])
         );
 
-        // Reverse search meeting point: from Transparency the NoiseCanceling
-        // ambient is entered, the noise-canceling sub-mode changes and the
-        // Transparency ambient is restored.
+        // From Transparency the NoiseCanceling ambient is entered, the
+        // noise-canceling sub-mode changes and the Transparency ambient is
+        // restored.
         assert_eq!(
             a3955([0x01, 0x51, 0x01, 0x00, 0x01, 0xff, 0x01]).extended_submode_writes(
                 ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Adaptive)
@@ -230,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn a3957_scheduler_pins_search_directions_ties_and_refusals() {
+    fn a3957_scheduler_pins_golden_paths_ties_and_refusals() {
         // Equal shortest paths from Normal: wind is reached through the
         // Transparency ambient (1) because the child order puts Transparency
         // before NoiseCanceling; the length-3 path through ambient 0 is not
@@ -245,8 +247,7 @@ mod tests {
             ])
         );
 
-        // Forward search meeting point: enter Transparency, change it, restore
-        // the NoiseCanceling ambient.
+        // Enter Transparency, change it, restore the NoiseCanceling ambient.
         assert_eq!(
             a3957([0x00, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00]).extended_submode_writes(
                 ExtendedSoundModeSetting::Transparency(TransparencyMode::VocalMode)
@@ -258,8 +259,8 @@ mod tests {
             ])
         );
 
-        // Reverse search meeting point: from Transparency enter NoiseCanceling,
-        // select Transportation and restore Transparency.
+        // From Transparency enter NoiseCanceling, select Transportation and
+        // restore Transparency.
         assert_eq!(
             a3957([0x01, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00]).extended_submode_writes(
                 ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Transportation)
@@ -304,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn a3959_scheduler_pins_search_directions_ties_and_refusals() {
+    fn a3959_scheduler_pins_golden_paths_ties_and_refusals() {
         // Equal shortest paths from Normal: unlike the Liberty families, the
         // A3959 ambient children are NoiseCanceling then Wind (no Transparency
         // child), so wind is reached through ambient 0, not through ambient 1.
@@ -318,9 +319,8 @@ mod tests {
             ])
         );
 
-        // Forward search meeting point: switch the noise-canceling mode to
-        // MultiScene, change the multi-scene field and restore the original
-        // noise-canceling mode.
+        // Switch the noise-canceling mode to MultiScene, change the multi-scene
+        // field and restore the original noise-canceling mode.
         assert_eq!(
             a3959([0x00, 0x55, 0x00, 0x00, 0x01, 0xff, 0x01])
                 .a3959_submode_writes(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
@@ -331,8 +331,8 @@ mod tests {
             ])
         );
 
-        // Reverse search meeting point: from Transparency enter NoiseCanceling,
-        // change the noise-canceling mode to Adaptive and restore Transparency.
+        // From Transparency enter NoiseCanceling, change the noise-canceling mode
+        // to Adaptive and restore Transparency.
         assert_eq!(
             a3959([0x01, 0x55, 0x01, 0x00, 0x01, 0xff, 0x01]).a3959_submode_writes(
                 A3959SoundModeSetting::NoiseCanceling(A3959NoiseCancelingMode::Adaptive)
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn a3952_scheduler_pins_search_directions_ties_and_refusals() {
+    fn a3952_scheduler_pins_golden_paths_ties_and_refusals() {
         // Equal shortest paths from Normal: the A3952 ambient children are
         // Transparency, NoiseCanceling, Wind, so wind is reached through the
         // Transparency ambient (1), not through the equal ambient-0 path.
@@ -384,8 +384,7 @@ mod tests {
             ])
         );
 
-        // Forward search meeting point: enter Transparency, change it and
-        // restore the Normal ambient.
+        // Enter Transparency, change it and restore the Normal ambient.
         assert_eq!(
             a3952([0x02, 0x30, 0x00, 0x00, 0x01, 0x01]).extended_submode_writes(
                 ExtendedSoundModeSetting::Transparency(TransparencyMode::VocalMode)
@@ -397,9 +396,8 @@ mod tests {
             ])
         );
 
-        // Reverse search meeting point: from Transparency enter the
-        // NoiseCanceling ambient, change the manual level and restore
-        // Transparency.
+        // From Transparency enter the NoiseCanceling ambient, change the manual
+        // level and restore Transparency.
         assert_eq!(
             a3952([0x01, 0x30, 0x00, 0x00, 0x01, 0x01])
                 .extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
