@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+mod policy;
 mod session;
 
 pub use archive::{ExportError, FRAMES_ENTRY, MANIFEST_ENTRY, README_ENTRY, export_zip, readme};
@@ -222,53 +223,13 @@ fn sanitized_frame(
 }
 
 fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<Vec<(usize, usize)>> {
-    // Use only the reviewed measured state layouts cited in core/data/README.md.
-    // The reviewed export layout is the exact confirmed layout, unlike the
-    // wider discovery bounds of `registry::identify_state` (for example A3949
-    // from 88 bytes and A3062 through the shared A3035 serial from 95 bytes).
-    // `decode_confirmed_state` checks that exact layout, the serial and the
-    // complete decoder, while the reviewed list below keeps the 15 models
-    // without an export layout metadata-only. The serial ranges come from the
-    // model layout; only the extra identifier ranges of D1301 and A3954 stay
-    // explicit in diagnostics.
-    let serial = registry::state_serial_range(model).map(|range| (range.start, range.end));
-    let fields: Vec<(usize, usize)> = match model {
-        ModelDriver::A3004
-        | ModelDriver::A3005
-        | ModelDriver::A3027
-        | ModelDriver::A3030
-        | ModelDriver::A3033
-        | ModelDriver::A3062
-        | ModelDriver::A3116
-        | ModelDriver::A3330
-        | ModelDriver::A3388
-        | ModelDriver::A3876
-        | ModelDriver::D1101
-        | ModelDriver::A3944
-        | ModelDriver::A3945
-        | ModelDriver::A3947
-        | ModelDriver::A3948
-        | ModelDriver::A3949
-        | ModelDriver::A3953
-        | ModelDriver::A3955
-        | ModelDriver::A3957
-        | ModelDriver::A3959
-        | ModelDriver::D1202
-        | ModelDriver::D1202C => vec![serial?],
-        // The A3031 state carries no identifier; its serial is in the separate
-        // `01 05` identity response.
-        ModelDriver::A3031 => Vec::new(),
-        ModelDriver::D1301 => {
-            // The six unidentified bytes that follow the serial have the width
-            // of a Bluetooth address, the legacy parser ignores them and the
-            // published fixtures zero them, so the export redacts them as well.
-            vec![serial?, (30, 36)]
-        }
-        // The A3954 state also carries a six-byte case serial after the device
-        // serial.
-        ModelDriver::A3954 => vec![serial?, (38, 44)],
-        _ => return None,
-    };
+    // The diagnostics-owned reviewed table decides whether the state body may
+    // keep its bytes: its exact model lengths and serial variant are literals
+    // of the export policy, unlike the wider discovery bounds of
+    // `registry::identify_state` or a model decoder that may grow. The decoder
+    // must still accept the body's fields and serial; its acceptance alone
+    // never grants an export.
+    let fields = policy::reviewed_state_masks(model, body)?;
     model.decode_confirmed_state(body)?;
     Some(fields)
 }
