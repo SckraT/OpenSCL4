@@ -21,6 +21,7 @@ mod a3931;
 mod a3933;
 mod a3936;
 mod a3944;
+mod a3944_family;
 mod a3945;
 mod a3947;
 mod a3948;
