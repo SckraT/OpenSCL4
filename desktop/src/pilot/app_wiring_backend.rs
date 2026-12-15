@@ -297,7 +297,10 @@ impl Backend {
             return;
         };
         self.attempt_rejected = true;
-        self.tray_connection = TrayPanelConnection::Failed;
+        // The blocked record is no active target (`devices.block` clears active and confirmed), so the tray shows
+        // NoDevice rather than an unreachable Failed. The window keeps the blocked card and its own Connect action
+        // for retrying that record.
+        self.tray_connection = TrayPanelConnection::NoDevice;
         let expected = self.devices.active_model();
         if let (Some(id), Some(expected)) = (self.devices.active, expected) {
             tracing::warn!(
@@ -1162,9 +1165,6 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        // Fill the shared tray-panel contract from the confirmed snapshot and the library; no subscription, poll
-        // or connection starts here. W7 connects this view to the window and the icon.
-        let _panel = self.tray_panel_view();
         let state = window.global::<AppState>();
         let connecting = matches!(
             state.get_connection(),
@@ -1182,6 +1182,8 @@ impl Backend {
     /// the current attempt stage. It reads only the state the window already has: no subscription, poll or
     /// connection is started. The stamp carries the attempt epoch and session generation, so an action admitted
     /// before a target switch or a new connection generation is rejected even for two devices of one model.
+    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_panel_view(&self) -> TrayPanelView {
         let stamp = crate::app::tray::TrayPanelStamp::new(self.epoch, self.generation);
         let Some(entry) = self.devices.active_entry() else {
@@ -1217,8 +1219,8 @@ impl Backend {
             let (modes, mode_index) = crate::app::tray_panel::modes_from_state(&confirmed, live);
             view.modes = modes;
             view.mode_index = mode_index;
+            view.presets = self.library.tray_presets(entry.model);
         }
-        view.presets = self.library.tray_presets(entry.model);
         view
     }
 

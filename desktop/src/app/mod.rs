@@ -2420,20 +2420,41 @@ mod tests {
                     });
                 }
                 app.current = Some(mac_a);
-                let snapshot_a = tray_snapshot(mac_a, model, tray_settings(Some("NoiseCanceling")));
+                let mut snapshot_a =
+                    tray_snapshot(mac_a, model, tray_settings(Some("NoiseCanceling")));
+                snapshot_a.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::Ldac,
+                        value: Value::Bool(true),
+                        is_enabled: true,
+                    }],
+                });
+                snapshot_a.last_applied_preset = Some("Work".into());
                 app.on_event(Event::Connected(snapshot_a.clone()));
                 let before = app.tray_panel_view();
+                assert_eq!(1, before.presets.len());
                 let request = before
                     .admit(TrayPanelAction::ChooseMode("Normal".into()))
                     .expect("the ready view admits the mode");
 
-                // The window selected the second record of the same model; its snapshot has not arrived yet.
-                app.current = Some(mac_b);
+                // The production connect path selects the second record of the same model; its snapshot has not
+                // arrived yet. Without the path's cleanup/epoch the old view would still be shown.
+                app.connect(mac_b, false);
+                assert_eq!(Some(mac_b), app.current);
                 let switching = app.tray_panel_view();
                 assert_eq!(TrayPanelConnection::Connecting, switching.connection);
+                assert_ne!(
+                    before.stamp, switching.stamp,
+                    "connect opens a new tray action generation"
+                );
                 assert!(switching.batteries.is_empty());
                 assert!(switching.modes.is_empty());
                 assert!(switching.presets.is_empty());
+                assert!(
+                    !switching.still_admits(&request),
+                    "an action admitted for the previous record is stale after connect"
+                );
                 assert_eq!(None, switching.mode_index);
                 assert_eq!(crate::view::model_name(model), switching.device_name);
                 assert_eq!(crate::view::model_art(model), switching.art);

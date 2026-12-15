@@ -109,9 +109,15 @@ pub enum TrayPanelNotice {
 
 /// An opaque stamp of the target attempt and connection generation a view was built for.
 ///
-/// The counters are not device data and its `Debug` never prints them. A handler captures the stamp with an admitted
-/// action and compares it with the current view, so an action from before a device switch or a new connection
-/// generation is rejected even when the new target offers the same mode or preset key (two devices of one model).
+/// The release window fills `target` with its `tray_epoch` and `attempt` with `0` (the legacy controller exposes no
+/// session generation); the modular pilot fills `target` with its attempt `epoch` and `attempt` with the
+/// `SessionView.generation`. The counters are not device data and its `Debug` never prints them.
+///
+/// W5/W6/W7 capture the stamp through [`TrayPanelView::admit`] (`TrayPanelRequest`), keep it while the command is
+/// pending, and check [`TrayPanelView::still_admits`] against the current view before sending or applying a result.
+/// [`TrayPanelView::accepts`] admits a new action only on a live, not-busy view. When the target changes or a new
+/// connection generation starts the stamp changes, so an action from before the switch is rejected even when the new
+/// target offers the same mode or preset key (two devices of one model).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TrayPanelStamp {
     target: u64,
@@ -119,7 +125,7 @@ pub struct TrayPanelStamp {
 }
 
 impl TrayPanelStamp {
-    /// Builds a stamp from opaque target and attempt counters; neither is an identifier.
+    /// Builds a stamp from opaque target-attempt and connection-generation counters; neither is an identifier.
     pub const fn new(target: u64, attempt: u64) -> Self {
         Self { target, attempt }
     }
@@ -159,7 +165,8 @@ pub struct TrayPanelView {
     pub can_connect: bool,
     /// Whether the Retry action is available.
     pub can_retry: bool,
-    /// The opaque target/attempt stamp of this view; W3 does not render it, handlers compare it.
+    /// The opaque target/attempt stamp of this view; W3 does not render it, W5/W6/W7 compare it through
+    /// [`Self::admit`]/[`Self::still_admits`]/[`Self::accepts`].
     pub stamp: TrayPanelStamp,
 }
 
@@ -421,7 +428,7 @@ mod tests {
     use openscq30_lib::{
         DeviceModel,
         client::{SettingMap, sound_mode::ambient_mode_label},
-        settings::{Select, Setting, SettingId},
+        settings::{Select, Setting, SettingId, Value},
         storage::{QuickPreset, QuickPresetField},
     };
 
@@ -1004,5 +1011,57 @@ mod tests {
         let stale = presets_from_snapshot(&snapshot, false);
         assert_eq!(TrayPresetState::NotApplied, stale[0].state);
         assert!(!stale[0].enabled);
+    }
+
+    #[test]
+    fn release_presets_enable_only_when_an_effective_field_remains() {
+        let action_only = QuickPreset {
+            name: "Action".into(),
+            fields: vec![QuickPresetField {
+                setting_id: SettingId::ResetButtonsToDefault,
+                value: Value::Bool(true),
+                is_enabled: true,
+            }],
+        };
+        let duplicate = QuickPreset {
+            name: "Duplicate".into(),
+            fields: vec![
+                QuickPresetField {
+                    setting_id: SettingId::AmbientSoundMode,
+                    value: Value::String("Normal".into()),
+                    is_enabled: true,
+                },
+                QuickPresetField {
+                    setting_id: SettingId::AmbientSoundMode,
+                    value: Value::String("NoiseCanceling".into()),
+                    is_enabled: true,
+                },
+            ],
+        };
+        let mut snapshot = snapshot(
+            DeviceModel::SoundcoreA3954,
+            SettingMap::from([
+                (SettingId::ResetButtonsToDefault, Setting::Action),
+                (SettingId::AmbientSoundMode, ambient("Normal")),
+            ]),
+        );
+        snapshot.presets = vec![action_only, duplicate];
+        let presets = presets_from_snapshot(&snapshot, true);
+        let action_only = presets
+            .iter()
+            .find(|preset| preset.name == "Action")
+            .expect("the action-only preset is listed");
+        assert!(
+            !action_only.enabled,
+            "an action-only preset has no effective field to apply"
+        );
+        let duplicate = presets
+            .iter()
+            .find(|preset| preset.name == "Duplicate")
+            .expect("the duplicate preset is listed");
+        assert!(
+            duplicate.enabled,
+            "a duplicate enabled field still leaves one effective field"
+        );
     }
 }

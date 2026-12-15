@@ -316,6 +316,8 @@ impl App {
     /// snapshot of another target is not this target's state: after a target switch the view is `Connecting` with
     /// no data until the new target's own snapshot arrives, even when both devices share the model code. A lost link
     /// keeps the last confirmed snapshot as stale (`Disconnected`, all writes closed).
+    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_panel_view(&self) -> TrayPanelView {
         let stamp = TrayPanelStamp::new(self.tray_epoch, 0);
         let Some(target) = self
@@ -452,8 +454,6 @@ impl App {
 
     pub(super) fn render_tray(&self) {
         let Some(tray) = &self.tray else { return };
-        // Fill the shared tray-panel contract from the same state; W7 connects it to the panel and the icon.
-        let _panel = self.tray_panel_view();
         let settings = &self.config.settings;
         let current = self
             .current

@@ -280,16 +280,18 @@ impl LibraryBinding {
                 let name = preset.key.name.clone();
                 let matches = self.library.preset_matches(model, &name, current);
                 let state = self.preset_state(&name, matches);
-                let enabled_count = preset
-                    .fields
-                    .iter()
-                    .filter(|field| field.is_enabled)
-                    .count();
+                // The effective-field rule: only fields the modular apply path actually writes count. An action-only
+                // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
+                // `preset_summary` effective fields do for the release window), so the tray offers no write for it.
+                let writes_something = self
+                    .library
+                    .preset_apply(model, &name)
+                    .is_some_and(|(values, _)| preset_writes_something(&values));
                 TrayPanelPreset {
                     key: name.clone(),
                     name,
                     state,
-                    enabled: self.connection_ready && enabled_count > 0,
+                    enabled: self.connection_ready && writes_something,
                 }
             })
             .collect()
@@ -1124,6 +1126,13 @@ fn preset_curve(fields: &[openscl4_profiles::QuickPresetField]) -> slint::Shared
         }
     }
     slint::SharedString::default()
+}
+
+/// Whether the modular preset path would send at least one field: the pilot counterpart of the effective-field
+/// count of the shared `preset_summary`. Duplicate fields collapse to one written value in the conversion, and an
+/// action-only or unsupported field leaves every value empty.
+fn preset_writes_something(values: &QuickPresetValues) -> bool {
+    values.sound_mode.is_some() || values.ambient_sound_mode.is_some() || values.equalizer.is_some()
 }
 
 /// Whether the saved gains are the confirmed curve, padded to the stored band count.

@@ -6673,6 +6673,158 @@ mod tests {
         super::stop();
     }
 
+    #[test]
+    fn a_rejected_model_mismatch_leaves_the_pilot_tray_without_a_target() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        opener.answer_as(2, ModelDriver::A3954);
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("2".into());
+        wait(&window, &events, "the blocked saved record", |window| {
+            card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        assert_eq!(
+            ConnectionView::Failed,
+            window.global::<AppState>().get_connection()
+        );
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelConnection::NoDevice, view.connection);
+        assert_eq!("", view.device_name);
+        assert!(view.art.is_none());
+        assert!(view.batteries.is_empty());
+        assert!(view.modes.is_empty());
+        assert!(view.presets.is_empty());
+        assert!(!view.can_connect);
+        assert!(!view.can_retry);
+        assert!(!view.accepts(&TrayPanelAction::Retry));
+        super::stop();
+    }
+
+    #[test]
+    fn a_connecting_view_with_a_retained_snapshot_shows_no_old_batteries_modes_or_presets() {
+        use crate::pilot::migration::fixture::PRESET;
+
+        let (_directory, _window, _events, opener) = migrated_window();
+        assert!(
+            !tray_panel_view().presets.is_empty(),
+            "the migrated preset is offered while the device is ready"
+        );
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state before the reconnect")
+        });
+        let generation = tray_generation();
+        let epoch = current_epoch();
+        let connecting = SessionView {
+            revision: 11,
+            generation: generation + 1,
+            connection: ConnectionState::Connecting,
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(connecting),
+            });
+        });
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Connecting, view.connection);
+        assert_eq!("Liberty 4 Pro", view.device_name);
+        assert!(view.batteries.is_empty());
+        assert!(view.modes.is_empty());
+        assert!(view.presets.is_empty());
+        assert_eq!(None, view.mode_index);
+        assert!(!view.accepts(&TrayPanelAction::ApplyPreset(PRESET.to_owned())));
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_enables_presets_only_when_the_preset_writes_something() {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
+            QuickPresetField as StoredField,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let store = ProfileStore::new(directory.path().join("profiles.json"));
+        let field = |setting_id: &str, value: PresetValue| StoredField {
+            setting_id: setting_id.to_owned(),
+            value,
+            is_enabled: true,
+        };
+        let preset = |name: &str, fields: Vec<StoredField>| StoredPreset {
+            key: ProfileKey {
+                model: "A3954".to_owned(),
+                name: name.to_owned(),
+            },
+            fields,
+        };
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: Vec::new(),
+                quick_presets: vec![
+                    preset(
+                        "ActionOnly",
+                        vec![field("resetButtonsToDefault", PresetValue::Bool(true))],
+                    ),
+                    preset(
+                        "Duplicate",
+                        vec![
+                            field("ambientSoundMode", PresetValue::String("Normal".to_owned())),
+                            field(
+                                "ambientSoundMode",
+                                PresetValue::String("NoiseCanceling".to_owned()),
+                            ),
+                        ],
+                    ),
+                ],
+            })
+            .expect("the test profile store writes");
+        let library = crate::pilot::profiles::Store::open(store);
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let view = tray_panel_view();
+        let action_only = view
+            .presets
+            .iter()
+            .find(|preset| preset.name == "ActionOnly")
+            .expect("the action-only preset is listed");
+        assert!(
+            !action_only.enabled,
+            "a preset with no field the modular path writes offers no tray action"
+        );
+        let duplicate = view
+            .presets
+            .iter()
+            .find(|preset| preset.name == "Duplicate")
+            .expect("the duplicate preset is listed");
+        assert!(
+            duplicate.enabled,
+            "a duplicate enabled field still leaves one written field"
+        );
+        super::stop();
+    }
+
     /// The row of a published panel page, after navigating there.
     fn setting_row(window: &AppWindow, page: Page, id: &str) -> Option<crate::SettingRow> {
         window.global::<Actions>().invoke_navigate(page);
