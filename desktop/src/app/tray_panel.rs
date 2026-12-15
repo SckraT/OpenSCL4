@@ -1,0 +1,1008 @@
+//! The tray panel's transport-free view contract and its shared presentation rules.
+//!
+//! W1 defines what a tray panel or menu may show and which actions it offers; W5/W6 execute the actions through the
+//! existing session paths, W3 renders the contract and W7 connects the window. The types here carry only safe,
+//! localized presentation data: no MAC, serial, source name or transport reaches them and the `Debug`
+//! implementations never print an identifier.
+
+// W1 introduces the contract before W5/W6/W7 consume its actions, notices and admission helpers; those tickets use
+// the remaining variants and methods. In this ticket's non-test build they would otherwise be reported as dead code.
+#![cfg_attr(not(test), allow(dead_code))]
+
+use std::fmt;
+
+use openscl4_models::{DeviceState, ModelDriver};
+use openscq30_lib::{
+    DeviceModel,
+    client::{
+        availability::{SettingAvailability, setting_availability},
+        battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
+        catalog::{self, Readout},
+        sound_mode::ambient_mode_label,
+    },
+    settings::{Setting, SettingId},
+};
+
+use crate::{
+    controller::DeviceSnapshot,
+    model::{battery::is_only_one_earbud_connected, device_art::DeviceArt},
+    overview, rows, view,
+};
+
+/// The connection stage the tray shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayPanelConnection {
+    /// No device target is selected.
+    #[default]
+    NoDevice,
+    /// The selected target is being opened or synchronized.
+    Connecting,
+    /// The session confirmed a snapshot for the selected target; its data is current and writes are allowed.
+    Ready,
+    /// The link is recovering; the last confirmed snapshot stays visible and every write is closed.
+    Recovering,
+    /// The target is not connected; the last confirmed snapshot may still be shown, marked by this stage, and no
+    /// write is admitted.
+    Disconnected,
+    /// The last attempt failed; the view offers Retry and writes are closed.
+    Failed,
+}
+
+/// The battery slot of a reading. The panel names the slot; the battery rules own the values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayBatterySlot {
+    /// The left earbud.
+    Left,
+    /// The right earbud.
+    Right,
+    /// The charging case.
+    Case,
+    /// The single battery of the whole device.
+    Device,
+}
+
+/// One battery reading: `None` is an unknown charge, while `Some(0)` is a real zero percent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPanelBattery {
+    pub slot: TrayBatterySlot,
+    pub percent: Option<u8>,
+}
+
+/// One sound mode the device offers. `key` is the stable protocol value (never an index), `label` is localized.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPanelMode {
+    pub key: String,
+    pub label: String,
+    pub enabled: bool,
+}
+
+/// How a saved quick preset relates to the confirmed state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayPresetState {
+    /// The device does not have the preset's enabled values.
+    #[default]
+    NotApplied,
+    /// The device has the preset's enabled values.
+    MatchesCurrent,
+    /// The preset was applied last on this connection and its enabled values still match.
+    AppliedLast,
+}
+
+/// One saved quick preset. `key` names the record (not an index); `name` is the user's saved name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPanelPreset {
+    pub key: String,
+    pub name: String,
+    pub state: TrayPresetState,
+    pub enabled: bool,
+}
+
+/// The reported result of a tray command. The values only grow by adding variants; 0, 1 and 2 are the Slint state
+/// indices W3 renders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayPanelNotice {
+    #[default]
+    None,
+    CommandFailed,
+    PartialPreset,
+}
+
+/// An opaque stamp of the target attempt and connection generation a view was built for.
+///
+/// The counters are not device data and its `Debug` never prints them. A handler captures the stamp with an admitted
+/// action and compares it with the current view, so an action from before a device switch or a new connection
+/// generation is rejected even when the new target offers the same mode or preset key (two devices of one model).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct TrayPanelStamp {
+    target: u64,
+    attempt: u64,
+}
+
+impl TrayPanelStamp {
+    /// Builds a stamp from opaque target and attempt counters; neither is an identifier.
+    pub const fn new(target: u64, attempt: u64) -> Self {
+        Self { target, attempt }
+    }
+}
+
+impl fmt::Debug for TrayPanelStamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TrayPanelStamp(..)")
+    }
+}
+
+/// The common tray panel view for the panel and the menu. Every field is safe to show: no transport, MAC, serial,
+/// source name or personal path belongs here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayPanelView {
+    /// The safe localized model name, such as "Liberty 4 Pro". Empty without a device target.
+    pub device_name: String,
+    /// The stock illustration key; `None` means the shared/Headphones illustration.
+    pub art: Option<DeviceArt>,
+    /// The connection stage; only `Ready` makes the confirmed data current and admits writes.
+    pub connection: TrayPanelConnection,
+    /// The last confirmed battery readings; retained as stale through `Recovering` and `Disconnected`.
+    pub batteries: Vec<TrayPanelBattery>,
+    /// The offered sound modes, in the device's order.
+    pub modes: Vec<TrayPanelMode>,
+    /// The index of the confirmed current mode; `None` when the device reports no confirmed mode.
+    pub mode_index: Option<usize>,
+    /// The saved quick presets of the confirmed model.
+    pub presets: Vec<TrayPanelPreset>,
+    /// The mode key a command is waiting to confirm; never counted as the confirmed selection.
+    pub pending_mode: Option<String>,
+    /// The preset key a command is waiting to confirm.
+    pub pending_preset: Option<String>,
+    /// The last command result shown in the panel.
+    pub notice: TrayPanelNotice,
+    /// Whether the Connect action is available.
+    pub can_connect: bool,
+    /// Whether the Retry action is available.
+    pub can_retry: bool,
+    /// The opaque target/attempt stamp of this view; W3 does not render it, handlers compare it.
+    pub stamp: TrayPanelStamp,
+}
+
+impl TrayPanelView {
+    /// Whether a command is waiting to confirm; a pending mode or preset is not the confirmed selection.
+    pub fn busy(&self) -> bool {
+        self.pending_mode.is_some() || self.pending_preset.is_some()
+    }
+
+    /// Whether the view shows current confirmed data and admits writes.
+    pub fn is_current(&self) -> bool {
+        self.connection == TrayPanelConnection::Ready
+    }
+
+    /// Whether this view offers `action`, ignoring whether a command is already pending.
+    fn offers(&self, action: &TrayPanelAction) -> bool {
+        match action {
+            TrayPanelAction::Open | TrayPanelAction::Quit => true,
+            TrayPanelAction::Connect => self.can_connect,
+            TrayPanelAction::Retry => self.can_retry,
+            TrayPanelAction::ChooseMode(key) => {
+                self.is_current()
+                    && self
+                        .modes
+                        .iter()
+                        .any(|mode| mode.enabled && mode.key == *key)
+            }
+            TrayPanelAction::ApplyPreset(key) => {
+                self.is_current()
+                    && self
+                        .presets
+                        .iter()
+                        .any(|preset| preset.enabled && preset.key == *key)
+            }
+        }
+    }
+
+    /// Whether this view currently admits a new `action`.
+    ///
+    /// Open and Quit are always available. Connect needs `can_connect`, Retry needs `can_retry`; a mode or preset
+    /// write needs a current (`Ready`) view, a not-busy view, and an offered, enabled entry with that stable key.
+    /// A key that belonged to a previous target or has been removed is rejected.
+    pub fn accepts(&self, action: &TrayPanelAction) -> bool {
+        match action {
+            TrayPanelAction::Open | TrayPanelAction::Quit => true,
+            _ => !self.busy() && self.offers(action),
+        }
+    }
+
+    /// Admits `action` and stamps it with this view's target and connection generation. A handler keeps the
+    /// returned request while the command is pending and checks [`Self::still_admits`] against the current view
+    /// before letting its result or a queued click reach the session.
+    pub fn admit(&self, action: TrayPanelAction) -> Option<TrayPanelRequest> {
+        self.accepts(&action).then_some(TrayPanelRequest {
+            action,
+            stamp: self.stamp,
+        })
+    }
+
+    /// Whether this view is still the generation that admitted `request` and still offers its action.
+    ///
+    /// Unlike [`Self::accepts`] this ignores `busy`: the pending command is the request being checked, and a result
+    /// of that request must still reach a session of the same target generation.
+    pub fn still_admits(&self, request: &TrayPanelRequest) -> bool {
+        self.stamp == request.stamp && self.offers(&request.action)
+    }
+}
+
+/// A tray action together with the stamp of the view that offered it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPanelRequest {
+    pub action: TrayPanelAction,
+    pub stamp: TrayPanelStamp,
+}
+
+/// The events the panel and the menu can ask the application to perform. W7 routes them; W5/W6 execute them through
+/// the existing session paths. Modes and presets travel by their stable key, never by a list index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrayPanelAction {
+    /// Show and raise the main window.
+    Open,
+    /// Quit the app, releasing the session and its transport.
+    Quit,
+    /// Connect the selected target again.
+    Connect,
+    /// Repeat the action that failed.
+    Retry,
+    /// Select the sound mode with this stable key.
+    ChooseMode(String),
+    /// Apply the saved quick preset with this stable key.
+    ApplyPreset(String),
+}
+
+/// The release client's model for a modular driver, derived from the shared public code rather than a second table.
+pub fn device_model(model: ModelDriver) -> Option<DeviceModel> {
+    format!("Soundcore{}", model.code()).parse().ok()
+}
+
+/// The safe localized name and stock illustration key of a confirmed modular state.
+pub fn state_name_art(state: &DeviceState) -> (String, Option<DeviceArt>) {
+    match device_model(state.model) {
+        Some(model) => (view::model_name(model), view::model_art(model)),
+        None => (state.model.code().to_owned(), None),
+    }
+}
+
+/// The battery readings of a legacy snapshot through the shared overview battery rule and missing-earbud rule.
+pub fn batteries_from_snapshot(snapshot: &DeviceSnapshot) -> Vec<TrayPanelBattery> {
+    let one_earbud = is_only_one_earbud_connected(&snapshot.settings);
+    overview::batteries(snapshot, one_earbud)
+        .into_iter()
+        .map(|battery| TrayPanelBattery {
+            slot: match battery.label {
+                0 => TrayBatterySlot::Left,
+                1 => TrayBatterySlot::Right,
+                2 => TrayBatterySlot::Case,
+                _ => TrayBatterySlot::Device,
+            },
+            percent: battery
+                .known
+                .then(|| (battery.progress.clamp(0.0, 1.0) * 100.0).round() as u8),
+        })
+        .collect()
+}
+
+fn battery_slot(label: BatteryLabel) -> TrayBatterySlot {
+    match label {
+        BatteryLabel::Left => TrayBatterySlot::Left,
+        BatteryLabel::Right => TrayBatterySlot::Right,
+        BatteryLabel::Case => TrayBatterySlot::Case,
+        BatteryLabel::Battery => TrayBatterySlot::Device,
+    }
+}
+
+/// The battery readings of a confirmed modular state.
+///
+/// A slot the model has (its TWS sides, its case when the model reports one, or its single device battery) keeps its
+/// place with an unknown charge when the state reports no level; `with_missing_earbud` supplies the missing side of
+/// a one-earbud reading. The percent itself comes from the confirmed state, so a real zero stays `Some(0)`.
+pub fn batteries_from_state(state: &DeviceState) -> Vec<TrayPanelBattery> {
+    let capabilities = state.model.capabilities();
+    let has_earbuds = state.tws_connected.is_some()
+        || state.battery.left.is_some()
+        || state.battery.right.is_some();
+    let mut batteries = Vec::new();
+    let mut add = |label: BatteryLabel, percent: Option<u8>| {
+        batteries.push(DeviceBattery {
+            label,
+            value: percent.map_or_else(|| "—".to_owned(), |percent| format!("{percent}%")),
+            progress: percent.map(|percent| f32::from(percent) / 100.0),
+        });
+    };
+    if has_earbuds {
+        add(BatteryLabel::Left, state.battery.left);
+        add(BatteryLabel::Right, state.battery.right);
+    }
+    if capabilities.case_battery || state.battery.case.is_some() {
+        add(BatteryLabel::Case, state.battery.case);
+    }
+    if state.battery.device.is_some() || !has_earbuds {
+        add(BatteryLabel::Battery, state.battery.device);
+    }
+    with_missing_earbud(batteries, state.tws_connected == Some(false))
+        .into_iter()
+        .map(|battery| TrayPanelBattery {
+            slot: battery_slot(battery.label),
+            percent: battery
+                .progress
+                .map(|progress| (progress.clamp(0.0, 1.0) * 100.0).round() as u8),
+        })
+        .collect()
+}
+
+/// The sound modes of a confirmed modular state through the shared catalog's `AmbientSoundMode` entry, whose option
+/// order and model filter are the shared sound-mode rules. Labels use the shared localized ambient-mode names.
+pub fn modes_from_state(state: &DeviceState, enabled: bool) -> (Vec<TrayPanelMode>, Option<usize>) {
+    let Some(Setting::Select { setting, value }) =
+        catalog::setting(state, &Readout::default(), SettingId::AmbientSoundMode)
+    else {
+        return (Vec::new(), None);
+    };
+    let index = setting.options.iter().position(|option| option == &value);
+    let modes = setting
+        .options
+        .iter()
+        .map(|option| {
+            let key = option.to_string();
+            let label = ambient_mode_label(&key).unwrap_or_else(|| key.clone());
+            TrayPanelMode {
+                key,
+                label,
+                enabled,
+            }
+        })
+        .collect();
+    (modes, index)
+}
+
+/// The sound modes of a legacy snapshot through the shared `rows::mode_view` rule; a mode is only enabled while the
+/// view is live and the shared setting availability allows a write.
+pub fn modes_from_snapshot(
+    snapshot: &DeviceSnapshot,
+    scale_preferred: bool,
+    enabled: bool,
+) -> (Vec<TrayPanelMode>, Option<usize>) {
+    let Some(view) = rows::mode_view(snapshot, scale_preferred) else {
+        return (Vec::new(), None);
+    };
+    let setting_id: &'static str = SettingId::AmbientSoundMode.into();
+    let writable = enabled
+        && matches!(
+            setting_availability(&snapshot.settings, setting_id),
+            SettingAvailability::Available
+        );
+    let modes: Vec<TrayPanelMode> = view
+        .options
+        .into_iter()
+        .map(|option| TrayPanelMode {
+            key: option.value.to_string(),
+            label: option.label.to_string(),
+            enabled: writable,
+        })
+        .collect();
+    let index = usize::try_from(view.index)
+        .ok()
+        .filter(|index| *index < modes.len());
+    (modes, index)
+}
+
+/// The saved quick presets of a legacy snapshot with the shared `overview::presets` status mapping. The detail words
+/// are not part of the panel; only the name, the shared state and whether the preset has enabled fields matter.
+pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<TrayPanelPreset> {
+    let words = crate::presets::OnOff { on: "", off: "" };
+    overview::presets(snapshot, snapshot.last_applied_preset.as_deref(), words)
+        .into_iter()
+        .map(|preset| {
+            let name = preset.name.to_string();
+            TrayPanelPreset {
+                key: name.clone(),
+                name,
+                state: match preset.status {
+                    2 if enabled => TrayPresetState::AppliedLast,
+                    1 | 2 => TrayPresetState::MatchesCurrent,
+                    _ => TrayPresetState::NotApplied,
+                },
+                enabled: enabled && preset.enabled_count > 0,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use macaddr::MacAddr6;
+    use openscl4_models::{DeviceState, ModelDriver};
+    use openscl4_protocol::FrameDecoder;
+    use openscq30_lib::{
+        DeviceModel,
+        client::{SettingMap, sound_mode::ambient_mode_label},
+        settings::{Select, Setting, SettingId},
+        storage::{QuickPreset, QuickPresetField},
+    };
+
+    use super::*;
+    use crate::controller::DeviceSnapshot;
+    use crate::model::device_art::DeviceArt;
+
+    fn information(raw: &str, shown: &str) -> Setting {
+        Setting::Information {
+            value: raw.to_owned(),
+            translated_value: shown.to_owned(),
+        }
+    }
+
+    fn ambient(value: &str) -> Setting {
+        Setting::Select {
+            setting: Select {
+                options: ["NoiseCanceling", "Transparency", "Normal"]
+                    .into_iter()
+                    .map(Cow::Borrowed)
+                    .collect(),
+                localized_options: ["Noise canceling", "Transparency", "Normal"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            },
+            value: value.to_owned().into(),
+        }
+    }
+
+    fn snapshot(model: DeviceModel, settings: SettingMap) -> DeviceSnapshot {
+        DeviceSnapshot {
+            mac_address: MacAddr6::nil(),
+            model,
+            is_demo: false,
+            categories: Vec::new(),
+            settings,
+            presets: Vec::new(),
+            last_applied_preset: None,
+        }
+    }
+
+    fn decode(model: ModelDriver, bytes: &[u8]) -> DeviceState {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        model
+            .decode_state(&frame.body)
+            .expect("the fixture is valid for its driver")
+    }
+
+    fn a3954_state() -> DeviceState {
+        decode(
+            ModelDriver::A3954,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3954-pilot-state.bin"
+            )),
+        )
+    }
+
+    fn a3949_state() -> DeviceState {
+        decode(
+            ModelDriver::A3949,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3949-pilot-state.bin"
+            )),
+        )
+    }
+
+    fn a3062_state() -> DeviceState {
+        decode(
+            ModelDriver::A3062,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3062-pilot-state.bin"
+            )),
+        )
+    }
+
+    fn mode(key: &str, label: &str, enabled: bool) -> TrayPanelMode {
+        TrayPanelMode {
+            key: key.into(),
+            label: label.into(),
+            enabled,
+        }
+    }
+
+    fn preset(key: &str, state: TrayPresetState, enabled: bool) -> TrayPanelPreset {
+        TrayPanelPreset {
+            key: key.into(),
+            name: key.into(),
+            state,
+            enabled,
+        }
+    }
+
+    /// A ready Liberty 4 Pro example for W3: both modes and presets offered, one preset applied last and still in
+    /// effect, another matching the current settings, and an empty disabled one.
+    fn sample_view() -> TrayPanelView {
+        TrayPanelView {
+            device_name: "Liberty 4 Pro".into(),
+            art: Some(DeviceArt::LibertyStem),
+            connection: TrayPanelConnection::Ready,
+            batteries: vec![
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Left,
+                    percent: Some(99),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Right,
+                    percent: Some(100),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Case,
+                    percent: Some(100),
+                },
+            ],
+            modes: vec![
+                mode("NoiseCanceling", "Noise canceling", true),
+                mode("Transparency", "Transparency", true),
+                mode("Normal", "Normal", true),
+            ],
+            mode_index: Some(0),
+            presets: vec![
+                preset("Work", TrayPresetState::AppliedLast, true),
+                preset("Commute", TrayPresetState::MatchesCurrent, true),
+                preset("Empty", TrayPresetState::NotApplied, false),
+            ],
+            pending_mode: None,
+            pending_preset: None,
+            notice: TrayPanelNotice::None,
+            can_connect: false,
+            can_retry: false,
+            stamp: TrayPanelStamp::new(7, 3),
+        }
+    }
+
+    #[test]
+    fn the_empty_view_is_no_device_and_busy_only_while_a_command_is_pending() {
+        let view = TrayPanelView::default();
+        assert_eq!(TrayPanelConnection::NoDevice, view.connection);
+        assert_eq!(TrayPanelNotice::None, view.notice);
+        assert_eq!(None, view.mode_index);
+        assert!(view.batteries.is_empty());
+        assert!(view.modes.is_empty());
+        assert!(view.presets.is_empty());
+        assert!(!view.busy());
+        assert!(!view.is_current());
+        assert!(!view.accepts(&TrayPanelAction::Connect));
+        assert!(!view.accepts(&TrayPanelAction::Retry));
+        assert!(view.accepts(&TrayPanelAction::Open));
+        assert!(view.accepts(&TrayPanelAction::Quit));
+
+        let mut pending_mode = view.clone();
+        pending_mode.pending_mode = Some("Normal".into());
+        assert!(pending_mode.busy());
+        let mut pending_preset = view.clone();
+        pending_preset.pending_preset = Some("Work".into());
+        assert!(pending_preset.busy());
+        pending_mode.pending_preset = Some("Work".into());
+        assert!(pending_mode.busy());
+    }
+
+    #[test]
+    fn open_and_quit_are_always_offered_but_writes_need_a_live_ready_view() {
+        let view = sample_view();
+        assert!(view.is_current());
+        assert!(view.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert!(view.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(view.accepts(&TrayPanelAction::Open));
+        assert!(view.accepts(&TrayPanelAction::Quit));
+        assert!(!view.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+        assert!(!view.accepts(&TrayPanelAction::ApplyPreset("Empty".into())));
+        assert!(!view.accepts(&TrayPanelAction::ChooseMode("".into())));
+        assert!(!view.accepts(&TrayPanelAction::Connect));
+        assert!(!view.accepts(&TrayPanelAction::Retry));
+
+        // A lost link keeps the last confirmed values visible but closes every write.
+        let mut recovering = view.clone();
+        recovering.connection = TrayPanelConnection::Recovering;
+        assert!(!recovering.is_current());
+        assert!(!recovering.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert!(!recovering.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+
+        let mut disconnected = view.clone();
+        disconnected.connection = TrayPanelConnection::Disconnected;
+        disconnected.can_connect = true;
+        assert!(disconnected.accepts(&TrayPanelAction::Connect));
+        assert!(!disconnected.accepts(&TrayPanelAction::Retry));
+        assert!(!disconnected.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+
+        let mut failed = view.clone();
+        failed.connection = TrayPanelConnection::Failed;
+        failed.can_retry = true;
+        assert!(failed.accepts(&TrayPanelAction::Retry));
+        assert!(!failed.accepts(&TrayPanelAction::Connect));
+
+        let mut pending = view.clone();
+        pending.pending_mode = Some("NoiseCanceling".into());
+        assert!(!pending.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert!(!pending.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(!pending.accepts(&TrayPanelAction::Connect));
+        assert!(!pending.accepts(&TrayPanelAction::Retry));
+        assert!(pending.accepts(&TrayPanelAction::Open));
+        assert!(pending.accepts(&TrayPanelAction::Quit));
+    }
+
+    #[test]
+    fn an_admitted_action_carries_the_view_stamp_and_a_changed_view_rejects_it() {
+        let view = sample_view();
+        let request = view
+            .admit(TrayPanelAction::ChooseMode("NoiseCanceling".into()))
+            .expect("the ready view admits the mode");
+        assert_eq!(view.stamp, request.stamp);
+        assert!(view.still_admits(&request));
+        let mut pending = view.clone();
+        pending.pending_mode = Some("NoiseCanceling".into());
+        assert!(!pending.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+        assert!(
+            pending.still_admits(&request),
+            "the pending request itself stays admissible while busy"
+        );
+        assert!(
+            view.admit(TrayPanelAction::ChooseMode("AirplaneMode".into()))
+                .is_none()
+        );
+        assert!(
+            view.admit(TrayPanelAction::ApplyPreset("Empty".into()))
+                .is_none()
+        );
+
+        // A new target or a new connection attempt changes the stamp: the old request is stale even when the new
+        // view offers the same mode key again (two devices of one model).
+        let mut other_target = sample_view();
+        other_target.stamp = TrayPanelStamp::new(8, 1);
+        assert!(other_target.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+        assert!(!other_target.still_admits(&request));
+
+        let mut reconnected = sample_view();
+        reconnected.stamp = TrayPanelStamp::new(7, 4);
+        assert!(!reconnected.still_admits(&request));
+
+        let mut lost = sample_view();
+        lost.connection = TrayPanelConnection::Recovering;
+        assert!(!lost.still_admits(&request));
+
+        // The stamp is opaque: its debug output prints no counters that could be mistaken for device data.
+        assert_eq!("TrayPanelStamp(..)", format!("{:?}", view.stamp));
+        assert!(!format!("{:?}", request).contains("00:"));
+    }
+
+    #[test]
+    fn w5_example_keeps_the_confirmed_mode_while_a_mode_change_is_pending() {
+        let mut view = sample_view();
+        view.pending_mode = Some("Normal".into());
+        // The request is not the confirmed selection: the old mode stays marked until a fresh snapshot confirms.
+        assert_eq!(Some(0), view.mode_index);
+        assert!(view.busy());
+        assert!(!view.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert_eq!(
+            TrayPanelNotice::None,
+            view.notice,
+            "waiting is not a failure notice yet"
+        );
+
+        view.pending_mode = None;
+        view.mode_index = Some(2);
+        assert!(!view.busy());
+        assert!(view.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+
+        view.notice = TrayPanelNotice::CommandFailed;
+        view.can_retry = true;
+        assert!(view.accepts(&TrayPanelAction::Retry));
+        assert!(view.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+    }
+
+    #[test]
+    fn w6_example_distinguishes_matched_and_last_applied_presets() {
+        let view = sample_view();
+        let states: Vec<_> = view
+            .presets
+            .iter()
+            .map(|preset| (preset.name.as_str(), preset.state, preset.enabled))
+            .collect();
+        assert_eq!(
+            vec![
+                ("Work", TrayPresetState::AppliedLast, true),
+                ("Commute", TrayPresetState::MatchesCurrent, true),
+                ("Empty", TrayPresetState::NotApplied, false),
+            ],
+            states
+        );
+        assert!(view.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(view.accepts(&TrayPanelAction::ApplyPreset("Commute".into())));
+
+        let mut pending = view.clone();
+        pending.pending_preset = Some("Commute".into());
+        assert!(pending.busy());
+        assert!(!pending.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+
+        let mut partial = view.clone();
+        partial.notice = TrayPanelNotice::PartialPreset;
+        partial.can_retry = true;
+        // The confirmed state still shows what the device reports; a partial stop is a notice, not an applied mark.
+        assert_eq!(Some(0), partial.mode_index);
+        assert!(partial.accepts(&TrayPanelAction::Retry));
+        assert_eq!(
+            TrayPresetState::AppliedLast,
+            partial.presets[0].state,
+            "a partial notice changes no confirmed preset state by itself"
+        );
+    }
+
+    #[test]
+    fn an_a3062_shows_its_single_device_battery() {
+        assert_eq!(
+            vec![TrayPanelBattery {
+                slot: TrayBatterySlot::Device,
+                percent: Some(30),
+            }],
+            batteries_from_state(&a3062_state())
+        );
+    }
+
+    #[test]
+    fn an_a3954_shows_both_earbuds_and_the_case() {
+        assert_eq!(
+            vec![
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Left,
+                    percent: Some(96),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Right,
+                    percent: Some(98),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Case,
+                    percent: Some(100),
+                },
+            ],
+            batteries_from_state(&a3954_state())
+        );
+    }
+
+    #[test]
+    fn an_a3949_with_one_earbud_keeps_the_missing_side_unknown() {
+        let mut state = a3949_state();
+        state.tws_connected = Some(false);
+        state.battery.right = None;
+        assert_eq!(
+            vec![
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Left,
+                    percent: Some(100),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Right,
+                    percent: None,
+                },
+            ],
+            batteries_from_state(&state),
+            "the missing right earbud keeps its slot with an unknown charge"
+        );
+    }
+
+    #[test]
+    fn an_unknown_battery_is_not_zero_and_a_real_zero_is_some_zero() {
+        let mut unknown = a3062_state();
+        unknown.battery.device = None;
+        assert_eq!(
+            vec![TrayPanelBattery {
+                slot: TrayBatterySlot::Device,
+                percent: None,
+            }],
+            batteries_from_state(&unknown)
+        );
+
+        let mut zero = a3062_state();
+        zero.battery.device = Some(0);
+        assert_eq!(
+            vec![TrayPanelBattery {
+                slot: TrayBatterySlot::Device,
+                percent: Some(0),
+            }],
+            batteries_from_state(&zero)
+        );
+    }
+
+    #[test]
+    fn the_release_batteries_use_the_shared_overview_rules() {
+        let a3062 = snapshot(
+            DeviceModel::SoundcoreA3062,
+            SettingMap::from([(SettingId::BatteryLevel, information("30/100", "30%"))]),
+        );
+        assert_eq!(
+            vec![TrayPanelBattery {
+                slot: TrayBatterySlot::Device,
+                percent: Some(30),
+            }],
+            batteries_from_snapshot(&a3062)
+        );
+
+        let a3954 = snapshot(
+            DeviceModel::SoundcoreA3954,
+            SettingMap::from([
+                (SettingId::BatteryLevelLeft, information("99/100", "99%")),
+                (SettingId::BatteryLevelRight, information("100/100", "100%")),
+                (SettingId::CaseBatteryLevel, information("10/10", "100%")),
+            ]),
+        );
+        assert_eq!(
+            vec![
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Left,
+                    percent: Some(99),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Right,
+                    percent: Some(100),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Case,
+                    percent: Some(100),
+                },
+            ],
+            batteries_from_snapshot(&a3954)
+        );
+
+        let one_earbud = snapshot(
+            DeviceModel::SoundcoreA3949,
+            SettingMap::from([
+                (
+                    SettingId::TwsStatus,
+                    information("Disconnected", "Disconnected"),
+                ),
+                (SettingId::BatteryLevelLeft, information("100/100", "100%")),
+            ]),
+        );
+        assert_eq!(
+            vec![
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Left,
+                    percent: Some(100),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Right,
+                    percent: None,
+                },
+            ],
+            batteries_from_snapshot(&one_earbud),
+            "the shared missing-earbud rule keeps the absent side beside the reported one"
+        );
+
+        let unknown = snapshot(
+            DeviceModel::SoundcoreA3062,
+            SettingMap::from([(SettingId::BatteryLevel, information("unknown", "—"))]),
+        );
+        assert_eq!(
+            vec![TrayPanelBattery {
+                slot: TrayBatterySlot::Device,
+                percent: None,
+            }],
+            batteries_from_snapshot(&unknown)
+        );
+
+        let zero = snapshot(
+            DeviceModel::SoundcoreA3062,
+            SettingMap::from([(SettingId::BatteryLevel, information("0/100", "0%"))]),
+        );
+        assert_eq!(
+            vec![TrayPanelBattery {
+                slot: TrayBatterySlot::Device,
+                percent: Some(0),
+            }],
+            batteries_from_snapshot(&zero)
+        );
+    }
+
+    #[test]
+    fn the_state_modes_use_the_shared_catalog_and_localized_labels() {
+        let state = a3954_state();
+        let (modes, index) = modes_from_state(&state, true);
+        assert!(modes.len() >= 3, "{modes:?}");
+        assert!(modes.iter().all(|mode| mode.enabled));
+        let current = state.sound_mode.expect("the fixture reports a mode").code();
+        assert_eq!(Some(current), index.map(|index| modes[index].key.as_str()));
+        let noise_canceling = modes
+            .iter()
+            .find(|mode| mode.key == "NoiseCanceling")
+            .expect("the Liberty 4 Pro offers noise canceling");
+        assert_eq!(
+            ambient_mode_label("NoiseCanceling").expect("the shared label exists"),
+            noise_canceling.label,
+            "the panel carries localized words, not the protocol code"
+        );
+
+        let (disabled, _) = modes_from_state(&state, false);
+        assert!(disabled.iter().all(|mode| !mode.enabled));
+
+        let a3949 = a3949_state();
+        let (modes, index) = modes_from_state(&a3949, true);
+        assert!(
+            modes.is_empty(),
+            "the P20i offers no sound modes: {modes:?}"
+        );
+        assert_eq!(None, index);
+    }
+
+    #[test]
+    fn the_release_modes_use_the_shared_mode_view() {
+        let a3954 = snapshot(
+            DeviceModel::SoundcoreA3954,
+            SettingMap::from([(SettingId::AmbientSoundMode, ambient("Normal"))]),
+        );
+        let (modes, index) = modes_from_snapshot(&a3954, false, true);
+        assert_eq!(
+            vec!["NoiseCanceling", "Transparency", "Normal"],
+            modes
+                .iter()
+                .map(|mode| mode.key.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(Some(2), index);
+        assert!(modes.iter().all(|mode| mode.enabled));
+
+        let (disabled, disabled_index) = modes_from_snapshot(&a3954, false, false);
+        assert!(disabled.iter().all(|mode| !mode.enabled));
+        assert_eq!(
+            Some(2),
+            disabled_index,
+            "the last confirmed selection stays marked, only writes close"
+        );
+
+        let without_mode = snapshot(DeviceModel::SoundcoreA3949, SettingMap::new());
+        let (modes, index) = modes_from_snapshot(&without_mode, false, true);
+        assert!(modes.is_empty());
+        assert_eq!(None, index);
+    }
+
+    #[test]
+    fn release_presets_distinguish_not_applied_matches_current_and_applied_last() {
+        let preset = QuickPreset {
+            name: "Work".into(),
+            fields: vec![QuickPresetField {
+                setting_id: SettingId::Ldac,
+                value: true.into(),
+                is_enabled: true,
+            }],
+        };
+        let mut snapshot = snapshot(DeviceModel::SoundcoreA3954, SettingMap::new());
+        snapshot
+            .settings
+            .insert(SettingId::Ldac, Setting::Toggle { value: true });
+        snapshot.presets = vec![preset];
+
+        let not_applied = presets_from_snapshot(&snapshot, true);
+        assert_eq!(1, not_applied.len());
+        assert_eq!(TrayPresetState::MatchesCurrent, not_applied[0].state);
+        assert!(not_applied[0].enabled);
+        assert_eq!("Work", not_applied[0].key);
+
+        snapshot.last_applied_preset = Some("Work".into());
+        let applied = presets_from_snapshot(&snapshot, true);
+        assert_eq!(TrayPresetState::AppliedLast, applied[0].state);
+
+        snapshot.last_applied_preset = None;
+        snapshot
+            .settings
+            .insert(SettingId::Ldac, Setting::Toggle { value: false });
+        let mismatch = presets_from_snapshot(&snapshot, true);
+        assert_eq!(TrayPresetState::NotApplied, mismatch[0].state);
+
+        snapshot.last_applied_preset = Some("Work".into());
+        let stale = presets_from_snapshot(&snapshot, false);
+        assert_eq!(TrayPresetState::NotApplied, stale[0].state);
+        assert!(!stale[0].enabled);
+    }
+}
