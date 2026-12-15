@@ -314,6 +314,31 @@ pub fn submode_write_target(
     Ok((target != block).then_some(target))
 }
 
+/// Plans the intermediate states of a shared sound-mode migration.
+///
+/// `successors` stays in the family and returns its reachable neighbours in
+/// declaration order. The forward search asks for neighbours towards `to`; the
+/// backward search asks for neighbours back towards `from`. The start state is
+/// stripped because callers emit only the steps after the measured block.
+pub fn migration_path<S>(
+    from: &S,
+    to: &S,
+    successors: impl Fn(&S, &S) -> Vec<S>,
+) -> Result<Vec<S>, ModelError>
+where
+    S: Clone + Eq + std::hash::Hash,
+{
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        from,
+        to,
+        |current| successors(current, to),
+        |current| successors(current, from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    Ok(path)
+}
+
 /// The ordered `06 81` frames of one sub-mode change.
 ///
 /// The A3936 and A3968 write the measured block once. The A3952 writes the
@@ -521,14 +546,7 @@ fn a3952_submode_steps(
     if from == to {
         return Ok(Vec::new());
     }
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| a3952_successors(current, &to),
-        |current| a3952_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = migration_path(&from, &to, a3952_successors)?;
     Ok(path.into_iter().map(A3952MigrationState::block).collect())
 }
 
@@ -982,6 +1000,42 @@ mod tests {
                 [0x01, 0x30, 0x00, 0x00, 0x01, 0x01],
                 [0x02, 0x30, 0x00, 0x00, 0x01, 0x01],
             ])
+        );
+    }
+
+    #[test]
+    fn migration_path_strips_the_start_and_keeps_the_successor_order() {
+        let successors = |current: &u8, _target: &u8| match current {
+            0 => vec![1, 2],
+            1 | 2 => vec![3],
+            _ => Vec::new(),
+        };
+        assert_eq!(migration_path(&0, &3, successors), Ok(vec![1, 3]));
+
+        let reversed = |current: &u8, _target: &u8| match current {
+            0 => vec![2, 1],
+            1 | 2 => vec![3],
+            _ => Vec::new(),
+        };
+        assert_eq!(migration_path(&0, &3, reversed), Ok(vec![2, 3]));
+    }
+
+    #[test]
+    fn migration_path_uses_the_goal_forward_and_the_start_backward() {
+        let successors = |current: &u8, target: &u8| match (*current, *target) {
+            (0, 3) => vec![1],
+            (3, 0) => vec![2],
+            (2, 0) => vec![1],
+            _ => Vec::new(),
+        };
+        assert_eq!(migration_path(&0, &3, successors), Ok(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn migration_path_refuses_an_unreachable_goal() {
+        assert_eq!(
+            migration_path(&0u8, &1u8, |_, _| Vec::<u8>::new()),
+            Err(ModelError::InvalidSoundModeWrite)
         );
     }
 
