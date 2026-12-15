@@ -223,7 +223,9 @@ fn virtual_a3954_opens_changes_restores_and_closes() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let snapshot = ready_snapshot(&ready);
     assert_eq!(snapshot.model, "A3954");
@@ -290,7 +292,7 @@ fn a_closed_subscription_ignores_late_revisions_and_reenter_sees_current_state()
     let service = ModularSessionService::new();
     let (first, first_updates) = Recorder::new();
     let first_subscription = service.subscribe(first.clone());
-    service.open().expect("open");
+    service.open_demo().expect("open");
     let ready = wait_for_ready(&first_updates);
     let delivered_before = first.views().len();
 
@@ -331,7 +333,7 @@ fn one_subscription_owns_the_listener_and_replaces_the_previous_one() {
     let service = ModularSessionService::new();
     let (first, first_updates) = Recorder::new();
     let first_subscription = service.subscribe(first.clone());
-    service.open().expect("open");
+    service.open_demo().expect("open");
     wait_for_ready(&first_updates);
 
     let (second, second_updates) = Recorder::new();
@@ -447,8 +449,8 @@ fn lifecycle_misuse_is_typed_and_reopening_starts_a_fresh_session() {
         service.cycle_sound_mode(),
         Err(ModularServiceError::NotOpen)
     );
-    service.open().expect("open");
-    assert_eq!(service.open(), Err(ModularServiceError::AlreadyOpen));
+    service.open_demo().expect("open");
+    assert_eq!(service.open_demo(), Err(ModularServiceError::AlreadyOpen));
     service.close_session().expect("close");
     assert_eq!(
         service.cycle_sound_mode(),
@@ -456,7 +458,7 @@ fn lifecycle_misuse_is_typed_and_reopening_starts_a_fresh_session() {
     );
 
     // A re-entered session after an explicit close starts from scratch.
-    service.open().expect("reopen");
+    service.open_demo().expect("reopen");
     let (recorder, updates) = Recorder::new();
     let _subscription = service.subscribe(recorder.clone());
     let ready = wait_for_ready(&updates);
@@ -500,7 +502,7 @@ fn read_only_sessions_are_typed() {
 #[test]
 fn subscribing_delivers_the_current_revision_before_later_ones() {
     let service = ModularSessionService::new();
-    service.open().expect("open");
+    service.open_demo().expect("open");
     assert!(poll_until(|| matches!(
         service.current_view().connection,
         ModularConnection::Ready { .. }
@@ -549,7 +551,7 @@ fn subscribing_delivers_the_current_revision_before_later_ones() {
 #[test]
 fn a_held_initial_snapshot_is_followed_by_newer_revisions_in_order() {
     let service = Arc::new(ModularSessionService::new());
-    service.open().expect("open");
+    service.open_demo().expect("open");
     assert!(poll_until(|| matches!(
         service.current_view().connection,
         ModularConnection::Ready { .. }
@@ -626,7 +628,7 @@ fn a_held_initial_snapshot_is_followed_by_newer_revisions_in_order() {
 #[test]
 fn concurrent_mode_cycles_restore_the_confirmed_original_mode() {
     let service = Arc::new(ModularSessionService::new());
-    service.open().expect("open");
+    service.open_demo().expect("open");
     assert!(poll_until(|| matches!(
         service.current_view().connection,
         ModularConnection::Ready { .. }
@@ -688,7 +690,7 @@ fn reopening_waits_until_the_previous_link_is_released() {
     // The close holds the lifecycle right from before the release started, so
     // the reopen cannot finish (or start a second session) until it is done.
     let reopening_service = Arc::clone(&service);
-    let reopening = std::thread::spawn(move || reopening_service.open());
+    let reopening = std::thread::spawn(move || reopening_service.open_demo());
     std::thread::sleep(Duration::from_millis(50));
     assert!(
         !reopening.is_finished(),
@@ -714,7 +716,7 @@ fn reopening_waits_until_the_previous_link_is_released() {
 #[test]
 fn unsubscribing_from_the_listener_callback_completes_and_a_new_registration_receives_revisions() {
     let service = ModularSessionService::new();
-    service.open().expect("open");
+    service.open_demo().expect("open");
     assert!(poll_until(|| matches!(
         service.current_view().connection,
         ModularConnection::Ready { .. }
@@ -857,7 +859,9 @@ fn explicit_close_cancels_the_accepted_cycle_before_its_restore_write() {
     // Reopening starts from scratch: the close released the old registration,
     // so a new session publishes to a new registration.
     let delivered_before_reopen = recorder.views().len();
-    service.open().expect("reopening starts a fresh session");
+    service
+        .open_demo()
+        .expect("reopening starts a fresh session");
     assert!(poll_until(|| matches!(
         service.current_view().connection,
         ModularConnection::Ready { .. }
@@ -1273,7 +1277,9 @@ fn the_ready_snapshot_carries_the_core_setting_projection() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let snapshot = ready_snapshot(&ready);
     assert_eq!(snapshot.mode_availability, ModularAvailability::Available);
@@ -1316,7 +1322,9 @@ fn a_submitted_sound_mode_is_confirmed_by_a_fresh_read_back() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     assert_eq!(
         ready_snapshot(&ready).mode,
@@ -1359,7 +1367,9 @@ fn a_quick_preset_reports_the_curve_the_session_confirmed() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let original = ready_snapshot(&ready);
     let original_equalizer = original
@@ -1402,7 +1412,9 @@ fn an_ldac_write_is_confirmed_by_the_fresh_state() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let reported = ready_snapshot(&ready)
         .ldac
@@ -1430,7 +1442,9 @@ fn a_request_outside_the_boundary_vocabulary_is_a_typed_rejection() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let _ready = wait_for_ready(&updates);
 
     let position = service
@@ -1478,7 +1492,9 @@ fn the_projection_and_the_session_admission_agree() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let snapshot = ready_snapshot(&ready);
     assert_eq!(snapshot.mode_availability, ModularAvailability::Available);
@@ -1642,7 +1658,9 @@ fn the_boundary_values_carry_no_device_identifier_for_logs() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder.clone());
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let snapshot = ready_snapshot(&ready);
     let text = format!("{snapshot:?}");

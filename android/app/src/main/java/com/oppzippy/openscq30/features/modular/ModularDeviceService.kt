@@ -234,7 +234,7 @@ class ModularDeviceService internal constructor(
             generation
         }
         try {
-            opened.open()
+            opened.openDemo()
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
                 val active = ActiveSession(generation, opened, initial.revision)

@@ -1,7 +1,9 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionSubscription
@@ -18,7 +20,11 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
  * exact order. The exported UniFFI surface itself does not change.
  */
 internal interface ModularSessionBridge {
-    fun open()
+    /** Opens the explicitly selected virtual A3954 demo session. */
+    fun openDemo()
+
+    /** Opens the selected real target through the Android RFCOMM connector. */
+    fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector)
 
     fun currentView(): ModularSessionView
 
@@ -48,7 +54,10 @@ internal interface ModularSessionRegistration {
 
 /** Production bridge over the generated UniFFI session service. */
 internal class UniFfiModularSessionBridge(private val service: ModularSessionService) : ModularSessionBridge {
-    override fun open() = service.open()
+    override fun openDemo() = service.openDemo()
+
+    override fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector) =
+        service.openReal(target, connector)
 
     override fun currentView(): ModularSessionView = service.currentView()
 

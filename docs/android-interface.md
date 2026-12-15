@@ -163,7 +163,28 @@ The virtual session opens on manual request while the saved-profile lookup
 runs separately. The coordinator rechecks the autoconnect toggle when it
 consumes an OS request. Explicit disconnect clears the binding and cancels the
 lookup. A delayed result cannot restore a previous binding. The modular
-transport remains virtual until [#276](https://github.com/SckraT/OpenSCL4/issues/276).
+transport's only virtual entry point is the explicit `ModularSessionService.openDemo()`.
+The real entry point `ModularSessionService.openReal(target, connector)` takes the
+selected paired device address and the RFCOMM service UUID the platform actually
+opens; Kotlin's `AndroidRfcommConnector` connects the `BluetoothSocket`, returns the
+metadata of the opened service and pushes read chunks into the bounded Rust queue of
+`AndroidRfcommLink` from an I/O thread. The provider validates that metadata, hands
+the socket to `LinkTx`/`LinkRx` and maps platform failures onto the typed transport
+results; a failed real target never falls back to the virtual A3954 or the legacy
+path. Selecting that target from the standard `DeviceService` is
+[#422](https://github.com/SckraT/OpenSCL4/issues/422); the release default stays
+unchanged until [#278](https://github.com/SckraT/OpenSCL4/issues/278), and hardware
+acceptance remains [#276](https://github.com/SckraT/OpenSCL4/issues/276).
+
+The real RFCOMM bridge tests drive the exported service with a scripted connector
+and with the virtual A3954 behind a connector that feeds chunks like the Android
+read loop: fragmented chunks and several frames in one read, parallel read and
+write, typed EOF and write failures, permission denial and revocation, open
+cancellation, target switches, a pending receive released by close, late chunks,
+repeated close, a bounded queue with backpressure and the write refused until the
+fresh state sync. Kotlin JVM tests cover the socket connector with mocked Bluetooth
+devices and a blocking fake socket, including the real generated bindings, typed
+failures and the absence of a demo fallback.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

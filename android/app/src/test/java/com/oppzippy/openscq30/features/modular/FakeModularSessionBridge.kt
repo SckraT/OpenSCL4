@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
@@ -10,6 +11,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
@@ -171,11 +173,14 @@ internal class FakeModularSessionBridge(
         listener?.onView(view)
     }
 
-    override fun open() {
+    override fun openDemo() {
         openCount++
         openFailure?.let { throw it }
         current = connectingView(1uL, generation.toULong())
     }
+
+    override fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector): Unit =
+        throw UnsupportedOperationException("the fake bridge opens the demo session only")
 
     override fun currentView(): ModularSessionView = current
 

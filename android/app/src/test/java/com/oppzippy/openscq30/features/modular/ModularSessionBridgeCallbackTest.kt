@@ -28,7 +28,7 @@ class ModularSessionBridgeCallbackTest {
         val service = ModularSessionService()
         var second: ModularSessionSubscription? = null
         try {
-            service.open()
+            service.openDemo()
             await("the virtual A3954 becomes ready") {
                 service.currentView().connection is ModularConnection.Ready
             }

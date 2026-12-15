@@ -3,12 +3,14 @@ use std::str::FromStr;
 use i18n_embed::unic_langid::subtags;
 use openscq30_lib::{client, connection, device, settings, storage};
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MacAddr6(pub macaddr::MacAddr6);
 uniffi::custom_type!(MacAddr6, String, {
     try_lift: |val| Ok(MacAddr6(macaddr::MacAddr6::from_str(&val)?)),
     lower: |val| val.0.to_string(),
 });
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Uuid(pub uuid::Uuid);
 uniffi::custom_type!(Uuid, String, {
     try_lift: |val| Ok(Uuid(uuid::Uuid::from_str(&val)?)),

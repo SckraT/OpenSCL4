@@ -660,7 +660,9 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     assert_eq!(
         ready_snapshot(&ready).mode,
@@ -722,7 +724,9 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     assert_eq!(
         ready_snapshot(&ready).mode,
@@ -792,7 +796,9 @@ fn a_stored_strength_sets_the_shared_scale_position() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     wait_for_ready(&updates);
 
     // The shared client scale owns the position: noise canceling at strength 3
@@ -839,7 +845,9 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let before = ready_snapshot(&ready);
 
@@ -921,7 +929,9 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     wait_for_ready(&updates);
 
     let refused = service
@@ -1074,7 +1084,9 @@ fn a_strength_without_its_mode_is_a_typed_refusal() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let before = ready_snapshot(&ready);
 
@@ -1134,7 +1146,9 @@ fn a_strength_of_another_mode_is_counted_as_omitted() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     wait_for_ready(&updates);
 
     let applied = service

@@ -18,6 +18,7 @@ openscl4-profiles = { workspace = true }
 openscl4-session = { workspace = true }
 openscl4-transport = { workspace = true }
 openscl4-transport-mock = { workspace = true }
+bytes = { workspace = true }
 tracing = { workspace = true, features = ["log-always"] }
 log = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
@@ -35,7 +36,7 @@ i18n-embed = { workspace = true, features = ["fluent-system"] }
 i18n-embed-fl = { workspace = true }
 
 [dev-dependencies]
-bytes = { workspace = true }
+openscl4-protocol = { workspace = true }
 rusqlite = { workspace = true }
 tempfile = { workspace = true }
 

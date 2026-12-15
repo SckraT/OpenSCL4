@@ -15,6 +15,9 @@
 #[cfg(test)]
 mod profile_tests;
 mod profiles;
+mod rfcomm;
+#[cfg(test)]
+mod rfcomm_tests;
 mod service;
 #[cfg(test)]
 mod tests;

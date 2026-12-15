@@ -40,6 +40,7 @@ use openscl4_models::DeviceState;
 
 use super::{
     profiles,
+    rfcomm::{AndroidRfcommConnector, AndroidRfcommTransportProvider, ModularRfcommTarget},
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
         ModularQuickPreset, ModularRejection, ModularServiceError, ModularSessionView,
@@ -268,9 +269,36 @@ impl ModularSessionService {
         })
     }
 
-    /// Opens the virtual A3954 session with `ReconnectPolicy::External`.
-    pub fn open(&self) -> Result<(), ModularServiceError> {
+    /// Opens the explicitly selected virtual A3954 demo session.
+    ///
+    /// This is the only place the virtual A3954 is opened outside tests. A
+    /// real target never falls back to it: [`Self::open_real`] opens only the
+    /// platform connector it was given.
+    pub fn open_demo(&self) -> Result<(), ModularServiceError> {
         self.open_with(VirtualSoundcoreDevice, virtual_a3954_target())
+    }
+
+    /// Opens a real Android RFCOMM session for the selected target.
+    ///
+    /// The target carries the paired device address and the RFCOMM service
+    /// UUID selected for it; two devices of one model are different targets.
+    /// Kotlin's [`AndroidRfcommConnector`] opens the `BluetoothSocket`, pushes
+    /// the received chunks into the bounded Rust queue and returns the
+    /// metadata of the service that was actually opened. The session runs with
+    /// `ReconnectPolicy::External`: a transport failure ends in a typed
+    /// `Failed` revision and is never replaced by the virtual A3954 or the
+    /// legacy client path. One service owns at most one session; close it
+    /// before opening another target.
+    pub fn open_real(
+        &self,
+        target: ModularRfcommTarget,
+        connector: Arc<dyn AndroidRfcommConnector>,
+    ) -> Result<(), ModularServiceError> {
+        let connect_target = target.connect_target();
+        self.open_with(
+            AndroidRfcommTransportProvider::new(connector),
+            connect_target,
+        )
     }
 
     /// Returns the latest published revision without waiting.
