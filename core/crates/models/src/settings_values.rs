@@ -301,6 +301,20 @@ pub fn auto_power_off_fields(fields: &[u8]) -> Option<AutoPowerOff> {
     Some(AutoPowerOff { enabled, duration })
 }
 
+/// Reads the three-byte high-volume limiter block shared by the A3035 and A3040.
+///
+/// The block offset belongs to each model's measured layout. A block that is
+/// not exactly three bytes, an unrecognized enable flag or an undocumented
+/// refresh rate leaves the limiter unreported instead of guessing a value.
+pub fn limit_high_volume_fields(fields: &[u8]) -> Option<LimitHighVolume> {
+    let [enabled, db_limit, refresh_rate]: [u8; 3] = fields.try_into().ok()?;
+    Some(LimitHighVolume {
+        enabled: decode_flag(enabled)?,
+        db_limit,
+        refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate)?,
+    })
+}
+
 /// Validates the unexposed ambient-sound-mode control bytes shared by the
 /// four-byte families.
 ///
@@ -452,6 +466,23 @@ mod tests {
         assert_eq!(
             drc_band_bytes([i16::MIN; EQUALIZER_BANDS]),
             [0, 0, 0, 0, 0, 0, 0, 0, 120, 0]
+        );
+    }
+
+    #[test]
+    fn limiter_fields_reject_missing_or_unknown_values() {
+        assert_eq!(limit_high_volume_fields(&[]), None);
+        assert_eq!(limit_high_volume_fields(&[0, 90]), None);
+        assert_eq!(limit_high_volume_fields(&[0, 90, 0, 0]), None);
+        assert_eq!(limit_high_volume_fields(&[2, 90, 0]), None);
+        assert_eq!(limit_high_volume_fields(&[0, 90, 3]), None);
+        assert_eq!(
+            limit_high_volume_fields(&[1, 255, 2]),
+            Some(LimitHighVolume {
+                enabled: true,
+                db_limit: 255,
+                refresh_rate: VolumeLimitRefreshRate::OneMinute,
+            })
         );
     }
 }

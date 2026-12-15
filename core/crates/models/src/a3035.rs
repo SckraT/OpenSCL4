@@ -10,8 +10,7 @@
 use crate::{
     AmbientSoundModeCycle, BatteryLevels, DeviceState, DoublePressConfiguration, EqualizerSetting,
     FirmwareVersion, LimitHighVolume, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
-    SoundMode, SoundModeControls, VolumeLimitRefreshRate, apply_drc, band_byte, band_gain,
-    battery_percent, decode_flag,
+    SoundMode, SoundModeControls, apply_drc, band_byte, band_gain, battery_percent, decode_flag,
 };
 
 /// Body length of the measured A3035 state response.
@@ -202,13 +201,7 @@ pub fn managed_write(
 }
 
 fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
-    let [enabled, db_limit, refresh_rate]: [u8; 3] =
-        body.get(A3035_LIMIT_HIGH_VOLUME)?.try_into().ok()?;
-    Some(LimitHighVolume {
-        enabled: decode_flag(enabled)?,
-        db_limit,
-        refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate)?,
-    })
+    crate::limit_high_volume_fields(body.get(A3035_LIMIT_HIGH_VOLUME)?)
 }
 
 /// Builds the six-byte sound-mode write from the latest measured controls.
@@ -259,32 +252,12 @@ pub fn equalizer_write_body(
     // The measured write disables hear id so the requested curve is in effect.
     body.extend_from_slice(&[0xff, 0xff]);
     body.push(0);
-    body.extend_from_slice(&voice_prompt_bytes(&state[HEAR_ID_VOLUME]));
+    body.extend_from_slice(&crate::hear_id_block(&state[HEAR_ID_VOLUME]));
     body.extend_from_slice(&state[HEAR_ID_TIME]);
-    body.push(mapped_hear_id_type(state[HEAR_ID_TYPE]));
-    body.extend_from_slice(&voice_prompt_bytes(&state[HEAR_ID_CUSTOM]));
+    body.push(crate::mapped_hear_id_type(state[HEAR_ID_TYPE]));
+    body.extend_from_slice(&crate::hear_id_block(&state[HEAR_ID_CUSTOM]));
     body.extend(apply_drc(setting.volume_adjustments).map(band_byte));
     body.push(0);
     debug_assert_eq!(body.len(), EQUALIZER_WRITE_LENGTH);
     Ok(body)
-}
-
-/// Encodes an optional ten-byte hear-id block the way the legacy builder does:
-/// the absent marker keeps nine `FF` bytes and a zero last byte.
-fn voice_prompt_bytes(block: &[u8]) -> [u8; EQUALIZER_BAND_COUNT] {
-    let mut bytes = [0xff; EQUALIZER_BAND_COUNT];
-    if block.first() != Some(&0xff) {
-        bytes.copy_from_slice(block);
-    } else {
-        bytes[EQUALIZER_BAND_COUNT - 1] = 0;
-    }
-    bytes
-}
-
-/// The legacy parser maps an unknown hear-id type to its default, `Initial`.
-const fn mapped_hear_id_type(byte: u8) -> u8 {
-    match byte {
-        0..=2 => byte,
-        _ => 0,
-    }
 }
