@@ -265,6 +265,19 @@ $post = Test-DeletionPostcondition -Tree $scan.Tree -DialogPattern {ps_quote(TIT
         self.assertTrue(result["PostPassed"])
         self.assertTrue(result["Pipeline"])
 
+    def test_preset_header_alone_cannot_confirm_an_empty_list(self):
+        for title, create, empty in [
+            ("One preset. Your settings.", "Create preset", "Your sound, in one preset"),
+            ("Один пресет. Ваши настройки.", "Создать пресет", "Ваш звук — в одном пресете"),
+        ]:
+            with self.subTest(title=title):
+                top = f"Text name='{title}'"
+                button = f"Button name='{create}'"
+                marker = f"Text name='{empty}'"
+                for tree, expected in [(f"{top}\n{button}", False), (f"{top}\n{marker}\n{button}", True)]:
+                    result = self.run_ps(self.scan_script([tree], top_pattern=rx(top), bottom_pattern=rx(marker)))
+                    self.assertIs(result["Complete"], expected, tree)
+
     def test_incomplete_scans_are_not_successes(self):
         never = ps_quote("NEVER_A_BOTTOM_MARKER")
         result = self.run_ps(
@@ -416,6 +429,13 @@ $helperErrors = $null
         self.assertGreaterEqual(source.count("Wait-Tree-Confirmed"), 20)
         self.assertGreaterEqual(source.count("Read-FullPageTree"), 6)
         self.assertGreaterEqual(source.count("-BottomPattern"), 6)
+        preset_scans = re.findall(
+            r"\$(confirmPresetScan|presetScan) = Read-FullPageTree .*?-BottomPattern \$(\w+)", source
+        )
+        self.assertCountEqual(
+            [("confirmPresetScan", "confirmPresetEmptyPattern"), ("presetScan", "presetEmptyPattern")],
+            preset_scans,
+        )
         self.assertGreaterEqual(source.count("Test-DeletionPostcondition"), 6)
         self.assertIn("-Description $confirmProfileDeleteDescription", source)
         self.assertIn("-Description $confirmPresetDeleteDescription", source)
