@@ -72,7 +72,7 @@ Bluetooth-адрес и личные данные (как в доноре), и R
 `diagnostics::policy` (`REVIEWED_STATE_LAYOUTS`: модель, точные длины, серийный вариант и
 маски), а `decode_confirmed_state` остаётся проверкой полей и может только сузить экспорт.
 Будущее расширение декодера не добавляет строку в эту таблицу само по себе; границы и
-тесты описаны в [dedup-diagnostics-export-policy.md](dedup-diagnostics-export-policy.md).
+тесты описаны в [dedup-diagnostics-export-policy.md](../dedup-diagnostics-export-policy.md).
 
 Экспорт устроен как значение: `DiagnosticSession` владеет пробами, необязательной заметкой и снимком
 `WireTap`, `DiagnosticSession::export_zip` собирает ZIP в памяти (`manifest.json`, `frames.jsonl`,

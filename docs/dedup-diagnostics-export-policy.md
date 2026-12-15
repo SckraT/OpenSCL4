@@ -169,12 +169,15 @@ assertion `left == right` failed
 мутацией тест позеленел (`MetadataOnly`), а после возврата `has_confirmed_layout` к
 исходному виду `git diff -- core/crates/models` пуст. Мутация в коммит не входит.
 Дополнительно граница политики проверяется юнит-тестами `policy.rs`, которые вызывают
-`reviewed_state_masks` напрямую: 88/87/89 байт, чужая модель, чужой/неалфавитный серийник,
-нулевая заглушка `A3954`, семейный серийник `D1202`, модель без reviewed-строки.
+`reviewed_state_masks` напрямую: 88/87/89 и 20 байт, серийник другой модели, неалфавитный и
+слишком короткий серийник, нулевая заглушка `A3954`, семейный серийник `D1202`, модель без
+reviewed-строки. Публичный путь для нулевой заглушки A3954 (`Sanitized`) и конфликта
+модели/серийника (`MetadataOnly`) проверяет
+`serial_variants_and_model_conflicts_are_reviewed` в `export_policy.rs`.
 
 ## 5. Тесты и покрытие
 
-Новый файл `export_policy.rs` добавляет 9 интеграционных тестов; в `policy.rs` — 3
+Новый файл `export_policy.rs` добавляет 10 интеграционных тестов; в `policy.rs` — 4
 юнит-теста. Все прежние тесты диагностики (`identification_export.rs` — 6, `probes.rs` —
 15, `wire_tap.rs` — 19, `export_zip.rs` — 3) оставлены без изменений и проходят.
 
@@ -188,7 +191,8 @@ assertion `left == right` failed
 | A3954 device+case serial, D1301 serial+6 байт                                             | `a3954_and_d1301_extra_identifier_ranges_are_masked_before_any_encoding`, `reviewed_exports_contain_no_identifiers_in_archive_manifest_frames_debug_or_hex` |
 | A3027/A3030 вариант 62 байта                                                              | `the_optional_sixty_two_byte_variant_is_reviewed_for_a3027_and_a3030`                                                                                       |
 | Нет идентификаторов в ZIP/`frames.jsonl`/`manifest.json`/Debug/hex (raw, compact, spaced) | `reviewed_exports_contain_no_identifiers_in_archive_manifest_frames_debug_or_hex`                                                                           |
-| Независимость от decoder: граница политики                                                | 3 юнит-теста в `core/crates/diagnostics/src/policy.rs`; red→green мутация §4                                                                                |
+| Серийные варианты: чужая модель, неалфавитный/короткий серийник, заглушка A3954, конфликт | `serial_variants_and_model_conflicts_are_reviewed`, `policy_rejects_non_alphanumeric_short_and_foreign_serials`                                             |
+| Независимость от decoder: граница политики                                                | 4 юнит-теста в `core/crates/diagnostics/src/policy.rs`; red→green мутация §4                                                                                |
 | identity/battery/charging/peer/outbound MAC, порядок проб                                 | прежние `identification_export.rs`, `wire_tap.rs`, `probes.rs`, `export_zip.rs` без изменений                                                               |
 
 `git diff --stat` на базе: изменён только `core/crates/diagnostics/src/lib.rs` (вызов
@@ -204,7 +208,7 @@ assertion `left == right` failed
 | `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                                                        | OK: 65 целей, 1 477 passed, 0 failed                                |
 | `cargo test --locked -p openscl4-models --no-default-features`                                                                                 | OK: 23 цели, 622 passed, 0 failed                                   |
 | `cargo test --locked -p openscl4-protocol --test conformance`                                                                                  | OK: 1 passed, 0 failed                                              |
-| `cargo test --locked -p openscl4-diagnostics`                                                                                                  | OK: 7 целей, 55 passed (43 прежних + 12 новых), 0 failed            |
+| `cargo test --locked -p openscl4-diagnostics`                                                                                                  | OK: 7 целей, 57 passed (43 прежних + 14 новых), 0 failed            |
 | `cargo clippy --locked -p openscl4-models -p openscl4-session -p openscl4-diagnostics -p openscl4-transport-mock --all-targets -- -D warnings` | OK, предупреждений 0                                                |
 | `cargo test --locked -p openscq30-lib -p openscq30-desktop`                                                                                    | OK: 12 целей, 893 passed, 2 ignored, 0 failed                       |
 | `cargo check --locked --workspace --all-targets`                                                                                               | OK                                                                  |
@@ -226,13 +230,14 @@ UIA агентом A не запускалась.
 | --------------------------------- | -------------: | -------------: | -----------: |
 | product-строк всего               |        104 093 |        104 282 |         +189 |
 | product-строк `core/crates`       |         30 220 |         30 409 |         +189 |
-| physical-строк всего              |        208 716 |        209 884 |       +1 168 |
+| physical-строк всего              |        208 716 |        209 965 |       +1 249 |
 | source / product / test файлов    | 716 / 641 / 75 | 718 / 642 / 76 | +2 / +1 / +1 |
 | product-файлов больше 1 500 строк |              0 |              0 |            0 |
 
-Прирост product-строк — новый `policy.rs` (189 строк); `lib.rs` стал меньше на 39 строк,
-тестовый файл и документ не входят в product-метрику. Максимальный product-файл остался
-`session/src/machine_impl.rs` (1 467).
+Прирост product-строк +189: `policy.rs` — 228 product-строк (342 physical, встроенный
+тестовый блок исключён), `lib.rs` — −39 (8 добавлено, 47 удалено). Встроенные тесты и
+`tests/export_policy.rs`, а также документ не входят в product-метрику. Максимальный
+product-файл остался `session/src/machine_impl.rs` (1 467).
 
 Паритет: `python scripts/model_parity_surfaces.py --check` — green на базе и после;
 `--report` — `3403/3403 = 100.0%` (3231 verified, 172 exception), blocking rows 0.

@@ -873,4 +873,62 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn serial_variants_and_model_conflicts_are_reviewed() {
+        let mut zero_serial = suffix_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        zero_serial[16..32].copy_from_slice(b"0000000000000000");
+        zero_serial[38..44].copy_from_slice(b"CASE99");
+        assert!(
+            ModelDriver::A3954
+                .decode_confirmed_state(&zero_serial)
+                .is_some(),
+            "the published all-zero A3954 placeholder is a confirmed state"
+        );
+        let record = record_state(ModelDriver::A3954, ChecksumKind::Suffix, &zero_serial);
+        assert_eq!(record.metadata.outcome, CaptureOutcome::Sanitized);
+        let expected = masked(&zero_serial, &[(16, 32), (38, 44)]);
+        let saved = decode_with(
+            ChecksumKind::Suffix,
+            record
+                .frame_bytes()
+                .expect("sanitized zero-serial A3954 state"),
+        )
+        .body
+        .to_vec();
+        assert_eq!(saved, expected);
+        let probe = probe_state(ModelDriver::A3954, ChecksumKind::Suffix, &zero_serial);
+        assert_eq!(probe.status(), ProbeStatus::Ok);
+        assert_eq!(probe_body(&probe, ChecksumKind::Suffix), expected);
+
+        let a3944 = suffix_body(include_bytes!("../../../data/a3944-pilot-state.bin"));
+        let mut foreign_serial = a3944.clone();
+        foreign_serial[16..32].copy_from_slice(b"3948TEST00000000");
+        assert_metadata_only(
+            ModelDriver::A3944,
+            ChecksumKind::Suffix,
+            &foreign_serial,
+            "A3944 layout with another model's serial",
+        );
+        assert_metadata_only(
+            ModelDriver::A3948,
+            ChecksumKind::Suffix,
+            &a3944,
+            "A3944 body with the confirmed A3948 model",
+        );
+        let mut non_alphanumeric = a3944.clone();
+        non_alphanumeric[16..32].copy_from_slice(b"3944-TEST-000000");
+        assert_metadata_only(
+            ModelDriver::A3944,
+            ChecksumKind::Suffix,
+            &non_alphanumeric,
+            "A3944 layout with a non-alphanumeric serial",
+        );
+        assert_metadata_only(
+            ModelDriver::A3944,
+            ChecksumKind::Suffix,
+            &a3944[..20],
+            "A3944 body shorter than its serial range",
+        );
+    }
 }

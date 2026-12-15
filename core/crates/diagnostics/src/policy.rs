@@ -312,6 +312,29 @@ mod tests {
     }
 
     #[test]
+    fn policy_rejects_non_alphanumeric_short_and_foreign_serials() {
+        assert_eq!(
+            reviewed_state_masks(
+                ModelDriver::A3944,
+                &body_for(ModelDriver::A3944, 88, b"3944-TEST-000000")
+            ),
+            None
+        );
+        assert_eq!(
+            reviewed_state_masks(
+                ModelDriver::A3944,
+                &body_for(ModelDriver::A3944, 88, b"3948TEST00000000")
+            ),
+            None
+        );
+        let reviewed = body_for(ModelDriver::A3944, 88, b"3944TEST00000000");
+        assert_eq!(
+            reviewed_state_masks(ModelDriver::A3944, &reviewed[..20]),
+            None
+        );
+    }
+
+    #[test]
     fn policy_refuses_a_model_without_a_reviewed_row() {
         assert_eq!(
             reviewed_state_masks(
