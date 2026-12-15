@@ -180,3 +180,12 @@ tests, so the build checks the result files itself; read the crash with
 Software emulators can pass `-e uiTimeoutMillis 60000` to the instrumentation
 runner to extend asynchronous waits. The default timeouts and state assertions
 remain unchanged on regular devices.
+
+The stock path's capability inventory is recorded separately in the
+[Android model parity matrix](model-parity-android.md): 40 registry codes, the
+read/write/notification/widget rows and the system actions and storages, with
+`docs/model-parity-android.json` as the machine-readable manifest and
+`scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
+as the gate. At ROOT_SHA the stock screens still use the legacy
+`OpenScq30Session`; the rows are tracked gaps until #423–#431 supply the
+modular evidence.

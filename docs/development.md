@@ -550,9 +550,12 @@ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
 cargo fmt --all --check
 python3 -m unittest discover -s scripts/tests -v
 python3 scripts/model_parity_surfaces.py --report
+python3 scripts/model_parity_android.py --report
 ```
 
 The model parity surface gate prints the current gaps and readiness with `--report`; `--check` is the gate policy command and exits 1 until the matrix is green. [Parity surface gate](dedup-parity-gate.md)
+
+The Android inventory is a separate matrix and gate. `python3 scripts/model_parity_android.py --report` prints the 40 models, 160 model rows, 31 application rows, 1131 covered capabilities and 87 shared-surface capability gaps; `--check` is the A0 completeness gate where tracked gaps with a declared ticket are allowed, and `--check --strict` is the A6 gate from #431 that blocks every gap and accepts only `verified` or owner-approved `exception` rows. The Desktop/CLI matrix and its 3403-row denominator are unchanged. [Android parity inventory](model-parity-android.md)
 
 For modular core, transport, protocol fixture and CLI pilot changes, follow the core checks on Windows and Linux. For device writes and vendored skills, use the repository review rules. [Core and pilot checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-pilot-gate) · [Review standards](agents/review-standards.md)
 
