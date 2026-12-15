@@ -231,7 +231,8 @@ mod tests {
         panel
             .window()
             .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.into() });
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(20));
+        // Let a Flickable finish scrolling the newly focused control into view before the next observation.
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
         panel.show().expect("the panel relayouts after a key");
     }
 
@@ -808,6 +809,71 @@ mod tests {
     }
 
     #[test]
+    fn pending_on_confirmed_selected_and_applied_tiles_is_announced_and_gated() {
+        let _lock = lock();
+        install_platform();
+        let harness = Harness::new("en", false, 1.0);
+        let panel = &harness.panel;
+        ready(&harness);
+        set_modes(
+            panel,
+            vec![
+                mode("NoiseCanceling", "Noise canceling", true),
+                mode("Normal", "Normal", true),
+            ],
+        );
+        panel.set_mode_index(0);
+        set_presets(
+            panel,
+            vec![
+                preset("trip-key", "On the go", 1, true),
+                preset("music-key", "Music", 2, true),
+            ],
+        );
+        panel.set_pending_mode("NoiseCanceling".into());
+        panel.set_pending_preset("music-key".into());
+        panel.set_busy(true);
+        harness.settle();
+
+        // The confirmed mode is already the selected tile; the pending key must still be announced as waiting and
+        // must not be mistaken for a fresh confirmation.
+        let noise = button(panel, "Noise canceling");
+        assert_eq!(Some(true), noise.accessible_checked());
+        assert_eq!(Some(false), noise.accessible_enabled());
+        assert_eq!("Waiting for confirmation", description(&noise));
+        let music = button(panel, "Music");
+        assert_eq!(Some(true), music.accessible_checked());
+        assert_eq!(Some(false), music.accessible_enabled());
+        assert_eq!("Waiting for confirmation", description(&music));
+        assert_eq!(
+            2,
+            labels_with_role(panel, AccessibleRole::Text)
+                .iter()
+                .filter(|text| text.as_str() == "Pending")
+                .count(),
+            "the pending mode and the pending preset each draw the accessible pending mark:\n{}",
+            tree(panel)
+        );
+
+        // A matched (state 1) preset that is waiting keeps its confirmed checked state and its own description
+        // becomes the pending one; a previously applied preset that is no longer pending returns to its state.
+        panel.set_pending_preset("trip-key".into());
+        harness.settle();
+        let trip = button(panel, "On the go");
+        assert_eq!(Some(true), trip.accessible_checked());
+        assert_eq!(Some(false), trip.accessible_enabled());
+        assert_eq!("Waiting for confirmation", description(&trip));
+        let music = button(panel, "Music");
+        assert_eq!("Applied", description(&music));
+        assert_eq!(Some(false), music.accessible_enabled());
+
+        noise.invoke_accessible_default_action();
+        trip.invoke_accessible_default_action();
+        music.invoke_accessible_default_action();
+        assert!(harness.take_calls().is_empty());
+    }
+
+    #[test]
     fn many_long_presets_stay_reachable_inside_the_panel() {
         let _lock = lock();
         install_platform();
@@ -875,6 +941,119 @@ mod tests {
         assert_eq!(vec!["apply-preset:p0".to_string()], harness.take_calls());
         button(panel, names[2]).invoke_accessible_default_action();
         assert_eq!(vec!["apply-preset:p2".to_string()], harness.take_calls());
+    }
+
+    #[test]
+    fn a_bounded_height_scrolls_and_keyboard_reaches_the_last_preset_and_quit() {
+        let _lock = lock();
+        install_platform();
+        let harness = Harness::new("ru", false, 1.25);
+        let panel = &harness.panel;
+        ready(&harness);
+        panel.set_device_name("Space One Pro с очень длинным названием модели".into());
+        set_batteries(
+            panel,
+            vec![
+                battery(0, 100, true),
+                battery(1, 0, true),
+                battery(2, 42, true),
+                battery(3, 87, true),
+            ],
+        );
+        let mode_labels = [
+            "Адаптивное шумоподавление с длинным названием",
+            "Прозрачность с усилением голоса",
+            "Обычный режим без обработки",
+            "Режим полёта",
+            "Ночной режим",
+        ];
+        set_modes(
+            panel,
+            mode_labels
+                .iter()
+                .enumerate()
+                .map(|(index, label)| mode(&format!("m{index}"), label, true))
+                .collect(),
+        );
+        panel.set_mode_index(0);
+        let preset_names = [
+            "Работа с очень длинным названием пресета",
+            "В дороге и в аэропорту",
+            "Музыка",
+            "Звонки",
+            "Поздний вечер",
+        ];
+        set_presets(
+            panel,
+            preset_names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    preset(
+                        &format!("p{index}"),
+                        name,
+                        if index == 1 {
+                            1
+                        } else if index == 2 {
+                            2
+                        } else {
+                            0
+                        },
+                        true,
+                    )
+                })
+                .collect(),
+        );
+        let last_preset = preset_names[4];
+        let natural_last = Bounds::of(&button(panel, last_preset));
+        let natural_footer = Bounds::of(&button(panel, "Выйти"));
+        assert!(
+            natural_last.bottom > 800.0 && natural_footer.bottom > 800.0,
+            "without a cap the last preset and footer sit below 800 px: {natural_last:?} {natural_footer:?}"
+        );
+        panel.set_available_height(800.0);
+        panel
+            .window()
+            .set_size(slint::LogicalSize::new(470.0, 800.0));
+        harness.settle();
+
+        let below_viewport = |label: &str| {
+            let rect = Bounds::of(&button(panel, label));
+            rect.top >= 800.0 - 0.5 || rect.bottom > 800.0 + 0.5
+        };
+        assert!(
+            below_viewport(last_preset),
+            "the last preset starts outside the 800 px viewport before scrolling: {:?}",
+            Bounds::of(&button(panel, last_preset))
+        );
+        assert!(
+            buttons(panel)
+                .iter()
+                .all(|control| control.accessible_label().as_deref() != Some("Выйти")),
+            "the footer starts outside the 800 px viewport and is not exposed until it scrolls in"
+        );
+
+        focus_until(panel, last_preset);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        panel.show().expect("the scrolled panel relayouts");
+        let rect = Bounds::of(&button(panel, last_preset));
+        assert!(
+            rect.top >= -0.5 && rect.bottom <= 800.5,
+            "Tab scrolls the last preset into the 800 px viewport: {rect:?}"
+        );
+        press(panel, " ");
+        assert_eq!(vec!["apply-preset:p4".to_string()], harness.take_calls());
+
+        focus_until(panel, "Выйти");
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        panel.show().expect("the scrolled panel relayouts");
+        let rect = Bounds::of(&button(panel, "Выйти"));
+        assert!(
+            rect.top >= -0.5 && rect.bottom <= 800.5,
+            "Tab scrolls the footer into the 800 px viewport: {rect:?}"
+        );
+        press(panel, " ");
+        assert_eq!(vec!["quit".to_string()], harness.take_calls());
     }
 
     #[test]
@@ -993,7 +1172,7 @@ mod tests {
         let mut heights = Vec::new();
         for language in ["en", "ru"] {
             for dark in [false, true] {
-                for scale in [1.0_f32, 1.25] {
+                for scale in [1.0_f32, 1.1, 1.25] {
                     let harness = Harness::new(language, dark, scale);
                     ready(&harness);
                     let panel = &harness.panel;
@@ -1077,6 +1256,21 @@ mod tests {
                     })
                     .expect("the 125 % height is measured")
                     .3;
+                let middle = heights
+                    .iter()
+                    .find(|(lang, is_dark, scale, _)| {
+                        lang == &language && is_dark == &dark && *scale == 1.1
+                    })
+                    .expect("the 110 % height is measured")
+                    .3;
+                assert!(
+                    middle > small * 1.05,
+                    "{language} dark={dark}: 110 % grows the layout ({middle} vs {small})"
+                );
+                assert!(
+                    large > middle * 1.05,
+                    "{language} dark={dark}: 125 % grows past 110 % ({large} vs {middle})"
+                );
                 assert!(
                     large > small * 1.1,
                     "{language} dark={dark}: 125 % grows the layout ({large} vs {small})"
@@ -1270,7 +1464,17 @@ mod tests {
                 "the tray panel source does not carry the unsupported {forbidden:?} surface"
             );
         }
-        assert!(!source.contains("from \"types.slint\""));
+        let code = include_str!("../ui/tray_panel.slint")
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for forbidden in ["AppState", "Actions"] {
+            assert!(
+                !code.contains(forbidden),
+                "the panel never reads the window global {forbidden}; its shared components import types.slint transitively, which is expected"
+            );
+        }
         assert!(!source.contains("systemtrayicon"));
 
         let _lock = lock();

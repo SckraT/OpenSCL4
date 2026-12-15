@@ -89,17 +89,17 @@ Rules:
 
 ### Controls
 
-| Component     | Responsibility                                                                           | Properties                                                                                               |
-| ------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `Button`      | one action, pointer and keyboard                                                         | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`; `clicked` |
-| `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                       |
-| `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                             |
-| `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                  |
-| `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`; `toggled(bool)`                                                           |
-| `CheckRow`    | one checked row in a list                                                                | `text`, `checked`; `toggled(bool)`                                                                       |
-| `Segmented`   | a choice between options shown side by side; the focused option draws its own focus ring | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                    |
-| `Select`      | a drop-down choice                                                                       | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                            |
-| `RangeSlider` | a value sent once, on release                                                            | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                     |
+| Component     | Responsibility                                                                           | Properties                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`      | one action, pointer and keyboard; `quiet` switches the foreground to `Theme.muted`       | `text`, `icon`, `has-icon`, `kind`: `normal`, `primary`, `soft`, `ghost`, `danger`; `enabled`, `quiet`, `text-weight`; `clicked` |
+| `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                                               |
+| `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                                                     |
+| `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                                          |
+| `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`; `toggled(bool)`                                                                                   |
+| `CheckRow`    | one checked row in a list                                                                | `text`, `checked`; `toggled(bool)`                                                                                               |
+| `Segmented`   | a choice between options shown side by side; the focused option draws its own focus ring | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                                            |
+| `Select`      | a drop-down choice                                                                       | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                                                    |
+| `RangeSlider` | a value sent once, on release                                                            | `minimum`, `maximum`, `step`, `value`, `enabled`, `label`; `shown`; `committed(int)`                                             |
 
 ### Structure, feedback and status
 
@@ -135,27 +135,32 @@ files itself.
 ### Windows tray panel (#441)
 
 `TrayPanel` in `desktop/ui/tray_panel.slint` is the compact Windows notification-area panel. It is a root component,
-not an `AppWindow` page: it reads no `AppState` or `Actions`; #445 places it in its own window. `build.rs` compiles
-it as its own Slint unit (`tray_panel_ui`), which exports `TrayPanel`, the four view types, `Theme` and
-`PaletteChoice`, and bundles the same 15 translation documents as the window. Its interface is the tray view contract
-agreed with the tray model:
+not an `AppWindow` page: it never references `AppState` or `Actions` (the shared components it uses import
+`types.slint` transitively, which is expected); #445 places it in its own window. `build.rs` compiles it as its own
+Slint unit (`tray_panel_ui`), which exports `TrayPanel`, the four view types, `Theme` and `PaletteChoice`, and bundles
+the same 15 translation documents as the window. Its interface is the tray view contract agreed with the tray model:
 
-| Interface                                                                               | Meaning                                                                                                                                                          |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                               |
-| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action. |
-| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                 |
-| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.             |
-| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                            |
-| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 command failed, 2 partial preset. Values added later show the generic failure wording.                        |
-| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                        |
-| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                               |
-| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                |
+| Interface                                                                               | Meaning                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                                                                             |
+| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action.                                               |
+| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                                                               |
+| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.                                                           |
+| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                                                                          |
+| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 command failed, 2 partial preset. Values added later show the generic failure wording.                                                                      |
+| `available-height: length`                                                              | `0px` keeps the natural height of the sections. A positive value caps the panel at that height and scrolls the whole content (header, devices, sections, notice, footer) inside an 8 px bar at the right edge. |
+| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                                                                      |
+| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                                                                             |
+| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                                                              |
 
-The default size is `376px * Theme.content-scale` wide and the height of the sections actually present; #445 may
-override the width when it places the component. It uses `Theme` for colour, type, spacing, radius and the content
-scale. The host window keeps the application's `default-font-family: "Onest"` and `default-font-size: Theme.font-body`
-for the shared `Button`, `Banner` and `StatusIcon` text, as `AppWindow` does.
+The default size is `376px * Theme.content-scale` wide; with `available-height: 0px` the height is the natural height
+of the sections present. A positive `available-height` — the height W7 takes from the W2 work-area placement — caps
+the panel and scrolls the whole content inside a `ScrollArea`/`Flickable`. The bar's 8 px gutter is subtracted from
+the horizontal paddings, so the card keeps its width and margins when the bar is hidden; Tab focus scrolls the focused
+control into view, so the last preset and the footer remain reachable. #445 may override the width when it places the
+component. It uses `Theme` for colour, type, spacing, radius and the content scale. The host window keeps the
+application's `default-font-family: "Onest"` and `default-font-size: Theme.font-body` for the shared `Button`,
+`Banner` and `StatusIcon` text, as `AppWindow` does.
 
 - The device card is a region named by the model (or the connection word when the name is empty) and shows the
   illustration, name, status word with a coloured dot, one battery line per available entry, and Connect/Retry when
@@ -166,17 +171,22 @@ for the shared `Button`, `Banner` and `StatusIcon` text, as `AppWindow` does.
   children have an explicit width and whose preset label has a definite width so its wrapped height is measured).
   Further entries wrap to another row; a long label wraps inside its cell instead of clipping or pushing the action.
   `show-modes` / `show-presets` false and an empty list both hide the whole section, its heading and its gap.
-- A mode tile is checked only for `mode-index`; `pending-mode` draws a border, a pending mark and the accessible
-  description “Waiting for confirmation”, and is never checked. A preset state 1 keeps an outlined accent tile with a
-  check and announces “Matches current settings”; state 2 is the filled primary selection and announces “Applied”.
-  Both are checkable and checked because the confirmed settings match; state 0 is neither. A pending key shows the
-  pending mark; `enabled: false`, `busy` or a connection other than `ready` dims the control, leaves it out of the
-  Tab chain and makes its accessible default action do nothing. Every action leaves through its callback.
+- A mode tile is checked only for `mode-index`; `pending-mode` draws a 2 px border and a pending mark in the tile's
+  own ink — `Theme.on-primary` on the filled selected tile, `Theme.text` on an ordinary tile — plus the accessible
+  description “Waiting for confirmation”, and is never checked. A preset state 1 keeps an outlined accent tile
+  (`primary-container` fill, 1 px primary outline) with a check and announces “Matches current settings”; state 2 is
+  the filled primary selection and announces “Applied”. Both are checkable and checked because the confirmed
+  settings match; state 0 is neither. A preset pill uses `Theme.radius-panel`. A pending key shows the pending mark
+  and a 2 px ring in the tile's own ink (`on-primary` on an applied tile, `primary` on the other states) and its
+  description becomes “Waiting for confirmation”. `enabled: false`, `busy` or a connection other than `ready` dims
+  the control, leaves it out of the Tab chain and makes its accessible default action do nothing. Every action
+  leaves through its callback.
 - Connect is offered while `can-connect` is true for a link that is not establishing or ready; Retry while
   `can-retry` is true for those states. On a ready link a non-zero notice draws the error `Banner` with Retry when
   `can-retry` is true and not busy; the card does not duplicate that Retry. The footer (`Open OpenSCL4`, `Quit`)
-  stays enabled while busy. There is no panel-local theme switch, no LDAC toggle, and no gaming, multipoint or ANC
-  control.
+  stays enabled while busy. It uses the ghost `Button`: `text-weight: 600` for the accent action and
+  `quiet: true; text-weight: 400` (muted foreground) for the secondary Quit action, following the mockup's
+  hierarchy. There is no panel-local theme switch, no LDAC toggle, and no gaming, multipoint or ANC control.
 
 ## 4. States and assistive technology
 
@@ -236,22 +246,22 @@ Visible states:
 The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content scale); the saved value reaches
 `Theme.content-scale`, and every dimensional token already includes it.
 
-| Decision               | Rule                                                                                                                                                                                                                                                                                         |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                                                               |
-| Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                                                            |
-| Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                                                    |
-| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px × content scale; the device section pages when it is more than 860 px × content scale                                                     |
-| Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                                                          |
-| Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                                                             |
-| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 360 px × content scale high, so the card's two-line name and action stay inside it at every scale; the Add card is a cell in the same grid                                                                                  |
-| Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`                                                                                                                                                                                           |
-| Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                                                      |
-| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                                                             |
-| Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                                                     |
-| Dialogs                | the card is at most `dialog-width` (680 px default, 520–600 px where a dialog sets its own) and at most the window minus 48 px; its height is at most the window minus 60 px, and a dialog whose content can grow gives that content its own `ScrollArea`                                    |
-| Tray panel             | default width `376 px × scale`, height from the content; a hidden or empty section, battery block or notice leaves no space; modes and presets use at most three equal columns and further entries wrap to rows; a long label wraps inside its cell; a host may set the width                |
-| Overflow               | the window's page content is inside the window's `ScrollArea`; content width binds to `visible-width`. A page, its panels and its aside take their height from their content, and the window's scroll alone owns the page's overflow. The bar owns a 12 px gutter, so it never covers a card |
+| Decision               | Rule                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Window                 | preferred 1280×820, minimum 800×600 logical px                                                                                                                                                                                                                                                                                                                                                           |
+| Sidebar                | compact (icon-only, 68 px) at a window width of 1030 px or less; otherwise 236 px × content scale                                                                                                                                                                                                                                                                                                        |
+| Page padding           | 28 px × scale, or 20 px × scale when the window's width is at most 800 px × content scale                                                                                                                                                                                                                                                                                                                |
+| Wide pages             | Overview, Equalizer, Quick presets and Settings use their two-column arrangement when the content width (window minus sidebar) is more than 900 px × content scale; the device section pages when it is more than 860 px × content scale                                                                                                                                                                 |
+| Overview quick toggles | explicit grid: cells are a nominal 156–170 px × scale wide (`space-2` gap) and `control-height-compact` high; the column count comes from the panel's width and the grid rule below                                                                                                                                                                                                                      |
+| Overview shortcuts     | explicit grid: cards are a nominal 170 px × scale wide (`10 px × scale` gap) and 86 px × scale high; the title wraps to two lines and is clipped by the card, the summary elides                                                                                                                                                                                                                         |
+| Devices grid           | explicit grid: cells are a nominal 270 px wide (`18 px` gap) and 360 px × content scale high, so the card's two-line name and action stay inside it at every scale; the Add card is a cell in the same grid                                                                                                                                                                                              |
+| Add-device models      | explicit grid: cells are a nominal 150 px wide (`8 px` gap) and 128 px high, inside a `ScrollArea`                                                                                                                                                                                                                                                                                                       |
+| Mode tiles             | four tiles fall into two columns when the panel is narrower than 560 px                                                                                                                                                                                                                                                                                                                                  |
+| Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                                                                                                                                                                         |
+| Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                                                                                                                                                                 |
+| Dialogs                | the card is at most `dialog-width` (680 px default, 520–600 px where a dialog sets its own) and at most the window minus 48 px; its height is at most the window minus 60 px, and a dialog whose content can grow gives that content its own `ScrollArea`                                                                                                                                                |
+| Tray panel             | default width `376 px × scale`; height from the content, or capped by `available-height` with the whole panel scrolling in an 8 px bar (Tab scrolls the focused control into view); a hidden or empty section, battery block or notice leaves no space; modes and presets use at most three equal columns and further entries wrap to rows; a long label wraps inside its cell; a host may set the width |
+| Overflow               | the window's page content is inside the window's `ScrollArea`; content width binds to `visible-width`. A page, its panels and its aside take their height from their content, and the window's scroll alone owns the page's overflow. The bar owns a 12 px gutter, so it never covers a card                                                                                                             |
 
 Rules:
 

@@ -188,9 +188,15 @@ export component Button inherits Rectangle {
     in property <bool> has-icon: false;
     in property <ButtonKind> kind: ButtonKind.normal;
     in property <bool> enabled: true;
+    // A quiet action keeps the kind's surface and hit area but draws its text and icon in the muted foreground
+    // instead of the kind's own colour. text-weight overrides the default 500; both defaults keep every earlier
+    // consumer unchanged. The quiet footer action and the emphasised primary footer action use these two additions.
+    in property <bool> quiet: false;
+    in property <int> text-weight: 500;
     callback clicked();
 
-    private property <color> foreground: kind == ButtonKind.primary ? Theme.on-primary
+    private property <color> foreground: quiet ? Theme.muted
+        : kind == ButtonKind.primary ? Theme.on-primary
         : kind == ButtonKind.soft ? Theme.on-primary-container
         : kind == ButtonKind.ghost ? Theme.primary
         : kind == ButtonKind.danger ? Theme.error : Theme.text;
@@ -211,6 +217,10 @@ export component Button inherits Rectangle {
     forward-focus: focus;
 
     focus := FocusScope {
+        // Fill the whole button so a Flickable scrolls the complete control (not just its text line) into view
+        // when Tab focus reaches it.
+        width: root.width;
+        height: root.height;
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
@@ -246,7 +256,7 @@ export component Button inherits Rectangle {
             text: root.text;
             color: root.foreground;
             font-size: Theme.font-body;
-            font-weight: 500;
+            font-weight: root.text-weight;
             vertical-alignment: center;
         }
     }

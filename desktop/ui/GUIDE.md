@@ -125,7 +125,8 @@ cargo test --locked -p openscq30-desktop --test translations
 ### The compact Windows tray panel (#441)
 
 `desktop/ui/tray_panel.slint` is a root component, not a page: it imports `Theme`, `Icons`, `Strings` and the shared
-controls, reads no `AppState`/`Actions`, and exposes the tray view contract (`TrayPanelConnection`,
+controls, never references `AppState`/`Actions` itself (the shared components import `types.slint` transitively),
+and exposes the tray view contract (`TrayPanelConnection`,
 `TrayPanelBattery`, `TrayPanelMode`, `TrayPanelPreset` and the `TrayPanel` properties and callbacks listed in
 `UI_KIT.md`). `build.rs` compiles it as its own Slint unit with the same bundled translations; `tray_panel_ui` in
 `desktop/src/lib.rs` re-exports `TrayPanel`, its types, `Theme` and `PaletteChoice`. The root file also exports
@@ -134,16 +135,24 @@ controls, reads no `AppState`/`Actions`, and exposes the tray view contract (`Tr
 `default-font-family: "Onest"` and `default-font-size: Theme.font-body`, so the shared `Button`, `Banner` and
 `StatusIcon` text uses the same family as the panel's own text.
 
+`available-height` (default `0px`) is the height budget for the W2 work-area placement: `0` keeps the natural height
+of the present sections, a positive value caps the panel and scrolls its whole content in an 8 px bar at the right
+edge. The bar gutter is subtracted from the horizontal paddings so the card keeps its width; a focused control is
+scrolled into view by the shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3
+does not choose a work area itself.
+
 The panel's actions are only callbacks — `choose-mode(string key)`, `apply-preset(string key)`, `connect()`,
 `retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled
 component:
 
 - `cargo test --locked -p openscq30-desktop --test tray_panel` — the headless accessibility suite through
   `i-slint-backend-testing`: identity, art, battery states, connection states, enabled/disabled and pending states,
-  keys passed to callbacks, long lists, empty-space rules, notices, language/theme/content scale, the 15-locale
-  translation checks and Tab order with the visible focus ring.
+  keys passed to callbacks, pending on selected/applied tiles, long lists, bounded-height scrolling through Tab,
+  empty-space rules, notices, language/theme/110/125 % content scale, the 15-locale translation checks and Tab order
+  with the visible focus ring.
 - `cargo test --locked -p openscq30-desktop --test tray_panel_visual` — a software-rendered probe
-  (`MinimalSoftwareWindow`) that counts the light, dark, sage and 125 % token colours the panel actually draws.
+  (`MinimalSoftwareWindow`) that counts the light, dark, sage, 110 % and 125 % token colours, including the pending
+  ink on a confirmed primary tile, that the panel actually draws.
 
 Its five new static sources (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
 command could not be applied. Try again.”) are translated in every language document like the window's text. The

@@ -10,7 +10,8 @@ import "fonts/onest.ttf";
 import { Theme, PaletteChoice } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Strings } from "strings.slint";
-import { Icon, Button, ButtonKind, Banner, StatusIcon, StatusKind } from "components/basics.slint";
+import { Icon, Button, ButtonKind, Banner } from "components/basics.slint";
+import { ScrollArea } from "components/scrollarea.slint";
 
 // The window that places the panel (or its own compiled unit) sets the same theme values as the main window.
 export { Theme, PaletteChoice }
@@ -150,8 +151,10 @@ component TrayModeButton inherits Rectangle {
         : root.pending ? Theme.high
         : touch.has-hover && root.enabled ? Theme.primary-container
         : Theme.high;
-    border-width: root.pending && !root.selected ? 1px : 0px;
-    border-color: Theme.primary;
+    // A pending tile keeps the confirmed selection's fill, so its border and mark use that fill's own ink; the
+    // shared StatusIcon's muted glyph would disappear on the primary fill in both themes.
+    border-width: root.pending ? 2px : 0px;
+    border-color: root.selected ? Theme.on-primary : Theme.primary;
     opacity: root.enabled || root.pending ? 1 : 0.55;
 
     accessible-role: button;
@@ -164,6 +167,8 @@ component TrayModeButton inherits Rectangle {
 
     forward-focus: focus;
     focus := FocusScope {
+        width: root.width;
+        height: root.height;
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" {
@@ -191,7 +196,19 @@ component TrayModeButton inherits Rectangle {
         alignment: center;
         if root.pending: HorizontalLayout {
             alignment: center;
-            StatusIcon { status: StatusKind.pending; }
+            Text {
+                text: "…";
+                color: root.ink;
+                font-family: "Onest";
+                font-size: Theme.font-title;
+                font-weight: 700;
+                width: 22px * Theme.content-scale;
+                height: 22px * Theme.content-scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: @tr("Pending");
+            }
         }
         if !root.pending: HorizontalLayout {
             alignment: center;
@@ -236,13 +253,17 @@ component TrayPresetButton inherits Rectangle {
     private property <bool> applied: root.preset.state == 2;
     private property <color> ink: root.applied ? Theme.on-primary
         : root.matched ? Theme.on-primary-container : Theme.text;
-    border-radius: Theme.radius-control;
+    // The mockup's quick-preset pill; the panel radius still reads as a pill on one line and keeps its corners on
+    // a wrapped, taller label.
+    border-radius: Theme.radius-panel;
     background: root.applied ? Theme.primary
         : root.matched ? Theme.primary-container
         : touch.has-hover && root.enabled ? Theme.hover
         : Theme.high;
-    border-width: (root.pending || (root.matched && !root.applied)) ? 1px : 0px;
-    border-color: Theme.primary;
+    // Pending is announced on the confirmed/applied tile by the same 2 px ring in that tile's own ink; a matched
+    // state 1 tile keeps its 1 px accent outline when it is not pending.
+    border-width: root.pending ? 2px : (root.matched && !root.applied ? 1px : 0px);
+    border-color: root.applied ? Theme.on-primary : Theme.primary;
     opacity: root.enabled || root.pending ? 1 : 0.55;
 
     accessible-role: button;
@@ -255,6 +276,8 @@ component TrayPresetButton inherits Rectangle {
 
     forward-focus: focus;
     focus := FocusScope {
+        width: root.width;
+        height: root.height;
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" {
@@ -283,10 +306,18 @@ component TrayPresetButton inherits Rectangle {
         cross-axis-alignment: center;
         if root.pending: HorizontalLayout {
             alignment: center;
-            StatusIcon {
-                status: StatusKind.pending;
+            Text {
+                text: "…";
+                color: root.ink;
+                font-family: "Onest";
+                font-size: Theme.font-body;
+                font-weight: 700;
                 width: Theme.icon-small;
                 height: Theme.icon-small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: @tr("Pending");
             }
         }
         if !root.pending: Icon {
@@ -524,6 +555,10 @@ export component TrayPanel inherits Rectangle {
     in property <bool> show-battery: true;
     in property <bool> show-modes: true;
     in property <bool> show-presets: true;
+    // 0 is the natural height of the sections present. A positive available-height caps the panel and scrolls its
+    // content (the scrollbar appears inside the right edge); W7 passes the height the work area allows. The default
+    // keeps the previous behaviour for every existing placement.
+    in property <length> available-height: 0px;
 
     callback choose-mode(string);
     callback apply-preset(string);
@@ -533,7 +568,7 @@ export component TrayPanel inherits Rectangle {
     callback quit();
 
     width: 376px * Theme.content-scale;
-    height: content.preferred-height;
+    height: root.available-height > 0px ? min(content.preferred-height, root.available-height) : content.preferred-height;
     background: Theme.surface;
     border-radius: Theme.radius-panel;
     accessible-role: region;
@@ -544,13 +579,29 @@ export component TrayPanel inherits Rectangle {
     // A failed command is retried in its notice when the link is ready; otherwise the device card carries Retry.
     private property <bool> notice-retry: root.notice != 0 && root.can-retry && root.connection == TrayPanelConnection.ready && !root.busy;
 
-    content := VerticalLayout {
-        spacing: 0px;
-        // The application name, with the app icon of the catalog. There is no panel-local theme switch: the panel
-        // follows Theme like the rest of the window.
-        HorizontalLayout {
+    private property <length> scrollbar-width: 8px;
+
+    scroll := ScrollArea {
+        width: root.width;
+        height: root.height;
+        bar-width: root.scrollbar-width;
+        bar-inset: Theme.space-2;
+        // The scroll container reserves its 8 px bar gutter on the right even while the bar is hidden. The horizontal
+        // paddings below subtract that gutter, so the header and the card keep the mockup's margins and widths at
+        // every content scale, with or without a visible bar. The footer keeps its own small edge inset.
+        content := VerticalLayout {
+            width: scroll.visible-width;
+            // Keep the scrolled layout at least its full preferred height even while the viewport is capped;
+            // otherwise the viewport's height would be handed to the layout and its rows would be compressed before
+            // scrolling. A minimum (rather than an exact height) also lets the Flickable account for the whole
+            // content, including the footer's bottom padding, when it scrolls a focused control into view.
+            min-height: content.preferred-height;
+            spacing: 0px;
+            // The application name, with the app icon of the catalog. There is no panel-local theme switch: the panel
+            // follows Theme like the rest of the window.
+            HorizontalLayout {
             padding-left: Theme.space-5;
-            padding-right: Theme.space-4;
+            padding-right: Theme.space-4 - root.scrollbar-width;
             padding-top: Theme.space-3;
             padding-bottom: Theme.space-2;
             spacing: Theme.space-2;
@@ -571,10 +622,10 @@ export component TrayPanel inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-        }
-        VerticalLayout {
+            }
+            VerticalLayout {
             padding-left: Theme.space-4;
-            padding-right: Theme.space-4;
+            padding-right: Theme.space-4 - root.scrollbar-width;
             padding-bottom: Theme.space-4;
             spacing: Theme.space-4;
             TrayDeviceCard {
@@ -614,14 +665,14 @@ export component TrayPanel inherits Rectangle {
                     clicked => { root.retry(); }
                 }
             }
-        }
-        Rectangle {
+            }
+            Rectangle {
             height: 1px;
             background: Theme.line;
-        }
-        HorizontalLayout {
+            }
+            HorizontalLayout {
             padding-left: Theme.space-1;
-            padding-right: Theme.space-1;
+            padding-right: max(0px, Theme.space-1 - root.scrollbar-width);
             padding-top: Theme.space-2;
             padding-bottom: Theme.space-2;
             spacing: Theme.space-1;
@@ -630,15 +681,19 @@ export component TrayPanel inherits Rectangle {
                 kind: ButtonKind.ghost;
                 has-icon: true;
                 icon: Icons.external;
+                text-weight: 600;
                 clicked => { root.open(); }
             }
             Rectangle { horizontal-stretch: 1; }
             Button {
                 text: @tr("Quit");
                 kind: ButtonKind.ghost;
+                quiet: true;
                 has-icon: true;
                 icon: Icons.power;
+                text-weight: 400;
                 clicked => { root.quit(); }
+            }
             }
         }
     }

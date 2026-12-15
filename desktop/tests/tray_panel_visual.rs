@@ -217,9 +217,34 @@ mod tests {
     fn the_content_scale_grows_the_drawn_panel() {
         let small = panel(true, 1.0, PaletteChoice::Purple);
         let small = snapshot(&small);
+        let middle = panel(true, 1.1, PaletteChoice::Purple);
+        let middle = snapshot(&middle);
         let large = panel(true, 1.25, PaletteChoice::Purple);
         let large = snapshot(&large);
+        assert!(
+            (middle.width as f32 - 413.6).abs() <= 1.5,
+            "the 110 % content scale draws a 413.6 logical px wide panel: {}",
+            middle.width
+        );
+        assert!(
+            middle.count(DARK_PRIMARY) > small.count(DARK_PRIMARY) * 105 / 100,
+            "the selected tile grows with the 110 % content scale: {} vs {}",
+            middle.count(DARK_PRIMARY),
+            small.count(DARK_PRIMARY)
+        );
+        assert!(
+            middle.count(DARK_PRIMARY_CONTAINER) > small.count(DARK_PRIMARY_CONTAINER) * 105 / 100,
+            "the device card grows with the 110 % content scale: {} vs {}",
+            middle.count(DARK_PRIMARY_CONTAINER),
+            small.count(DARK_PRIMARY_CONTAINER)
+        );
         assert_eq!(470, large.width);
+        assert!(
+            large.count(DARK_PRIMARY) > middle.count(DARK_PRIMARY) * 11 / 10,
+            "the selected tile grows from 110 % to 125 %: {} vs {}",
+            large.count(DARK_PRIMARY),
+            middle.count(DARK_PRIMARY)
+        );
         assert!(
             large.count(DARK_PRIMARY) > small.count(DARK_PRIMARY) * 13 / 10,
             "the selected tile grows with the 125 % content scale: {} vs {}",
@@ -232,5 +257,50 @@ mod tests {
             large.count(DARK_PRIMARY_CONTAINER),
             small.count(DARK_PRIMARY_CONTAINER)
         );
+    }
+
+    #[test]
+    fn pending_on_confirmed_tiles_uses_the_tile_ink_not_the_muted_ink() {
+        for dark in [false, true] {
+            let on_primary = if dark { (49, 19, 86) } else { (255, 255, 255) };
+            let muted = if dark {
+                (202, 193, 209)
+            } else {
+                (107, 100, 112)
+            };
+            let panel = panel(dark, 1.0, PaletteChoice::Purple);
+            panel.set_modes(ModelRc::new(VecModel::from(vec![mode(
+                "NoiseCanceling",
+                "Noise canceling",
+                true,
+            )])));
+            panel.set_mode_index(0);
+            panel.set_presets(ModelRc::new(VecModel::from(vec![TrayPanelPreset {
+                key: "work".into(),
+                name: "Work".into(),
+                state: 2,
+                enabled: true,
+            }])));
+            panel
+                .show()
+                .expect("the single selected mode and applied preset draw");
+            let plain = snapshot(&panel);
+            panel.set_pending_mode("NoiseCanceling".into());
+            panel.set_pending_preset("work".into());
+            panel.show().expect("the pending marks draw");
+            let pending = snapshot(&panel);
+            assert!(
+                pending.count(on_primary) > plain.count(on_primary) + 200,
+                "dark={dark}: the pending ring and mark on the confirmed primary tiles add on-primary pixels: {} -> {}",
+                plain.count(on_primary),
+                pending.count(on_primary)
+            );
+            assert!(
+                pending.count(muted) <= plain.count(muted) + 5,
+                "dark={dark}: the pending marks do not use the muted ink: muted pixels {} -> {}",
+                plain.count(muted),
+                pending.count(muted)
+            );
+        }
     }
 }
