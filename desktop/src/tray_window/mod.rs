@@ -27,9 +27,10 @@
 //! loop turn; a deferred failure hides the window and reports [`TrayHideReason::LayoutFailed`]
 //! through the callback. W7 can also hide/toggle while the show is pending.
 //!
-//! If the placement has `size_clamped`, W7 must constrain `TrayPanel.max-height` to
-//! `placement.logical_size().height` (and width if supported) so W3's internal scrolling owns the
-//! overflow, or fall back to the main window. W2 does not clip panel content itself.
+//! If the placement has `size_clamped`, W7 must set `TrayPanel.available-height` to
+//! `placement.logical_size().height` (`0px` is the default natural height; a positive value
+//! clamps the height and enables W3's internal `ScrollArea`) or fall back to the main window.
+//! W2 does not clip panel content itself.
 //!
 //! The controller installs that panel window's single winit event filter and never touches the main
 //! window or registers another icon. Slint 1.18's `SystemTrayIcon` exposes no icon rectangle, so
@@ -99,8 +100,9 @@ pub enum TrayHideReason {
 /// What an anchor click did.
 ///
 /// [`TrayToggle::Shown`] carries the physical placement. When `placement.size_clamped` is true,
-/// W7 must constrain the panel's logical max-height to `placement.logical_size().height` (W3's
-/// `TrayPanel.max-height` and internal scrolling own the overflow) or fall back to the main window.
+/// W7 must set `TrayPanel.available-height` to `placement.logical_size().height` (`0px` means
+/// natural height; a positive value clamps the panel height and W3's internal `ScrollArea` owns
+/// the overflow) or fall back to the main window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayToggle {
     Shown(TrayPlacement),
