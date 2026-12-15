@@ -492,14 +492,7 @@ fn migration_steps(
         .change(setting)
         .map(|(index, _)| index)
         .ok_or(ModelError::InvalidSoundModeWrite)?;
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| migration_successors(current, &to),
-        |current| migration_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = crate::dual::migration_path(&from, &to, migration_successors)?;
     for (previous, next) in std::iter::once(from)
         .chain(path.iter().copied())
         .collect::<Vec<_>>()

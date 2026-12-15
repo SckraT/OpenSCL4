@@ -423,14 +423,7 @@ pub fn submode_write_steps(
     if from == to {
         return Ok(Vec::new());
     }
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| migration_successors(current, &to),
-        |current| migration_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = crate::dual::migration_path(&from, &to, migration_successors)?;
     Ok(path.into_iter().map(MigrationState::controls).collect())
 }
 
