@@ -30,7 +30,7 @@ const BUTTON_ENTRY_LENGTH: usize = 2;
 
 /// Body offset of the TWS-connected flag shared by the family's state layout.
 const TWS_CONNECTED: usize = 1;
-const SERIAL: std::ops::Range<usize> = 16..32;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const BATTERY_LEFT: usize = 2;

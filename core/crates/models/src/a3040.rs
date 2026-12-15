@@ -18,7 +18,7 @@ use crate::{
 pub const STATE_LENGTH: usize = 142;
 const BATTERY: usize = 0;
 const FIRMWARE: std::ops::Range<usize> = 2..7;
-const SERIAL: std::ops::Range<usize> = 7..23;
+pub const SERIAL: std::ops::Range<usize> = 7..23;
 /// Body offsets of the preset id in the measured state layout.
 pub const A3040_EQUALIZER_PRESET: std::ops::Range<usize> = 23..25;
 /// Body offsets of the ten band gains in the measured state layout.

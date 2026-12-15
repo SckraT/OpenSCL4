@@ -24,7 +24,7 @@ pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
 const SOUND_MODE: usize = a3028::A3028_SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 36..39;
 const FIRMWARE: std::ops::Range<usize> = 39..44;
-const SERIAL: std::ops::Range<usize> = 44..60;
+pub const SERIAL: std::ops::Range<usize> = 44..60;
 const BATTERY_SCALE: u8 = 5;
 
 /// Reads the model-specific serial from the measured state layout.

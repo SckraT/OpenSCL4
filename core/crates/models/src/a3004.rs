@@ -23,7 +23,7 @@ pub const STATE_LENGTH: usize = 61;
 pub const PARSED_LENGTH: usize = 39;
 const BATTERY_SCALE: u8 = 5;
 const FIRMWARE: Range<usize> = 2..7;
-const SERIAL: Range<usize> = 7..23;
+pub const SERIAL: Range<usize> = 7..23;
 const SOUND_MODE: usize = 35;
 
 /// Body offsets of the ambient mode and the preserved control bytes.

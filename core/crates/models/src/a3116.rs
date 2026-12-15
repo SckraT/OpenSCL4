@@ -18,7 +18,7 @@ const VOLUME: usize = 2;
 // Body offset 3 is an unknown byte in the legacy parser.
 const AUTO_POWER_OFF: usize = 4;
 const FIRMWARE: Range<usize> = 5..10;
-const SERIAL: Range<usize> = 10..26;
+pub const SERIAL: Range<usize> = 10..26;
 
 /// Body offset of the volume value in the A3116 state.
 pub const A3116_VOLUME_FIELD: usize = VOLUME;

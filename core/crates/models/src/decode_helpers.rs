@@ -14,7 +14,7 @@ use crate::{
     FamilyButtonStatus, HostDevice, LimitHighVolume, ModelDriver, ModelError,
     MultiSceneNoiseCanceling, NoiseCancelingMode, SPATIAL_AUDIO_COMMAND, SoundMode,
     SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-    TransparencyMode, TransportationMode, VolumeLimitRefreshRate, a3028,
+    TransparencyMode, TransportationMode, VolumeLimitRefreshRate, a3028, a3954_constants,
 };
 
 /// Decodes the seven extended sound-mode fields and their ambient mode.
@@ -382,7 +382,7 @@ pub fn a3954_spatial_audio_disable_body(state: &[u8]) -> Result<Vec<u8>, ModelEr
 }
 
 pub fn a3954_state_serial_is_recognized(body: &[u8]) -> bool {
-    let Some(serial) = body.get(16..32) else {
+    let Some(serial) = body.get(a3954_constants::A3954_STATE_SERIAL) else {
         return false;
     };
     // The published capture keeps the serial as ASCII zeroes.

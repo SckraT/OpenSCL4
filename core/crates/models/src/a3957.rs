@@ -60,13 +60,14 @@ const HEAR_ID_CUSTOM: std::ops::Range<usize> = 87..107;
 const HEAR_ID_GENRE: std::ops::Range<usize> = 107..109;
 /// Length of the documented `03 87` equalizer body.
 const EQUALIZER_WRITE_LENGTH: usize = 114;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 
 /// Reads the model-specific serial from the measured state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     if !has_confirmed_layout(body) {
         return Err(ModelError::IncompleteState);
     }
-    RedactedSerial::parse(&body[16..32])
+    RedactedSerial::parse(&body[SERIAL])
 }
 
 /// Whether the body has the one state layout measured for this model.

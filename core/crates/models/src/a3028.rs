@@ -33,7 +33,7 @@ pub const A3028_AUTO_POWER_OFF: std::ops::Range<usize> = 63..65;
 const SOUND_MODE: usize = A3028_SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 36..39;
 const FIRMWARE: std::ops::Range<usize> = 39..44;
-const SERIAL: std::ops::Range<usize> = 44..60;
+pub const SERIAL: std::ops::Range<usize> = 44..60;
 const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curve.
 pub const EQUALIZER_BAND_COUNT: usize = 8;

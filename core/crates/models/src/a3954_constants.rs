@@ -4,6 +4,7 @@
 use crate::{COMMON_BUTTON_ACTIONS, FamilyButton};
 
 pub const A3954_STATE_LENGTH: usize = 165;
+pub const A3954_STATE_SERIAL: std::ops::Range<usize> = 16..32;
 pub const A3954_TWS_CONNECTED: usize = 1;
 pub const A3954_CASE_FIRMWARE: std::ops::Range<usize> = 32..37;
 pub const A3954_CASE_BATTERY: usize = 37;

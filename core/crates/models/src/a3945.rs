@@ -39,7 +39,7 @@ pub const A3945_GAMING_MODE: usize = 68;
 pub const A3945_WEARING_DETECTION: usize = 67;
 const CASE_BATTERY: usize = 69;
 
-const SERIAL: std::ops::Range<usize> = 16..32;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const BATTERY_LEFT: usize = 2;
