@@ -7,12 +7,19 @@ use std::{
 use slint::{
     ComponentHandle, LogicalSize,
     platform::{PointerEventButton, WindowEvent},
+    winit_030::{
+        EventResult,
+        winit::{
+            event::{ElementState, WindowEvent as WinitWindowEvent},
+            keyboard::{Key, NamedKey},
+        },
+    },
 };
 
 use super::{
     TRAY_FOCUS_RACE_GUARD, TrayAnchor, TrayHideReason, TrayMonitor, TrayPlacement,
-    TrayPlacementError, TrayPlatform, TrayPlatformError, TrayPoint, TrayRect, TraySize, TrayToggle,
-    TrayWindow, TrayWindowError, place_tray_panel,
+    TrayPlacementError, TrayPlatform, TrayPlatformError, TrayPoint, TrayRect, TrayScheduler,
+    TraySize, TrayToggle, TrayWindow, TrayWindowError, place_tray_panel,
 };
 
 slint::slint! {
@@ -41,9 +48,14 @@ const PANEL_SIZE: LogicalSize = LogicalSize::new(300.0, 200.0);
 struct FakePlatform {
     cursor: RefCell<Option<TrayAnchor>>,
     monitor: RefCell<Option<TrayMonitor>>,
+    native_ready: Cell<bool>,
+    window_dpi: Cell<Option<u32>>,
     fail_monitor: Cell<bool>,
+    fail_prepare: Cell<bool>,
     fail_apply: Cell<bool>,
     fail_activate: Cell<bool>,
+    prepared: RefCell<Vec<TrayPlacement>>,
+    prepared_while_visible: Cell<u32>,
     applied: RefCell<Vec<TrayPlacement>>,
     activations: Cell<u32>,
 }
@@ -52,6 +64,7 @@ impl FakePlatform {
     fn new() -> Rc<Self> {
         Rc::new(Self {
             monitor: RefCell::new(Some(TrayMonitor::new(WORK_AREA, 96))),
+            native_ready: Cell::new(true),
             ..Self::default()
         })
     }
@@ -73,6 +86,32 @@ impl TrayPlatform for FakePlatform {
         self.monitor.borrow().ok_or(TrayWindowError::Platform(
             TrayPlatformError::MonitorUnavailable,
         ))
+    }
+
+    fn native_window_ready(&self, _window: &slint::Window) -> bool {
+        self.native_ready.get()
+    }
+
+    fn window_dpi(&self, _window: &slint::Window) -> Option<u32> {
+        self.window_dpi.get()
+    }
+
+    fn prepare_hidden(
+        &self,
+        window: &slint::Window,
+        placement: &TrayPlacement,
+    ) -> Result<(), TrayWindowError> {
+        if self.fail_prepare.get() {
+            return Err(TrayWindowError::Platform(
+                TrayPlatformError::WindowPlacementFailed,
+            ));
+        }
+        if window.is_visible() {
+            self.prepared_while_visible
+                .set(self.prepared_while_visible.get() + 1);
+        }
+        self.prepared.borrow_mut().push(*placement);
+        Ok(())
     }
 
     fn apply(
@@ -100,11 +139,58 @@ impl TrayPlatform for FakePlatform {
     }
 }
 
+#[derive(Default)]
+struct FakeScheduler {
+    tasks: RefCell<Vec<Box<dyn FnOnce()>>>,
+}
+
+impl TrayScheduler for FakeScheduler {
+    fn schedule(&self, _delay: Duration, task: Box<dyn FnOnce()>) {
+        self.tasks.borrow_mut().push(task);
+    }
+}
+
+impl FakeScheduler {
+    fn run_next(&self) -> bool {
+        let task = self.tasks.borrow_mut().pop();
+        match task {
+            Some(task) => {
+                task();
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn run_all(&self) {
+        loop {
+            let tasks: Vec<_> = self.tasks.borrow_mut().drain(..).collect();
+            if tasks.is_empty() {
+                break;
+            }
+            for task in tasks {
+                task();
+            }
+        }
+    }
+}
+
 struct Fixture {
     controller: TrayWindow<ProbeWindow>,
     window: ProbeWindow,
     platform: Rc<FakePlatform>,
+    scheduler: Rc<FakeScheduler>,
     hidden: Rc<RefCell<Vec<TrayHideReason>>>,
+}
+
+impl Fixture {
+    fn run_next_scheduled(&self) -> bool {
+        self.scheduler.run_next()
+    }
+
+    fn run_scheduled(&self) {
+        self.scheduler.run_all();
+    }
 }
 
 fn fixture() -> Fixture {
@@ -113,17 +199,20 @@ fn fixture() -> Fixture {
     let window = ProbeWindow::new().expect("the headless probe window opens");
     window.window().set_size(LogicalSize::new(300.0, 200.0));
     let platform = FakePlatform::new();
+    let scheduler = Rc::new(FakeScheduler::default());
     let hidden = Rc::new(RefCell::new(Vec::new()));
     let callback_hidden = hidden.clone();
-    let controller = TrayWindow::with_platform(
+    let controller = TrayWindow::with_platform_and_scheduler(
         &window,
         platform.clone(),
+        scheduler.clone(),
         Rc::new(move |reason| callback_hidden.borrow_mut().push(reason)),
     );
     Fixture {
         controller,
         window,
         platform,
+        scheduler,
         hidden,
     }
 }
@@ -140,6 +229,7 @@ fn an_anchor_click_opens_then_a_repeat_click_hides_without_a_second_window() {
             position: TrayPoint::new(740, 188),
             size: TraySize::new(300, 200),
             size_clamped: false,
+            dpi: 96,
         }),
         shown
     );
@@ -192,6 +282,7 @@ fn toggle_at_cursor_uses_the_cursor_anchor_and_can_hide_without_reading_it_again
             position: TrayPoint::new(1500, 828),
             size: TraySize::new(300, 200),
             size_clamped: false,
+            dpi: 96,
         }),
         shown
     );
@@ -575,4 +666,404 @@ fn reflow_of_rounded_physical_sizes_stays_stable_at_unusual_dpi() {
             assert_eq!(expected, placement.size, "dpi {dpi}, logical {logical}");
         }
     }
+}
+
+#[test]
+fn controller_keeps_the_component_alive_when_the_caller_drops_its_handle() {
+    let Fixture {
+        controller,
+        window,
+        platform,
+        scheduler: _,
+        hidden,
+    } = fixture();
+    let weak = window.as_weak();
+    drop(window);
+    assert!(
+        weak.upgrade().is_some(),
+        "the controller owns a strong handle to the panel component"
+    );
+
+    controller
+        .show(ICON, PANEL_SIZE)
+        .expect("the first show succeeds without the caller's handle");
+    assert!(
+        weak.upgrade()
+            .expect("the component is alive")
+            .window()
+            .is_visible()
+    );
+    assert_eq!(
+        TrayToggle::Hidden(TrayHideReason::Toggle),
+        controller
+            .toggle(ICON, PANEL_SIZE)
+            .expect("the first click hides the panel")
+    );
+    assert!(
+        weak.upgrade().is_some(),
+        "hiding releases Slint's temporary strong reference, not the controller's handle"
+    );
+    assert!(
+        !weak
+            .upgrade()
+            .expect("the component is alive")
+            .window()
+            .is_visible()
+    );
+
+    assert!(matches!(
+        controller
+            .toggle(ICON, PANEL_SIZE)
+            .expect("the same component opens again"),
+        TrayToggle::Shown(_)
+    ));
+    assert!(
+        weak.upgrade()
+            .expect("the component is alive")
+            .window()
+            .is_visible()
+    );
+    assert_eq!(2, platform.applied.borrow().len());
+    assert_eq!(2, platform.activations.get());
+    assert_eq!([TrayHideReason::Toggle], hidden.borrow().as_slice());
+    controller
+        .hide()
+        .expect("hide before dropping the controller");
+    drop(controller);
+    assert!(
+        weak.upgrade().is_none(),
+        "dropping the last controller releases the component it owned"
+    );
+}
+
+#[test]
+fn lazy_wrapper_is_shown_on_a_deferred_turn_after_its_native_window_appears() {
+    let fixture = fixture();
+    fixture.platform.native_ready.set(false);
+    let placement = fixture
+        .controller
+        .show(ICON, PANEL_SIZE)
+        .expect("a lazy wrapper starts a deferred show");
+
+    assert!(fixture.controller.is_open());
+    assert!(
+        !fixture.window.window().is_visible(),
+        "no window is shown before the native HWND exists"
+    );
+    assert_eq!(0, fixture.platform.applied.borrow().len());
+    assert_eq!(0, fixture.platform.activations.get());
+    assert_eq!(
+        0,
+        fixture.platform.prepared_while_visible.get(),
+        "hidden preparation happens before ShowWindow"
+    );
+
+    fixture.platform.native_ready.set(true);
+    fixture.run_scheduled();
+
+    assert!(fixture.window.window().is_visible());
+    assert_eq!(placement, fixture.controller.placement().unwrap());
+    assert_eq!(1, fixture.platform.applied.borrow().len());
+    assert_eq!(1, fixture.platform.activations.get());
+    assert_eq!(0, fixture.platform.prepared_while_visible.get());
+    assert!(fixture.hidden.borrow().is_empty());
+}
+
+#[test]
+fn a_deferred_show_that_never_gets_a_native_window_reports_layout_failed() {
+    let fixture = fixture();
+    fixture.platform.native_ready.set(false);
+    fixture
+        .controller
+        .show(ICON, PANEL_SIZE)
+        .expect("the deferred show is accepted");
+
+    fixture.run_scheduled();
+
+    assert!(!fixture.controller.is_open());
+    assert!(!fixture.window.window().is_visible());
+    assert_eq!(0, fixture.platform.activations.get());
+    assert_eq!(
+        [TrayHideReason::LayoutFailed],
+        fixture.hidden.borrow().as_slice()
+    );
+}
+
+#[test]
+fn a_scale_change_is_waited_out_before_the_first_show() {
+    let fixture = fixture();
+    *fixture.platform.monitor.borrow_mut() =
+        Some(TrayMonitor::new(TrayRect::new(0, 0, 1920, 1040), 144));
+    fixture.platform.window_dpi.set(Some(144));
+
+    let placement = fixture
+        .controller
+        .show(ICON, PANEL_SIZE)
+        .expect("the deferred show computes the target placement");
+    assert_eq!(TrayPoint::new(590, 82), placement.position);
+    assert_eq!(TraySize::new(450, 300), placement.size);
+    assert_eq!(144, placement.dpi);
+    assert!(fixture.controller.is_open());
+    assert!(
+        !fixture.window.window().is_visible(),
+        "the window stays hidden while Slint still has the old scale"
+    );
+    assert_eq!(0, fixture.platform.activations.get());
+
+    assert!(
+        fixture.run_next_scheduled(),
+        "the stale-scale retry is scheduled"
+    );
+    assert!(
+        !fixture.window.window().is_visible(),
+        "the deferred helper must not show at the stale scale"
+    );
+    assert_eq!(0, fixture.platform.activations.get());
+
+    // Simulate winit dispatching the actual scale and resized size to Slint.
+    fixture
+        .window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    fixture
+        .window
+        .window()
+        .set_size(slint::PhysicalSize::new(450, 300));
+    let result = fixture
+        .controller
+        .dispatch_winit_event(&WinitWindowEvent::Resized(
+            slint::winit_030::winit::dpi::PhysicalSize::new(450, 300),
+        ));
+    assert_eq!(EventResult::Propagate, result);
+    fixture.run_scheduled();
+
+    assert!(fixture.window.window().is_visible());
+    let actual = fixture.controller.placement().expect("shown placement");
+    assert_eq!(TrayPoint::new(590, 82), actual.position);
+    assert_eq!(TraySize::new(450, 300), actual.size);
+    assert_eq!(144, actual.dpi);
+    assert_eq!(1, fixture.platform.activations.get());
+    assert_eq!(0, fixture.platform.prepared_while_visible.get());
+}
+
+#[test]
+fn a_clamped_placement_is_returned_with_the_logical_height_w7_needs_for_scrolling() {
+    let fixture = fixture();
+    *fixture.platform.monitor.borrow_mut() =
+        Some(TrayMonitor::new(TrayRect::new(0, 0, 1366, 728), 192));
+    fixture.platform.window_dpi.set(Some(192));
+    fixture
+        .window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+
+    let shown = fixture
+        .controller
+        .show(TrayAnchor::point(1300, 750), LogicalSize::new(376.0, 420.0))
+        .expect("a clamped placement is still a successful result");
+    fixture.run_scheduled();
+
+    assert!(fixture.window.window().is_visible());
+    let placement = fixture.controller.placement().expect("shown placement");
+    assert_eq!(shown, placement);
+    assert!(shown.size_clamped);
+    assert_eq!(TraySize::new(752, 680), shown.size);
+    assert_eq!(TrayPoint::new(548, 24), shown.position);
+    assert_eq!(
+        super::TrayPanelSize::new(376.0, 340.0),
+        shown.logical_size()
+    );
+}
+
+#[test]
+fn a_long_press_on_the_tray_icon_is_still_ignored_after_a_focus_loss_hide() {
+    let fixture = fixture();
+    let icon = TrayPoint::new(1100, 500);
+    let start = Instant::now();
+    fixture
+        .controller
+        .show_at(ICON, PANEL_SIZE, start)
+        .expect("the panel opens");
+    fixture.controller.handle_focus_at(true, start);
+    *fixture.platform.cursor.borrow_mut() = Some(TrayAnchor::Point(icon));
+    fixture.controller.handle_focus_at(false, start);
+    assert!(!fixture.controller.is_open());
+
+    // Releasing the same press 450 ms later must not reopen the panel: the cursor is still on
+    // the icon, so this is the tail of the click whose press caused the focus-loss hide.
+    let release = start + Duration::from_millis(450);
+    assert_eq!(
+        TrayToggle::IgnoredFocusRace,
+        fixture
+            .controller
+            .toggle_at_cursor_at(PANEL_SIZE, release)
+            .expect("a late release is not an error")
+    );
+    assert!(!fixture.controller.is_open());
+    assert!(!fixture.window.window().is_visible());
+
+    // The same press is consumed; the next click at the same point opens normally.
+    assert!(matches!(
+        fixture
+            .controller
+            .toggle_at_cursor_at(PANEL_SIZE, release + Duration::from_millis(20))
+            .expect("the next click opens the panel"),
+        TrayToggle::Shown(_)
+    ));
+    assert!(fixture.controller.is_open());
+}
+
+#[test]
+fn an_outside_focus_loss_does_not_swallow_a_quick_click_on_the_tray_icon() {
+    let fixture = fixture();
+    let start = Instant::now();
+    fixture
+        .controller
+        .show_at(ICON, PANEL_SIZE, start)
+        .expect("the panel opens");
+    fixture.controller.handle_focus_at(true, start);
+    *fixture.platform.cursor.borrow_mut() = Some(TrayAnchor::point(200, 200));
+    fixture.controller.handle_focus_at(false, start);
+    assert!(!fixture.controller.is_open());
+
+    *fixture.platform.cursor.borrow_mut() = Some(TrayAnchor::point(1100, 500));
+    let icon_click = start + Duration::from_millis(100);
+    assert!(matches!(
+        fixture
+            .controller
+            .toggle_at_cursor_at(PANEL_SIZE, icon_click)
+            .expect("a click on the icon is not the outside press"),
+        TrayToggle::Shown(_)
+    ));
+    assert!(fixture.controller.is_open());
+    assert!(fixture.window.window().is_visible());
+    assert_eq!(
+        [TrayHideReason::FocusLost],
+        fixture.hidden.borrow().as_slice()
+    );
+}
+
+#[test]
+fn winit_event_filter_dispatches_focus_close_and_resize_through_on_winit_event() {
+    let fixture = fixture();
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::Focused(false)),
+        "a focus event while closed is propagated and changes nothing"
+    );
+    assert!(!fixture.controller.is_open());
+    assert!(fixture.hidden.borrow().is_empty());
+
+    fixture.controller.show(ICON, PANEL_SIZE).expect("open");
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::Focused(true))
+    );
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::Focused(false))
+    );
+    assert!(!fixture.controller.is_open());
+    assert!(!fixture.window.window().is_visible());
+    assert_eq!(
+        [TrayHideReason::FocusLost],
+        fixture.hidden.borrow().as_slice()
+    );
+
+    fixture.controller.show(ICON, PANEL_SIZE).expect("reopen");
+    assert_eq!(
+        EventResult::PreventDefault,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::CloseRequested)
+    );
+    assert!(!fixture.controller.is_open());
+    assert_eq!(
+        [TrayHideReason::FocusLost, TrayHideReason::CloseRequested],
+        fixture.hidden.borrow().as_slice()
+    );
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::CloseRequested),
+        "a close request while closed is propagated without a second notification"
+    );
+    assert_eq!(2, fixture.hidden.borrow().len());
+
+    fixture
+        .controller
+        .show(ICON, PANEL_SIZE)
+        .expect("reopen for resize");
+    fixture
+        .window
+        .window()
+        .set_size(LogicalSize::new(300.0, 300.0));
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::Resized(
+                slint::winit_030::winit::dpi::PhysicalSize::new(300, 300,)
+            ))
+    );
+    assert_eq!(
+        TrayPoint::new(740, 188),
+        fixture.controller.placement().unwrap().position
+    );
+    fixture.run_scheduled();
+    assert_eq!(
+        TrayPoint::new(740, 88),
+        fixture.controller.placement().unwrap().position
+    );
+    assert_eq!(
+        TraySize::new(300, 300),
+        fixture.controller.placement().unwrap().size
+    );
+}
+
+#[test]
+fn winit_key_filter_handles_escape_and_propagates_everything_else() {
+    let fixture = fixture();
+    let now = Instant::now();
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .key_input_at(ElementState::Pressed, &Key::Named(NamedKey::Escape), now),
+        "Escape while closed is propagated without notification"
+    );
+    assert!(fixture.hidden.borrow().is_empty());
+
+    fixture.controller.show(ICON, PANEL_SIZE).expect("open");
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .key_input_at(ElementState::Pressed, &Key::Named(NamedKey::Enter), now,)
+    );
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .key_input_at(ElementState::Released, &Key::Named(NamedKey::Escape), now,)
+    );
+    assert!(fixture.controller.is_open());
+    assert!(fixture.hidden.borrow().is_empty());
+
+    assert_eq!(
+        EventResult::PreventDefault,
+        fixture
+            .controller
+            .key_input_at(ElementState::Pressed, &Key::Named(NamedKey::Escape), now)
+    );
+    assert!(!fixture.controller.is_open());
+    assert!(!fixture.window.window().is_visible());
+    assert_eq!([TrayHideReason::Escape], fixture.hidden.borrow().as_slice());
 }

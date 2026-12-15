@@ -2,6 +2,8 @@
 //!
 //! This is a test-only executable, not a product screen: it registers the real `Tray` icon from
 //! `tray.slint` and a small frameless Slint window that exercises the public `tray_window` API.
+//! The window follows the W7 contract: `ProbePanelContent` is a root Rectangle (the stand-in for
+//! W3's `TrayPanel`), and `ProbePanelWindow` is the separate `Window { no-frame: true; }` wrapper.
 //! Run it with `cargo run --locked -p openscq30-desktop --example tray_window_probe`.
 
 use std::time::Duration;
@@ -13,90 +15,101 @@ use openscq30_desktop::{
 use slint::LogicalSize;
 
 slint::slint! {
-    export component ProbePanel inherits Window {
-        no-frame: true;
-        width: 376px;
-        height: 360px + 56px * root.extra-rows;
-        background: transparent;
+    component ProbePanelContent inherits Rectangle {
         in-out property <int> extra-rows: 0;
         callback open-main();
         callback close-panel();
+        background: #231f29;
+        border-radius: 18px;
+        border-width: 1px;
+        border-color: #5b4b70;
 
-        Rectangle {
-            width: root.width;
-            height: root.height;
-            background: #231f29;
-            border-radius: 18px;
-            border-width: 1px;
-            border-color: #5b4b70;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            alignment: start;
 
-            VerticalLayout {
-                padding: 16px;
+            Text {
+                text: "OpenSCL4 tray window probe";
+                color: #f1edf6;
+                font-size: 18px;
+            }
+            Text {
+                text: root.extra-rows == 0 ? "No child rows" : "Child rows added";
+                color: #cac1d1;
+                font-size: 13px;
+            }
+            HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-
-                Text {
-                    text: "OpenSCL4 tray window probe";
-                    color: #f1edf6;
-                    font-size: 18px;
-                }
-                Text {
-                    text: root.extra-rows == 0 ? "No child rows" : "Child rows added";
-                    color: #cac1d1;
-                    font-size: 13px;
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Rectangle {
-                        width: 124px;
-                        height: 36px;
-                        border-radius: 8px;
-                        background: #d4baff;
-                        Text {
-                            text: "Add child row";
-                            color: #311356;
-                            font-size: 12px;
-                        }
-                        TouchArea {
-                            clicked => { root.extra-rows += 1; }
-                        }
+                Rectangle {
+                    width: 124px;
+                    height: 36px;
+                    border-radius: 8px;
+                    background: #d4baff;
+                    Text {
+                        text: "Add child row";
+                        color: #311356;
+                        font-size: 12px;
                     }
-                    Rectangle {
-                        width: 100px;
-                        height: 36px;
-                        border-radius: 8px;
-                        background: #38323f;
-                        Text {
-                            text: "Open main";
-                            color: #f1edf6;
-                            font-size: 12px;
-                        }
-                        TouchArea {
-                            clicked => { root.open-main(); }
-                        }
-                    }
-                    Rectangle {
-                        width: 80px;
-                        height: 36px;
-                        border-radius: 8px;
-                        background: #38323f;
-                        Text {
-                            text: "Close";
-                            color: #f1edf6;
-                            font-size: 12px;
-                        }
-                        TouchArea {
-                            clicked => { root.close-panel(); }
-                        }
+                    TouchArea {
+                        clicked => { root.extra-rows += 1; }
                     }
                 }
-                for row in root.extra-rows: Text {
-                    text: "Resize row";
-                    color: #cac1d1;
-                    font-size: 13px;
+                Rectangle {
+                    width: 100px;
+                    height: 36px;
+                    border-radius: 8px;
+                    background: #38323f;
+                    Text {
+                        text: "Open main";
+                        color: #f1edf6;
+                        font-size: 12px;
+                    }
+                    TouchArea {
+                        clicked => { root.open-main(); }
+                    }
+                }
+                Rectangle {
+                    width: 80px;
+                    height: 36px;
+                    border-radius: 8px;
+                    background: #38323f;
+                    Text {
+                        text: "Close";
+                        color: #f1edf6;
+                        font-size: 12px;
+                    }
+                    TouchArea {
+                        clicked => { root.close-panel(); }
+                    }
                 }
             }
+            for row in root.extra-rows: Text {
+                text: "Resize row";
+                color: #cac1d1;
+                font-size: 13px;
+            }
+        }
+    }
+
+    export component ProbePanelWindow inherits Window {
+        no-frame: true;
+        width: 376px;
+        height: 360px + 56px * content.extra-rows;
+        background: transparent;
+        out property <length> panel-width: root.width;
+        out property <length> panel-height: root.height;
+        callback open-main();
+        callback close-panel();
+
+        content := ProbePanelContent {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            open-main => { root.open-main(); }
+            close-panel => { root.close-panel(); }
         }
     }
 }
@@ -121,9 +134,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .backend_name("winit".into())
         .select()?;
 
-    let panel = ProbePanel::new()?;
+    let panel = ProbePanelWindow::new()?;
     let tray = Tray::new()?;
-    let initial_size = LogicalSize::new(376.0, 360.0);
+    // Logical Slint pixels, including Theme.content-scale; never multiply by the system DPI here.
+    let initial_size = LogicalSize::new(panel.get_panel_width(), panel.get_panel_height());
     let controller = TrayWindow::new(&panel, |reason| {
         eprintln!("PROBE hidden: {reason:?}");
     });

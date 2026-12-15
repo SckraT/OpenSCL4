@@ -4,8 +4,13 @@
 //! panel at the cursor position. That position also works while the icon is in the overflow
 //! flyout; the monitor is selected from the anchor, not from the main window. No Slint internals
 //! are read and no second icon is registered.
+//!
+//! `GetDpiForMonitor` is used only as the initial DPI hint for an anchor before a window has been
+//! moved there. Once the native window exists, the controller uses `window_dpi` (the documented
+//! `GetDpiForWindow` for per-monitor-DPI-aware callers and the value winit's scale factor follows)
+//! and waits for Slint's scale and physical size to agree before showing the panel.
 
-use std::{ffi::c_void, mem::size_of};
+use std::{cell::RefCell, collections::HashMap, ffi::c_void, mem::size_of};
 
 use slint::{
     Window,
@@ -18,14 +23,16 @@ use slint::{
     },
 };
 use windows::Win32::{
-    Foundation::{HWND, POINT, RECT},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
     UI::{
-        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+        HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
-            GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-            HWND_TOP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow,
-            SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            CallWindowProcW, DefWindowProcW, GWL_EXSTYLE, GWLP_WNDPROC, GetCursorPos,
+            GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOP, IsWindow, STYLESTRUCT,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowPos, WM_STYLECHANGING, WNDPROC, WS_EX_APPWINDOW,
+            WS_EX_TOOLWINDOW,
         },
     },
 };
@@ -72,7 +79,8 @@ impl TrayPlatform for WindowsPlatform {
         }
         let mut dpi_x = 0;
         let mut dpi_y = 0;
-        // SAFETY: both DPI outputs are valid local u32 values.
+        // SAFETY: both DPI outputs are valid local u32 values. This is the initial hint for an
+        // anchor before a window exists; the controller reconciles it with GetDpiForWindow.
         unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }
             .map_err(|_| platform_error(TrayPlatformError::MonitorUnavailable))?;
         if dpi_x == 0 {
@@ -89,29 +97,66 @@ impl TrayPlatform for WindowsPlatform {
         ))
     }
 
-    fn apply(&self, window: &Window, placement: &TrayPlacement) -> Result<(), TrayWindowError> {
+    fn native_window_ready(&self, window: &Window) -> bool {
+        window.with_winit_window(|_| ()).is_some()
+    }
+
+    fn window_dpi(&self, window: &Window) -> Option<u32> {
+        let hwnd = native_hwnd(window).ok()?;
+        // SAFETY: the HWND is the live winit window on this UI thread. GetDpiForWindow is the
+        // documented per-monitor-DPI-aware query (unlike GetDpiForMonitor's initial hint).
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        (dpi != 0).then_some(dpi)
+    }
+
+    fn prepare_hidden(
+        &self,
+        window: &Window,
+        placement: &TrayPlacement,
+    ) -> Result<(), TrayWindowError> {
         let hwnd = native_hwnd(window)?;
+        // Install the style guard and apply the tool-window style before ShowWindow. Winit
+        // restores its cached EXSTYLE when visibility changes; WM_STYLECHANGING lets the guard
+        // keep WS_EX_TOOLWINDOW and WS_EX_APPWINDOW clear without an app-window gap.
+        ensure_style_guard(hwnd)?;
         if window
             .with_winit_window(|winit_window| winit_window.set_skip_taskbar(true))
             .is_none()
         {
             return Err(platform_error(TrayPlatformError::NoNativeWindow));
         }
+        apply_tool_window_style(hwnd)?;
+
+        // SAFETY: the handle and placement are valid; no SWP_SHOWWINDOW keeps the window hidden.
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                placement.position.x,
+                placement.position.y,
+                placement.size.width as i32,
+                placement.size.height as i32,
+                SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOZORDER,
+            )
+            .map_err(|_| platform_error(TrayPlatformError::WindowPlacementFailed))?;
+        }
+        Ok(())
+    }
+
+    fn apply(&self, window: &Window, placement: &TrayPlacement) -> Result<(), TrayWindowError> {
+        let hwnd = native_hwnd(window)?;
+        ensure_style_guard(hwnd)?;
+        if window
+            .with_winit_window(|winit_window| winit_window.set_skip_taskbar(true))
+            .is_none()
+        {
+            return Err(platform_error(TrayPlatformError::NoNativeWindow));
+        }
+        apply_tool_window_style(hwnd)?;
 
         // SAFETY: the HWND is the current winit window on this UI thread; all calls below keep
         // their documented buffer and handle contracts.
         unsafe {
-            let previous = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            let mut style = (previous as u32) & !WS_EX_APPWINDOW.0;
-            style |= WS_EX_TOOLWINDOW.0;
-            if style as isize != previous {
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style as isize);
-            }
-            let applied = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-            if applied & WS_EX_TOOLWINDOW.0 == 0 || applied & WS_EX_APPWINDOW.0 != 0 {
-                return Err(platform_error(TrayPlatformError::WindowStyleFailed));
-            }
-
             SetWindowPos(
                 hwnd,
                 Some(HWND_TOP),
@@ -161,6 +206,110 @@ impl TrayPlatform for WindowsPlatform {
         window.request_redraw();
         Ok(())
     }
+
+    fn release_window(&self, window: &Window) {
+        if let Ok(hwnd) = native_hwnd(window) {
+            release_style_guard(hwnd);
+        }
+    }
+}
+
+thread_local! {
+    /// Original winit window procedures of panel windows whose EXSTYLE is guarded.
+    static ORIGINAL_WNDPROCS: RefCell<HashMap<isize, WNDPROC>> = RefCell::new(HashMap::new());
+}
+
+/// Keeps the tool-window ex-style when winit rewrites GWL_EXSTYLE on show/hide.
+unsafe extern "system" fn tray_panel_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_STYLECHANGING && wparam.0 == GWL_EXSTYLE.0 as usize {
+        let styles = lparam.0 as *mut STYLESTRUCT;
+        if !styles.is_null() {
+            // SAFETY: WM_STYLECHANGING passes a writable STYLESTRUCT as lParam; modifying
+            // styleNew is the documented way to adjust the style SetWindowLong is about to apply.
+            unsafe {
+                let new_style = ((*styles).styleNew & !WS_EX_APPWINDOW.0) | WS_EX_TOOLWINDOW.0;
+                (*styles).styleNew = new_style;
+            }
+        }
+    }
+    let original = ORIGINAL_WNDPROCS.with(|procs| procs.borrow().get(&(hwnd.0 as isize)).copied());
+    match original {
+        Some(Some(original))
+            if !std::ptr::eq(original as *const (), tray_panel_wnd_proc as *const ()) =>
+        {
+            // SAFETY: `original` was read from this window's GWLP_WNDPROC before installing the guard.
+            unsafe { CallWindowProcW(Some(original), hwnd, msg, wparam, lparam) }
+        }
+        _ => {
+            // SAFETY: fallback for a window whose original procedure is unavailable.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+    }
+}
+
+fn guard_pointer() -> isize {
+    tray_panel_wnd_proc as *const () as usize as isize
+}
+
+fn ensure_style_guard(hwnd: HWND) -> Result<(), TrayWindowError> {
+    // SAFETY: GWLP_WNDPROC is readable for a live window on this thread.
+    let current = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) };
+    if current == guard_pointer() {
+        return Ok(());
+    }
+    // If an HWND is reused after an earlier window was destroyed, the stale entry is replaced.
+    let original: WNDPROC =
+        // SAFETY: GWLP_WNDPROC stores a WNDPROC function pointer value.
+        unsafe { std::mem::transmute::<isize, WNDPROC>(current) };
+    ORIGINAL_WNDPROCS.with(|procs| {
+        procs.borrow_mut().insert(hwnd.0 as isize, original);
+    });
+    // SAFETY: the guard has the same calling convention as winit's window procedure.
+    unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, guard_pointer()) };
+    // SAFETY: read back to verify the subclass took effect.
+    if unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) } != guard_pointer() {
+        ORIGINAL_WNDPROCS.with(|procs| {
+            procs.borrow_mut().remove(&(hwnd.0 as isize));
+        });
+        return Err(platform_error(TrayPlatformError::WindowStyleFailed));
+    }
+    Ok(())
+}
+
+fn release_style_guard(hwnd: HWND) {
+    let original = ORIGINAL_WNDPROCS.with(|procs| procs.borrow_mut().remove(&(hwnd.0 as isize)));
+    let Some(original) = original else {
+        return;
+    };
+    // SAFETY: IsWindow and GWLP_WNDPROC are read for the handle that owns the guard.
+    let alive = unsafe { IsWindow(Some(hwnd)).as_bool() };
+    if alive && unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) } == guard_pointer() {
+        let pointer = original.map_or(0, |procedure| procedure as usize as isize);
+        // SAFETY: restore only with the original procedure captured at installation time.
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, pointer) };
+    }
+}
+
+fn apply_tool_window_style(hwnd: HWND) -> Result<(), TrayWindowError> {
+    // SAFETY: the HWND is the live panel window on this UI thread.
+    unsafe {
+        let previous = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let mut style = (previous as u32) & !WS_EX_APPWINDOW.0;
+        style |= WS_EX_TOOLWINDOW.0;
+        if style as isize != previous {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style as isize);
+        }
+        let applied = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if applied & WS_EX_TOOLWINDOW.0 == 0 || applied & WS_EX_APPWINDOW.0 != 0 {
+            return Err(platform_error(TrayPlatformError::WindowStyleFailed));
+        }
+    }
+    Ok(())
 }
 
 fn probe_point(anchor: TrayAnchor) -> TrayPoint {

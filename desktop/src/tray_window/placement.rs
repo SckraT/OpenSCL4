@@ -108,6 +108,26 @@ pub struct TrayPlacement {
     pub size: TraySize,
     /// Whether clamping reduced the preferred physical size.
     pub size_clamped: bool,
+    /// Effective DPI of the anchor monitor used for the physical conversion.
+    pub dpi: u32,
+}
+
+impl TrayPlacement {
+    /// The logical size the clamped window actually has.
+    ///
+    /// When [`Self::size_clamped`] is true, W7 must constrain the panel to this logical height
+    /// (and width, if supported) so W3's `TrayPanel.max-height` / internal scrolling owns the
+    /// overflow, or fall back to the main window. Otherwise the window would clip the content.
+    pub fn logical_size(self) -> TrayPanelSize {
+        let scale = f64::from(self.dpi) / 96.0;
+        if scale <= 0.0 || !scale.is_finite() {
+            return TrayPanelSize::new(0.0, 0.0);
+        }
+        TrayPanelSize::new(
+            (f64::from(self.size.width) / scale) as f32,
+            (f64::from(self.size.height) / scale) as f32,
+        )
+    }
 }
 
 /// Why the placement could not be computed.
@@ -206,6 +226,7 @@ pub fn place_tray_panel(
         position: TrayPoint::new(x as i32, y as i32),
         size: TraySize::new(width as u32, height as u32),
         size_clamped,
+        dpi: monitor.dpi,
     })
 }
 
