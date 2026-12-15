@@ -73,54 +73,6 @@ EXCEPTIONS_END = "<!-- parity-exceptions:end -->"
 EXCEPTIONS_HEADER = ("id", "models", "capabilities", "surfaces", "reason", "evidence")
 
 
-def resolve_run_evidence(root: Path, path_text: str, anchor: str) -> str | None:
-    """Resolve a committed run-log line; shared with the Android parity gate."""
-    if not RUN_EVIDENCE_PATH.match(path_text):
-        return (
-            f"run evidence {path_text!r} must point at a committed run log under "
-            "docs/evidence/ (*-checks.txt, *-uia.txt, *-gate-windows.txt or *.log)"
-        )
-    if not anchor or not RUN_EVIDENCE_ANCHOR.match(anchor):
-        return (
-            f"run evidence {path_text!r} needs a PASS/FAIL log line after ::, "
-            "not a whole file or a summary"
-        )
-    path = root / path_text
-    if not path.is_file():
-        return f"evidence target {path_text} does not exist"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        return f"evidence target {path_text} is unreadable: {error}"
-    if anchor not in text:
-        return f"evidence target {path_text} does not contain {anchor!r}"
-    return None
-
-
-def resolve_plain_evidence(root: Path, reference: str) -> str | None:
-    """Resolve source/test/doc/fixture/run references under root; shared with Android."""
-    kind, separator, rest = reference.partition(":")
-    if not separator or kind not in EVIDENCE_KINDS or not rest:
-        return f"evidence {reference!r} needs one of {list(EVIDENCE_KINDS)} and a target"
-    if kind == "matrix":
-        return f"matrix evidence {reference!r} must be resolved by the gate"
-    path_text, _, anchor = rest.partition("::")
-    if kind == "run":
-        return resolve_run_evidence(root, path_text, anchor)
-    path = root / path_text
-    if not path.is_file():
-        return f"evidence target {path_text} does not exist"
-    if not anchor:
-        return None
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        return f"evidence target {path_text} is unreadable: {error}"
-    if anchor not in text:
-        return f"evidence target {path_text} does not contain {anchor!r}"
-    return None
-
-
 class GateError(Exception):
     """A structurally invalid gate document, matrix or exception registry."""
 
@@ -550,17 +502,50 @@ def _check_cell(
 
 def _resolve_evidence(self: Gate, reference: str, code: str | None, capability_id: str) -> str | None:
     """Return an error message, or None when the reference resolves."""
-    kind, separator, rest = reference.partition(":")
-    if not separator or kind not in EVIDENCE_KINDS or not rest:
+    kind, _, rest = reference.partition(":")
+    if kind not in EVIDENCE_KINDS or not rest:
         return f"evidence {reference!r} needs one of {list(EVIDENCE_KINDS)} and a target"
     if kind == "matrix":
         return self._resolve_matrix_evidence(rest, code, capability_id)
-    return resolve_plain_evidence(self.root, reference)
+    path_text, _, anchor = rest.partition("::")
+    if kind == "run":
+        return self._resolve_run_evidence(path_text, anchor)
+    path = self.root / path_text
+    if not path.is_file():
+        return f"evidence target {path_text} does not exist"
+    if not anchor:
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return f"evidence target {path_text} is unreadable: {error}"
+    if anchor not in text:
+        return f"evidence target {path_text} does not contain {anchor!r}"
+    return None
 
 
 def _resolve_run_evidence(self: Gate, path_text: str, anchor: str) -> str | None:
     """A run reference must point at a committed run log line, not at a summary."""
-    return resolve_run_evidence(self.root, path_text, anchor)
+    if not RUN_EVIDENCE_PATH.match(path_text):
+        return (
+            f"run evidence {path_text!r} must point at a committed run log under "
+            "docs/evidence/ (*-checks.txt, *-uia.txt, *-gate-windows.txt or *.log)"
+        )
+    if not anchor or not RUN_EVIDENCE_ANCHOR.match(anchor):
+        return (
+            f"run evidence {path_text!r} needs a PASS/FAIL log line after ::, "
+            "not a whole file or a summary"
+        )
+    path = self.root / path_text
+    if not path.is_file():
+        return f"evidence target {path_text} does not exist"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return f"evidence target {path_text} is unreadable: {error}"
+    if anchor not in text:
+        return f"evidence target {path_text} does not contain {anchor!r}"
+    return None
 
 
 def _resolve_matrix_evidence(

@@ -37,9 +37,6 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import model_parity_surfaces as parity_shared
-
 ROOT = Path(__file__).resolve().parents[1]
 DATA_RELATIVE = "docs/model-parity-android.json"
 REGISTRY_RELATIVE = "docs/model-parity-1.2.json"
@@ -52,6 +49,7 @@ STATUSES = ("verified", "gap", "exception", "unknown")
 FAILING_A0 = ("unknown",)
 FAILING_A6 = ("gap", "unknown")
 OPERATION_KINDS = ("read", "write", "system", "storage")
+EVIDENCE_KINDS = ("matrix", "source", "test", "doc", "run", "fixture")
 EXCEPTION_ID = re.compile(r"^AEXC-\d{3}$")
 TICKET = re.compile(r"^#\d+$")
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -61,6 +59,11 @@ OWNER_DECISION_REF = re.compile(
     r"#(?:issuecomment-\d+|discussion_r\d+)$"
 )
 DECIDED_AT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RUN_EVIDENCE_PATH = re.compile(
+    r"^docs/evidence/[A-Za-z0-9._/-]+(?:-checks\.txt|-uia\.txt|-gate-windows\.txt|\.log)$"
+)
+RUN_EVIDENCE_ANCHOR = re.compile(r"^(?:PASS|FAIL)(?:\([^)]*\))? ")
+MAC_LITERAL = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
 
 # Fixed vocabulary.  The data file repeats these ids and kinds; the gate checks
 # that they agree so an operation cannot silently change meaning or disappear.
@@ -193,17 +196,41 @@ ROW_FIELDS = {
 }
 APPLICATION_ROW_FIELDS = ROW_FIELDS - {"capabilities"}
 
-GateError = parity_shared.GateError
+class GateError(Exception):
+    """A structurally unreadable document or registry."""
 
 
 # -- loading ---------------------------------------------------------------
 
 
-def _split_scope(value: str, label: str) -> list[str] | None:
+def _root_of(path: Path) -> Path:
+    for parent in path.parents:
+        if (parent / "docs").is_dir() and (parent / "scripts").is_dir():
+            return parent
+    return path.parent
+
+
+def load_json(path: Path) -> dict:
     try:
-        return parity_shared.parse_scope(value)
-    except GateError as error:
-        raise GateError(f"{label}: {error}") from error
+        with path.open(encoding="utf-8") as handle:
+            value = json.load(handle)
+    except OSError as error:
+        raise GateError(f"cannot read {path.relative_to(_root_of(path))}: {error}") from error
+    except json.JSONDecodeError as error:
+        raise GateError(f"{path.relative_to(_root_of(path))} is not valid JSON: {error}") from error
+    if not isinstance(value, dict):
+        raise GateError(f"{path.relative_to(_root_of(path))} must be a JSON object")
+    return value
+
+
+def _split_scope(value: str, label: str) -> list[str] | None:
+    value = value.strip()
+    if value in ("all", "*"):
+        return None
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    if not items:
+        raise GateError(f"{label}: scope {value!r} must be 'all' or a comma separated list")
+    return items
 
 
 def load_exceptions(path: Path) -> list[dict]:
@@ -274,9 +301,9 @@ class AndroidGate:
         self.registry_path = self.root / REGISTRY_RELATIVE
         self.shared_surfaces_path = self.root / SHARED_SURFACES_RELATIVE
         self.exceptions_path = self.root / EXCEPTIONS_RELATIVE
-        self.data = parity_shared.load_json(self.data_path)
-        self.matrix = parity_shared.load_json(self.registry_path)
-        self.shared = parity_shared.load_json(self.shared_surfaces_path)
+        self.data = load_json(self.data_path)
+        self.matrix = load_json(self.registry_path)
+        self.shared = load_json(self.shared_surfaces_path)
         self.exceptions = load_exceptions(self.exceptions_path)
         self.errors: list[str] = []
 
@@ -291,6 +318,7 @@ class AndroidGate:
             self._check_call_sites()
             self._check_models()
             self._check_application()
+            self._check_privacy_literals()
             exceptions_by_id = self._check_exceptions_registry()
             self._check_exception_usage(exceptions_by_id)
         except (TypeError, AttributeError, KeyError, ValueError, IndexError) as error:
@@ -469,6 +497,15 @@ class AndroidGate:
             if not isinstance(summary, str) or not summary.strip():
                 self.errors.append(f"{decision_id}: summary is required")
         return decisions
+
+    def _check_privacy_literals(self) -> None:
+        text = json.dumps(self.data, ensure_ascii=False)
+        matches = MAC_LITERAL.findall(text)
+        if matches:
+            self.errors.append(
+                f"MAC-like literal found in the inventory ({len(matches)} occurrence(s)); "
+                "describe peer records or indices instead"
+            )
 
     def _check_operations(self) -> None:
         operations = self.data.get("operations")
@@ -952,14 +989,47 @@ class AndroidGate:
         capability_id: str | None = None,
     ) -> str | None:
         kind, separator, rest = reference.partition(":")
+        if not separator or kind not in EVIDENCE_KINDS or not rest:
+            return f"evidence {reference!r} needs one of {list(EVIDENCE_KINDS)} and a target"
         if kind == "matrix":
-            if not separator or not rest:
-                return (
-                    f"evidence {reference!r} needs one of "
-                    f"{list(parity_shared.EVIDENCE_KINDS)} and a target"
-                )
             return self._resolve_matrix(rest, model_code, capability_id)
-        return parity_shared.resolve_plain_evidence(self.root, reference)
+        path_text, _, anchor = rest.partition("::")
+        if kind == "run":
+            return self._resolve_run(path_text, anchor)
+        path = self.root / path_text
+        if not path.is_file():
+            return f"evidence target {path_text} does not exist"
+        if not anchor:
+            return None
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            return f"evidence target {path_text} is unreadable: {error}"
+        if anchor not in text:
+            return f"evidence target {path_text} does not contain {anchor!r}"
+        return None
+
+    def _resolve_run(self, path_text: str, anchor: str) -> str | None:
+        if not RUN_EVIDENCE_PATH.match(path_text):
+            return (
+                f"run evidence {path_text!r} must point at a committed run log under "
+                "docs/evidence/ (*-checks.txt, *-uia.txt, *-gate-windows.txt or *.log)"
+            )
+        if not anchor or not RUN_EVIDENCE_ANCHOR.match(anchor):
+            return (
+                f"run evidence {path_text!r} needs a PASS/FAIL log line after ::, "
+                "not a whole file or a summary"
+            )
+        path = self.root / path_text
+        if not path.is_file():
+            return f"evidence target {path_text} does not exist"
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            return f"evidence target {path_text} is unreadable: {error}"
+        if anchor not in text:
+            return f"evidence target {path_text} does not contain {anchor!r}"
+        return None
 
     def _resolve_matrix(
         self, rest: str, model_code: str | None, capability_id: str | None

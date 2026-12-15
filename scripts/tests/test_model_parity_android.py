@@ -560,6 +560,14 @@ class InvalidDocumentTest(unittest.TestCase):
         model["rows"][0]["surprise"] = True
         self.assertIn("unexpected row field", self.errors())
 
+    def test_mac_literal_in_a_row_is_reported(self):
+        model = _model(self.gate.data, "A3936")
+        row = _row(model, "read-settings", "device-settings-read")
+        row["values"] += " [00:11:22:33:44:55]"
+        errors = self.errors()
+        self.assertIn("MAC-like literal found in the inventory", errors)
+        self.assertNotIn("00:11:22:33:44:55", errors)
+
     def test_application_inventory_deletion_and_addition_are_reported(self):
         removed = self.gate.data["application"].pop()
         errors = self.errors()

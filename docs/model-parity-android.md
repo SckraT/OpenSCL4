@@ -13,13 +13,17 @@
 
 ## Файлы
 
-| Файл                                                                                          | Роль                                                                                 |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [`model-parity-android.json`](model-parity-android.json)                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки. |
-| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                    | Единственный реестр принятых Android-исключений; на A0 пуст.                         |
-| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                |
-| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py) | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.      |
-| [`model-parity-1.2.json`](model-parity-1.2.json)                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.          |
+| Файл                                                                                                          | Роль                                                                                  |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.  |
+| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений; на A0 пуст.                          |
+| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                 |
+| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                   |
+| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.       |
+| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.        |
+| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция. |
+| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.     |
+| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.           |
 
 ## Что зафиксировано на ROOT_SHA
 
@@ -51,15 +55,30 @@
 
 Типы `Setting`, диапазоны, варианты и зависимые `Hidden`/`Disabled` в полях
 `values`/`availability` получены из фактического legacy-каталога Android на
-ROOT_SHA: демо-устройство каждой модели (`demo_device_registry().connect(nil)`)
-перечислило те же 1131 id, что и `demoSettings` реестра; `Setting` разобран по
-тому же `settingsByCategory()`, которым пользуется `DeviceSettingsManager`.
+ROOT_SHA и закоммичены в [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json):
+это санитизированная выгрузка 40 демо-устройств `demo_device_registry`
+(`settingsByCategory()` — те же 1131 id, что и `demoSettings` реестра; типы,
+диапазоны, варианты, `optionCount`, demo-значения Toggle/Select для контроля
+зависимостей, списки `hidden`/`disabled` по общему правилу `setting_control`).
+Rust-тест [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)
+сверяет фикстуру с живыми legacy-демо-драйверами; Python-тест
+[`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py)
+пересчитывает из неё `values`/`availability` всех 160 модельных строк,
+`Hidden`/`Disabled` и проверяет отсутствие MAC-литералов. Перегенерировать
+фикстуру после намеренного изменения legacy-драйверов:
+`ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --test android_parity_demo_catalog`.
+
 Например, A3954 не содержит `HueColorPicker`/`TimeOfDay` (их нет в его
 `demoSettings`), `lightsColor` с `HueColorPicker` есть только у A3876, а у
 D1301 нет эквалайзера и `PresetEqualizerProfileSelect`, зато есть
 `autoStopTimerDuration [1..240, шаг 1]` и два `Action` (`createAlarm`,
 `resetButtonsToDefault`). Модели с одинаковым набором возможностей (например,
 D1202 и D1202C) закономерно имеют одинаковые типы, но не общий шаблон.
+MAC-литералы списка peer-записей A3936 заменены количеством (`3 peer-записей
+(значения скрыты)`); значения в матрице не публикуются. Доступность в
+`write-settings` считается только по `controls`+`actions` (например, A3954:
+44 возможности записи, из них 40 `Available` после `TwsStatus=Disconnected`),
+`information` в знаменатель не входит.
 
 ## Ключ, строка и статусы
 
@@ -289,10 +308,14 @@ python scripts/model_parity_android.py --check --strict
 
 # Отрицательные тесты и весь Python-набор
 python -m unittest scripts.tests.test_model_parity_android -v
+python -m unittest scripts.tests.test_model_parity_android_fixture -v
 python -m unittest discover -s scripts/tests
 
 # Desktop/CLI-проверка сохраняется без изменений (3403 строки)
 python scripts/model_parity_surfaces.py --check
+
+# Проверка фикстуры против живых legacy-демо-драйверов
+cargo test --locked -p openscq30-lib --test android_parity_demo_catalog
 ```
 
 В CI #431 обязательна строгая команда `--check --strict`; на A0 и до
@@ -318,7 +341,12 @@ python scripts/model_parity_surfaces.py --check
 области модели/возможности/операции/места вызова, неиспользованное, дубликат,
 причина/доказательство, id на строке не со статусом `exception`, решение
 владельца только через `OD-NNN` и `ownerDecisions`) и структурно неверные
-типы JSON, которые обязаны давать exit 2 без traceback.
+типы JSON, которые обязаны давать exit 2 без traceback. Он также ловит
+MAC-литерал в строке. `test_model_parity_android_fixture.py` независимо
+пересчитывает все 1131 тип/диапазон/опцию по закоммиченной фикстуре,
+проверяет `hidden`/`disabled` по общему правилу и отсутствие MAC в фикстуре
+и манифесте. `scripts/model_parity_surfaces.py` и его тесты в этом PR не
+менялись (эталонный `--check`: 3403/3403).
 
 ## Как обновлять в #425–#430 и #431
 
