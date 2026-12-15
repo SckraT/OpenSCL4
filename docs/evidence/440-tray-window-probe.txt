@@ -1,0 +1,67 @@
+#440 W2 — isolated tray window probe on Windows
+
+Code revision: `1271e3f104165e256bbbc1c3d6a8fb238e23cadd` (code commit "fix(desktop):
+harden tray window lifecycle after review"; this evidence file and the screenshot are a later
+docs-only commit). Branch: `codex/tray-440-window`, base `6ffbed9c3f25a13d8ee49e5377dcf43092dd2192`.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (120 DPI). Work area 2560x1380;
+taskbar 60 px. The tray icon was in the Windows 11 overflow flyout; its geometry was read by the
+test harness with the documented `Shell_NotifyIconGetRect` and clicked with Win32 mouse input.
+
+Probe binary: `target/debug/examples/tray_window_probe.exe` (built in an isolated target directory
+from the code revision above), 31,009,792 bytes, SHA-256
+`e990e3e86a21898030c9c088907a9ece85b737910f15e6e697dbb296215e6e39`.
+Build command: `cargo build --locked -p openscq30-desktop --example tray_window_probe`.
+The probe is test-only: a `ProbePanelContent` root Rectangle wrapped in `ProbePanelWindow` (a
+`Window { no-frame: true; }`) and the real `Tray` component from `desktop/ui/tray.slint`. No
+product screen or main window was opened.
+
+Observed with a real isolated window (cleaned, no local paths or third-party window content):
+
+1. First show: clicking the overflow icon at physical (2308,1297) gave
+   `PROBE shown x=1838 y=832 width=470 height=450 clamped=false`.
+   470x450 is 376x360 logical at 125%; the position is the cursor anchor minus the panel
+   width/height and the 12 logical px gap. Win32 reported the window at (1838,832)-(2308,1282),
+   foreground = probe, exstyle 0x190 (`WS_EX_TOOLWINDOW`, no `WS_EX_APPWINDOW`).
+   A background poller read `IsWindowVisible` and `GetWindowLong(GWL_EXSTYLE)` around the show:
+   7,333,097 samples, 1,894,957 visible samples, and zero visible samples with
+   `WS_EX_APPWINDOW` set or `WS_EX_TOOLWINDOW` missing. This checks the show transition where
+   winit rewrites EXSTYLE, not only the settled visible phase.
+2. Child click and live resize: clicking "Add child row" changed the window rectangle from
+   (1838,832)-(2308,1282) to (1838,762)-(2308,1282): height +70 physical (+56 logical), top
+   moved up 70, bottom stayed 1282, window remained visible and foreground, and no hide callback
+   arrived. The deferred/refresh path repositioned from the new window size.
+3. Outside click: a click outside the panel (`hidden: FocusLost`) hid it; the process stayed
+   alive and `IsWindowVisible` became false.
+4. 500 ms press on the tray icon with the panel open (the S5 scenario): mouse-down caused
+   `hidden: FocusLost`; mouse-up 500 ms later produced `ignored focus race`, not `shown`; the
+   panel stayed hidden. The next click on the icon immediately after produced `shown` at
+   (1838,832). This is the structural same-cursor rule, not a 400 ms cutoff.
+5. Probe log from the run:
+
+   PROBE ready; waiting for a tray click
+   PROBE shown x=1838 y=832 width=470 height=450 clamped=false
+   PROBE hidden: FocusLost
+   PROBE shown x=1838 y=832 width=470 height=450 clamped=false
+   PROBE hidden: FocusLost
+   PROBE ignored focus race
+   PROBE shown x=1838 y=832 width=470 height=450 clamped=false
+   PROBE hidden: FocusLost
+
+The screenshot `docs/images/440-tray-window-probe.png` is a masked top crop (470x250 physical)
+of the foreground probe window at the first show. It contains only the probe's own UI, no
+third-party window pixels. It documents the isolated test window, not W3's panel design.
+
+Not re-observed in this final-SHA run: Escape and Alt+F4/CloseRequested were observed on the
+earlier revision `4183de3c4`; on `1271e3f1` their event-filter branches are covered by headless
+tests (`winit_key_filter_handles_escape_and_propagates_everything_else`,
+`winit_event_filter_dispatches_focus_close_and_resize_through_on_winit_event`). A quick click on
+the overflow icon immediately after an outside click was not completed in one harness step
+because the inactive overflow flyout consumed the first click; the quick-next-click-after-outside
+case is covered by `an_outside_focus_loss_does_not_swallow_a_quick_click_on_the_tray_icon`.
+
+Limits: this host has one 125% monitor. 100/150/200% DPI, negative coordinates of a second
+monitor, and cross-monitor DPI changes were exercised only by table/headless tests (including
+`a_scale_change_is_waited_out_before_the_first_show`); Alt+Tab was not opened (the visible
+window's EXSTYLE stayed `WS_EX_TOOLWINDOW` with `WS_EX_APPWINDOW` clear, and no separate taskbar
+button was observed). W7/#445 integration and #446 UIA acceptance remain out of scope here.
