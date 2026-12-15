@@ -2,8 +2,9 @@
 
 **База:** `b9f07ac00b95d18e5d30a27ee01d9ac786f5ff0f` (`origin/master` после R2 #410).
 **Ветка:** `codex/r10-hearid`, worktree `D:\OpenSCL4-wt\r10-hearid`, `CARGO_TARGET_DIR=D:\OpenSCL4-target\r10-hearid`.
-**Объём:** только `core/crates/models/src` и этот документ. Публичные сигнатуры, эталоны,
-golden-кадры, parity-матрица и `docs/dedup-baseline.md` не менялись.
+**Объём:** только `core/crates/models/src`, `core/crates/models/tests/a3035_a3040.rs` и этот
+документ. Публичные сигнатуры, эталоны, golden-кадры, parity-матрица и `docs/dedup-baseline.md`
+не менялись.
 
 ## 1. Сопоставление до изменения
 
