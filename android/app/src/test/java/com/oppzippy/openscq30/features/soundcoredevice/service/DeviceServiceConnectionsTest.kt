@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.autoconnect.autoConnectDevice
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
@@ -362,6 +363,207 @@ class DeviceServiceConnectionsTest {
         assertEquals(1, bridge.closeCount)
         assertTrue(bridge.destroyed)
         assertEquals(listOf(ADDRESS), fixture.legacyAttempts)
+        assertFalse("the legacy backend owns the connection again", fixture.connections.modularActive)
+    }
+
+    @Test
+    fun aPresenceEventWithAnActiveLegacyConnectionWaitsForItsReleaseBeforeOpeningTheModularSession() = runTest {
+        var closedMode = false
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = { mac ->
+                events += "legacy-connect"
+                if (mac == ADDRESS) {
+                    withContext(NonCancellable) { releaseGate.await() }
+                    lateManager
+                } else {
+                    newManager()
+                }
+            },
+            surfaces = events,
+            installGate = true,
+        )
+
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        assertTrue("legacy-connect" in events)
+        assertTrue(fixture.bridges.created.isEmpty())
+
+        closedMode = true
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+        assertFalse("no modular socket opens while the legacy attempt still runs", "discover" in events)
+        assertTrue("the presence open waits for the legacy attempt to release", fixture.bridges.created.isEmpty())
+
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertTrue(
+            "the legacy connection is released before the modular target is resolved",
+            events.indexOf("legacy-close") < events.indexOf("discover"),
+        )
+        assertTrue(
+            "the surfaces move to modular only after the legacy release",
+            events.indexOf("legacy-close") < events.indexOf("released"),
+        )
+        assertTrue(events.indexOf("released") < events.indexOf("discover"))
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+        assertEquals("the legacy connection was attempted once", listOf(ADDRESS), fixture.legacyAttempts)
+
+        // The presence path starts DeviceService as well; its selection joins the already opening target.
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        assertEquals(
+            "the service start joins the presence attempt instead of a second socket",
+            1,
+            fixture.bridges.created.size,
+        )
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+    }
+
+    @Test
+    fun theAutoConnectServicePresencePathUsesTheSameHandoverAsAManualSelection() = runTest {
+        var closedMode = false
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = { mac ->
+                events += "legacy-connect"
+                if (mac == ADDRESS) {
+                    withContext(NonCancellable) { releaseGate.await() }
+                    lateManager
+                } else {
+                    newManager()
+                }
+            },
+            surfaces = events,
+            installGate = true,
+        )
+        val legacyCoordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            associatedAddresses = { listOf(ADDRESS) },
+            savedDevices = { listOf(realA3954()) },
+            connect = autoConnectDevice(
+                startDeviceService = { mac -> fixture.connections.select(mac) },
+                requestPilotSession = fixture.coordinator::requestSessionSystemEvent,
+            ),
+        )
+
+        // A legacy connection is active; its native connect is still finishing.
+        legacyCoordinator.handleConnectedDevice(ADDRESS)
+        runCurrent()
+        assertTrue("legacy-connect" in events)
+        assertTrue(fixture.bridges.created.isEmpty())
+
+        // The presence event arrives in the closed mode while the old legacy socket is still alive.
+        closedMode = true
+        legacyCoordinator.handleConnectedDevice(ADDRESS)
+        runCurrent()
+        assertTrue("no modular socket opens before the legacy release", fixture.bridges.created.isEmpty())
+        assertEquals(
+            "the presence path did not attempt a second legacy connect",
+            listOf(ADDRESS),
+            fixture.legacyAttempts,
+        )
+
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertTrue(events.indexOf("legacy-close") < events.indexOf("discover"))
+        assertTrue(events.indexOf("legacy-close") < events.indexOf("released"))
+        assertEquals("exactly one modular session opens", 1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+        assertEquals("no second legacy connect is attempted", listOf(ADDRESS), fixture.legacyAttempts)
+    }
+
+    @Test
+    fun theConnectedOwnerFlagFollowsTheBackendNotTheClosedModePreference() = runTest {
+        var closedMode = true
+        val fixture = fixture(listOf(realA3954()), closedMode = { closedMode })
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        assertTrue("the modular session owns the connection", fixture.connections.modularActive)
+
+        closedMode = false
+        runCurrent()
+        assertTrue("switching the preference off does not change the owner", fixture.connections.modularActive)
+
+        // The connected state follows the owner, not the preference or a stale legacy flag.
+        assertFalse(connectionConnected(modularOwnsConnection = true, modularReady = false, legacyConnected = true))
+        assertTrue(connectionConnected(modularOwnsConnection = true, modularReady = true, legacyConnected = false))
+        assertFalse(connectionConnected(modularOwnsConnection = false, modularReady = true, legacyConnected = false))
+        assertTrue(connectionConnected(modularOwnsConnection = false, modularReady = false, legacyConnected = true))
+
+        fixture.connections.disconnect()
+        runCurrent()
+        assertFalse("disconnect drops the modular ownership", fixture.connections.modularActive)
+    }
+
+    @Test
+    fun aDisconnectWhileWaitingForTheLegacyReleaseLeavesTheLegacySurfacesAlone() = runTest {
+        var closedMode = false
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            connectDevice = {
+                withContext(NonCancellable) { releaseGate.await() }
+                lateManager
+            },
+            surfaces = events,
+        )
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        closedMode = true
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+
+        val disconnect = backgroundScope.async { fixture.connections.disconnect() }
+        runCurrent()
+        releaseGate.complete(Unit)
+        runCurrent()
+        disconnect.await()
+
+        assertTrue("the legacy manager is closed", "legacy-close" in events)
+        assertFalse("the superseded modular handover must not release the legacy surfaces", "released" in events)
+        assertTrue(fixture.bridges.created.isEmpty())
+    }
+
+    @Test
+    fun theLegacyConnectionGateAwaitsOnlyTheNewestRegisteredRelease() = runTest {
+        val gate = LegacyConnectionGate()
+        val order = mutableListOf<String>()
+        val first = Any()
+        val second = Any()
+        gate.install(first) { order += "first" }
+        gate.install(second) { order += "second" }
+        gate.releaseLegacy()
+        gate.remove(first) // a replaced service must not clear the current registration
+        gate.releaseLegacy()
+        gate.remove(second)
+        gate.releaseLegacy()
+
+        assertEquals(listOf("second", "second"), order)
     }
 
     private class Fixture(
@@ -370,6 +572,7 @@ class DeviceServiceConnectionsTest {
         val coordinator: AutoConnectCoordinator,
         val connections: DeviceServiceConnections,
         val legacyAttempts: MutableList<String>,
+        val gate: LegacyConnectionGate,
     )
 
     private fun TestScope.fixture(
@@ -378,6 +581,8 @@ class DeviceServiceConnectionsTest {
         discovery: RfcommServiceDiscoverySource = RecordingDiscovery(),
         connectDevice: (suspend (String) -> DeviceConnectionManager)? = null,
         coordinatorScope: CoroutineScope = backgroundScope,
+        surfaces: MutableList<String>? = null,
+        installGate: Boolean = false,
     ): Fixture {
         val bridges = FakeModularSessions()
         val service = ModularDeviceService(
@@ -385,12 +590,14 @@ class DeviceServiceConnectionsTest {
             bridges,
             { mockk<AndroidRfcommConnector>(relaxed = true) },
         )
+        val gate = LegacyConnectionGate()
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
             scope = coordinatorScope,
             targetResolver = ModularTargetResolver({ devices }, discovery),
             closedMode = closedMode,
+            releaseLegacyBeforeOpen = { gate.releaseLegacy() },
         )
         val attempts = mutableListOf<String>()
         val legacy = DeviceConnectionController(
@@ -406,8 +613,13 @@ class DeviceServiceConnectionsTest {
             modular = coordinator,
             isClosedMode = closedMode,
             scope = backgroundScope,
+            onLegacySurfacesReleased = { surfaces?.add("released") },
+            onLegacySurfacesAcquired = { surfaces?.add("acquired") },
         )
-        return Fixture(bridges, service, coordinator, connections, attempts)
+        if (installGate) {
+            gate.install(Any()) { connections.prepareModularOpenForPresence() }
+        }
+        return Fixture(bridges, service, coordinator, connections, attempts, gate)
     }
 
     private fun newManager(): DeviceConnectionManager = mockk<DeviceConnectionManager>(relaxed = true).also { manager ->

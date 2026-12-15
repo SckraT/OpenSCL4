@@ -5,6 +5,7 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
+import com.oppzippy.openscq30.features.soundcoredevice.service.LegacyConnectionGate
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Module
@@ -45,6 +46,7 @@ object ModularDeviceServiceModule {
         service: ModularDeviceService,
         preferences: Preferences,
         session: OpenScq30Session,
+        legacyGate: LegacyConnectionGate,
         @ApplicationContext context: Context,
     ): AutoConnectCoordinator = AutoConnectCoordinator(
         isAutoConnectEnabled = { preferences.autoConnect },
@@ -56,6 +58,7 @@ object ModularDeviceServiceModule {
             discovery = AndroidRfcommServiceDiscovery(context.applicationContext),
         ),
         closedMode = { preferences.modularSession },
+        releaseLegacyBeforeOpen = { legacyGate.releaseLegacy() },
     )
 
     /** The Android sink of the one shared pilot surface projection. */

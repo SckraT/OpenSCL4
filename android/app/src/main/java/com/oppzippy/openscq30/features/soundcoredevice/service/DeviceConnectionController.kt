@@ -10,6 +10,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Owns the native connection for the service, independently of any bound screen. */
@@ -21,6 +23,7 @@ internal class DeviceConnectionController(
     val connectionStatusFlow = MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection)
     private var connectionJob: Job? = null
     private var sessionStatusJob: Job? = null
+    private val releaseMutex = Mutex()
 
     fun connect(macAddress: String) = connect(macAddress, replaceLost = false)
 
@@ -123,19 +126,26 @@ internal class DeviceConnectionController(
      * opens its socket only after the legacy path released it. A controller without a legacy session
      * (the closed mode never used it) keeps its status.
      */
-    suspend fun release() = withContext(NonCancellable) {
-        val job = connectionJob
-        val statusJob = sessionStatusJob
-        connectionJob = null
-        sessionStatusJob = null
-        job?.cancel()
-        statusJob?.cancel()
-        val current = connectionStatusFlow.value
-        if (current.holdsLegacySession()) {
-            connectionStatusFlow.value = ConnectionStatus.Disconnected
+    suspend fun release() {
+        // A second caller (for example a presence event while a manual selection already releases the
+        // legacy connection) waits for the same release instead of returning while the native attempt
+        // is still finishing.
+        releaseMutex.withLock {
+            withContext(NonCancellable) {
+                val job = connectionJob
+                val statusJob = sessionStatusJob
+                connectionJob = null
+                sessionStatusJob = null
+                job?.cancel()
+                statusJob?.cancel()
+                val current = connectionStatusFlow.value
+                if (current.holdsLegacySession()) {
+                    connectionStatusFlow.value = ConnectionStatus.Disconnected
+                }
+                current.deviceManager?.close()
+                job?.join()
+                statusJob?.join()
+            }
         }
-        current.deviceManager?.close()
-        job?.join()
-        statusJob?.join()
     }
 }

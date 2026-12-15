@@ -420,4 +420,29 @@ class DeviceConnectionControllerTest {
 
         assertSame(ConnectionStatus.AwaitingConnection, controller.connectionStatusFlow.value)
     }
+
+    @Test
+    fun aSecondReleaseWaitsForTheSameNativeCleanup() = runTest {
+        val lateManager = mockManager()
+        val releaseGate = CompletableDeferred<Unit>()
+        val controller = DeviceConnectionController(this, {
+            withContext(NonCancellable) { releaseGate.await() }
+            lateManager
+        }, { throw AssertionError(it) })
+
+        controller.connect("device")
+        runCurrent()
+        val first = backgroundScope.async { controller.release() }
+        runCurrent()
+        val second = backgroundScope.async { controller.release() }
+        runCurrent()
+        assertFalse("the first release still awaits the native attempt", first.isCompleted)
+        assertFalse("a second release waits for the same cleanup", second.isCompleted)
+
+        releaseGate.complete(Unit)
+        runCurrent()
+        assertTrue(first.isCompleted)
+        assertTrue(second.isCompleted)
+        verify(exactly = 1) { lateManager.close() }
+    }
 }

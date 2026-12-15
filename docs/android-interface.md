@@ -200,9 +200,11 @@ present, otherwise the serial-port profile — so D1202 and D1202C are selected 
 reported UUID, never by the saved model or the device name. A demonstration record of
 another model is refused instead of opening the A3954 simulator or the legacy path,
 and a missing or unreadable saved record, a denied permission or an unavailable
-device is a typed cause before any socket opens. The target is resolved once per
-selection and kept for every recovery attempt of that campaign, so a record that
-changes meanwhile cannot turn a demo selection into a real target. Manual
+device is a typed cause before any socket opens. Only a saved record is a
+closed-mode target: a presence event for an associated address without a saved
+record ends in the typed `DEVICE_NOT_FOUND` and opens nothing. The target is
+resolved once per selection and kept for every recovery attempt of that campaign,
+so a record that changes meanwhile cannot turn a demo selection into a real target. Manual
 selections from the device list, presence events and the session's
 typed RFCOMM loss all enter the one `AutoConnectCoordinator` queue: coinciding
 requests share one attempt, selecting another device releases the previous
@@ -211,7 +213,11 @@ outcome of the replaced session is ignored. Before a closed-mode selection opens
 anything it cancels a legacy connection attempt and waits for its native cleanup
 (including a `Connecting` attempt that has no manager yet); a selection superseded
 during that wait opens no socket, and switching back to legacy waits for the
-modular release first. With `ReconnectPolicy::External` the
+modular release first. The same release is awaited by a presence/SystemOpen request
+through the process-wide legacy-connection gate, so manual selections, presence
+events and their `AutoConnectService` wiring open the modular socket only after the
+old one was released; the shared surfaces move to the modular presenter only after
+that release too. With `ReconnectPolicy::External` the
 loss of an active session starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
@@ -220,7 +226,8 @@ the typed cause and Retry remains shown. `DeviceService` exposes the shared
 screen is left, and releases the subscription, the command queue and the socket when
 the service stops. No address, serial number or source name reaches a log, error or
 screen: the autoconnect, receiver, battery and legacy RFCOMM log lines use the
-redacted address placeholder.
+redacted address placeholder, and the legacy Connecting notification shows the
+generic connecting state instead of the address.
 
 The connection handover tests run over the real `DeviceConnectionController`, the
 coordinator, `ModularDeviceService` and the counting fake bridge: the legacy→modular

@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -129,6 +130,10 @@ class DeviceService : LifecycleService() {
     @Inject
     lateinit var modularCoordinator: AutoConnectCoordinator
 
+    /** Process-wide gate that awaits this service's legacy release before a presence event opens modular. */
+    @Inject
+    lateinit var legacyGate: LegacyConnectionGate
+
     /**
      * The shared state of the one modular session of the closed mode.
      *
@@ -140,6 +145,9 @@ class DeviceService : LifecycleService() {
 
     /** Whether this service still holds the legacy shared surfaces for its widget cleanup. */
     private var legacySurfacesOwned = false
+
+    /** Identifies this service's registration in [legacyGate]; a replacement service keeps its own. */
+    private val legacyGateOwner = Any()
 
     /**
      * Outlives `lifecycleScope`: the connection handover and the release of a destroyed service finish
@@ -351,6 +359,7 @@ class DeviceService : LifecycleService() {
             surfaceOwnership.acquire()
             legacySurfacesOwned = true
         }
+        legacyGate.install(legacyGateOwner) { connections.prepareModularOpenForPresence() }
         createNotificationChannel()
 
         lifecycleScope.launch { quickPresetNames.collectLatest { sendNotification() } }
@@ -455,14 +464,13 @@ class DeviceService : LifecycleService() {
         }
 
         lifecycleScope.launch {
-            connectionStatusFlow.collect { _isConnected.value = it is ConnectionStatus.Connected }
-        }
-        lifecycleScope.launch {
-            modularCoordinator.pilotState.collect { state ->
-                if (preferences.modularSession) {
-                    _isConnected.value = state.view.connection is ModularPilotConnection.Ready
-                }
-            }
+            combine(connectionStatusFlow, modularCoordinator.pilotState) { status, state ->
+                connectionConnected(
+                    modularOwnsConnection = connections.modularActive,
+                    modularReady = state.view.connection is ModularPilotConnection.Ready,
+                    legacyConnected = status is ConnectionStatus.Connected,
+                )
+            }.collect { _isConnected.value = it }
         }
         _isRunning.value = true
     }
@@ -507,7 +515,10 @@ class DeviceService : LifecycleService() {
         unregisterReceiver(linkReceiver)
         cancelNotification()
         lostRetentionJob?.cancel()
-        connectionsScope.launch { connections.disconnect() }
+        connectionsScope.launch {
+            connections.disconnect()
+            legacyGate.remove(legacyGateOwner)
+        }
         if (legacySurfacesOwned) {
             legacySurfacesOwned = false
             MainScope().launch {

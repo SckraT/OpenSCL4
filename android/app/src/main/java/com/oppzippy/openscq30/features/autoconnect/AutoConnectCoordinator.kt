@@ -96,6 +96,7 @@ class AutoConnectCoordinator private constructor(
         attemptTimeout: Duration = ATTEMPT_TIMEOUT,
         targetResolver: ModularTargetResolver? = null,
         closedMode: () -> Boolean = { false },
+        releaseLegacyBeforeOpen: suspend () -> Unit = {},
     ) : this(
         isAutoConnectEnabled = isAutoConnectEnabled,
         associatedAddresses = { emptyList() },
@@ -111,6 +112,7 @@ class AutoConnectCoordinator private constructor(
             attemptTimeout = attemptTimeout,
             targetResolver = targetResolver,
             closedMode = closedMode,
+            releaseLegacyBeforeOpen = releaseLegacyBeforeOpen,
         ),
     )
 
@@ -254,6 +256,7 @@ class AutoConnectCoordinator private constructor(
         private val attemptTimeout: Duration,
         private val targetResolver: ModularTargetResolver?,
         private val closedMode: () -> Boolean,
+        private val releaseLegacyBeforeOpen: suspend () -> Unit,
     ) {
         private val events = Channel<Event>(Channel.UNLIMITED)
         private val _view = MutableStateFlow(service.sessionView.value)
@@ -394,6 +397,7 @@ class AutoConnectCoordinator private constructor(
         private suspend fun onPilotManualOpen() {
             if (isInProgress()) return
             val target = campaignTarget
+            if (target is CampaignTarget.SavedDevice) releaseLegacyBeforeOpen()
             val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
                 is ModularTargetResolution.Failed -> {
                     failSelection(target, resolution.failure)
@@ -429,6 +433,9 @@ class AutoConnectCoordinator private constructor(
                 // The request coincides with the attempt that is already running for this device.
                 return
             }
+            // Presence/SystemOpen and manual selections both wait for the legacy connection to release before
+            // any modular socket opens; the manual path normally already released it in the handover.
+            releaseLegacyBeforeOpen()
             when (val resolution = resolveCampaignTarget(target)) {
                 is ModularTargetResolution.Failed -> failSelection(target, resolution.failure)
                 is ModularTargetResolution.Selected -> startResolvedCampaign(target, resolution.target)
