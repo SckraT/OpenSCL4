@@ -49,8 +49,9 @@
 добавляются 87 открытых `capabilityGaps`. `--check` (A0) зелёный;
 `--check --strict` (A6) намеренно красный: 281 блокирующий элемент (194 строки
 плюс 87 открытых `capabilityGaps`). Это не ошибка инвентаризации: на ROOT_SHA
-штатный Android ещё работает через legacy `OpenScq30Session`, а каталог #423,
-экраны #424–#429 и общий снимок #430 не подключены. Строка становится
+штатный Android ещё работает через legacy `OpenScq30Session`, а экраны
+#424–#429 и общий снимок #430 ещё не подключены (каталог #423 уже выведен
+через UniFFI, но штатный Android его пока не читает). Строка становится
 `verified` только с `test:`/`run:` доказательством на границе Android.
 
 Типы `Setting`, диапазоны, варианты и зависимые `Hidden`/`Disabled` в полях
@@ -273,7 +274,8 @@ MAC-литералы списка peer-записей A3936 заменены к�
   `clientDisplayedSettings`, `clientGroupSettings`, батареи, шкала режимов,
   профили) — их нельзя дублировать в Kotlin.
 - **Каталог и ядро**: `lib/src/client/catalog.rs` — новый общий каталог,
-  который #423 выведет через UniFFI; штатный Android его пока не читает.
+  который #423 выводит через UniFFI в `ModularSnapshot.catalog` и типизированную
+  команду `ModularSessionService.writeSetting`; штатный Android его пока не читает.
   `docs/model-parity-1.2.json` (`demoSettings`, `coreCoverage`) и
   `docs/model-parity-surfaces.json` — вход и источник полноты матрицы.
 - **Хранилища**: `OpenSCQ30Database` (`lib/src/storage/`, sqlite

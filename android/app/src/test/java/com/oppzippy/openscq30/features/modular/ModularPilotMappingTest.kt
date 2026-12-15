@@ -30,6 +30,7 @@ class ModularPilotMappingTest {
     @Test
     fun readyViewMapsBatteryFirmwareAndMode() {
         val view = ModularSessionView(
+            sessionToken = 2uL,
             revision = 7uL,
             generation = 2uL,
             connection = ModularConnection.Ready(snapshot()),
@@ -67,6 +68,7 @@ class ModularPilotMappingTest {
     @Test
     fun failedConnectionRetainsLastConfirmedSnapshot() {
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 3uL,
             generation = 1uL,
             connection = ModularConnection.Failed(
@@ -92,6 +94,7 @@ class ModularPilotMappingTest {
     @Test
     fun readOnlyConnectionKeepsTheMaskedModel() {
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 1uL,
             generation = 1uL,
             connection = ModularConnection.ReadOnly(
@@ -148,6 +151,7 @@ class ModularPilotMappingTest {
     @Test
     fun readyViewMapsAvailabilityEqualizerAndLdac() {
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 9uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(ldac = true)),
@@ -180,6 +184,7 @@ class ModularPilotMappingTest {
             availability = ModularAvailability.ReadOnly(ModularAvailabilityReason.WRITE_NOT_ADMITTED),
         )
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 10uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(equalizer = equalizer)),
@@ -219,6 +224,7 @@ class ModularPilotMappingTest {
         ),
         equalizer = equalizer,
         ldac = ModularToggleSetting(enabled = ldac, availability = ModularAvailability.Available),
+        catalog = emptyList(),
     )
 
     private fun defaultEqualizer(): ModularEqualizer = ModularEqualizer(

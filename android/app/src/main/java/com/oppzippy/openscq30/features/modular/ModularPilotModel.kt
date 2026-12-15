@@ -1,7 +1,10 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
+import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
+import com.oppzippy.openscq30.lib.bindings.ModularCatalogEntry
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
@@ -14,6 +17,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+import com.oppzippy.openscq30.lib.bindings.ModularSettingKind
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
@@ -21,6 +25,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.lib.wrapper.Setting
 import java.math.BigDecimal
 
 /**
@@ -63,6 +68,8 @@ data class ModularPilotSnapshot(
     val modeOptions: List<ModularPilotModeOption> = emptyList(),
     val equalizer: ModularPilotEqualizer? = null,
     val ldac: ModularPilotToggle? = null,
+    /** The shared settings catalog confirmed on this snapshot, in catalog category order. */
+    val catalog: List<ModularPilotCatalogEntry> = emptyList(),
 )
 
 /** One selectable mode of a model with a positioned sound-mode scale. */
@@ -79,6 +86,28 @@ data class ModularPilotEqualizer(
 
 /** Confirmed value of a boolean setting and its current write admission. */
 data class ModularPilotToggle(val enabled: Boolean, val availability: ModularPilotAvailability)
+
+/** How a screen uses one row of the shared settings catalog. */
+enum class ModularPilotSettingKind {
+    CONTROL,
+    INFORMATION,
+    ACTION,
+}
+
+/**
+ * One row of the shared settings catalog on the displayed confirmed snapshot.
+ *
+ * [setting] is the shared typed value with its type, range or options and labels; the availability
+ * is the shared state rule for the same revision. Information and action rows remain distinct from
+ * controls instead of being flattened into one value shape.
+ */
+data class ModularPilotCatalogEntry(
+    val settingId: String,
+    val category: String,
+    val kind: ModularPilotSettingKind,
+    val setting: Setting,
+    val availability: ModularPilotAvailability,
+)
 
 /**
  * Whether the confirmed state admits a write of one setting.
@@ -99,6 +128,9 @@ enum class ModularPilotAvailabilityReason {
     MODEL_WITHOUT_WRITE,
     NOT_REPORTED,
     WRITE_NOT_ADMITTED,
+    REQUIRES_BOTH_EARBUDS,
+    NO_READ_BACK,
+    NO_DEVICE_STATE,
 }
 
 /** A band gain in tenths of a decibel as a plain decimal, without device precision loss. */
@@ -216,6 +248,8 @@ enum class ModularPilotRejection {
     PEER_NOT_FOUND,
     EXPIRED_IN_QUEUE,
     UNSUPPORTED_SOUND_MODE,
+    STALE_SESSION,
+    STALE_REVISION,
 }
 
 /** Typed failure of an accepted command. */
@@ -286,12 +320,43 @@ internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPi
     modeOptions = modeOptions.map { it.toPilotModeOption() },
     equalizer = equalizer?.toPilotEqualizer(),
     ldac = ldac?.toPilotToggle(),
+    catalog = catalog.map { it.toPilotCatalogEntry() },
 )
 
 internal fun ModularSoundModeSetting.toPilotModeOption(): ModularPilotModeOption = ModularPilotModeOption(
     mode = mode.toPilotMode(),
     position = position,
 )
+
+internal fun ModularCatalogEntry.toPilotCatalogEntry(): ModularPilotCatalogEntry = ModularPilotCatalogEntry(
+    settingId = settingId,
+    category = category,
+    kind = kind.toPilotSettingKind(),
+    setting = setting,
+    availability = availability.toPilotAvailability(),
+)
+
+internal fun ModularSettingKind.toPilotSettingKind(): ModularPilotSettingKind = when (this) {
+    ModularSettingKind.CONTROL -> ModularPilotSettingKind.CONTROL
+    ModularSettingKind.INFORMATION -> ModularPilotSettingKind.INFORMATION
+    ModularSettingKind.ACTION -> ModularPilotSettingKind.ACTION
+}
+
+internal fun ClientSettingAvailability.toPilotAvailability(): ModularPilotAvailability = when (this) {
+    is ClientSettingAvailability.Available -> ModularPilotAvailability.Available
+
+    is ClientSettingAvailability.ReadOnly ->
+        ModularPilotAvailability.ReadOnly(reason.toPilotAvailabilityReason())
+
+    is ClientSettingAvailability.Unavailable ->
+        ModularPilotAvailability.Unavailable(reason.toPilotAvailabilityReason())
+}
+
+internal fun AvailabilityReason.toPilotAvailabilityReason(): ModularPilotAvailabilityReason = when (this) {
+    AvailabilityReason.REQUIRES_BOTH_EARBUDS -> ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS
+    AvailabilityReason.NO_READ_BACK -> ModularPilotAvailabilityReason.NO_READ_BACK
+    AvailabilityReason.NO_DEVICE_STATE -> ModularPilotAvailabilityReason.NO_DEVICE_STATE
+}
 
 internal fun ModularAvailability.toPilotAvailability(): ModularPilotAvailability = when (this) {
     is ModularAvailability.Available -> ModularPilotAvailability.Available
@@ -453,6 +518,8 @@ internal fun ModularRejection.toPilotRejection(): ModularPilotRejection = when (
     ModularRejection.PEER_NOT_FOUND -> ModularPilotRejection.PEER_NOT_FOUND
     ModularRejection.EXPIRED_IN_QUEUE -> ModularPilotRejection.EXPIRED_IN_QUEUE
     ModularRejection.UNSUPPORTED_SOUND_MODE -> ModularPilotRejection.UNSUPPORTED_SOUND_MODE
+    ModularRejection.STALE_SESSION -> ModularPilotRejection.STALE_SESSION
+    ModularRejection.STALE_REVISION -> ModularPilotRejection.STALE_REVISION
 }
 
 internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandFailure = when (this) {

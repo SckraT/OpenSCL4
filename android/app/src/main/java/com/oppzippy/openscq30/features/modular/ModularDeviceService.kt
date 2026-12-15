@@ -9,6 +9,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.lib.wrapper.Value
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 /**
  * Owns the modular session object and its single UniFFI subscription.
@@ -153,6 +155,31 @@ class ModularDeviceService internal constructor(
         writeToActiveSession(expectedSession) { it.setLdac(enabled) }
 
     /**
+     * Writes one setting of the shared settings catalog bound to the snapshot it was decided from.
+     *
+     * [settingId] is the stable catalog identifier and [value] the shared typed value, serialized
+     * for the Rust adapter. [expectedRevision] is the revision of the displayed snapshot and
+     * [expectedSession] its session token: the Rust service re-checks both before it validates the
+     * value against the confirmed state, so a delayed action cannot write to a replaced session or
+     * to a state that has already moved on. A refusal is the session's typed result, never an
+     * assumption that the requested value was applied.
+     */
+    suspend fun writeSetting(
+        settingId: String,
+        value: Value,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.writeSetting(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            settingId = settingId,
+            valueJson = Json.encodeToString<Value>(value),
+        )
+    }
+
+    /**
      * Runs one write against the session that is open now.
      *
      * The Rust service serializes every write and the lifecycle, so a write submitted during an explicit
@@ -237,7 +264,7 @@ class ModularDeviceService internal constructor(
             opened.open()
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
-                val active = ActiveSession(generation, opened, initial.revision)
+                val active = ActiveSession(generation, opened, initial.revision, initial.sessionToken)
                 session = active
                 val registrationId = nextRegistrationId
                 nextRegistrationId += 1
@@ -322,7 +349,12 @@ class ModularDeviceService internal constructor(
         }
     }
 
-    private class ActiveSession(val generation: Long, val bridge: ModularSessionBridge, var lastRevision: ULong) {
+    private class ActiveSession(
+        val generation: Long,
+        val bridge: ModularSessionBridge,
+        var lastRevision: ULong,
+        val sessionToken: ULong,
+    ) {
         var registrationId: Long = 0
         var registration: ModularSessionRegistration? = null
         var closing: Boolean = false
@@ -330,6 +362,7 @@ class ModularDeviceService internal constructor(
 
     private companion object {
         fun closedView() = ModularSessionView(
+            sessionToken = 0uL,
             revision = 0uL,
             generation = 0uL,
             connection = ModularConnection.Closed,

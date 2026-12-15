@@ -105,6 +105,10 @@ internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
     -> R.string.modular_pilot_rejection_unconfirmed
 
     ModularPilotRejection.UNSUPPORTED_SOUND_MODE -> R.string.modular_pilot_rejection_sound_mode
+
+    ModularPilotRejection.STALE_SESSION -> R.string.modular_pilot_rejection_stale_session
+
+    ModularPilotRejection.STALE_REVISION -> R.string.modular_pilot_rejection_stale_revision
 }
 
 /** Resource of the typed cause of a failed write. */
@@ -135,6 +139,13 @@ internal fun ModularPilotAvailabilityReason.summaryRes(): Int = when (this) {
 
     ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED ->
         R.string.modular_pilot_availability_write_not_admitted
+
+    ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS ->
+        R.string.setting_availability_requires_both_earbuds
+
+    ModularPilotAvailabilityReason.NO_READ_BACK -> R.string.setting_availability_no_read_back
+
+    ModularPilotAvailabilityReason.NO_DEVICE_STATE -> R.string.setting_availability_no_device_state
 }
 
 /** Resource of a mode code stored in a persisted surface state. */

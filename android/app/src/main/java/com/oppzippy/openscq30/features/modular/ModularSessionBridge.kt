@@ -34,6 +34,8 @@ internal interface ModularSessionBridge {
 
     fun setLdac(enabled: Boolean): ModularWriteResult
 
+    fun writeSetting(sessionToken: ULong, revision: ULong, settingId: String, valueJson: String): ModularWriteResult
+
     fun closeSession()
 
     fun destroy()
@@ -65,6 +67,13 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         service.applyStoredQuickPreset(store, model, name)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
+
+    override fun writeSetting(
+        sessionToken: ULong,
+        revision: ULong,
+        settingId: String,
+        valueJson: String,
+    ): ModularWriteResult = service.writeSetting(sessionToken, revision, settingId, valueJson)
 
     override fun closeSession() = service.closeSession()
 

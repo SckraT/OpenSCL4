@@ -15,6 +15,8 @@ use openscl4_session::{
 };
 use openscl4_transport::TransportError;
 
+use super::catalog::{ModularCatalogEntry, catalog_from_state};
+
 /// Battery percentages reported by the device.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularBattery {
@@ -160,7 +162,7 @@ pub struct ModularEqualizerWrite {
 /// names never cross this boundary. Settings carry the values the shared core
 /// reports together with the write admission the core derives from the same
 /// confirmed state, so a client never keeps its own copy of the rules.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularSnapshot {
     /// Public model code, for example `A3954`.
     pub model: String,
@@ -185,11 +187,27 @@ pub struct ModularSnapshot {
     pub equalizer: Option<ModularEqualizer>,
     /// Confirmed LDAC flag, when the model reports one.
     pub ldac: Option<ModularToggleSetting>,
+    /// The state-backed rows of the shared settings catalog for this confirmed
+    /// snapshot.
+    ///
+    /// Every row's value, type, range/options, category and availability were
+    /// read from the same confirmed [`DeviceState`]; a screen shows the catalog
+    /// of the revision it displays and submits writes bound to that revision.
+    /// Targeted reads and local profile operations stay with their child tasks
+    /// and are absent here rather than synthesized.
+    pub catalog: Vec<ModularCatalogEntry>,
 }
 
 /// One published revision of the session.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularSessionView {
+    /// Opaque token of the service session this revision belongs to.
+    ///
+    /// The token increases with every open and is never reused, so a snapshot
+    /// retains its identity across a close and reopen even though a new
+    /// `SessionRunner` restarts its own generation from one. A write binds to
+    /// this token together with [`Self::revision`].
+    pub session_token: u64,
     /// Revision of the confirmed snapshot; increases with every update.
     pub revision: u64,
     /// Generation of the current connection attempt, starting with one.
@@ -210,7 +228,7 @@ pub enum ModularReadOnlyReason {
 }
 
 /// Typed connection state of the modular session.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularConnection {
     /// The transport, identity or initial state read is in progress.
     Connecting,
@@ -309,7 +327,8 @@ pub enum ModularSessionFailure {
 
 /// Why the session refused a command before sending it.
 ///
-/// Mirrors every typed dispatch rejection of the modular core.
+/// Mirrors every typed dispatch rejection of the modular core and the
+/// boundary's own checks before a command is dispatched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ModularRejection {
     /// The session has not completed its initial state read.
@@ -324,7 +343,9 @@ pub enum ModularRejection {
     UnsupportedSetting,
     /// The confirmed device state makes the requested setting unavailable.
     UnavailableSetting,
-    /// A submitted value is outside the writable range of the setting.
+    /// The submitted value cannot be decoded or does not fit the setting the
+    /// catalog reported: wrong type, out of range or step, an option outside
+    /// the reported options, or the wrong count or bounds of equalizer bands.
     InvalidValue,
     /// The model has no measured confirmation contract for the action.
     UnconfirmedAction,
@@ -336,6 +357,12 @@ pub enum ModularRejection {
     ExpiredInQueue,
     /// The bridge cannot express the requested sound mode as a measured write.
     UnsupportedSoundMode,
+    /// The write was decided from a snapshot of another or an earlier service
+    /// session; the current session token no longer matches.
+    StaleSession,
+    /// The confirmed state advanced past the revision the write was decided
+    /// from; read the fresh snapshot before writing again.
+    StaleRevision,
 }
 
 impl From<DispatchError> for ModularRejection {
@@ -467,15 +494,15 @@ impl From<CommandError> for ModularCommandFailure {
     }
 }
 
-/// Result of one accepted sound-mode write.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+/// Result of one accepted sound-mode or catalog setting write.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularWriteResult {
-    /// A fresh read-back confirmed the requested mode.
+    /// A fresh read-back confirmed the requested value.
     Applied {
         /// Confirmed snapshot that carries the requested mode.
         snapshot: ModularSnapshot,
     },
-    /// The device already reported the requested mode; no frame was sent.
+    /// The device already reported the requested value; no frame was sent.
     AlreadyInState {
         /// Confirmed snapshot that carries the requested mode.
         snapshot: ModularSnapshot,
@@ -525,7 +552,7 @@ impl From<CommandOutcome> for ModularWriteResult {
 /// The pilot projection writes the stored sound mode and equalizer; every other
 /// 1.x field stays in the profile store and is reported as omitted rather than
 /// applied silently or removed.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularStoredPresetApply {
     /// The session's typed result for the projected preset fields.
     pub result: ModularWriteResult,
@@ -534,7 +561,7 @@ pub struct ModularStoredPresetApply {
 }
 
 /// Both writes of the reversible mode cycle.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularModeCycle {
     /// The write that changed the mode.
     pub changed: ModularWriteResult,
@@ -600,6 +627,7 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
+    let catalog = catalog_from_state(&state);
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -635,6 +663,7 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
             enabled,
             availability: ldac_availability(state),
         }),
+        catalog,
     }
 }
 
@@ -791,7 +820,7 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
 }
 
 /// Maps one published session revision onto the boundary view.
-pub fn view_from_session(view: &SessionView) -> ModularSessionView {
+pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
     };
@@ -826,6 +855,7 @@ pub fn view_from_session(view: &SessionView) -> ModularSessionView {
         },
     };
     ModularSessionView {
+        session_token,
         revision: view.revision,
         generation: view.generation,
         connection,

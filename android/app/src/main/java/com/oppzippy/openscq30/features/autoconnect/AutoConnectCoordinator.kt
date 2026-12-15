@@ -698,6 +698,7 @@ class AutoConnectCoordinator private constructor(
             val current = _view.value
             publishView(
                 ModularSessionView(
+                    sessionToken = current.sessionToken,
                     revision = current.revision + 1uL,
                     generation = current.generation,
                     connection = connection,

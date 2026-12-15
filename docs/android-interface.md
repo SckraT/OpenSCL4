@@ -181,6 +181,41 @@ Software emulators can pass `-e uiTimeoutMillis 60000` to the instrumentation
 runner to extend asynchronous waits. The default timeouts and state assertions
 remain unchanged on regular devices.
 
+## Settings catalog
+
+The modular snapshot publishes the state-backed rows of the shared settings catalog on its
+confirmed revision. Each entry keeps the legacy camelCase `SettingId` and category, the shared
+`Setting` value (type, confirmed value, range or options and localized labels), its
+`ModularSettingKind` and the availability reason the shared `availability` rule derives from the
+same state map: controls, read-only information and actions are not mixed into one value shape.
+A missing row stays absent, an optional select can still carry no selection, and `false` and `0`
+keep the types of a toggle and a range. The UniFFI boundary therefore carries the shared catalog
+and its rules instead of a Kotlin copy.
+
+`ModularSessionService.writeSetting(sessionToken, revision, settingId, valueJson)` requires the
+service session token and snapshot revision the action was decided from. A stale token, a stale
+revision, an unknown or read-only setting, an unavailable setting, a malformed value or one
+outside the reported type, range, options or gain bounds is a typed `ModularWriteResult` refusal
+before any frame. A translation through `lib/src/client/catalog.rs` dispatches the typed
+`SessionCommand`; `Applied` is confirmed by fresh state, `Accepted` by a device acknowledgement,
+`AlreadyInState` by the session's fresh pre-read, and `Unconfirmed`, `ConfirmationInterrupted` and
+`Disconnected` stay distinct from either confirmation. An unknown model remains a read-only
+connection with no catalog and no write. The Kotlin `ModularDeviceService.writeSetting` wrapper
+takes the typed `Value` and the displayed token and revision; `ModularPilotSnapshot.catalog`
+maps the same rows into the pilot vocabulary. Local profile operations (#426) and the targeted
+D1301 timer/alarm reads (#429) connect their own read-out and commands in those tasks; with the
+empty read-out those rows are absent from the catalog. The Rust bridge tests are
+`android/src/modular/catalog_tests.rs` and the real-binding JVM tests `ModularCatalogTest.kt`.
+
+The child tasks connect the remaining families without a second command path: #425 uses the
+state-backed equalizer and factory-profile rows already published (`volumeAdjustments`,
+`presetEqualizerProfile`); #427 the button rows; #428 the state-backed extended modes and LDAC.
+#426 adds the profile read-out (`Readout.profiles`) and the `Command::Local` profile operations;
+#429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list) and the typed
+`AutoStopTimer`/`Alarms` outcomes, while the sleep-audio choice is already a two-command catalog
+write. #430 consumes the same `ModularSnapshot.catalog` through the service flow. None of these
+paths adds raw frames or device identifiers to the UI.
+
 The stock path's capability inventory is recorded separately in the
 [Android model parity matrix](model-parity-android.md): 40 registry codes, the
 read/write/notification/widget rows and the system actions and storages, with
