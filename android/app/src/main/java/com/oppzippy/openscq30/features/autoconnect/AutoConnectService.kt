@@ -179,6 +179,7 @@ class AutoConnectService : LifecycleService() {
         Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+        serviceIntent.putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
         startForegroundService(serviceIntent)
     }
 }

@@ -14,9 +14,11 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import io.mockk.clearAllMocks
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.junit4.MockKRule
 import io.mockk.mockk
+import io.mockk.verify
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
@@ -460,7 +462,7 @@ class DeviceServiceConnectionsTest {
             associatedAddresses = { listOf(ADDRESS) },
             savedDevices = { listOf(realA3954()) },
             connect = autoConnectDevice(
-                startDeviceService = { mac -> fixture.connections.select(mac) },
+                startDeviceService = { mac -> fixture.connections.select(mac, fromSystemEvent = true) },
                 requestPilotSession = fixture.coordinator::requestSessionSystemEvent,
             ),
         )
@@ -866,6 +868,217 @@ class DeviceServiceConnectionsTest {
         assertTrue(fixture.connections.modularActive)
     }
 
+    @Test
+    fun aPresenceOpenFollowedByTheServiceStartKeepsTheSystemOrigin() = runTest {
+        var closedMode = false
+        var autoConnect = true
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = {
+                withContext(NonCancellable) { releaseGate.await() }
+                lateManager
+            },
+            surfaces = events,
+            installGate = true,
+            autoConnect = { autoConnect },
+        )
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        closedMode = true
+
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+        fixture.connections.select(ADDRESS, fromSystemEvent = true)
+        runCurrent()
+        assertTrue(fixture.bridges.created.isEmpty())
+
+        autoConnect = false
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertTrue("legacy-close" in events)
+        assertTrue(
+            "the coalesced system request must re-check autoconnect after the release",
+            fixture.bridges.created.isEmpty(),
+        )
+        assertFalse(fixture.service.isOpen)
+    }
+
+    @Test
+    fun aServiceStartFollowedByAPresenceOpenKeepsTheSystemOrigin() = runTest {
+        var closedMode = false
+        var autoConnect = true
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = {
+                withContext(NonCancellable) { releaseGate.await() }
+                lateManager
+            },
+            surfaces = events,
+            installGate = true,
+            autoConnect = { autoConnect },
+        )
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        closedMode = true
+
+        fixture.connections.select(ADDRESS, fromSystemEvent = true)
+        runCurrent()
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+
+        autoConnect = false
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertTrue("legacy-close" in events)
+        assertTrue(
+            "the presence request joining the pending system start must keep the system origin",
+            fixture.bridges.created.isEmpty(),
+        )
+        assertFalse(fixture.service.isOpen)
+    }
+
+    @Test
+    fun aManualSelectOfThePendingPresenceDeviceDoesNotDowngradeTheSystemOrigin() = runTest {
+        var closedMode = false
+        var autoConnect = true
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = {
+                withContext(NonCancellable) { releaseGate.await() }
+                lateManager
+            },
+            surfaces = events,
+            installGate = true,
+            autoConnect = { autoConnect },
+        )
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        closedMode = true
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        autoConnect = false
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertTrue("legacy-close" in events)
+        assertTrue(
+            "a manual start for the pending presence device must not drop its system origin",
+            fixture.bridges.created.isEmpty(),
+        )
+        assertFalse(fixture.service.isOpen)
+    }
+
+    @Test
+    fun turningAutoConnectOffDuringTheServiceStartPathAbortsThePresenceOpen() = runTest {
+        var closedMode = false
+        var autoConnect = true
+        val events = mutableListOf<String>()
+        val releaseGate = CompletableDeferred<Unit>()
+        val lateManager = mockk<DeviceConnectionManager>(relaxed = true)
+        every { lateManager.sessionStatusFlow } returns MutableStateFlow(SessionConnectionState.Connected)
+        every { lateManager.close() } answers { events += "legacy-close" }
+        val fixture = fixture(
+            devices = listOf(realA3954()),
+            closedMode = { closedMode },
+            discovery = RecordingDiscovery(onRequest = { events += "discover" }),
+            connectDevice = { mac ->
+                events += "legacy-connect"
+                if (mac == ADDRESS) {
+                    withContext(NonCancellable) { releaseGate.await() }
+                    lateManager
+                } else {
+                    newManager()
+                }
+            },
+            surfaces = events,
+            installGate = true,
+            autoConnect = { autoConnect },
+        )
+        val legacyCoordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { autoConnect },
+            associatedAddresses = { listOf(ADDRESS) },
+            savedDevices = { listOf(realA3954()) },
+            connect = autoConnectDevice(
+                startDeviceService = { mac -> fixture.connections.select(mac, fromSystemEvent = true) },
+                requestPilotSession = fixture.coordinator::requestSessionSystemEvent,
+            ),
+        )
+
+        legacyCoordinator.handleConnectedDevice(ADDRESS)
+        runCurrent()
+        closedMode = true
+
+        // The real AutoConnectService path: the presence event requests the session and starts DeviceService.
+        legacyCoordinator.handleConnectedDevice(ADDRESS)
+        runCurrent()
+        assertTrue(fixture.bridges.created.isEmpty())
+
+        autoConnect = false
+        releaseGate.complete(Unit)
+        runCurrent()
+
+        assertTrue("legacy-close" in events)
+        assertTrue(
+            "turning autoconnect off during the service-start release must not open a modular session",
+            fixture.bridges.created.isEmpty(),
+        )
+        assertFalse(fixture.service.isOpen)
+    }
+
+    @Test
+    fun aFailedReleaseAbortsTheSwitchToLegacyWithoutConnectingTheNewDevice() = runTest {
+        var closedMode = true
+        val failures = mutableListOf<Exception>()
+        val legacy = mockk<DeviceConnectionController>(relaxed = true)
+        coEvery { legacy.release() } throws IllegalStateException("the legacy socket could not be closed")
+        val fixture = fixture(
+            devices = listOf(realA3954(), realA3954(OTHER_ADDRESS)),
+            closedMode = { closedMode },
+            releaseFailures = failures,
+            legacyOverride = legacy,
+        )
+
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        assertEquals("the failed release after a closed-mode selection is reported", 1, failures.size)
+        assertTrue("no modular session opens after a failed legacy release", fixture.bridges.created.isEmpty())
+
+        closedMode = false
+        fixture.connections.select(OTHER_ADDRESS)
+        runCurrent()
+
+        assertEquals("the failed release is reported for the switch back too", 2, failures.size)
+        verify(exactly = 0) { legacy.connect(any()) }
+        assertTrue(fixture.bridges.created.isEmpty())
+        assertFalse(fixture.connections.modularActive)
+    }
+
     private class Fixture(
         val bridges: FakeModularSessions,
         val service: ModularDeviceService,
@@ -885,6 +1098,7 @@ class DeviceServiceConnectionsTest {
         installGate: Boolean = false,
         autoConnect: () -> Boolean = { true },
         releaseFailures: MutableList<Exception>? = null,
+        legacyOverride: DeviceConnectionController? = null,
     ): Fixture {
         val bridges = FakeModularSessions()
         val service = ModularDeviceService(
@@ -902,7 +1116,7 @@ class DeviceServiceConnectionsTest {
             submitPresenceOpen = { macAddress -> gate.submitPresenceOpen(macAddress) },
         )
         val attempts = mutableListOf<String>()
-        val legacy = DeviceConnectionController(
+        val legacy = legacyOverride ?: DeviceConnectionController(
             scope = backgroundScope,
             connectDevice = { mac ->
                 attempts += mac

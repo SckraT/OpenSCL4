@@ -71,6 +71,9 @@ class DeviceService : LifecycleService() {
         /** Intent extra for setting mac address when launching service */
         const val INTENT_EXTRA_MAC_ADDRESS = "com.oppzippy.openscq30.macAddress"
 
+        /** Intent extra for a service start that AutoConnectService requested for an OS event. */
+        const val INTENT_EXTRA_FROM_SYSTEM_EVENT = "com.oppzippy.openscq30.fromSystemEvent"
+
         const val NOTIFICATION_CHANNEL_ID = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
         const val NOTIFICATION_ID = 1
 
@@ -486,7 +489,10 @@ class DeviceService : LifecycleService() {
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
-            connections.select(macAddress)
+            connections.select(
+                macAddress,
+                fromSystemEvent = intent?.getBooleanExtra(INTENT_EXTRA_FROM_SYSTEM_EVENT, false) == true,
+            )
             sendNotification()
         } else if (connectionStatusFlow.value is ConnectionStatus.Lost) {
             // Bringing the app or service back to the foreground starts a fresh recovery budget.

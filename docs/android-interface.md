@@ -222,8 +222,13 @@ anything; after the wait the closed mode and autoconnect switches are re-read, s
 turning either off prevents the open, and a failed legacy release is reported
 without opening the modular session. The shared surfaces move to the modular
 presenter only after the release succeeded. Without a running service there is no
-legacy connection and the coordinator opens the target itself. With
-`ReconnectPolicy::External` the
+legacy connection and the coordinator opens the target itself. A presence event
+and the DeviceService start it triggers for the same device are one pending
+request: the start carries a system-event origin through the service intent and
+coalesces with the pending presence (or upgrades a pending start of the same
+device), so the autoconnect and idle-state checks still apply after the release.
+A failed legacy release also aborts a switch back to legacy before another legacy
+connection starts. With `ReconnectPolicy::External` the
 loss of an active session starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with

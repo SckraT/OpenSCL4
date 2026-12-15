@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -41,6 +42,16 @@ internal class DeviceServiceConnections(
     /** Set by [stop]: a destroyed service never starts another connection. */
     private var stopped = false
 
+    /**
+     * The device and origin of the request in [selection] while it is still pending.
+     *
+     * A presence event and the DeviceService start of the same device are one request: the later
+     * trigger coalesces with the pending one, and a system origin is never downgraded by the manual
+     * start path. Disconnect, stop and another device replace the pending request.
+     */
+    private var pendingMacAddress: String? = null
+    private var pendingFromSystemEvent = false
+
     /** True once this service selected the closed mode; the legacy surfaces and disconnect cleanup follow it. */
     @Volatile
     var modularUsed: Boolean = false
@@ -58,12 +69,27 @@ internal class DeviceServiceConnections(
     /** True while this service's modular session may still be open or opening. */
     private var modularSessionOpen = false
 
-    fun select(macAddress: String) {
+    fun select(macAddress: String, fromSystemEvent: Boolean = false) {
+        val address = canonicalMacAddress(macAddress)
+        val closed = isClosedMode()
         val request = synchronized(lock) {
             if (stopped) return
+            if (closed && pendingMacAddress == address) {
+                // The presence event and the DeviceService start of one device are one request.
+                if (fromSystemEvent) pendingFromSystemEvent = true
+                return
+            }
             ++selection
+            if (closed) {
+                pendingMacAddress = address
+                pendingFromSystemEvent = fromSystemEvent
+            } else {
+                pendingMacAddress = null
+                pendingFromSystemEvent = false
+            }
+            selection
         }
-        if (!isClosedMode()) {
+        if (!closed) {
             if (!modularUsed) {
                 // The default legacy path connects synchronously, exactly as before the closed mode.
                 onLegacySurfacesAcquired()
@@ -74,7 +100,7 @@ internal class DeviceServiceConnections(
             return
         }
         modularUsed = true
-        scope.launch { switchToModular(macAddress, request, fromSystemEvent = false) }
+        scope.launch { switchToModular(macAddress, request) }
     }
 
     /**
@@ -86,12 +112,22 @@ internal class DeviceServiceConnections(
      * this service took the request (a service that is stopping drops it as handled).
      */
     fun submitPresenceOpen(macAddress: String): Boolean {
+        val address = canonicalMacAddress(macAddress)
         val request = synchronized(lock) {
             if (stopped) return true
+            if (pendingMacAddress == address) {
+                // The service start or an earlier presence of the same device is already pending: mark
+                // that one request as system-originated instead of starting another one.
+                pendingFromSystemEvent = true
+                return true
+            }
             ++selection
+            pendingMacAddress = address
+            pendingFromSystemEvent = true
+            selection
         }
         modularUsed = true
-        scope.launch { switchToModular(macAddress, request, fromSystemEvent = true) }
+        scope.launch { switchToModular(macAddress, request) }
         return true
     }
 
@@ -102,7 +138,11 @@ internal class DeviceServiceConnections(
      * Returns after the release; calling it again is a no-op.
      */
     suspend fun disconnect() {
-        synchronized(lock) { ++selection }
+        synchronized(lock) {
+            ++selection
+            pendingMacAddress = null
+            pendingFromSystemEvent = false
+        }
         transitions.withLock { releaseAllLocked() }
     }
 
@@ -111,26 +151,34 @@ internal class DeviceServiceConnections(
         synchronized(lock) {
             stopped = true
             ++selection
+            pendingMacAddress = null
+            pendingFromSystemEvent = false
         }
         transitions.withLock { releaseAllLocked() }
     }
 
-    private suspend fun switchToModular(macAddress: String, request: Long, fromSystemEvent: Boolean) {
+    private suspend fun switchToModular(macAddress: String, request: Long) {
         transitions.withLock {
-            if (!isCurrent(request)) return
-            if (!releaseLegacySafely()) return
-            if (!isCurrent(request)) return
-            if (!isClosedMode()) return
-            takeModularOwnership()
-            if (!isCurrent(request)) return
-            modular.requestSavedDeviceOpen(macAddress, fromSystemEvent = fromSystemEvent)
+            try {
+                if (!isCurrent(request)) return
+                if (!releaseLegacySafely()) return
+                if (!isCurrent(request)) return
+                if (!isClosedMode()) return
+                takeModularOwnership()
+                if (!isCurrent(request)) return
+                val fromSystemEvent = synchronized(lock) { pendingFromSystemEvent }
+                modular.requestSavedDeviceOpen(macAddress, fromSystemEvent = fromSystemEvent)
+            } finally {
+                finishPending(request)
+            }
         }
     }
 
     private suspend fun switchToLegacy(macAddress: String, request: Long) {
         transitions.withLock {
             if (!isCurrent(request)) return
-            releaseLegacySafely()
+            // Do not start a legacy socket over a legacy connection that failed to release.
+            if (!releaseLegacySafely()) return
             if (modularSessionOpen) {
                 modular.disconnectSession()
                 modularSessionOpen = false
@@ -177,6 +225,15 @@ internal class DeviceServiceConnections(
     }
 
     private fun isCurrent(request: Long): Boolean = synchronized(lock) { selection == request }
+
+    private fun finishPending(request: Long) {
+        synchronized(lock) {
+            if (selection == request) {
+                pendingMacAddress = null
+                pendingFromSystemEvent = false
+            }
+        }
+    }
 }
 
 /**
