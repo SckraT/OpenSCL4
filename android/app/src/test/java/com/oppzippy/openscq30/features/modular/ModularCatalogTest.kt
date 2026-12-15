@@ -2,11 +2,14 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
+import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSettingKind
+import com.oppzippy.openscq30.lib.bindings.ModularSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
@@ -119,6 +122,29 @@ class ModularCatalogTest {
         assertEquals(
             ModularPilotRejection.STALE_REVISION,
             ModularRejection.STALE_REVISION.toPilotRejection(),
+        )
+    }
+
+    @Test
+    fun theSleepAudioPartialAndMismatchOutcomesMapToThePilotVocabulary() {
+        val partial = ModularWriteResult.SleepAudioPartial(
+            observed = ModularSleepAudio(enabled = true, action = ModularPostSleepAudio.PAUSE),
+            failure = ModularCommandFailure.Disconnected,
+        ).toPilotWriteOutcome()
+        assertEquals(
+            ModularPilotWriteOutcome.SleepAudioPartial(
+                observed = ModularPilotSleepAudio(enabled = true, action = ModularPilotPostSleepAudio.PAUSE),
+                failure = ModularPilotCommandFailure.Disconnected,
+            ),
+            partial,
+        )
+        val mismatch = ModularWriteResult.SleepAudioMismatch(
+            requested = ModularPostSleepAudio.PLAY_LOCAL,
+            observed = null,
+        ).toPilotWriteOutcome()
+        assertEquals(
+            ModularPilotWriteOutcome.SleepAudioMismatch(ModularPilotPostSleepAudio.PLAY_LOCAL, null),
+            mismatch,
         )
     }
 
@@ -298,6 +324,26 @@ class ModularCatalogTest {
             runCatching { direct.closeSession() }
             runCatching { direct.destroy() }
         }
+    }
+
+    @Test
+    fun anActionFromThePublicCatalogWrapperIsAcceptedNotRefusedAsInvalid() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val snapshot = (ready.connection as ModularConnection.Ready).snapshot
+        val entry = snapshot.toPilotSnapshot().catalog.single { it.settingId == "resetButtonsToDefault" }
+        assertEquals(ModularPilotSettingKind.ACTION, entry.kind)
+        // `Setting.Action.toValue()` is the wrapper's legacy read placeholder `false`;
+        // the catalog write path must accept it as the action trigger.
+        val value = entry.setting.toValue()
+        assertEquals(Value.BoolValue(false), value)
+        val result = service.writeSetting(
+            settingId = entry.settingId,
+            value = value,
+            expectedRevision = ready.revision.toLong(),
+            expectedSession = requireNotNull(service.activeSessionToken),
+        )
+        assertTrue("the public wrapper's action value is accepted: $result", result is ModularWriteResult.Accepted)
     }
 
     private fun ModularSessionView.currentLdac(): Boolean? =

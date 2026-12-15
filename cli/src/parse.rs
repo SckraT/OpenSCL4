@@ -193,6 +193,7 @@ fn parse_time(unparsed: &str) -> anyhow::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openscq30_lib::client::catalog::value_is_valid;
 
     #[test]
     fn parse_time_12_hour_12_am() {
@@ -304,5 +305,161 @@ mod tests {
             "should error with 60 minutes but got {}",
             result.unwrap().try_as_i32().unwrap()
         );
+    }
+
+    fn select(options: &[&'static str]) -> settings::Select {
+        settings::Select {
+            options: options.iter().map(|option| (*option).into()).collect(),
+            localized_options: options.iter().map(|option| (*option).to_owned()).collect(),
+        }
+    }
+
+    /// The textual parser and the typed-value validator share one validity
+    /// contract: a parsed value is always valid for the setting, and the
+    /// shapes the legacy Kotlin wrapper emits (`OptionalSelect` as a plain
+    /// string, `Action` as its read placeholder `false`) stay valid too.
+    #[test]
+    fn parsed_values_are_valid_for_the_shared_catalog_validator() {
+        let equalizer = settings::Equalizer {
+            band_hz: std::borrow::Cow::Owned(vec![100, 1_000]),
+            fraction_digits: 1,
+            min: -10,
+            max: 10,
+        };
+        let settings = vec![
+            (
+                Setting::Toggle { value: false },
+                vec!["true", "false"],
+                vec!["1", "yes"],
+            ),
+            (
+                Setting::I32Range {
+                    setting: settings::Range {
+                        range: 5..=25,
+                        step: 5,
+                    },
+                    value: 10,
+                },
+                vec!["5", "25"],
+                vec!["0", "4", "12", "26"],
+            ),
+            (
+                Setting::Select {
+                    setting: select(&["Normal", "NoiseCanceling"]),
+                    value: std::borrow::Cow::Borrowed("Normal"),
+                },
+                vec!["Normal", "NoiseCanceling"],
+                vec!["Bogus"],
+            ),
+            (
+                Setting::OptionalSelect {
+                    setting: select(&["A", "B"]),
+                    value: None,
+                },
+                vec!["", "A", "B"],
+                vec!["C"],
+            ),
+            (
+                Setting::PresetEqualizerProfileSelect {
+                    equalizer: equalizer.clone(),
+                    select: select(&["Bass", "Flat"]),
+                    presets: vec![vec![0, 0]],
+                    value: None,
+                },
+                vec!["", "Bass", "Flat"],
+                vec!["Unknown"],
+            ),
+            (
+                Setting::ModifiableSelect {
+                    setting: select(&["A", "B"]),
+                    value: None,
+                },
+                vec!["A", "+C", "-A"],
+                vec!["C"],
+            ),
+            (
+                Setting::MultiSelect {
+                    setting: select(&["A", "B"]),
+                    values: vec![],
+                },
+                vec!["A", "A,B"],
+                vec!["A,C"],
+            ),
+            (
+                Setting::MultiSelectWithRemove {
+                    setting: select(&["A", "B"]),
+                    values: vec![],
+                },
+                vec!["A", "B", "-A"],
+                vec!["C"],
+            ),
+            (
+                Setting::Equalizer {
+                    setting: equalizer,
+                    read_only: false,
+                    value: vec![0, 0],
+                },
+                vec!["0,0", "-10,10"],
+                vec!["0", "0,0,0", "-11,0"],
+            ),
+            (
+                Setting::HueColorPicker { hue: 0.0 },
+                vec!["0", "120.5"],
+                vec![],
+            ),
+            (
+                Setting::Information {
+                    value: "04.29".into(),
+                    translated_value: "04.29".into(),
+                },
+                vec![],
+                vec!["04.29"],
+            ),
+            (
+                Setting::ImportString {
+                    confirmation_message: None,
+                },
+                vec!["{}"],
+                vec![],
+            ),
+            (Setting::Action, vec![], vec![]),
+            (
+                Setting::TimeOfDay {
+                    minutes_after_midnight: 0,
+                },
+                vec!["00:00", "23:59"],
+                vec!["24:00", "00:60"],
+            ),
+        ];
+        for (setting, valid, invalid) in &settings {
+            for input in valid {
+                let value = setting_value(setting, Some(input.to_string()))
+                    .unwrap_or_else(|error| panic!("{setting:?} should parse {input}: {error}"));
+                assert!(
+                    value_is_valid(setting, &value),
+                    "{setting:?} parsed {input} into an invalid {value:?}"
+                );
+            }
+            for input in invalid {
+                assert!(
+                    setting_value(setting, Some(input.to_string())).is_err(),
+                    "{setting:?} should refuse {input}"
+                );
+            }
+        }
+
+        // The Kotlin wrapper's read shapes are accepted by the typed validator.
+        let optional = Setting::OptionalSelect {
+            setting: select(&["A", "B"]),
+            value: None,
+        };
+        assert!(value_is_valid(&optional, &Value::String("A".into())));
+        let with_remove = Setting::MultiSelectWithRemove {
+            setting: select(&["A", "B"]),
+            values: vec![],
+        };
+        assert!(value_is_valid(&with_remove, &Value::String("A".into())));
+        assert!(value_is_valid(&Setting::Action, &Value::Bool(false)));
+        assert!(value_is_valid(&Setting::Action, &Value::Bool(true)));
     }
 }

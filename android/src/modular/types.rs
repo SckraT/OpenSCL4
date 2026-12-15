@@ -7,7 +7,7 @@
 
 use openscl4_models::{
     EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelError,
-    SoundModeSetting,
+    PostSleepAudio, SleepAudio, SoundModeSetting,
 };
 use openscl4_session::{
     CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage,
@@ -358,7 +358,9 @@ pub enum ModularRejection {
     /// The bridge cannot express the requested sound mode as a measured write.
     UnsupportedSoundMode,
     /// The write was decided from a snapshot of another or an earlier service
-    /// session; the current session token no longer matches.
+    /// session while this service has a newer session open; the current session
+    /// token does not match. After an explicit close there is no session to
+    /// answer, so the write is [`ModularServiceError::NotOpen`] instead.
     StaleSession,
     /// The confirmed state advanced past the revision the write was decided
     /// from; read the fresh snapshot before writing again.
@@ -494,6 +496,42 @@ impl From<CommandError> for ModularCommandFailure {
     }
 }
 
+/// Post-sleep action of the D1301 sleep-audio choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPostSleepAudio {
+    /// Pause playback.
+    Pause,
+    /// Play the audio stored on the device.
+    PlayLocal,
+}
+
+impl From<PostSleepAudio> for ModularPostSleepAudio {
+    fn from(action: PostSleepAudio) -> Self {
+        match action {
+            PostSleepAudio::Pause => Self::Pause,
+            PostSleepAudio::PlayLocal => Self::PlayLocal,
+        }
+    }
+}
+
+/// Confirmed D1301 sleep-audio fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularSleepAudio {
+    /// Whether audio switches when the device detects sleep.
+    pub enabled: Option<bool>,
+    /// The action applied when it does.
+    pub action: ModularPostSleepAudio,
+}
+
+impl From<SleepAudio> for ModularSleepAudio {
+    fn from(audio: SleepAudio) -> Self {
+        Self {
+            enabled: audio.enabled,
+            action: audio.action.into(),
+        }
+    }
+}
+
 /// Result of one accepted sound-mode or catalog setting write.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularWriteResult {
@@ -521,6 +559,22 @@ pub enum ModularWriteResult {
     Failed {
         /// Why the write did not complete.
         failure: ModularCommandFailure,
+    },
+    /// The enable flag changed, but the sleep-audio action command failed
+    /// afterwards. `observed` is the last confirmed sleep-audio state.
+    SleepAudioPartial {
+        /// Last confirmed sleep-audio state after the enable flag step.
+        observed: Option<ModularSleepAudio>,
+        /// Why the post-sleep action command failed.
+        failure: ModularCommandFailure,
+    },
+    /// The two-command sleep-audio write completed, but the fresh state does
+    /// not carry the requested enable flag and action.
+    SleepAudioMismatch {
+        /// Requested post-sleep action, or none for `KeepAudio`.
+        requested: Option<ModularPostSleepAudio>,
+        /// Sleep-audio state the device actually confirms.
+        observed: Option<ModularSleepAudio>,
     },
     /// The session returned an outcome the sound-mode write cannot produce.
     UnsupportedOutcome,

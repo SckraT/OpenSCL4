@@ -54,6 +54,7 @@ mod alarms;
 mod buttons;
 mod equalizer;
 mod helpers;
+mod sleep_audio;
 
 use alarms::{targeted_command, targeted_setting};
 use buttons::{button_command, button_setting, call_button_command, call_button_setting};
@@ -83,6 +84,7 @@ use helpers::{
     wind_noise_detected, wind_noise_suppression,
 };
 pub use helpers::{displayed_option, sleep_audio_code};
+pub use sleep_audio::{CatalogWriteFailure, SleepAudioWriteError, write_sleep_audio};
 
 /// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table
 /// in `openscq30_lib::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
@@ -935,8 +937,11 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
 /// parser: the value must have the reported type, lie in the reported range
 /// and step, be one of the reported options and carry the reported number of
 /// equalizer bands inside the reported gain bounds. A read-only setting
-/// ([`Setting::Information`]) accepts no value; an [`Setting::Action`] is
-/// acknowledged by the legacy `true` value only.
+/// ([`Setting::Information`], or an equalizer the catalog reports as
+/// `read_only`) accepts no value. An [`Setting::Action`] carries no readable
+/// value, so both of its legacy boolean spellings are accepted: the CLI's
+/// trigger `true` and the read placeholder `false` returned by
+/// `Setting::Action.toValue()` in the Kotlin wrapper.
 pub fn value_is_valid(setting: &Setting, value: &Value) -> bool {
     fn optional_option(setting: &Select, value: &Value) -> bool {
         match value {
@@ -980,11 +985,14 @@ pub fn value_is_valid(setting: &Setting, value: &Value) -> bool {
             _ => false,
         },
         Setting::MultiSelectWithRemove { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
             Value::StringVec(values) => options_contain_all(setting, values),
             Value::MultiSelectWithRemoveCommand(_) => true,
             _ => false,
         },
-        Setting::Equalizer { setting, .. } => match value {
+        Setting::Equalizer {
+            setting, read_only, ..
+        } if !read_only => match value {
             Value::I16Vec(gains) => {
                 gains.len() == setting.band_hz.len()
                     && gains
@@ -993,10 +1001,11 @@ pub fn value_is_valid(setting: &Setting, value: &Value) -> bool {
             }
             _ => false,
         },
+        Setting::Equalizer { .. } => false,
         Setting::HueColorPicker { .. } => matches!(value, Value::F32(_)),
         Setting::Information { .. } => false,
         Setting::ImportString { .. } => matches!(value, Value::String(_)),
-        Setting::Action => matches!(value, Value::Bool(true)),
+        Setting::Action => matches!(value, Value::Bool(_)),
         Setting::TimeOfDay { .. } => {
             matches!(value, Value::I32(minutes) if (0..24 * 60).contains(minutes))
         }

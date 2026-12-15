@@ -11,6 +11,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizerWrite
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
@@ -18,6 +19,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSettingKind
+import com.oppzippy.openscq30.lib.bindings.ModularSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
@@ -231,8 +233,23 @@ sealed interface ModularPilotWriteOutcome {
 
     data class Failed(val failure: ModularPilotCommandFailure) : ModularPilotWriteOutcome
 
+    data class SleepAudioPartial(val observed: ModularPilotSleepAudio?, val failure: ModularPilotCommandFailure) :
+        ModularPilotWriteOutcome
+
+    data class SleepAudioMismatch(val requested: ModularPilotPostSleepAudio?, val observed: ModularPilotSleepAudio?) :
+        ModularPilotWriteOutcome
+
     data object UnsupportedOutcome : ModularPilotWriteOutcome
 }
+
+/** Post-sleep action of the D1301 sleep-audio choice. */
+enum class ModularPilotPostSleepAudio {
+    PAUSE,
+    PLAY_LOCAL,
+}
+
+/** Confirmed D1301 sleep-audio fields. */
+data class ModularPilotSleepAudio(val enabled: Boolean?, val action: ModularPilotPostSleepAudio)
 
 /** Why the session refused a command before sending it. */
 enum class ModularPilotRejection {
@@ -356,6 +373,7 @@ internal fun AvailabilityReason.toPilotAvailabilityReason(): ModularPilotAvailab
     AvailabilityReason.REQUIRES_BOTH_EARBUDS -> ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS
     AvailabilityReason.NO_READ_BACK -> ModularPilotAvailabilityReason.NO_READ_BACK
     AvailabilityReason.NO_DEVICE_STATE -> ModularPilotAvailabilityReason.NO_DEVICE_STATE
+    AvailabilityReason.MODEL_WITHOUT_WRITE -> ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE
 }
 
 internal fun ModularAvailability.toPilotAvailability(): ModularPilotAvailability = when (this) {
@@ -502,8 +520,28 @@ internal fun ModularWriteResult.toPilotWriteOutcome(): ModularPilotWriteOutcome 
 
     is ModularWriteResult.Failed -> ModularPilotWriteOutcome.Failed(failure.toPilotCommandFailure())
 
+    is ModularWriteResult.SleepAudioPartial -> ModularPilotWriteOutcome.SleepAudioPartial(
+        observed = observed?.toPilotSleepAudio(),
+        failure = failure.toPilotCommandFailure(),
+    )
+
+    is ModularWriteResult.SleepAudioMismatch -> ModularPilotWriteOutcome.SleepAudioMismatch(
+        requested = requested?.toPilotPostSleepAudio(),
+        observed = observed?.toPilotSleepAudio(),
+    )
+
     is ModularWriteResult.UnsupportedOutcome -> ModularPilotWriteOutcome.UnsupportedOutcome
 }
+
+internal fun ModularPostSleepAudio.toPilotPostSleepAudio(): ModularPilotPostSleepAudio = when (this) {
+    ModularPostSleepAudio.PAUSE -> ModularPilotPostSleepAudio.PAUSE
+    ModularPostSleepAudio.PLAY_LOCAL -> ModularPilotPostSleepAudio.PLAY_LOCAL
+}
+
+internal fun ModularSleepAudio.toPilotSleepAudio(): ModularPilotSleepAudio = ModularPilotSleepAudio(
+    enabled = enabled,
+    action = action.toPilotPostSleepAudio(),
+)
 
 internal fun ModularRejection.toPilotRejection(): ModularPilotRejection = when (this) {
     ModularRejection.NOT_READY -> ModularPilotRejection.NOT_READY

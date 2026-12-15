@@ -91,6 +91,7 @@
     <string name="setting_availability_requires_both_earbuds">Changing is available when both earbuds are connected</string>
     <string name="setting_availability_no_read_back">The device cannot confirm changes</string>
     <string name="setting_availability_no_device_state">The device state is not available yet</string>
+    <string name="setting_availability_model_without_write">The model cannot change this setting</string>
     <string name="error_connecting">Error connecting</string>
     <string name="copy_x_to_clipboard">Copy %s to Clipboard</string>
     <string name="confirm">Confirm</string>
@@ -198,6 +199,8 @@
     <string name="modular_pilot_write_rejected">Rejected</string>
     <string name="modular_pilot_write_failed">Failed</string>
     <string name="modular_pilot_write_unsupported">Unsupported result</string>
+    <string name="modular_pilot_write_sleep_audio_partial">Only the enable flag was confirmed</string>
+    <string name="modular_pilot_write_sleep_audio_mismatch">The device reports a different sleep-audio choice</string>
     <string name="modular_pilot_write_unconfirmed">The write could not be confirmed</string>
     <string name="modular_pilot_rejection_not_ready">The session is not ready</string>
     <string name="modular_pilot_rejection_closed">The session is closed</string>

@@ -79,6 +79,8 @@ internal fun ModularPilotWriteOutcome.summaryRes(): Int = when (this) {
     is ModularPilotWriteOutcome.Accepted -> R.string.modular_pilot_write_accepted
     is ModularPilotWriteOutcome.Rejected -> R.string.modular_pilot_write_rejected
     is ModularPilotWriteOutcome.Failed -> R.string.modular_pilot_write_failed
+    is ModularPilotWriteOutcome.SleepAudioPartial -> R.string.modular_pilot_write_sleep_audio_partial
+    is ModularPilotWriteOutcome.SleepAudioMismatch -> R.string.modular_pilot_write_sleep_audio_mismatch
     is ModularPilotWriteOutcome.UnsupportedOutcome -> R.string.modular_pilot_write_unsupported
 }
 

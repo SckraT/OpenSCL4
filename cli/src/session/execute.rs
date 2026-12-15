@@ -16,7 +16,9 @@ use openscl4_models::{Alarm, AutoStopTimer, PostSleepAudio, SleepAudio};
 use openscl4_session::{
     CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionHandle,
 };
-use openscq30_lib::client::catalog::{self, Command, LocalWrite, Readout};
+use openscq30_lib::client::catalog::{
+    self, CatalogWriteFailure, Command, LocalWrite, Readout, SleepAudioWriteError,
+};
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
 use crate::{parse, session::profiles::LocalProfiles};
@@ -63,13 +65,7 @@ pub enum WriteOutcome {
 }
 
 /// A command failed at submission or after the session accepted it.
-#[derive(Debug, thiserror::Error)]
-pub enum WriteFailure {
-    #[error(transparent)]
-    Dispatch(#[from] DispatchError),
-    #[error(transparent)]
-    Command(#[from] CommandError),
-}
+pub type WriteFailure = CatalogWriteFailure;
 
 impl From<WriteFailure> for WriteOutcome {
     fn from(failure: WriteFailure) -> Self {
@@ -321,37 +317,20 @@ async fn write_sleep_audio(
     state: &mut DeviceState,
     action: Option<PostSleepAudio>,
 ) -> Result<CommandOutcome, WriteOutcome> {
-    let enabled = action.is_some();
-    // Even an unchanged selection must reach the session's fresh pre-read.
-    let flag = dispatch(handle, SessionCommand::SetAutoSwitchOnceAsleep(enabled)).await?;
-    let flag_changed = matches!(flag, CommandOutcome::Applied(_));
-    refresh_state(handle, state);
-
-    if let Some(action) = action
-        && state.sleep_audio.map(|audio| audio.action) != Some(action)
-    {
-        let result = dispatch(handle, SessionCommand::SetPostSleepAudio(action)).await;
-        refresh_state(handle, state);
-        if let Err(cause) = result {
-            return Err(if flag_changed {
-                WriteOutcome::SleepAudioPartial {
-                    observed: state.sleep_audio,
-                    cause,
-                }
-            } else {
-                cause.into()
-            });
+    match catalog::write_sleep_audio(handle, state, action).await {
+        Ok(outcome) => Ok(outcome),
+        Err(SleepAudioWriteError::Failed(cause)) => Err(WriteOutcome::from(cause)),
+        Err(SleepAudioWriteError::Partial { observed, cause }) => {
+            Err(WriteOutcome::SleepAudioPartial { observed, cause })
         }
+        Err(SleepAudioWriteError::Mismatch {
+            requested,
+            observed,
+        }) => Err(WriteOutcome::SleepAudioMismatch {
+            requested,
+            observed,
+        }),
     }
-    if !state.sleep_audio.is_some_and(|audio| {
-        audio.enabled == Some(enabled) && action.is_none_or(|action| audio.action == action)
-    }) {
-        return Err(WriteOutcome::SleepAudioMismatch {
-            requested: action,
-            observed: state.sleep_audio,
-        });
-    }
-    Ok(CommandOutcome::Applied(*state))
 }
 
 fn unavailable_read_message(

@@ -195,6 +195,8 @@ mod tests {
                 "One".into()
             ))
         ));
+        // The CLI parser's plain option value is a `String` for this setting.
+        assert!(value_is_valid(&with_remove, &Value::String("One".into())));
         assert!(!value_is_valid(
             &with_remove,
             &string_vec(&["One", "Three"])
@@ -210,6 +212,11 @@ mod tests {
         assert!(!value_is_valid(&setting, &Value::I16Vec(vec![0, 0])));
         assert!(!value_is_valid(&setting, &Value::I16Vec(vec![0, 0, 0, 0])));
         assert!(!value_is_valid(&setting, &Value::String("0,0,0".into())));
+        // The A3949 curve is visible read-only and accepts no value at all.
+        assert!(!value_is_valid(
+            &equalizer(true),
+            &Value::I16Vec(vec![-60, 0, 60])
+        ));
     }
 
     #[test]
@@ -250,7 +257,7 @@ mod tests {
         assert!(!value_is_valid(&information, &Value::Bool(false)));
 
         assert!(value_is_valid(&Setting::Action, &Value::Bool(true)));
-        assert!(!value_is_valid(&Setting::Action, &Value::Bool(false)));
+        assert!(value_is_valid(&Setting::Action, &Value::Bool(false)));
         assert!(!value_is_valid(&Setting::Action, &Value::I32(0)));
     }
 }

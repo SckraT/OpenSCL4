@@ -160,6 +160,7 @@ pub enum AvailabilityReason {
     RequiresBothEarbuds,
     NoReadBack,
     NoDeviceState,
+    ModelWithoutWrite,
 }
 
 impl From<device::SettingWriteOutcome> for SettingWriteOutcome {
@@ -197,6 +198,7 @@ impl From<client::availability::AvailabilityReason> for AvailabilityReason {
             }
             client::availability::AvailabilityReason::NoReadBack => Self::NoReadBack,
             client::availability::AvailabilityReason::NoDeviceState => Self::NoDeviceState,
+            client::availability::AvailabilityReason::ModelWithoutWrite => Self::ModelWithoutWrite,
         }
     }
 }

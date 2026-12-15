@@ -340,6 +340,9 @@ internal fun writeErrorText(outcome: WriteOutcome): String = when (outcome) {
         AvailabilityReason.NO_READ_BACK -> stringResource(R.string.setting_write_unsupported_no_read_back)
 
         AvailabilityReason.NO_DEVICE_STATE -> stringResource(R.string.setting_availability_no_device_state)
+
+        AvailabilityReason.MODEL_WITHOUT_WRITE ->
+            stringResource(R.string.setting_availability_model_without_write)
     }
 
     is WriteOutcome.Applied -> ""

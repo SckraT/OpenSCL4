@@ -16,15 +16,12 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use openscl4_models::{
-    BUTTON_RESET_COMMAND, LDAC_COMMAND, SIDE_TONE_COMMAND, SOUND_MODE_COMMAND, SoundMode,
-    SoundModeSetting,
-};
+use openscl4_models::{SoundMode, SoundModeSetting};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::{
-    VirtualA3062, VirtualA3876, VirtualA3909, VirtualD1301, VirtualSoundcoreDevice,
+    VirtualA3062, VirtualA3876, VirtualA3909, VirtualA3949, VirtualD1301, VirtualSoundcoreDevice,
     VirtualUnknownIdentity,
 };
 use openscq30_lib::settings::Setting;
@@ -33,13 +30,21 @@ use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},
     service::{ModularSessionService, virtual_a3954_target},
     types::{
-        ModularCommandFailure, ModularConnection, ModularRejection, ModularSessionFailure,
-        ModularSessionView, ModularSnapshot, ModularTransportFailure, ModularWriteResult,
+        ModularCommandFailure, ModularConnection, ModularPostSleepAudio, ModularRejection,
+        ModularSessionFailure, ModularSessionView, ModularSleepAudio, ModularSnapshot,
+        ModularTransportFailure, ModularWriteResult,
     },
 };
 use crate::{client::ClientSettingAvailability, serializable::AvailabilityReason};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
+// Wire command ids and bodies spelled as literal protocol facts. They are
+// deliberately not taken from the production command constants: the expected
+// frames must disagree with a wrong encoder, not follow it.
+const SOUND_MODE_WRITE: [u8; 2] = [0x06, 0x81];
+const LDAC_WRITE: [u8; 2] = [0x01, 0xFF];
+const SIDE_TONE_WRITE: [u8; 2] = [0x01, 0x84];
+const BUTTON_RESET_WRITE: [u8; 2] = [0x04, 0x82];
 const AUTO_SWITCH_ONCE_ASLEEP_COMMAND: [u8; 2] = [0x15, 0x8F];
 const SLEEP_CONTROL_COMMAND: [u8; 2] = [0x15, 0x85];
 
@@ -248,6 +253,127 @@ impl LinkRx for CutRx {
     }
 }
 
+type RewriteFn = dyn Fn(&mut [u8]) + Send + Sync;
+
+/// A provider that rewrites every inbound frame before the session decodes it.
+///
+/// The tests use it to make the virtual device report a confirmed state it did
+/// not produce through a service write: an externally changed sound-mode
+/// strength or a one-earbud TWS status.
+struct RewriteProvider<P> {
+    inner: P,
+    rewrite: Arc<RewriteFn>,
+}
+
+#[async_trait]
+impl<P: TransportProvider> TransportProvider for RewriteProvider<P> {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = self.inner.connect(target).await?;
+        Ok(Box::new(RewriteLink {
+            inner: link,
+            rewrite: Arc::clone(&self.rewrite),
+        }))
+    }
+}
+
+struct RewriteLink {
+    inner: Box<dyn TransportLink>,
+    rewrite: Arc<RewriteFn>,
+}
+
+impl TransportLink for RewriteLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            tx,
+            Box::new(RewriteRx {
+                inner: rx,
+                rewrite: self.rewrite,
+            }),
+        )
+    }
+}
+
+struct RewriteRx {
+    inner: Box<dyn LinkRx>,
+    rewrite: Arc<RewriteFn>,
+}
+
+#[async_trait]
+impl LinkRx for RewriteRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        let data = self.inner.recv().await?;
+        let mut bytes = data.to_vec();
+        (self.rewrite)(&mut bytes);
+        Ok(Bytes::from(bytes))
+    }
+}
+
+/// Rewrites one body byte of an inbound A3954 state frame and fixes its checksum.
+///
+/// The offsets are the literal measured state layout of the fixture
+/// (`A3954_SOUND_MODE = 125` with the position at the next byte and
+/// `A3954_TWS_CONNECTED = 1`), not derived from the adapter under test.
+fn rewrite_a3954_state_frame(bytes: &mut [u8], body_offset: usize, value: u8) {
+    if bytes.len() < 10 || bytes.get(5..7) != Some([0x01, 0x01].as_slice()) {
+        return;
+    }
+    let length = usize::from(u16::from_le_bytes([bytes[7], bytes[8]]));
+    if length < 10 || length > bytes.len() || 9 + body_offset >= length - 1 {
+        return;
+    }
+    bytes[9 + body_offset] = value;
+    let checksum = bytes[..length - 1]
+        .iter()
+        .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    bytes[length - 1] = checksum;
+}
+
+/// A provider whose link never answers: the session stays before its first
+/// confirmed state, so a catalog write must be refused as `NotReady`.
+struct PendingProvider;
+
+#[async_trait]
+impl TransportProvider for PendingProvider {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(Box::new(PendingLink))
+    }
+}
+
+struct PendingLink;
+
+impl TransportLink for PendingLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        (Box::new(PendingTx), Box::new(PendingRx))
+    }
+}
+
+struct PendingTx;
+
+#[async_trait]
+impl LinkTx for PendingTx {
+    async fn send(&mut self, _data: Bytes) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    async fn close(&mut self) {}
+}
+
+struct PendingRx;
+
+#[async_trait]
+impl LinkRx for PendingRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        std::future::pending().await
+    }
+}
+
 fn open_recorded(
     provider: impl TransportProvider + 'static,
     target: ConnectTarget,
@@ -311,6 +437,23 @@ fn wait_for_ready(service: &ModularSessionService) -> ModularSessionView {
     wait_for(service, |view| {
         matches!(view.connection, ModularConnection::Ready { .. })
     })
+}
+
+/// Waits for a matching view and then lets the mirror drain the remaining
+/// revisions of the same write, so a later write binds to the latest revision.
+fn wait_settled(
+    service: &ModularSessionService,
+    predicate: impl Fn(&ModularSessionView) -> bool,
+) -> ModularSessionView {
+    wait_for(service, &predicate);
+    std::thread::sleep(Duration::from_millis(50));
+    let view = service.current_view();
+    assert!(
+        predicate(&view),
+        "the session left the expected confirmed state after settling (revision {})",
+        view.revision
+    );
+    view
 }
 
 fn snapshot_of(view: &ModularSessionView) -> &ModularSnapshot {
@@ -581,7 +724,7 @@ fn an_a3954_ldac_catalog_toggle_is_confirmed_by_fresh_state_and_reversible() {
         "the confirmed catalog row reports the same fresh value"
     );
     assert_eq!(
-        frames.bodies(LDAC_COMMAND),
+        frames.bodies(LDAC_WRITE),
         vec![vec![u8::from(!initially_enabled)]],
         "the catalog command writes the measured LDAC flag"
     );
@@ -603,12 +746,35 @@ fn an_a3954_ldac_catalog_toggle_is_confirmed_by_fresh_state_and_reversible() {
         initially_enabled
     );
     assert_eq!(
-        frames.bodies(LDAC_COMMAND),
+        frames.bodies(LDAC_WRITE),
         vec![
             vec![u8::from(!initially_enabled)],
             vec![u8::from(initially_enabled)]
         ],
         "the restore is one more measured LDAC frame with the original value"
+    );
+    let ldac_frame = |value: bool| {
+        vec![
+            0x08,
+            0xEE,
+            0x00,
+            0x00,
+            0x00,
+            0x01,
+            0xFF,
+            0x0B,
+            0x00,
+            u8::from(value),
+            0x01 + u8::from(value),
+        ]
+    };
+    assert_eq!(
+        frames.with_command(LDAC_WRITE),
+        vec![
+            ldac_frame(!initially_enabled),
+            ldac_frame(initially_enabled)
+        ],
+        "the complete LDAC frames match the measured prefix, length and checksum layout"
     );
     let restored = wait_for(&service, |view| {
         view.revision > changed.revision
@@ -660,7 +826,7 @@ fn a3954_mode_write_restores_the_remembered_strength_through_the_shared_catalog(
     assert_eq!(changed.mode, Some(super::types::ModularSoundMode::Normal));
     assert_eq!(changed.mode_position, Some(6));
     assert_eq!(
-        frames.bodies(SOUND_MODE_COMMAND),
+        frames.bodies(SOUND_MODE_WRITE),
         vec![vec![2, 6, 0, 1]],
         "the shared command translates Normal to its measured mode and position"
     );
@@ -684,7 +850,7 @@ fn a3954_mode_write_restores_the_remembered_strength_through_the_shared_catalog(
         "selecting the mode again restores the strength remembered from the confirmed state"
     );
     assert_eq!(
-        frames.bodies(SOUND_MODE_COMMAND),
+        frames.bodies(SOUND_MODE_WRITE),
         vec![vec![2, 6, 0, 1], vec![0, 11, 0, 1]],
         "the restore frame carries the remembered position, not the legacy minimum"
     );
@@ -726,7 +892,7 @@ fn a3062_side_tone_is_a_different_catalog_setting_confirmed_by_fresh_state() {
         }
     );
     assert_eq!(
-        frames.bodies(SIDE_TONE_COMMAND),
+        frames.bodies(SIDE_TONE_WRITE),
         vec![vec![u8::from(!initially_enabled)]],
         "the A3062 side-tone write uses its own measured command"
     );
@@ -760,7 +926,7 @@ fn a3062_side_tone_is_a_different_catalog_setting_confirmed_by_fresh_state() {
         }
     );
     assert_eq!(
-        frames.bodies(SIDE_TONE_COMMAND),
+        frames.bodies(SIDE_TONE_WRITE),
         vec![
             vec![u8::from(!initially_enabled)],
             vec![u8::from(initially_enabled)]
@@ -863,6 +1029,75 @@ fn a_sleep_audio_value_already_in_state_is_reported_without_a_write_frame() {
 }
 
 #[test]
+fn a_sleep_audio_action_failure_after_the_enable_flag_is_a_partial_outcome() {
+    let cut = Arc::new(AtomicBool::new(false));
+    let provider = CutLinkAfterWrite {
+        inner: VirtualD1301,
+        command: SLEEP_CONTROL_COMMAND,
+        cut: Arc::clone(&cut),
+        error: TransportError::Disconnected,
+    };
+    let (service, frames) = open_recorded(provider, model_target());
+    let ready = wait_for_ready(&service);
+    let Setting::Select { value, .. } = &catalog_entry(&ready, "autoSwitchOnceAsleep")
+        .expect("the D1301 reports sleep audio")
+        .setting
+        .0
+    else {
+        panic!("the sleep audio choice is a select");
+    };
+    assert_eq!(value.as_ref(), "PauseAudio");
+
+    // Disable the flag first so the next choice has to change the enable flag
+    // and then write the post-sleep action as its second command.
+    let disabled = expect_applied(write_setting(
+        &service,
+        &ready,
+        "autoSwitchOnceAsleep",
+        &string_json("KeepAudio"),
+    ));
+    assert!(disabled.catalog.iter().any(|entry| {
+        entry.setting_id.0.to_string() == "autoSwitchOnceAsleep"
+            && matches!(
+                &entry.setting.0,
+                Setting::Select { value, .. } if value.as_ref() == "KeepAudio"
+            )
+    }));
+    let disabled_view = wait_for(&service, |view| view.revision > ready.revision);
+
+    // The next choice confirms the enable flag, then the action frame is sent
+    // and the link is lost before its confirmation.
+    let result = write_setting(
+        &service,
+        &disabled_view,
+        "autoSwitchOnceAsleep",
+        &string_json("PlayLocalAudio"),
+    );
+    assert_eq!(
+        result,
+        ModularWriteResult::SleepAudioPartial {
+            observed: Some(ModularSleepAudio {
+                enabled: Some(true),
+                action: ModularPostSleepAudio::Pause,
+            }),
+            failure: ModularCommandFailure::Disconnected,
+        },
+        "the confirmed enable flag is retained with the action failure, never reported as applied"
+    );
+    assert_eq!(
+        frames.bodies(AUTO_SWITCH_ONCE_ASLEEP_COMMAND),
+        vec![vec![0], vec![1]],
+        "the disable and enable writes are the measured enable-flag frames"
+    );
+    assert_eq!(
+        frames.bodies(SLEEP_CONTROL_COMMAND),
+        vec![vec![0xFF, 0xFF, 0xFF, 1]],
+        "the action frame was sent before the link was lost"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
 fn an_acknowledged_action_is_accepted_and_not_reported_as_applied() {
     let (service, frames) = open_a3954();
     let ready = wait_for_ready(&service);
@@ -872,7 +1107,7 @@ fn an_acknowledged_action_is_accepted_and_not_reported_as_applied() {
     };
     assert_eq!(snapshot.model, "A3954");
     assert_eq!(
-        frames.bodies(BUTTON_RESET_COMMAND),
+        frames.bodies(BUTTON_RESET_WRITE),
         vec![Vec::<u8>::new()],
         "the reset action is one acknowledged frame without a body"
     );
@@ -926,7 +1161,7 @@ fn a_lost_confirmation_is_a_typed_failure_and_keeps_the_devices_fresh_state() {
         "an acknowledged write whose read-back disagrees is Unconfirmed, never Applied"
     );
     assert_eq!(
-        frames.bodies(SOUND_MODE_COMMAND),
+        frames.bodies(SOUND_MODE_WRITE),
         vec![vec![2, 6, 0, 0]],
         "the write reached the wire before the device reported a different state"
     );
@@ -950,7 +1185,7 @@ fn a_link_lost_after_the_write_frame_is_disconnected_and_keeps_the_last_confirme
     let cut = Arc::new(AtomicBool::new(false));
     let provider = CutLinkAfterWrite {
         inner: VirtualSoundcoreDevice,
-        command: LDAC_COMMAND,
+        command: LDAC_WRITE,
         cut: Arc::clone(&cut),
         error: TransportError::Disconnected,
     };
@@ -976,13 +1211,15 @@ fn a_link_lost_after_the_write_frame_is_disconnected_and_keeps_the_last_confirme
         "a link lost after the write frame is Disconnected, not Applied"
     );
     assert_eq!(
-        frames.bodies(LDAC_COMMAND),
+        frames.bodies(LDAC_WRITE),
         vec![vec![u8::from(!initially_enabled)]],
         "the write frame did leave before the link was lost"
     );
     let failed = wait_for(&service, |view| {
         matches!(view.connection, ModularConnection::Failed { .. })
     });
+    let failed_token = failed.session_token;
+    let failed_revision = failed.revision;
     let ModularConnection::Failed {
         last_confirmed: Some(snapshot),
         ..
@@ -1009,6 +1246,27 @@ fn a_link_lost_after_the_write_frame_is_disconnected_and_keeps_the_last_confirme
                     }),
         "the retained catalog still carries the last confirmed value"
     );
+    let before_closed = frames.count();
+    let closed = service
+        .write_setting(
+            failed_token,
+            failed_revision,
+            "ldac".to_owned(),
+            bool_json(initially_enabled),
+        )
+        .expect("a closed terminal session still returns a typed result");
+    assert_eq!(
+        closed,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::Closed,
+        },
+        "a session object that is still attached in a terminal state refuses as Closed"
+    );
+    assert_eq!(
+        frames.count(),
+        before_closed,
+        "a closed terminal session sends no frame"
+    );
     // A failed session is closed best-effort; its typed close failure is the
     // already observed link loss.
     let _ = service.close_session();
@@ -1019,7 +1277,7 @@ fn a_link_closed_after_the_write_frame_interrupts_the_confirmation() {
     let cut = Arc::new(AtomicBool::new(false));
     let provider = CutLinkAfterWrite {
         inner: VirtualSoundcoreDevice,
-        command: LDAC_COMMAND,
+        command: LDAC_WRITE,
         cut: Arc::clone(&cut),
         error: TransportError::Closed,
     };
@@ -1052,9 +1310,197 @@ fn a_link_closed_after_the_write_frame_interrupts_the_confirmation() {
         "the interruption carries the typed link cause: {failure:?}"
     );
     assert_eq!(
-        frames.bodies(LDAC_COMMAND),
+        frames.bodies(LDAC_WRITE),
         vec![vec![u8::from(!initially_enabled)]],
         "the write frame left before the confirmation was interrupted"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_read_only_a3949_equalizer_is_read_only_with_the_shared_reason_and_sends_no_frame() {
+    let (service, frames) = open_recorded(VirtualA3949, model_target());
+    let ready = wait_for_ready(&service);
+    let entry =
+        catalog_entry(&ready, "volumeAdjustments").expect("the A3949 reports its observed curve");
+    let Setting::Equalizer {
+        read_only, value, ..
+    } = &entry.setting.0
+    else {
+        panic!(
+            "the volume adjustments are an equalizer: {:?}",
+            entry.setting.0
+        );
+    };
+    assert!(*read_only, "the A3949 reports its custom curve read-only");
+    assert_eq!(
+        entry.availability,
+        ClientSettingAvailability::ReadOnly {
+            reason: AvailabilityReason::ModelWithoutWrite,
+        },
+        "the read-only curve keeps the shared model-without-write reason instead of Available"
+    );
+    let curve_json = serde_json::json!({"type": "i16Vec", "value": value}).to_string();
+    let before = frames.count();
+    let result = write_setting(&service, &ready, "volumeAdjustments", &curve_json);
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnavailableSetting,
+        }
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "the read-only curve refuses before any frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_ldac_flag_with_one_earbud_is_read_only_and_refuses_before_a_frame() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| rewrite_a3954_state_frame(bytes, 1, 0));
+    let provider = RewriteProvider {
+        inner: VirtualSoundcoreDevice,
+        rewrite,
+    };
+    let (service, frames) = open_recorded(provider, virtual_a3954_target());
+    let ready = wait_for_ready(&service);
+    let entry = catalog_entry(&ready, "ldac").expect("the A3954 still reports the LDAC flag");
+    assert_eq!(
+        entry.availability,
+        ClientSettingAvailability::ReadOnly {
+            reason: AvailabilityReason::RequiresBothEarbuds,
+        },
+        "the shared one-earbud rule makes LDAC read-only"
+    );
+    let Setting::Toggle { value } = &entry.setting.0 else {
+        panic!("LDAC is a toggle");
+    };
+    let before = frames.count();
+    let result = write_setting(&service, &ready, "ldac", &bool_json(!*value));
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnavailableSetting,
+        }
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "a read-only LDAC flag sends no write frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn an_externally_changed_strength_is_remembered_before_the_next_ambient_switch() {
+    let active = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&active);
+    let rewrite: Arc<RewriteFn> = Arc::new(move |bytes| {
+        if flag.load(Ordering::SeqCst) {
+            // The device reports NoiseCanceling at position 8, an external
+            // change no service write performed.
+            rewrite_a3954_state_frame(bytes, 125, 0);
+            rewrite_a3954_state_frame(bytes, 126, 8);
+        }
+    });
+    let provider = RewriteProvider {
+        inner: VirtualSoundcoreDevice,
+        rewrite,
+    };
+    let (service, frames) = open_recorded(provider, virtual_a3954_target());
+    let ready = wait_for_ready(&service);
+
+    // Seed the session memory from the initial NoiseCanceling position 11 and
+    // move the confirmed state to Normal at 6.
+    let normal = expect_applied(write_setting(
+        &service,
+        &ready,
+        "ambientSoundMode",
+        &string_json("Normal"),
+    ));
+    assert_eq!(normal.mode_position, Some(6));
+    let normal_view = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot } if snapshot.mode_position == Some(6)
+            )
+    });
+
+    // The device changes its strength outside the session; the next state read
+    // (here a write to another setting) observes NoiseCanceling at 8.
+    active.store(true, Ordering::SeqCst);
+    let observed = write_setting(&service, &normal_view, "ldac", &bool_json(false));
+    assert!(
+        matches!(observed, ModularWriteResult::Applied { .. }),
+        "the unrelated write is confirmed by the fresh state: {observed:?}"
+    );
+    let after_observation = wait_settled(&service, |view| {
+        view.revision > normal_view.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.mode_position == Some(8)
+                        && snapshot.ldac.is_some_and(|ldac| !ldac.enabled)
+            )
+    });
+    assert_eq!(
+        snapshot_of(&after_observation).mode_position,
+        Some(8),
+        "the fresh state carries the externally changed NoiseCanceling strength"
+    );
+    // The external condition ends; the device reports its own state again.
+    // The next switch to Normal is confirmed by the unmodified read-back.
+    active.store(false, Ordering::SeqCst);
+
+    // Switching away and back restores the strength the device actually
+    // reported (8), not the old remembered strength (11).
+    let normal_again = expect_applied(write_setting(
+        &service,
+        &after_observation,
+        "ambientSoundMode",
+        &string_json("Normal"),
+    ));
+    assert_eq!(normal_again.mode_position, Some(6));
+    let normal_again_view = wait_settled(&service, |view| {
+        view.revision > after_observation.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot } if snapshot.mode_position == Some(6)
+            )
+    });
+    let restored = expect_applied(write_setting(
+        &service,
+        &normal_again_view,
+        "ambientSoundMode",
+        &string_json("NoiseCanceling"),
+    ));
+    assert_eq!(
+        restored.mode_position,
+        Some(8),
+        "the reset chooses the externally reported strength, not the stale one"
+    );
+    assert_eq!(
+        frames.bodies(SOUND_MODE_WRITE).last(),
+        Some(&vec![0, 8, 0, 1]),
+        "the restore frame carries the externally reported position 8"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_catalog_write_before_the_first_confirmed_state_is_not_ready() {
+    let (service, _frames) = open_recorded(PendingProvider, virtual_a3954_target());
+    let opening = wait_for(&service, |view| view.revision > 0);
+    assert!(matches!(opening.connection, ModularConnection::Connecting));
+    let result = write_setting(&service, &opening, "ldac", &bool_json(false));
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::NotReady,
+        }
     );
     let _ = service.close_session();
 }
@@ -1158,7 +1604,7 @@ fn stale_tokens_revisions_and_invalid_requests_are_refused_before_any_frame() {
         ),
         (
             "resetButtonsToDefault",
-            bool_json(false),
+            string_json("true"),
             ModularRejection::InvalidValue,
         ),
     ] {
@@ -1202,7 +1648,7 @@ fn stale_tokens_revisions_and_invalid_requests_are_refused_before_any_frame() {
                     if snapshot.ldac.is_some_and(|ldac| ldac.enabled == !initially_enabled)
             )
     });
-    let ldac_frames = frames.with_command(LDAC_COMMAND).len();
+    let ldac_frames = frames.with_command(LDAC_WRITE).len();
     let old_revision = service
         .write_setting(
             advanced.session_token,
@@ -1218,7 +1664,7 @@ fn stale_tokens_revisions_and_invalid_requests_are_refused_before_any_frame() {
         }
     );
     assert_eq!(
-        frames.with_command(LDAC_COMMAND).len(),
+        frames.with_command(LDAC_WRITE).len(),
         ldac_frames,
         "the stale revision cannot send another write frame"
     );

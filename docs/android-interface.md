@@ -190,21 +190,38 @@ confirmed revision. Each entry keeps the legacy camelCase `SettingId` and catego
 same state map: controls, read-only information and actions are not mixed into one value shape.
 A missing row stays absent, an optional select can still carry no selection, and `false` and `0`
 keep the types of a toggle and a range. The UniFFI boundary therefore carries the shared catalog
-and its rules instead of a Kotlin copy.
+and its rules instead of a Kotlin copy. A read-only equalizer (`Setting.Equalizer { read_only:
+true }`, the A3949 custom curve) reports `ReadOnly { reason: ModelWithoutWrite }` from the shared
+rule and accepts no typed value; the same reason is used by the legacy client and its text.
 
 `ModularSessionService.writeSetting(sessionToken, revision, settingId, valueJson)` requires the
 service session token and snapshot revision the action was decided from. A stale token, a stale
 revision, an unknown or read-only setting, an unavailable setting, a malformed value or one
 outside the reported type, range, options or gain bounds is a typed `ModularWriteResult` refusal
-before any frame. A translation through `lib/src/client/catalog.rs` dispatches the typed
+before any frame. `StaleSession` is the refusal while a newer session is open in the service;
+after an explicit close the session is gone and the call is `ModularServiceError::NotOpen`.
+`Closed` is the refusal of a still-attached session in a terminal state, `NotReady` is returned
+before the first confirmed state and an unknown identity is `ReadOnly`. An action accepts both of
+its legacy boolean spellings — the CLI trigger `true` and the `false` read placeholder from the
+Kotlin `Setting.Action.toValue()` wrapper. A translation through `lib/src/client/catalog.rs` dispatches the typed
 `SessionCommand`; `Applied` is confirmed by fresh state, `Accepted` by a device acknowledgement,
 `AlreadyInState` by the session's fresh pre-read, and `Unconfirmed`, `ConfirmationInterrupted` and
-`Disconnected` stay distinct from either confirmation. An unknown model remains a read-only
-connection with no catalog and no write. The Kotlin `ModularDeviceService.writeSetting` wrapper
-takes the typed `Value` and the displayed token and revision; `ModularPilotSnapshot.catalog`
-maps the same rows into the pilot vocabulary. Local profile operations (#426) and the targeted
-D1301 timer/alarm reads (#429) connect their own read-out and commands in those tasks; with the
-empty read-out those rows are absent from the catalog. The Rust bridge tests are
+`Disconnected` stay distinct from either confirmation. A write of the D1301 `autoSwitchOnceAsleep`
+choice runs the shared `lib/src/client/catalog.rs::write_sleep_audio` orchestration, also used by
+the CLI executor: it writes the enable flag, then the post-sleep action when the fresh state
+differs, refreshes the confirmed state after each step and checks both fields before reporting
+`Applied` or `AlreadyInState`. The shared outcome keeps `SleepAudioPartial` (the flag changed,
+the action failed afterwards, with the last confirmed sleep-audio state) and `SleepAudioMismatch`
+(the fresh state carries another choice) as their own `ModularWriteResult` variants, so a client
+never reports a partly confirmed choice as applied. The session also refreshes its remembered
+sound-mode strengths from every published confirmed snapshot and from the state each catalog
+write builds on, so an externally changed strength is restored instead of a stale one. An unknown
+model remains a read-only connection with no catalog and no write. The Kotlin
+`ModularDeviceService.writeSetting` wrapper takes the typed `Value` and the displayed token and
+revision; `ModularPilotSnapshot.catalog` maps the same rows into the pilot vocabulary. Local
+profile operations (#426) and the targeted D1301 timer/alarm reads (#429) connect their own
+read-out and commands in those tasks; with the empty read-out those rows are absent from the
+catalog. The Rust bridge tests are
 `android/src/modular/catalog_tests.rs` and the real-binding JVM tests `ModularCatalogTest.kt`.
 
 The child tasks connect the remaining families without a second command path: #425 uses the

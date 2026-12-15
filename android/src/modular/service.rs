@@ -25,13 +25,15 @@ use std::{
 };
 
 use openscl4_session::{
-    ConnectionState, ModelDriver, ReconnectPolicy, SessionCommand, SessionHandle, SessionRunner,
-    SessionView, SoundMode, SoundModeSetting, registry,
+    CommandOutcome, ConnectionState, ModelDriver, ReconnectPolicy, SessionCommand, SessionHandle,
+    SessionRunner, SessionView, SoundMode, SoundModeSetting, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
 use openscl4_transport_mock::VirtualSoundcoreDevice;
 use openscq30_lib::{
-    client::catalog::{self, Command, Readout, RememberedStrengths},
+    client::catalog::{
+        self, CatalogWriteFailure, Command, Readout, RememberedStrengths, SleepAudioWriteError,
+    },
     settings::{SettingId, Value},
 };
 use tokio::{
@@ -41,16 +43,17 @@ use tokio::{
 };
 use tracing::warn;
 
-use openscl4_models::{DeviceState, PostSleepAudio};
+use openscl4_models::DeviceState;
 
 use super::{
     catalog::{ModularSettingKind, catalog_from_state},
     profiles,
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
-        ModularQuickPreset, ModularRejection, ModularServiceError, ModularSessionView,
-        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult, quick_preset_values,
-        session_failure, sound_mode_setting, view_from_session,
+        ModularPostSleepAudio, ModularQuickPreset, ModularRejection, ModularServiceError,
+        ModularSessionView, ModularSleepAudio, ModularSoundModeSetting, ModularStoredPresetApply,
+        ModularWriteResult, quick_preset_values, session_failure, snapshot_from_state,
+        sound_mode_setting, view_from_session,
     },
 };
 
@@ -491,11 +494,23 @@ impl ModularSessionService {
     /// The result keeps the session's own typed outcomes: `Applied` from a fresh
     /// read-back, `Accepted` from a device acknowledgement, `AlreadyInState`
     /// from the fresh pre-read, a typed refusal before any frame, and a typed
-    /// failure when the link or its confirmation was lost. A JSON value that
-    /// cannot be decoded is a typed [`ModularRejection::InvalidValue`] before
-    /// any frame, never a panic. Targeted reads and local profile operations
-    /// belong to their child tasks and are refused with
-    /// [`ModularRejection::UnsupportedSetting`] here.
+    /// failure when the link or its confirmation was lost. The D1301 sleep-audio
+    /// choice runs the shared two-command orchestration
+    /// (`openscq30_lib::client::catalog::write_sleep_audio`) and reports its
+    /// `SleepAudioPartial` and `SleepAudioMismatch` results as themselves. A
+    /// JSON value that cannot be decoded is a typed
+    /// [`ModularRejection::InvalidValue`] before any frame, never a panic.
+    /// Targeted reads and local profile operations belong to their child tasks
+    /// and are refused with [`ModularRejection::UnsupportedSetting`] here.
+    ///
+    /// A stale token is [`ModularRejection::StaleSession`] while another
+    /// session is open in this service, and a stale revision is
+    /// [`ModularRejection::StaleRevision`]. An explicit close removes the
+    /// session, so a later write is [`ModularServiceError::NotOpen`]; `Closed`
+    /// is the typed refusal of a session object that is still attached in a
+    /// terminal (failed or powered-off) state. Before the first confirmed state
+    /// a write is [`ModularRejection::NotReady`], and an unknown identity is
+    /// [`ModularRejection::ReadOnly`].
     pub fn write_setting(
         &self,
         session_token: u64,
@@ -591,7 +606,43 @@ impl ModularSessionService {
         };
         let result = match command {
             Command::Session(command) => dispatch_write(&runtime, &handle, command),
-            Command::SleepAudio(action) => dispatch_sleep_audio(&runtime, &handle, action),
+            Command::SleepAudio(action) => {
+                let mut sleep_state = state;
+                match runtime.block_on(catalog::write_sleep_audio(
+                    &handle,
+                    &mut sleep_state,
+                    action,
+                )) {
+                    Ok(CommandOutcome::Applied(state)) => ModularWriteResult::Applied {
+                        snapshot: snapshot_from_state(state),
+                    },
+                    Ok(CommandOutcome::AlreadyInState(state)) => {
+                        ModularWriteResult::AlreadyInState {
+                            snapshot: snapshot_from_state(state),
+                        }
+                    }
+                    Ok(CommandOutcome::Accepted(state)) => ModularWriteResult::Accepted {
+                        snapshot: snapshot_from_state(state),
+                    },
+                    Ok(_) => ModularWriteResult::UnsupportedOutcome,
+                    Err(SleepAudioWriteError::Failed(cause)) => {
+                        write_result_from_catalog_failure(cause)
+                    }
+                    Err(SleepAudioWriteError::Partial { observed, cause }) => {
+                        ModularWriteResult::SleepAudioPartial {
+                            observed: observed.map(ModularSleepAudio::from),
+                            failure: command_failure_from_catalog_failure(cause),
+                        }
+                    }
+                    Err(SleepAudioWriteError::Mismatch {
+                        requested,
+                        observed,
+                    }) => ModularWriteResult::SleepAudioMismatch {
+                        requested: requested.map(ModularPostSleepAudio::from),
+                        observed: observed.map(ModularSleepAudio::from),
+                    },
+                }
+            }
             // Local profile operations belong to the profile store task (#426).
             Command::Local(_) => ModularWriteResult::Rejected {
                 reason: ModularRejection::UnsupportedSetting,
@@ -831,6 +882,10 @@ async fn mirror_views(
 /// registration in publication order. Only the cached revision is updated under
 /// the state lock; the foreign call runs without it, so a listener may release
 /// its own registration from inside `on_view`.
+///
+/// Every confirmed snapshot also refreshes the session's remembered sound-mode
+/// strengths, so a strength changed outside a service write (on the device or
+/// by an adaptive mode) is remembered when the state is next published.
 fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
     let mapped = view_from_session(view, epoch);
     let _callbacks = inner.callbacks.enter();
@@ -851,6 +906,9 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
             .as_ref()
             .map(|subscription| Arc::clone(&subscription.listener))
     };
+    if let ConnectionState::Ready(device) = &view.connection {
+        remember_strengths(inner, epoch, device);
+    }
     if let Some(listener) = listener
         && let Err(error) = listener.on_view(mapped)
     {
@@ -900,6 +958,11 @@ fn strengths_for(inner: &Inner, session_token: u64, state: &DeviceState) -> Reme
     if strengths.0 != session_token {
         *strengths = (session_token, RememberedStrengths::from_state(state));
     }
+    // The confirmed state may have changed outside a service write (the device
+    // or an adaptive mode changed the strength). Remember the state the command
+    // is built from before selecting the target position, so a later mode switch
+    // restores the strength last reported, not a stale one.
+    strengths.1.remember_state(state);
     strengths.1
 }
 
@@ -910,6 +973,11 @@ fn remember_confirmed_strengths(inner: &Inner, session_token: u64, handle: &Sess
     let ConnectionState::Ready(state) = &view.connection else {
         return;
     };
+    remember_strengths(inner, session_token, state);
+}
+
+/// Remembers the strength of one confirmed state for the session token.
+fn remember_strengths(inner: &Inner, session_token: u64, state: &DeviceState) {
     let mut strengths = lock(&inner.strengths);
     if strengths.0 != session_token {
         *strengths = (session_token, RememberedStrengths::from_state(state));
@@ -953,62 +1021,26 @@ fn dispatch_write(
     }
 }
 
-/// Dispatches the two-step sleep-audio choice of the shared catalog.
-///
-/// The catalog expresses `autoSwitchOnceAsleep` as the enable flag plus the
-/// post-sleep action. The shared CLI executor selects the same two typed
-/// session commands: enable or disable the switch, then write the action when
-/// the confirmed state does not already carry it. An enable flag that the
-/// fresh pre-read already reports is the session's own `AlreadyInState`; a
-/// second command is only sent when the confirmed action differs.
-///
-/// When the enable flag changed and the action was already confirmed by the
-/// fresh state, the combined result stays `Applied`: a change did happen. A
-/// failed second step is its own typed failure; the partial sleep-audio
-/// bookkeeping of the CLI belongs to the D1301 child task (#429).
-fn dispatch_sleep_audio(
-    runtime: &Runtime,
-    handle: &SessionHandle,
-    action: Option<PostSleepAudio>,
-) -> ModularWriteResult {
-    let enabled = action.is_some();
-    let flag = dispatch_write(
-        runtime,
-        handle,
-        SessionCommand::SetAutoSwitchOnceAsleep(enabled),
-    );
-    if !matches!(
-        flag,
-        ModularWriteResult::Applied { .. }
-            | ModularWriteResult::AlreadyInState { .. }
-            | ModularWriteResult::Accepted { .. }
-    ) {
-        return flag;
+/// Maps a shared catalog step failure into the boundary's existing result.
+fn write_result_from_catalog_failure(failure: CatalogWriteFailure) -> ModularWriteResult {
+    match failure {
+        CatalogWriteFailure::Dispatch(error) => ModularWriteResult::Rejected {
+            reason: error.into(),
+        },
+        CatalogWriteFailure::Command(error) => ModularWriteResult::Failed {
+            failure: ModularCommandFailure::from(error),
+        },
     }
-    let Some(action) = action else {
-        return flag;
-    };
-    let action_confirmed = {
-        let view = handle.subscribe();
-        let view = view.borrow();
-        let ConnectionState::Ready(state) = &view.connection else {
-            return flag;
-        };
-        state
-            .sleep_audio
-            .is_some_and(|sleep_audio| sleep_audio.action == action)
-    };
-    if action_confirmed {
-        return flag;
-    }
-    let second = dispatch_write(runtime, handle, SessionCommand::SetPostSleepAudio(action));
-    match (&flag, &second) {
-        (ModularWriteResult::Applied { .. }, ModularWriteResult::AlreadyInState { snapshot }) => {
-            ModularWriteResult::Applied {
-                snapshot: snapshot.clone(),
-            }
-        }
-        _ => second,
+}
+
+/// Maps a step failure that happened after the accepted write into the
+/// boundary's command-failure vocabulary.
+fn command_failure_from_catalog_failure(failure: CatalogWriteFailure) -> ModularCommandFailure {
+    match failure {
+        CatalogWriteFailure::Dispatch(error) => ModularCommandFailure::Rejected {
+            reason: error.into(),
+        },
+        CatalogWriteFailure::Command(error) => ModularCommandFailure::from(error),
     }
 }
 
