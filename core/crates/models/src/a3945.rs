@@ -1,7 +1,7 @@
 use crate::{
-    BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FamilyButton,
-    FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, battery_charging, battery_percent, host_device,
+    DeviceState, EQUALIZER_BANDS, EqualizerSetting, FamilyButton, FamilyButtonConfiguration,
+    FamilyButtonStatus, ModelDriver, ModelError, RedactedSerial, a3944_family as family,
+    host_device,
 };
 
 /// Body bytes documented by the A3945 state parser.
@@ -31,31 +31,18 @@ const BUTTON_ORDER: [FamilyButton; 6] = [
 const SINGLE_PRESS_ENTRIES: std::ops::Range<usize> = 4..6;
 const BUTTON_ENTRY_LENGTH: usize = 2;
 
-/// Body offset of the TWS-connected flag shared by the family's state layout.
-const TWS_CONNECTED: usize = 1;
 /// Body offset of the gaming-mode flag in the measured layout.
 pub const A3945_GAMING_MODE: usize = 68;
 /// Body offset of the wearing-detection flag in the measured layout.
 pub const A3945_WEARING_DETECTION: usize = 67;
 const CASE_BATTERY: usize = 69;
-
-const SERIAL: std::ops::Range<usize> = 16..32;
-const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
-const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
-const BATTERY_LEFT: usize = 2;
-const BATTERY_RIGHT: usize = 3;
-const BATTERY_SCALE: u8 = 5;
-const CASE_SCALE: u8 = 5;
 const EQUALIZER_CHANNELS: usize = 2;
 /// Length of the two-channel equalizer write body.
 const EQUALIZER_WRITE_LENGTH: usize = 2 + EQUALIZER_BANDS * EQUALIZER_CHANNELS;
 
 /// Reads the model-specific serial from the state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
-    if body.len() < STATE_LENGTH {
-        return Err(ModelError::IncompleteState);
-    }
-    RedactedSerial::parse(&body[SERIAL])
+    family::state_serial(body, STATE_LENGTH)
 }
 
 /// Whether the body is the complete measured A3945 state.
@@ -64,39 +51,18 @@ pub fn has_confirmed_layout(body: &[u8]) -> bool {
 }
 
 pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
-    if body.len() < STATE_LENGTH {
-        return Err(ModelError::IncompleteState);
-    }
-    if !state_serial(body)?.identifies(ModelDriver::A3945) {
-        return Err(ModelError::UnknownModel);
-    }
     let (equalizer_left, equalizer_right) = equalizer_settings(body);
+    let state = family::common_state(ModelDriver::A3945, body, STATE_LENGTH, Some(CASE_BATTERY))?;
     Ok(DeviceState {
-        model: ModelDriver::A3945,
-        battery_charging_left: Some(battery_charging(body[4])),
-        battery_charging_right: Some(battery_charging(body[5])),
-        battery: BatteryLevels {
-            device: None,
-            left: battery_percent(body[BATTERY_LEFT], BATTERY_SCALE, 0)?,
-            right: battery_percent(body[BATTERY_RIGHT], BATTERY_SCALE, 0)?,
-            case: battery_percent(body[CASE_BATTERY], CASE_SCALE, 0)?,
-        },
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,
-        tws_connected: Some(body[TWS_CONNECTED] == 1),
         host_device: host_device(body),
         family_buttons: buttons(body),
-        touch_tone: touch_tone(body),
-        wearing_detection: wearing_detection(body),
-        gaming_mode: match body[A3945_GAMING_MODE] {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        },
-        firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
-        firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        ..DeviceState::empty(ModelDriver::A3945)
+        touch_tone: family::optional_flag(body, A3945_TOUCH_TONE),
+        wearing_detection: family::optional_flag(body, A3945_WEARING_DETECTION),
+        gaming_mode: family::optional_flag(body, A3945_GAMING_MODE),
+        ..state
     })
 }
 
@@ -105,31 +71,16 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
 /// A channel whose band block starts with the absent marker reports no curve.
 /// The public [`DeviceState::equalizer`] keeps the first confirmed channel.
 fn equalizer_settings(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
-    let Some(preset_id) = body
-        .get(A3945_EQUALIZER_PRESET)
-        .and_then(|preset| preset.try_into().ok())
-    else {
+    let Some(preset_id) = family::equalizer_preset(body, A3945_EQUALIZER_PRESET) else {
         return (None, None);
     };
-    let preset_id = u16::from_le_bytes(preset_id);
     let left = body
         .get(A3945_EQUALIZER_LEFT_BANDS)
-        .and_then(|bands| equalizer_channel(preset_id, bands));
+        .and_then(|bands| family::equalizer_channel(preset_id, bands));
     let right = body
         .get(A3945_EQUALIZER_RIGHT_BANDS)
-        .and_then(|bands| equalizer_channel(preset_id, bands));
+        .and_then(|bands| family::equalizer_channel(preset_id, bands));
     (left, right)
-}
-
-fn equalizer_channel(preset_id: u16, bands: &[u8]) -> Option<EqualizerSetting> {
-    let bands: [u8; EQUALIZER_BANDS] = bands.try_into().ok()?;
-    if bands[0] == u8::MAX {
-        return None;
-    }
-    Some(EqualizerSetting {
-        preset_id,
-        volume_adjustments: bands.map(EqualizerSetting::band_gain),
-    })
 }
 
 /// Reads the six button entries in their measured parse order.
@@ -157,39 +108,13 @@ fn buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
     Some(configuration)
 }
 
-/// Reads the touch-tone flag; an unrecognized byte is not a confirmed value.
-fn touch_tone(body: &[u8]) -> Option<bool> {
-    match body.get(A3945_TOUCH_TONE)? {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
-    }
-}
-
-/// Reads the wearing-detection flag; an unrecognized byte is not a confirmed
-/// value, so it cannot confirm a write.
-fn wearing_detection(body: &[u8]) -> Option<bool> {
-    match body.get(A3945_WEARING_DETECTION)? {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
-    }
-}
-
 /// Builds the legacy `02 81` equalizer write: the preset followed by the
 /// requested curve twice, once for each channel.
 pub fn equalizer_write_body(
     setting: EqualizerSetting,
     state: &[u8],
 ) -> Result<Vec<u8>, ModelError> {
-    if state.len() < STATE_LENGTH {
-        return Err(ModelError::IncompleteState);
-    }
-    // The legacy TWS module ignores equalizer changes while the earbuds are not
-    // connected to each other, so the session refuses the write instead.
-    if state[TWS_CONNECTED] != 1 {
-        return Err(ModelError::InvalidEqualizerWrite);
-    }
+    family::tws_equalizer_state(state, STATE_LENGTH)?;
     if !setting.is_writable() {
         return Err(ModelError::InvalidEqualizerWrite);
     }
