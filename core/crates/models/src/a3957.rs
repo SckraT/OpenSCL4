@@ -84,8 +84,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     }
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3957,
         battery: BatteryLevels {
             device: None,
@@ -93,10 +91,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, BATTERY_OFFSET)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, BATTERY_OFFSET)?,
         },
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[4])),
         battery_charging_right: Some(battery_charging(body[5])),
-        volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3957(
             body[A3957_SOUND_MODE_FIELDS.clone()]
@@ -108,36 +104,15 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_right,
         tws_connected: decode_flag(body[1]),
         host_device: host_device(body),
-        buttons: None,
         family_buttons: crate::a3957_buttons(body),
         touch_tone: decode_flag(body[A3957_TOUCH_TONE]),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
         gaming_mode: gaming_mode(body),
         auto_power_off: auto_power_off_fields(&body[A3957_AUTO_POWER_OFF]),
-        case_features: None,
-        spatial_audio: None,
         sound_leak_compensation: decode_flag(body[A3957_SOUND_LEAK_COMPENSATION]),
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        ldac: None,
-        voice_prompt: None,
         wearing_detection: decode_flag(body[A3957_WEARING_DETECTION]),
         dual_connections: decode_flag(body[A3957_DUAL_CONNECTIONS]),
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
                 body[A3957_AMBIENT_SOUND_MODE_CYCLE],
@@ -155,7 +130,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             }),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3957)
     })
 }
 

@@ -1,7 +1,7 @@
 use crate::{
     BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FamilyButton,
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, battery_charging, battery_percent, host_device,
+    RedactedSerial, battery_charging, battery_percent, host_device,
 };
 
 /// Body bytes documented by the A3945 state parser.
@@ -72,62 +72,31 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     }
     let (equalizer_left, equalizer_right) = equalizer_settings(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3945,
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[4])),
         battery_charging_right: Some(battery_charging(body[5])),
-        volume: None,
         battery: BatteryLevels {
             device: None,
             left: battery_percent(body[BATTERY_LEFT], BATTERY_SCALE, 0)?,
             right: battery_percent(body[BATTERY_RIGHT], BATTERY_SCALE, 0)?,
             case: battery_percent(body[CASE_BATTERY], CASE_SCALE, 0)?,
         },
-        sound_mode: None,
-        sound_mode_controls: None,
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,
         tws_connected: Some(body[TWS_CONNECTED] == 1),
         host_device: host_device(body),
         family_buttons: buttons(body),
-        buttons: None,
         touch_tone: touch_tone(body),
-        side_tone: None,
         wearing_detection: wearing_detection(body),
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        ldac: None,
-        voice_prompt: None,
-        dual_connections: None,
         gaming_mode: match body[A3945_GAMING_MODE] {
             0 => Some(false),
             1 => Some(true),
             _ => None,
         },
-        auto_power_off: None,
-        case_features: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3945)
     })
 }
 

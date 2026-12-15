@@ -70,8 +70,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::UnknownSoundMode);
     }
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3062,
         battery: BatteryLevels {
             device: battery_percent(body[BATTERY], BATTERY_SCALE, BATTERY_OFFSET)?,
@@ -80,9 +78,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             case: None,
         },
         battery_charging: Some(battery_charging(body[1])),
-        battery_charging_left: None,
-        battery_charging_right: None,
-        volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: body
             .get(SOUND_MODE_CONTROLS)
@@ -90,41 +85,11 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             .map(SoundModeControls::A3062),
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
         side_tone: decode_flag(body[A3062_SIDE_TONE]),
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        gaming_mode: None,
-        voice_prompt: None,
-        ldac: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: settings(body),
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3062)
     })
 }
 

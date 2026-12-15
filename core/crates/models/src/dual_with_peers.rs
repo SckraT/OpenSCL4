@@ -10,8 +10,7 @@ use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BUTTON_GESTURES, BatteryLevels, Button,
     ColorfulLights, ColorfulLightsMode, DeviceState, EqualizerSetting, FirmwareVersion, Gesture,
     HostDevice, ModelDriver, ModelError, PairedButtonConfiguration, PairedButtonStatus,
-    PairedState, RedactedSerial, RgbColor, SettingsSnapshot, TwsStatus, battery_percent,
-    button_index,
+    PairedState, RedactedSerial, RgbColor, TwsStatus, battery_percent, button_index,
 };
 
 /// Serial offset shared by the four measured state layouts.
@@ -650,8 +649,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .and_then(volume_balance);
 
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -659,48 +656,15 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: battery_percent(body[3], scale, offset)?,
             case,
         },
-        battery_charging: None,
-        battery_charging_left: None,
-        battery_charging_right: None,
-        volume: None,
-        sound_mode: None,
-        sound_mode_controls: None,
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
         tws_connected,
         host_device: Some(tws.host),
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
         gaming_mode,
         auto_power_off,
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left,
         firmware_right,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
         paired: Some(PairedState {
             tws,
             buttons_enabled,
@@ -714,6 +678,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             voice_prompt,
             dual_connections_enabled,
         }),
+        ..DeviceState::empty(model)
     })
 }
 

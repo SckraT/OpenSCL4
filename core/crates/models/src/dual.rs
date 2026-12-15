@@ -143,8 +143,6 @@ pub fn decode_state(
         return Err(ModelError::UnknownSoundMode);
     }
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -161,49 +159,27 @@ pub fn decode_state(
             .get(layout.tws_status + 1)
             .and_then(|byte| decode_flag(*byte)),
         host_device: tws_status(body, layout).map(|status| status.host),
-        buttons: None,
-        family_buttons: None,
         touch_tone: optional_flag(body, layout.touch_tone),
-        side_tone: None,
         tws_status: tws_status(body, layout),
         dual_buttons: decode_buttons(body, layout),
         ambient_sound_mode_cycle: Some(ambient_sound_mode_cycle(body, layout)),
         gaming_mode: gaming_mode(body, layout),
         auto_power_off: auto_power_off(body, layout),
-        case_features: None,
-        battery_charging: None,
         battery_charging_left: Some(battery_charging(body[layout.battery + 2])),
         battery_charging_right: Some(battery_charging(body[layout.battery + 3])),
-        volume: None,
-        ldac: None,
-        voice_prompt: None,
         wearing_detection: optional_flag(body, layout.wearing_detection),
         dual_connections: optional_flag(body, layout.dual_connections),
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             ldac: optional_flag(body, layout.ldac),
             wearing_tone: optional_flag(body, layout.wearing_tone),
             surround_sound: optional_flag(body, layout.surround_sound),
             ..SettingsSnapshot::default()
         },
-        paired: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[layout.firmware..][..FIRMWARE_LENGTH])?,
         firmware_right: FirmwareVersion::parse(
             &body[layout.firmware + FIRMWARE_LENGTH..][..FIRMWARE_LENGTH],
         )?,
-        firmware_case: None,
+        ..DeviceState::empty(model)
     })
 }
 

@@ -93,8 +93,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     let custom_transparency = sound_mode_fields[5].clamp(1, 5);
     let auto_power_off = crate::auto_power_off_fields(&body[A3035_AUTO_POWER_OFF]);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3035,
         battery: BatteryLevels {
             device: battery_percent(body[BATTERY], BATTERY_SCALE, 0)?,
@@ -102,10 +100,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: None,
             case: None,
         },
-        battery_charging: None,
-        battery_charging_left: None,
-        battery_charging_right: None,
-        volume: None,
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3035([
             custom_noise_canceling | adaptive_noise_canceling,
@@ -115,39 +109,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ])),
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        gaming_mode: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
         auto_power_off,
-        case_features: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             button_double_press: DoublePressConfiguration::decode(body[A3035_BUTTON_CONFIGURATION]),
             ambient_sound_mode_cycle: Some(AmbientSoundModeCycle::decode(
@@ -165,7 +128,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             dolby_audio: None,
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3035)
     })
 }
 
