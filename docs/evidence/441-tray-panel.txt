@@ -1,13 +1,31 @@
 #441 · Compact Windows tray panel — component evidence
 
 Branch `codex/tray-441-panel`; base `6ffbed9c3f25a13d8ee49e5377dcf43092dd2192` (origin/master).
-Component revision `1e5b2284d81f2c5c65e8d5e3a3e631b6d043b70a`; this note and the screenshots are a following evidence
-commit on the same branch.
+Component revision `6cfb713540fb20717a06f4758de4c5b58c276259`; this note and the screenshots are a following evidence commit on the same branch.
 
 Scope: W3 (#441) only — `desktop/ui/tray_panel.slint`, its own Slint unit, the headless component tests, the five
 new strings in 15 language documents and the UI kit contract. This is not a Windows UI Automation run of the tray:
 the notification-area icon is not wired to the panel before W7 (#445), and its shell acceptance is #446. No real
 device, socket or session is involved in this evidence.
+
+## Review-round changes (standards r1 + spec r1)
+
+- A pending key on an already selected/applied tile is now drawn in that tile's own ink: a 2 px on-primary ring
+  and an on-primary pending mark on the primary fill, on-primary-container ink on the matched state 1 fill, text
+  on an ordinary tile. The shared muted `StatusIcon` is no longer used there. Headless checks cover
+  `mode-index == pending-mode`, an applied (state 2) pending preset and a matched (state 1) pending preset; the
+  software-rendered test counts the on-primary and muted pixels in both themes.
+- `TrayPanel` has an additive `available-height: length` property (default `0px` = the natural height).
+  A positive value caps the panel and scrolls its whole content, inside `ScrollArea`, with an 8 px bar at the
+  right edge; the horizontal paddings subtract the bar gutter so the card keeps its width. Tab focus scrolls the
+  focused control into view; a regression test caps 125 % content to an 800 px host window, then reaches and
+  activates the last preset and Quit by Tab. W7 passes the height the W2 work-area placement allows.
+- The content scale matrix now also measures **110 %** in the headless and software-rendered tests (100/110/125).
+- Footer hierarchy: `Open OpenSCL4` is the accent ghost button at weight 600; `Quit` is quiet (muted foreground) at
+  weight 400. Preset buttons use the pill shape (`Theme.radius-panel`). The shared `Button` gained additive
+  `quiet` and `text-weight` properties (defaults unchanged); the other shared controls are unchanged.
+- The source test now checks that the panel code never references `AppState` or `Actions` after comments are
+  stripped (the shared components still import `types.slint` transitively, which is expected).
 
 ## Screenshots
 
@@ -28,9 +46,12 @@ machine path, device identifier or other desktop content. They live under `docs/
 | `441-tray-panel-dark-en-no-device.png` | No model name, “No devices” and Connect (`can-connect`). |
 | `441-tray-panel-dark-en-connecting.png` | Connecting… while the link is being established (no connection buttons). |
 | `441-tray-panel-dark-ru-recovering.png` | Reconnecting… with the last confirmed data, dimmed and disabled. |
-| `441-tray-panel-light-ru-pending.png` | Pending mode (Обычный) and pending preset (Работа) while busy, the confirmed and applied styles, and a command-failed notice. |
+| `441-tray-panel-light-ru-pending.png` | Pending unselected mode (Обычный) and pending preset (Работа) while busy, the matched/applied styles and a command-failed notice. |
 | `441-tray-panel-dark-en-partial-retry.png` | Ready link after the preset was applied only in part; Retry in the notice. |
-| `441-tray-panel-light-ru-125-long.png` | Content scale 125 %, long RU model/mode/preset names, five modes, five presets and four batteries; rows wrap, labels stay readable, actions remain inside the panel. |
+| `441-tray-panel-light-en-pending-selected.png` | Pending key on the already selected mode and the applied preset: on-primary ring and mark on the primary fill. |
+| `441-tray-panel-dark-en-pending-selected.png` | The same pending-on-confirmed state in the dark theme. |
+| `441-tray-panel-light-ru-125-long.png` | Content scale 125 %, long RU model/mode/preset names, five modes, five presets and four batteries, capped at `available-height: 800px` (fits the 864 logical px of a 1080p work area at 125 %); the scroll bar is visible. |
+| `441-tray-panel-light-ru-125-long-scrolled.png` | The same capped panel scrolled to the bottom: last presets and the whole Open/Quit footer are reachable. |
 
 ## Automated checks on the component revision
 
@@ -38,11 +59,11 @@ machine path, device identifier or other desktop content. They live under `docs/
 | --- | --- |
 | `cargo fmt --all --check` | exit 0 |
 | `cargo test --locked -p openscq30-desktop --test translations` | 21 passed, 0 failed |
-| `cargo test --locked -p openscq30-desktop --test tray_panel --test tray_panel_visual` | 12 passed + 2 passed |
-| `cargo test --locked -p openscq30-desktop` | 492 passed, 0 failed (447 lib, 2 build_resources, 1 device_art, 6 entrypoint, 21 translations, 12 tray_panel, 2 tray_panel_visual, 1 windows_console) |
+| `cargo test --locked -p openscq30-desktop --test tray_panel --test tray_panel_visual` | 14 passed + 3 passed |
+| `cargo test --locked -p openscq30-desktop` | 495 passed, 0 failed (447 lib, 2 build_resources, 1 device_art, 6 entrypoint, 21 translations, 14 tray_panel, 3 tray_panel_visual, 1 windows_console) |
 | `cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings` | exit 0 |
 | `python -B -m unittest discover -s scripts/tests` | 126 tests, OK |
-| `prettier --check desktop/ui/UI_KIT.md desktop/ui/GUIDE.md` | all matched files use Prettier style |
+| `prettier --check desktop/ui/UI_KIT.md desktop/ui/GUIDE.md desktop/ui/SOURCE.md docs/history/upstream.md` | all matched files use Prettier style |
 | `git diff --check` | exit 0 |
 
 The Slint build script prints its own deprecation warning for the exported non-Window root component (“Exported
@@ -51,14 +72,16 @@ inherit `Rectangle`, and the component is generated and tested. The warning is n
 
 What the tests cover: identity, catalog art, connection words, Connect/Retry gating, a single/whole-device/TWS/one
 side battery, 0 % vs unknown, empty and hidden sections with no remaining space, mode/preset states (confirmed,
-pending, matched, applied, disabled), callback keys rather than indices, more than three entries and long labels
-at 125 % (inside the panel, without overlap), notices and Retry, EN/RU text, light/dark and the purple/sage accent
-pixels, live language and content-scale switches, the Tab order over enabled controls with one visible focus ring,
-Space/Enter activation, and the absence of LDAC/gaming/multipoint from the panel. The tests read the real component
-through `i-slint-backend-testing` and through a software-rendered `MinimalSoftwareWindow`, not a text mirror.
+pending on an unselected, selected, matched or applied tile, disabled), callback keys rather than indices, more
+than three entries and long labels at 125 % without overlap, bounded-height scrolling through Tab to the last
+preset and Quit, notices and Retry, EN/RU text, light/dark and the purple/sage accent pixels including pending ink,
+live language and content-scale switches, the Tab order over enabled controls with one visible focus ring,
+Space/Enter activation, and the absence of LDAC/gaming/multipoint from the panel. The tests read the real
+component through `i-slint-backend-testing` and through a software-rendered `MinimalSoftwareWindow`, not a text
+mirror.
 
 Not checked here: real tray icon/window placement and Windows UIA (#445/#446); a real device or session; UIA runs
-and screenshots of the shell; font sizes above the 125 % content scale (the kit offers 100, 110 and 125 %; only 100
-and 125 were measured in this ticket). The host window keeps `default-font-family: "Onest"` and
+and screenshots of the shell; a height budget other than the pinned 800 px at 125 % content scale (W7 chooses the
+real work-area height for its placement). The host window keeps `default-font-family: "Onest"` and
 `default-font-size: Theme.font-body` for the shared `Button`/`Banner`/`StatusIcon` text, as `AppWindow` does; the
 screenshots were rendered with those window defaults.
