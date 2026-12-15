@@ -1492,6 +1492,529 @@ mod tests {
         );
     }
 
+    #[test]
+    fn family_state_lengths_and_tail_padding_differ_by_model() {
+        // (model, frame, documented parser prefix, complete measured layout)
+        for (model, frame, parsed, measured) in [
+            (ModelDriver::A3944, A3944_FRAME, 73, 88),
+            (ModelDriver::A3945, A3945_FRAME, 72, 72),
+            (ModelDriver::A3948, A3948_FRAME, 88, 88),
+        ] {
+            let body = state_body(frame);
+            assert_eq!(body.len(), measured);
+            assert!(
+                model.decode_confirmed_state(body).is_some(),
+                "{} complete measured layout",
+                model.code()
+            );
+            // The tolerant decoder reads exactly the documented parser prefix.
+            assert!(
+                model.decode_state(&body[..parsed]).is_ok(),
+                "{} parsed prefix",
+                model.code()
+            );
+            assert_eq!(
+                model.decode_state(&body[..parsed - 1]),
+                Err(ModelError::IncompleteState),
+                "{} shorter than its parser documents",
+                model.code()
+            );
+            // One byte short of the measured layout never confirms writes.
+            assert!(
+                model
+                    .decode_confirmed_state(&body[..measured - 1])
+                    .is_none(),
+                "{} shortened measured layout",
+                model.code()
+            );
+            // A trailing byte stays readable for diagnostics but never confirms writes.
+            let mut extended = body.to_vec();
+            extended.push(0xAA);
+            assert!(model.decode_state(&extended).is_ok(), "{}", model.code());
+            assert!(
+                model.decode_confirmed_state(&extended).is_none(),
+                "{} extended measured layout",
+                model.code()
+            );
+        }
+
+        // A3944 documents a 73-byte parser prefix while A3948 documents the
+        // complete 88-byte measured body including its trailing padding.
+        let a3944 = state_body(A3944_FRAME);
+        let prefix = ModelDriver::A3944
+            .decode_state(&a3944[..73])
+            .expect("A3944 parsed prefix");
+        assert_eq!(prefix.model, ModelDriver::A3944);
+        assert!(
+            ModelDriver::A3944
+                .decode_confirmed_state(&a3944[..73])
+                .is_none()
+        );
+        let a3948 = state_body(A3948_FRAME);
+        assert_eq!(
+            ModelDriver::A3948.decode_state(&a3948[..73]),
+            Err(ModelError::IncompleteState)
+        );
+
+        // The unread 15-byte tail cannot change a decoded state or confirm a write.
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            let body = state_body(frame);
+            let decoded = model
+                .decode_confirmed_state(body)
+                .expect("measured family state");
+            let mut changed_tail = body.to_vec();
+            for byte in &mut changed_tail[73..88] {
+                *byte ^= 0xFF;
+            }
+            assert_eq!(
+                model.decode_confirmed_state(&changed_tail),
+                Some(decoded),
+                "{} ignores its unread tail",
+                model.code()
+            );
+        }
+    }
+
+    #[test]
+    fn family_shared_state_fields_follow_the_documented_offsets() {
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3945, A3945_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            let body = state_body(frame);
+            let decoded = |body: &[u8]| {
+                model.decode_confirmed_state(body).unwrap_or_else(|| {
+                    panic!("{} confirmed family state", model.code());
+                })
+            };
+
+            // Battery levels and charging flags at 2, 3 and 4, 5 on the five-step scale.
+            let mut changed = body.to_vec();
+            changed[2] = 5;
+            changed[3] = 2;
+            changed[4] = 1;
+            changed[5] = 0;
+            let state = decoded(&changed);
+            assert_eq!(
+                state.battery.left,
+                Some(100),
+                "{} left battery",
+                model.code()
+            );
+            assert_eq!(
+                state.battery.right,
+                Some(40),
+                "{} right battery",
+                model.code()
+            );
+            assert_eq!(
+                state.battery_charging_left,
+                Some(true),
+                "{} left charging flag",
+                model.code()
+            );
+            assert_eq!(
+                state.battery_charging_right,
+                Some(false),
+                "{} right charging flag",
+                model.code()
+            );
+            for offset in [2, 3] {
+                let mut out_of_scale = body.to_vec();
+                out_of_scale[offset] = 6;
+                assert_eq!(
+                    model.decode_state(&out_of_scale),
+                    Err(ModelError::InvalidBattery),
+                    "{} battery offset {offset}",
+                    model.code()
+                );
+            }
+
+            // Firmware versions at 6..11 and 11..16.
+            let mut changed = body.to_vec();
+            changed[6..11].copy_from_slice(b"12.34");
+            changed[11..16].copy_from_slice(b"56.78");
+            let state = decoded(&changed);
+            assert_eq!(
+                firmware(&state),
+                versions("12.34", "56.78"),
+                "{} firmware",
+                model.code()
+            );
+            let mut invalid_firmware = body.to_vec();
+            invalid_firmware[6..11].copy_from_slice(b"XX.XX");
+            assert_eq!(
+                model.decode_state(&invalid_firmware),
+                Err(ModelError::InvalidFirmware),
+                "{} invalid left firmware",
+                model.code()
+            );
+        }
+    }
+
+    #[test]
+    fn family_serial_tws_and_case_rules_stay_model_specific() {
+        for (model, frame, other_serial) in [
+            (
+                ModelDriver::A3944,
+                A3944_FRAME,
+                b"3945TEST00000000".as_slice(),
+            ),
+            (
+                ModelDriver::A3945,
+                A3945_FRAME,
+                b"3948TEST00000000".as_slice(),
+            ),
+            (
+                ModelDriver::A3948,
+                A3948_FRAME,
+                b"3944TEST00000000".as_slice(),
+            ),
+        ] {
+            let body = state_body(frame);
+            let mut foreign = body.to_vec();
+            foreign[16..32].copy_from_slice(other_serial);
+            assert_eq!(
+                model.decode_state(&foreign),
+                Err(ModelError::UnknownModel),
+                "{} rejects another family serial",
+                model.code()
+            );
+            assert!(
+                model.decode_confirmed_state(&foreign).is_none(),
+                "{} confirms only its own serial",
+                model.code()
+            );
+
+            for (value, expected) in [
+                (0, Some(false)),
+                (1, Some(true)),
+                (2, Some(false)),
+                (u8::MAX, Some(false)),
+            ] {
+                let mut tws = body.to_vec();
+                tws[1] = value;
+                assert_eq!(
+                    model
+                        .decode_confirmed_state(&tws)
+                        .expect("confirmed TWS state")
+                        .tws_connected,
+                    expected,
+                    "{} TWS byte {value}",
+                    model.code()
+                );
+            }
+        }
+
+        // A3945 carries the case battery at offset 69 on the five-step scale.
+        let mut case = state_body(A3945_FRAME).to_vec();
+        case[69] = 5;
+        assert_eq!(
+            ModelDriver::A3945
+                .decode_confirmed_state(&case)
+                .expect("case battery")
+                .battery
+                .case,
+            Some(100)
+        );
+        case[69] = 6;
+        assert_eq!(
+            ModelDriver::A3945.decode_state(&case),
+            Err(ModelError::InvalidBattery)
+        );
+        // The other layouts have no case field at that offset.
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            let mut body = state_body(frame).to_vec();
+            body[69] = 5;
+            let state = model
+                .decode_confirmed_state(&body)
+                .expect("confirmed family state");
+            assert_eq!(state.battery.case, None, "{}", model.code());
+        }
+    }
+
+    #[test]
+    fn family_equalizer_preset_and_absent_marker_are_read_at_the_documented_offsets() {
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3945, A3945_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            let body = state_body(frame);
+            let mut preset = body.to_vec();
+            preset[32..34].copy_from_slice(&[0x34, 0x12]);
+            let state = model
+                .decode_confirmed_state(&preset)
+                .expect("state with a little-endian preset");
+            assert_eq!(
+                state.equalizer.expect("equalizer").preset_id,
+                0x1234,
+                "{} preset id",
+                model.code()
+            );
+
+            // A band block that starts with the absent marker reports no curve.
+            let mut absent = body.to_vec();
+            absent[34] = u8::MAX;
+            let state = model
+                .decode_confirmed_state(&absent)
+                .expect("state with an absent first channel");
+            assert_eq!(state.equalizer_left, None, "{}", model.code());
+            if model == ModelDriver::A3945 {
+                // The second channel remains readable and becomes the public curve.
+                assert!(state.equalizer_right.is_some());
+                assert_eq!(state.equalizer, state.equalizer_right);
+            } else {
+                assert_eq!(state.equalizer, None, "{}", model.code());
+            }
+        }
+
+        // A3945 reads the second channel from the next ten-byte block.
+        let mut absent_right = state_body(A3945_FRAME).to_vec();
+        absent_right[44] = u8::MAX;
+        let state = ModelDriver::A3945
+            .decode_confirmed_state(&absent_right)
+            .expect("state with an absent second channel");
+        assert_eq!(state.equalizer_right, None);
+        assert!(state.equalizer_left.is_some());
+        assert_eq!(state.equalizer, state.equalizer_left);
+    }
+
+    #[test]
+    fn family_flag_bytes_decode_only_zero_or_one() {
+        for (model, frame, touch_tone) in [
+            (ModelDriver::A3944, A3944_FRAME, A3944_TOUCH_TONE),
+            (ModelDriver::A3945, A3945_FRAME, A3945_TOUCH_TONE),
+            (ModelDriver::A3948, A3948_FRAME, A3948_TOUCH_TONE),
+        ] {
+            let body = state_body(frame);
+            for value in [0u8, 1, 2, u8::MAX] {
+                let mut changed = body.to_vec();
+                changed[touch_tone] = value;
+                let state = model
+                    .decode_confirmed_state(&changed)
+                    .expect("confirmed touch-tone state");
+                let expected = match value {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                };
+                assert_eq!(
+                    state.touch_tone,
+                    expected,
+                    "{} touch tone {value}",
+                    model.code()
+                );
+            }
+        }
+
+        // A3945's model-specific flags use the same mapping at their own offsets.
+        let body = state_body(A3945_FRAME);
+        for value in [0u8, 1, 2, u8::MAX] {
+            let expected = match value {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            };
+            let mut gaming = body.to_vec();
+            gaming[A3945_GAMING_MODE] = value;
+            let state = ModelDriver::A3945
+                .decode_confirmed_state(&gaming)
+                .expect("confirmed A3945 gaming flag state");
+            assert_eq!(state.gaming_mode, expected, "A3945 gaming mode {value}");
+
+            let mut wearing = body.to_vec();
+            wearing[openscl4_models::A3945_WEARING_DETECTION] = value;
+            let state = ModelDriver::A3945
+                .decode_confirmed_state(&wearing)
+                .expect("confirmed A3945 wearing flag state");
+            assert_eq!(
+                state.wearing_detection, expected,
+                "A3945 wearing detection {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a3944_and_a3948_share_the_button_entry_order_and_enabled_byte_rule() {
+        let entries = [
+            0x00, 0x12, 0x00, 0x34, 0x01, 0x56, 0x01, 0x78, 0x00, 0x9A, 0x01, 0xBC,
+        ];
+        let order = [
+            FamilyButton::LeftSinglePress,
+            FamilyButton::RightSinglePress,
+            FamilyButton::LeftDoublePress,
+            FamilyButton::RightDoublePress,
+            FamilyButton::LeftLongPress,
+            FamilyButton::RightLongPress,
+        ];
+        let mut configurations = Vec::new();
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            let mut body = state_body(frame).to_vec();
+            body[55..67].copy_from_slice(&entries);
+            let state = model
+                .decode_confirmed_state(&body)
+                .expect("confirmed family button state");
+            let buttons = state.family_buttons.expect("family buttons");
+            for (index, button) in order.into_iter().enumerate() {
+                let action = entries[index * 2 + 1];
+                assert_eq!(
+                    buttons.status(button),
+                    Some(FamilyButtonStatus {
+                        enabled: None,
+                        tws_enabled: None,
+                        connected_action: action & 0x0F,
+                        disconnected_action: action >> 4,
+                    }),
+                    "{} {button:?}",
+                    model.code()
+                );
+            }
+            configurations.push(buttons);
+        }
+        assert_eq!(configurations[0], configurations[1]);
+
+        // A3945 has its own order: single presses come last and the enabled
+        // byte is decoded.
+        let mut body = state_body(A3945_FRAME).to_vec();
+        body[54..66].copy_from_slice(&entries);
+        let state = ModelDriver::A3945
+            .decode_confirmed_state(&body)
+            .expect("A3945 button state");
+        let buttons = state.family_buttons.expect("A3945 family buttons");
+        assert_eq!(
+            buttons.status(FamilyButton::LeftDoublePress),
+            Some(FamilyButtonStatus {
+                enabled: Some(false),
+                tws_enabled: None,
+                connected_action: 2,
+                disconnected_action: 1,
+            })
+        );
+        assert_eq!(
+            buttons.status(FamilyButton::LeftSinglePress),
+            Some(FamilyButtonStatus {
+                enabled: Some(false),
+                tws_enabled: None,
+                connected_action: 0x9A,
+                disconnected_action: 0x9A,
+            })
+        );
+    }
+
+    #[test]
+    fn family_equalizer_writes_keep_each_models_state_guards() {
+        let setting = EqualizerSetting {
+            preset_id: 2,
+            volume_adjustments: [40, 30, 10, 0, 0, 0, 0, 0, 0, -120],
+        };
+        let invalid = || EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, 135],
+        };
+
+        // A3944 ignores its state argument entirely: empty, short and disconnected
+        // states all produce the same DRC body, and only the curve is validated.
+        let a3944_write = ModelDriver::A3944
+            .equalizer_write_body(setting, state_body(A3944_FRAME))
+            .expect("valid A3944 write");
+        assert_eq!(a3944_write.len(), 22);
+        assert_eq!(
+            ModelDriver::A3944.equalizer_write_body(setting, &[]),
+            Ok(a3944_write.clone())
+        );
+        let mut disconnected = state_body(A3944_FRAME).to_vec();
+        disconnected[1] = 0;
+        assert_eq!(
+            ModelDriver::A3944.equalizer_write_body(setting, &disconnected),
+            Ok(a3944_write.clone())
+        );
+        assert_eq!(
+            ModelDriver::A3944.equalizer_write_body(invalid(), &[]),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+
+        // A3945 requires a 72-byte state and both earbuds connected before
+        // validating the curve.
+        let a3945_state = state_body(A3945_FRAME);
+        let a3945_write = ModelDriver::A3945
+            .equalizer_write_body(setting, a3945_state)
+            .expect("valid A3945 write");
+        assert_eq!(a3945_write.len(), 22);
+        assert_eq!(
+            ModelDriver::A3945.equalizer_write_body(invalid(), &a3945_state[..71]),
+            Err(ModelError::IncompleteState)
+        );
+        let mut a3945_disconnected = a3945_state.to_vec();
+        a3945_disconnected[1] = 0;
+        assert_eq!(
+            ModelDriver::A3945.equalizer_write_body(setting, &a3945_disconnected),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+        // The length check admits a longer state, as before.
+        let mut a3945_longer = a3945_state.to_vec();
+        a3945_longer.push(0);
+        assert_eq!(
+            ModelDriver::A3945.equalizer_write_body(setting, &a3945_longer),
+            Ok(a3945_write)
+        );
+
+        // A3948 requires all 88 documented bytes and the TWS-connected flag
+        // before validating the curve. Its unread trailing padding and extra
+        // trailing bytes do not affect the body; the shared DRC payload matches
+        // the A3944 write for the same curve.
+        let a3948_state = state_body(A3948_FRAME);
+        let a3948_write = ModelDriver::A3948
+            .equalizer_write_body(setting, a3948_state)
+            .expect("valid A3948 write");
+        assert_eq!(a3948_write.len(), 22);
+        assert_eq!(a3948_write, a3944_write);
+        assert_eq!(
+            ModelDriver::A3948.equalizer_write_body(invalid(), &a3948_state[..87]),
+            Err(ModelError::IncompleteState)
+        );
+        for tws in [0, 2, u8::MAX] {
+            let mut disconnected = a3948_state.to_vec();
+            disconnected[1] = tws;
+            assert_eq!(
+                ModelDriver::A3948.equalizer_write_body(setting, &disconnected),
+                Err(ModelError::InvalidEqualizerWrite),
+                "TWS byte {tws}"
+            );
+            // The TWS guard precedes curve validation.
+            assert_eq!(
+                ModelDriver::A3948.equalizer_write_body(invalid(), &disconnected),
+                Err(ModelError::InvalidEqualizerWrite)
+            );
+        }
+        assert_eq!(
+            ModelDriver::A3948.equalizer_write_body(invalid(), a3948_state),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+        let mut changed_tail = a3948_state.to_vec();
+        changed_tail[73..].fill(0xA5);
+        assert_eq!(
+            ModelDriver::A3948.equalizer_write_body(setting, &changed_tail),
+            Ok(a3948_write.clone())
+        );
+        let mut a3948_longer = a3948_state.to_vec();
+        a3948_longer.push(0);
+        assert_eq!(
+            ModelDriver::A3948.equalizer_write_body(setting, &a3948_longer),
+            Ok(a3948_write)
+        );
+    }
+
     fn state_body(frame: &[u8]) -> &[u8] {
         assert_eq!(frame[5..7], [0x01, 0x01]);
         assert_eq!(
