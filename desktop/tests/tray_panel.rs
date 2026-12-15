@@ -1033,6 +1033,31 @@ mod tests {
             "the footer starts outside the 800 px viewport and is not exposed until it scrolls in"
         );
 
+        // The pointer wheel shares the same container and brings the footer in and back out of view.
+        button(panel, mode_labels[0]).scroll(0.0, -2000.0);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
+        panel.show().expect("the wheel-scrolled panel relayouts");
+        assert!(
+            buttons(panel)
+                .iter()
+                .any(|control| control.accessible_label().as_deref() == Some("Выйти")),
+            "the mouse wheel scrolls the footer into the viewport"
+        );
+        let wheel_footer = Bounds::of(&button(panel, "Выйти"));
+        assert!(
+            wheel_footer.top >= -0.5 && wheel_footer.bottom <= 800.5,
+            "the wheel scroll keeps the footer inside the 800 px viewport: {wheel_footer:?}"
+        );
+        button(panel, "Выйти").scroll(0.0, 2000.0);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
+        panel.show().expect("the wheel-scrolled panel relayouts");
+        assert!(
+            buttons(panel)
+                .iter()
+                .all(|control| control.accessible_label().as_deref() != Some("Выйти")),
+            "a wheel scroll back to the top leaves the footer outside the viewport again"
+        );
+
         focus_until(panel, last_preset);
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
         panel.show().expect("the scrolled panel relayouts");
@@ -1044,13 +1069,33 @@ mod tests {
         press(panel, " ");
         assert_eq!(vec!["apply-preset:p4".to_string()], harness.take_calls());
 
+        focus_until(panel, "Открыть OpenSCL4");
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        panel.show().expect("the scrolled panel relayouts");
+        let open = button(panel, "Открыть OpenSCL4");
+        let ring = focus_ring(&open).expect("the focused Open button draws its outward focus ring");
+        let ring = Bounds::of(&ring);
+        assert!(
+            ring.top >= -0.5 && ring.bottom <= 800.5,
+            "the complete focus ring of Open stays inside the 800 px viewport: {ring:?}"
+        );
+        press(panel, " ");
+        assert_eq!(vec!["open".to_string()], harness.take_calls());
+
         focus_until(panel, "Выйти");
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
         panel.show().expect("the scrolled panel relayouts");
-        let rect = Bounds::of(&button(panel, "Выйти"));
+        let quit = button(panel, "Выйти");
+        let rect = Bounds::of(&quit);
         assert!(
             rect.top >= -0.5 && rect.bottom <= 800.5,
             "Tab scrolls the footer into the 800 px viewport: {rect:?}"
+        );
+        let ring = focus_ring(&quit).expect("the focused Quit button draws its outward focus ring");
+        let ring = Bounds::of(&ring);
+        assert!(
+            ring.top >= -0.5 && ring.bottom <= 800.5,
+            "the complete focus ring of Quit stays inside the 800 px viewport: {ring:?}"
         );
         press(panel, " ");
         assert_eq!(vec!["quit".to_string()], harness.take_calls());
@@ -1308,6 +1353,49 @@ mod tests {
             "switching the theme keeps the layout"
         );
         assert!(height_before_theme > 0.0);
+    }
+
+    #[test]
+    fn the_panel_keeps_symmetric_margins_and_a_full_width_divider() {
+        let _lock = lock();
+        install_platform();
+        for scale in [1.0_f32, 1.25] {
+            let harness = Harness::new("en", false, scale);
+            ready(&harness);
+            let panel = &harness.panel;
+            let (width, _) = logical_size(panel);
+            let card = ElementQuery::from_root(panel)
+                .match_accessible_role(AccessibleRole::Region)
+                .find_all()
+                .into_iter()
+                .find(|element| element.accessible_label().as_deref() == Some("Space One Pro"))
+                .expect("the device card is a region named by the model");
+            let card = Bounds::of(&card);
+            let margin = 16.0 * scale;
+            assert!(
+                (card.left - margin).abs() <= 0.75,
+                "scale {scale}: the card keeps the 16 logical px left margin: {card:?}"
+            );
+            assert!(
+                (width - card.right - margin).abs() <= 0.75,
+                "scale {scale}: the card keeps the 16 logical px right margin: {card:?} in {width}"
+            );
+            let divider = ElementQuery::from_root(panel)
+                .match_type_name("Rectangle")
+                .find_all()
+                .into_iter()
+                .find(|rectangle| {
+                    let size = rectangle.size();
+                    (size.height - 1.0).abs() <= 0.5 && size.width >= width - 1.0
+                })
+                .expect("the footer divider is a 1 px rule across the panel");
+            let divider = Bounds::of(&divider);
+            assert!(
+                divider.left.abs() <= 0.5 && (divider.right - width).abs() <= 0.75,
+                "scale {scale}: the footer divider spans the full panel width: {divider:?} in {width}"
+            );
+            panel.hide().expect("the panel hides");
+        }
     }
 
     #[test]

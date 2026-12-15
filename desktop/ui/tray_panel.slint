@@ -167,8 +167,11 @@ component TrayModeButton inherits Rectangle {
 
     forward-focus: focus;
     focus := FocusScope {
-        width: root.width;
-        height: root.height;
+        // Include the outward 3 px keyboard ring so a Flickable scrolls the complete ring into view as well.
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" {
@@ -571,6 +574,8 @@ export component TrayPanel inherits Rectangle {
     height: root.available-height > 0px ? min(content.preferred-height, root.available-height) : content.preferred-height;
     background: Theme.surface;
     border-radius: Theme.radius-panel;
+    // Clip the scrolling content and its bar to the panel's rounded outline, not to a rectangle.
+    clip: true;
     accessible-role: region;
     accessible-label: @tr("Quick controls");
 
@@ -585,10 +590,11 @@ export component TrayPanel inherits Rectangle {
         width: root.width;
         height: root.height;
         bar-width: root.scrollbar-width;
-        bar-inset: Theme.space-2;
-        // The scroll container reserves its 8 px bar gutter on the right even while the bar is hidden. The horizontal
-        // paddings below subtract that gutter, so the header and the card keep the mockup's margins and widths at
-        // every content scale, with or without a visible bar. The footer keeps its own small edge inset.
+        bar-overlay: true;
+        bar-inset: Theme.radius-panel;
+        // The bar overlays the content's right edge without a reserved gutter, and is inset by the panel radius so
+        // it stays in the straight part of the edge. The panel's own paddings keep the mockup's margins and the
+        // divider keeps the full width at every content scale, with or without a visible bar.
         content := VerticalLayout {
             width: scroll.visible-width;
             // Keep the scrolled layout at least its full preferred height even while the viewport is capped;
@@ -601,7 +607,7 @@ export component TrayPanel inherits Rectangle {
             // follows Theme like the rest of the window.
             HorizontalLayout {
             padding-left: Theme.space-5;
-            padding-right: Theme.space-4 - root.scrollbar-width;
+            padding-right: Theme.space-4;
             padding-top: Theme.space-3;
             padding-bottom: Theme.space-2;
             spacing: Theme.space-2;
@@ -625,7 +631,7 @@ export component TrayPanel inherits Rectangle {
             }
             VerticalLayout {
             padding-left: Theme.space-4;
-            padding-right: Theme.space-4 - root.scrollbar-width;
+            padding-right: Theme.space-4;
             padding-bottom: Theme.space-4;
             spacing: Theme.space-4;
             TrayDeviceCard {
@@ -672,7 +678,7 @@ export component TrayPanel inherits Rectangle {
             }
             HorizontalLayout {
             padding-left: Theme.space-1;
-            padding-right: max(0px, Theme.space-1 - root.scrollbar-width);
+            padding-right: Theme.space-1;
             padding-top: Theme.space-2;
             padding-bottom: Theme.space-2;
             spacing: Theme.space-1;

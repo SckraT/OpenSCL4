@@ -217,10 +217,12 @@ export component Button inherits Rectangle {
     forward-focus: focus;
 
     focus := FocusScope {
-        // Fill the whole button so a Flickable scrolls the complete control (not just its text line) into view
+        // Include the outward 3 px keyboard ring so a Flickable scrolls the complete control and ring into view
         // when Tab focus reaches it.
-        width: root.width;
-        height: root.height;
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { root.clicked(); return accept; }

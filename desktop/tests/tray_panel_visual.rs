@@ -117,13 +117,19 @@ mod tests {
         fn count(&self, colour: (u8, u8, u8)) -> usize {
             self.pixels
                 .iter()
-                .filter(|pixel| {
-                    (i16::from(pixel.r) - i16::from(colour.0)).abs() <= 2
-                        && (i16::from(pixel.g) - i16::from(colour.1)).abs() <= 2
-                        && (i16::from(pixel.b) - i16::from(colour.2)).abs() <= 2
-                })
+                .filter(|pixel| same(**pixel, colour))
                 .count()
         }
+
+        fn pixel(&self, x: usize, y: usize) -> Rgba8Pixel {
+            self.pixels[y * self.width + x]
+        }
+    }
+
+    fn same(pixel: Rgba8Pixel, colour: (u8, u8, u8)) -> bool {
+        (i16::from(pixel.r) - i16::from(colour.0)).abs() <= 2
+            && (i16::from(pixel.g) - i16::from(colour.1)).abs() <= 2
+            && (i16::from(pixel.b) - i16::from(colour.2)).abs() <= 2
     }
 
     fn snapshot(panel: &TrayPanel) -> Rendered {
@@ -146,6 +152,7 @@ mod tests {
     const DARK_PRIMARY: (u8, u8, u8) = (212, 186, 255);
     const LIGHT_SAGE_CONTAINER: (u8, u8, u8) = (231, 238, 221);
     const LIGHT_SAGE_PRIMARY: (u8, u8, u8) = (82, 99, 71);
+    const LIGHT_LINE: (u8, u8, u8) = (220, 214, 224);
 
     #[test]
     fn both_themes_and_the_chosen_accent_reach_the_drawn_panel() {
@@ -301,6 +308,49 @@ mod tests {
                 plain.count(muted),
                 pending.count(muted)
             );
+        }
+    }
+
+    #[test]
+    fn scrolled_content_and_the_bar_stay_inside_the_rounded_panel() {
+        let panel = panel(false, 1.25, PaletteChoice::Purple);
+        panel.set_available_height(350.0);
+        panel.show().expect("the capped panel shows");
+        panel
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(100.0, 100.0),
+                delta_x: 0.0,
+                delta_y: -2000.0,
+            });
+        panel.show().expect("the wheel-scrolled panel relayouts");
+        let shot = snapshot(&panel);
+        let height = 350usize;
+        // The wheel reached the bottom, so the primary-coloured device card is what the top edge now shows.
+        assert!(
+            same(shot.pixel(100, 20), LIGHT_PRIMARY_CONTAINER),
+            "the wheel scrolled the device card to the top edge: {:?}",
+            shot.pixel(100, 20)
+        );
+        // The four 5x5 corner blocks at radius 30 px (24 logical px at 125 % content scale) are outside the rounded
+        // surface. Without the rounded clip the card or the bar would paint into them.
+        for y in 0..5 {
+            for x in 0..5 {
+                for (px, py) in [
+                    (x, y),
+                    (shot.width - 1 - x, y),
+                    (x, height - 1 - y),
+                    (shot.width - 1 - x, height - 1 - y),
+                ] {
+                    let pixel = shot.pixel(px, py);
+                    for forbidden in [LIGHT_PRIMARY_CONTAINER, LIGHT_PRIMARY, LIGHT_LINE] {
+                        assert!(
+                            !same(pixel, forbidden),
+                            "corner ({px}, {py}) is outside the rounded panel but carries {forbidden:?}: {pixel:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

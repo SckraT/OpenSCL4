@@ -103,26 +103,26 @@ Rules:
 
 ### Structure, feedback and status
 
-| Component                                         | Responsibility                                                                                                                       | Properties                                                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `Panel`, `PanelHeading`                           | standard surface and section heading                                                                                                 | `inner-padding`; heading `text`/`icon`                                                          |
-| `Banner`                                          | page-level message with optional actions                                                                                             | `text`, `icon`, `error`; child actions                                                          |
-| `Note`                                            | explanatory note inside a panel                                                                                                      | `text`, `warm`                                                                                  |
-| `Tag`                                             | compact metadata                                                                                                                     | `text`, `tint`, `fill`                                                                          |
-| `Divider`                                         | a horizontal rule between rows                                                                                                       | —                                                                                               |
-| `StatusIcon`                                      | non-interactive operation state                                                                                                      | `status`: `neutral`, `pending`, `success`, `error`; `pending-text`                              |
-| `ProgressBar`                                     | clamped determinate progress                                                                                                         | `progress` 0…1, `thickness`                                                                     |
-| `MetricTile`                                      | one prominent value and a short label                                                                                                | `value`, `label`, `compact`                                                                     |
-| `ProfileCurve`                                    | a small equalizer curve drawn beside a profile name                                                                                  | `commands`                                                                                      |
-| `MenuItem`                                        | a row of a pop-up menu                                                                                                               | `text`, `icon`, `danger`; `clicked`                                                             |
-| `ScrollArea`                                      | the window's reachable overflow                                                                                                      | `visible-width`, `visible-height`, `content-width`, `content-height`, `content-y`, `bar-outset` |
-| `SettingRowView`                                  | one `SettingRow` in its control kind                                                                                                 | `setting`, `first`, `copyable`                                                                  |
-| `SettingsPanelView`                               | a panel of setting rows                                                                                                              | `data` (`SettingsPanel`)                                                                        |
-| `PageHeading`                                     | breadcrumb, title, slogan, description and the page's actions                                                                        | `page`; child action buttons                                                                    |
-| `DialogFrame`                                     | the modal card: veil, title, description, close, content                                                                             | `title`, `description`, `dialog-width`; `close`                                                 |
-| `ConfirmDialog`                                   | the destructive confirmation: 520 px card, title, description, Close, Cancel and the danger action                                   | `title`, `description`, `action-label`, `action-kind`, `action-icon`; `cancel`, `confirm`       |
-| `ModesPanel`, `ModeTiles`, `ModeScale`, `ModeRow` | sound mode as tiles or as the 1–11 scale, with the current mode's rows (a `select`, a `range` or a `toggle` from the shared catalog) | see `components/modes.slint`                                                                    |
-| `Sidebar`, `StatusBar`                            | the window's navigation column and connection status line                                                                            | `compact`                                                                                       |
+| Component                                         | Responsibility                                                                                                                       | Properties                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `Panel`, `PanelHeading`                           | standard surface and section heading                                                                                                 | `inner-padding`; heading `text`/`icon`                                                                         |
+| `Banner`                                          | page-level message with optional actions                                                                                             | `text`, `icon`, `error`; child actions                                                                         |
+| `Note`                                            | explanatory note inside a panel                                                                                                      | `text`, `warm`                                                                                                 |
+| `Tag`                                             | compact metadata                                                                                                                     | `text`, `tint`, `fill`                                                                                         |
+| `Divider`                                         | a horizontal rule between rows                                                                                                       | —                                                                                                              |
+| `StatusIcon`                                      | non-interactive operation state                                                                                                      | `status`: `neutral`, `pending`, `success`, `error`; `pending-text`                                             |
+| `ProgressBar`                                     | clamped determinate progress                                                                                                         | `progress` 0…1, `thickness`                                                                                    |
+| `MetricTile`                                      | one prominent value and a short label                                                                                                | `value`, `label`, `compact`                                                                                    |
+| `ProfileCurve`                                    | a small equalizer curve drawn beside a profile name                                                                                  | `commands`                                                                                                     |
+| `MenuItem`                                        | a row of a pop-up menu                                                                                                               | `text`, `icon`, `danger`; `clicked`                                                                            |
+| `ScrollArea`                                      | the window's reachable overflow                                                                                                      | `visible-width`, `visible-height`, `content-width`, `content-height`, `content-y`, `bar-outset`, `bar-overlay` |
+| `SettingRowView`                                  | one `SettingRow` in its control kind                                                                                                 | `setting`, `first`, `copyable`                                                                                 |
+| `SettingsPanelView`                               | a panel of setting rows                                                                                                              | `data` (`SettingsPanel`)                                                                                       |
+| `PageHeading`                                     | breadcrumb, title, slogan, description and the page's actions                                                                        | `page`; child action buttons                                                                                   |
+| `DialogFrame`                                     | the modal card: veil, title, description, close, content                                                                             | `title`, `description`, `dialog-width`; `close`                                                                |
+| `ConfirmDialog`                                   | the destructive confirmation: 520 px card, title, description, Close, Cancel and the danger action                                   | `title`, `description`, `action-label`, `action-kind`, `action-icon`; `cancel`, `confirm`                      |
+| `ModesPanel`, `ModeTiles`, `ModeScale`, `ModeRow` | sound mode as tiles or as the 1–11 scale, with the current mode's rows (a `select`, a `range` or a `toggle` from the shared catalog) | see `components/modes.slint`                                                                                   |
+| `Sidebar`, `StatusBar`                            | the window's navigation column and connection status line                                                                            | `compact`                                                                                                      |
 
 The window globals are `Theme`, `Icons`, `Strings`, `LocalizedText`, `SettingText`, `PanelText`, `ModeText`,
 `BlockText`, `DiagnosticsText`, `EqText`, `Messages`, `MessageParts`, `ConnectionActions`, `AppState` and `Actions`.
@@ -155,12 +155,15 @@ the same 15 translation documents as the window. Its interface is the tray view 
 
 The default size is `376px * Theme.content-scale` wide; with `available-height: 0px` the height is the natural height
 of the sections present. A positive `available-height` — the height W7 takes from the W2 work-area placement — caps
-the panel and scrolls the whole content inside a `ScrollArea`/`Flickable`. The bar's 8 px gutter is subtracted from
-the horizontal paddings, so the card keeps its width and margins when the bar is hidden; Tab focus scrolls the focused
-control into view, so the last preset and the footer remain reachable. #445 may override the width when it places the
-component. It uses `Theme` for colour, type, spacing, radius and the content scale. The host window keeps the
-application's `default-font-family: "Onest"` and `default-font-size: Theme.font-body` for the shared `Button`,
-`Banner` and `StatusIcon` text, as `AppWindow` does.
+the panel and scrolls the whole content inside a `ScrollArea`/`Flickable`. The panel root has `clip: true` with its
+`Theme.radius-panel`, so scrolled content and the bar stay inside the rounded outline; the 8 px bar is an overlay
+(`bar-overlay`) at the right edge, inset by `Theme.radius-panel` so it stays in the straight part of that edge, and
+it reserves no gutter: the 16 px side paddings, card width and full-width footer divider are unchanged. Tab focus
+scrolls the focused control — including the shared `Button`'s outward 3 px focus ring — into view, so the last
+preset and the footer remain reachable. #445 may override the width when it places the component. It uses `Theme`
+for colour, type, spacing, radius and the content scale. The host window keeps the application's
+`default-font-family: "Onest"` and `default-font-size: Theme.font-body` for the shared `Button` and `Banner` text, as
+`AppWindow` does.
 
 - The device card is a region named by the model (or the connection word when the name is empty) and shows the
   illustration, name, status word with a coloured dot, one battery line per available entry, and Connect/Retry when
@@ -171,9 +174,10 @@ application's `default-font-family: "Onest"` and `default-font-size: Theme.font-
   children have an explicit width and whose preset label has a definite width so its wrapped height is measured).
   Further entries wrap to another row; a long label wraps inside its cell instead of clipping or pushing the action.
   `show-modes` / `show-presets` false and an empty list both hide the whole section, its heading and its gap.
-- A mode tile is checked only for `mode-index`; `pending-mode` draws a 2 px border and a pending mark in the tile's
-  own ink — `Theme.on-primary` on the filled selected tile, `Theme.text` on an ordinary tile — plus the accessible
-  description “Waiting for confirmation”, and is never checked. A preset state 1 keeps an outlined accent tile
+- A mode tile is checked only from `mode-index`; pending itself never sets `checked` (when `pending-mode` equals the
+  confirmed `mode-index`, that confirmed tile stays checked and also announces waiting). `pending-mode` draws a 2 px
+  border and a pending mark in the tile's own ink — `Theme.on-primary` on the filled selected tile, `Theme.text` on
+  an ordinary tile — plus the accessible description “Waiting for confirmation”. A preset state 1 keeps an outlined accent tile
   (`primary-container` fill, 1 px primary outline) with a check and announces “Matches current settings”; state 2 is
   the filled primary selection and announces “Applied”. Both are checkable and checked because the confirmed
   settings match; state 0 is neither. A preset pill uses `Theme.radius-panel`. A pending key shows the pending mark
