@@ -404,115 +404,12 @@ pub fn hear_id_equalizer_write(
 /// Applies the legacy dynamic-range-compression curve to the eight active bands.
 ///
 /// The legacy equalizer state modifier ends the equalizer write with this curve,
-/// which is the one the device puts in effect. The values are tenths of a
-/// decibel, as in the state.
+/// which is the one the device puts in effect. It uses the shared eight-band
+/// pass but, unlike every other transform, never clamps the result.
 pub fn apply_drc(bands: [i16; 8]) -> [i16; 8] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-
-    let adjustments = bands.map(|band| f64::from(band) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-
-    std::array::from_fn(|coefficient_index| {
-        let coefficients = BAND_COEFFICIENTS[coefficient_index];
-        let multiplied = adjustments
-            .iter()
-            .enumerate()
-            .fold(0.0, |acc, (index, adjustment)| {
-                if (coefficient_index == 1 || coefficient_index == 3) && index == 2 {
-                    acc - lows_subtraction
-                } else if (coefficient_index == 4 || coefficient_index == 6) && index == 5 {
-                    acc - highs_subtraction
-                } else {
-                    acc + adjustment * coefficients[index]
-                }
-            });
-        let band = multiplied / 10.0;
-        (band * 10.0).round() as i16
-    })
+    // This historical transform has no output clamp: the shared
+    // divide-then-scale result is returned as-is.
+    crate::drc::legacy_rounded_tenths(crate::drc::active_band_totals(&bands))
 }
 
 /// Builds the state of a model whose body starts with the shared family prefix.
