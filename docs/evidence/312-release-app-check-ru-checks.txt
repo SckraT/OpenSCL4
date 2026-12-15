@@ -79,7 +79,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 1280x820, 10
 PASS the profile menu opens Delete profile for its action at 1280x820, 100 %, light theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 1280x820, 100 %, light theme
 PASS Tab reaches Delete profile before Enter at 1280x820, 100 %, light theme
+PASS the Delete profile confirmation closes after Enter at 1280x820, 100 %, light theme
+PASS the Equalizer page reopens after Delete profile at 1280x820, 100 %, light theme
 PASS Enter on the focused Delete profile action removes the profile at 1280x820, 100 %, light theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 1280x820, 100 %, light theme
 PASS the release sidebar opens Quick presets for the confirm run at 1280x820, 100 %, light theme
 PASS the Quick presets page offers Create preset at 1280x820, 100 %, light theme
 PASS the Create preset dialog opens at 1280x820, 100 %, light theme
@@ -107,7 +110,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 1280x820, 100 
 PASS the preset menu opens Delete preset for its action at 1280x820, 100 %, light theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 1280x820, 100 %, light theme
 PASS Tab reaches Delete preset before Enter at 1280x820, 100 %, light theme
+PASS the Delete preset confirmation closes after Enter at 1280x820, 100 %, light theme
+PASS the Quick presets page reopens after Delete preset at 1280x820, 100 %, light theme
 PASS Enter on the focused Delete preset action removes the preset at 1280x820, 100 %, light theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 1280x820, 100 %, light theme
 PASS the release sidebar opens My devices for the Forget confirmation at 1280x820, 100 %, light theme
 PASS the release My devices card offers Forget at 1280x820, 100 %, light theme
 PASS the release Forget dialog opens at 1280x820, 100 %, light theme
@@ -130,6 +136,8 @@ PASS the cancelled Forget confirmation keeps the record at 1280x820, 100 %, ligh
 PASS the release Forgot record opens its confirmation for its action at 1280x820, 100 %, light theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 1280x820, 100 %, light theme
 PASS Tab reaches Forget before Enter at 1280x820, 100 %, light theme
+PASS the Forget confirmation closes after Enter at 1280x820, 100 %, light theme
+PASS the My devices page reopens after Forget at 1280x820, 100 %, light theme
 PASS Enter on the focused Forget action removes the demo record at 1280x820, 100 %, light theme
 PASS the release confirm run closes with success at 1280x820, 100 %, light theme
 PASS the release confirm run opens My devices with the demo record at 800x600, 100 %, light theme
@@ -158,7 +166,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 800x600, 100
 PASS the profile menu opens Delete profile for its action at 800x600, 100 %, light theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 800x600, 100 %, light theme
 PASS Tab reaches Delete profile before Enter at 800x600, 100 %, light theme
+PASS the Delete profile confirmation closes after Enter at 800x600, 100 %, light theme
+PASS the Equalizer page reopens after Delete profile at 800x600, 100 %, light theme
 PASS Enter on the focused Delete profile action removes the profile at 800x600, 100 %, light theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 800x600, 100 %, light theme
 PASS the release sidebar opens Quick presets for the confirm run at 800x600, 100 %, light theme
 PASS the Quick presets page offers Create preset at 800x600, 100 %, light theme
 PASS the Create preset dialog opens at 800x600, 100 %, light theme
@@ -186,7 +197,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 800x600, 100 %
 PASS the preset menu opens Delete preset for its action at 800x600, 100 %, light theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 800x600, 100 %, light theme
 PASS Tab reaches Delete preset before Enter at 800x600, 100 %, light theme
+PASS the Delete preset confirmation closes after Enter at 800x600, 100 %, light theme
+PASS the Quick presets page reopens after Delete preset at 800x600, 100 %, light theme
 PASS Enter on the focused Delete preset action removes the preset at 800x600, 100 %, light theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 800x600, 100 %, light theme
 PASS the release sidebar opens My devices for the Forget confirmation at 800x600, 100 %, light theme
 PASS the release My devices card offers Forget at 800x600, 100 %, light theme
 PASS the release Forget dialog opens at 800x600, 100 %, light theme
@@ -209,6 +223,8 @@ PASS the cancelled Forget confirmation keeps the record at 800x600, 100 %, light
 PASS the release Forgot record opens its confirmation for its action at 800x600, 100 %, light theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 800x600, 100 %, light theme
 PASS Tab reaches Forget before Enter at 800x600, 100 %, light theme
+PASS the Forget confirmation closes after Enter at 800x600, 100 %, light theme
+PASS the My devices page reopens after Forget at 800x600, 100 %, light theme
 PASS Enter on the focused Forget action removes the demo record at 800x600, 100 %, light theme
 PASS the release confirm run closes with success at 800x600, 100 %, light theme
 PASS the release confirm run opens My devices with the demo record at 800x600, 100 %, dark theme
@@ -237,7 +253,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 800x600, 100
 PASS the profile menu opens Delete profile for its action at 800x600, 100 %, dark theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 800x600, 100 %, dark theme
 PASS Tab reaches Delete profile before Enter at 800x600, 100 %, dark theme
+PASS the Delete profile confirmation closes after Enter at 800x600, 100 %, dark theme
+PASS the Equalizer page reopens after Delete profile at 800x600, 100 %, dark theme
 PASS Enter on the focused Delete profile action removes the profile at 800x600, 100 %, dark theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 800x600, 100 %, dark theme
 PASS the release sidebar opens Quick presets for the confirm run at 800x600, 100 %, dark theme
 PASS the Quick presets page offers Create preset at 800x600, 100 %, dark theme
 PASS the Create preset dialog opens at 800x600, 100 %, dark theme
@@ -265,7 +284,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 800x600, 100 %
 PASS the preset menu opens Delete preset for its action at 800x600, 100 %, dark theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 800x600, 100 %, dark theme
 PASS Tab reaches Delete preset before Enter at 800x600, 100 %, dark theme
+PASS the Delete preset confirmation closes after Enter at 800x600, 100 %, dark theme
+PASS the Quick presets page reopens after Delete preset at 800x600, 100 %, dark theme
 PASS Enter on the focused Delete preset action removes the preset at 800x600, 100 %, dark theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 800x600, 100 %, dark theme
 PASS the release sidebar opens My devices for the Forget confirmation at 800x600, 100 %, dark theme
 PASS the release My devices card offers Forget at 800x600, 100 %, dark theme
 PASS the release Forget dialog opens at 800x600, 100 %, dark theme
@@ -288,6 +310,8 @@ PASS the cancelled Forget confirmation keeps the record at 800x600, 100 %, dark 
 PASS the release Forgot record opens its confirmation for its action at 800x600, 100 %, dark theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 800x600, 100 %, dark theme
 PASS Tab reaches Forget before Enter at 800x600, 100 %, dark theme
+PASS the Forget confirmation closes after Enter at 800x600, 100 %, dark theme
+PASS the My devices page reopens after Forget at 800x600, 100 %, dark theme
 PASS Enter on the focused Forget action removes the demo record at 800x600, 100 %, dark theme
 PASS the release confirm run closes with success at 800x600, 100 %, dark theme
 PASS the release confirm run opens My devices with the demo record at 800x600, 110 %, light theme
@@ -316,7 +340,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 800x600, 110
 PASS the profile menu opens Delete profile for its action at 800x600, 110 %, light theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 800x600, 110 %, light theme
 PASS Tab reaches Delete profile before Enter at 800x600, 110 %, light theme
+PASS the Delete profile confirmation closes after Enter at 800x600, 110 %, light theme
+PASS the Equalizer page reopens after Delete profile at 800x600, 110 %, light theme
 PASS Enter on the focused Delete profile action removes the profile at 800x600, 110 %, light theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 800x600, 110 %, light theme
 PASS the release sidebar opens Quick presets for the confirm run at 800x600, 110 %, light theme
 PASS the Quick presets page offers Create preset at 800x600, 110 %, light theme
 PASS the Create preset dialog opens at 800x600, 110 %, light theme
@@ -344,7 +371,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 800x600, 110 %
 PASS the preset menu opens Delete preset for its action at 800x600, 110 %, light theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 800x600, 110 %, light theme
 PASS Tab reaches Delete preset before Enter at 800x600, 110 %, light theme
+PASS the Delete preset confirmation closes after Enter at 800x600, 110 %, light theme
+PASS the Quick presets page reopens after Delete preset at 800x600, 110 %, light theme
 PASS Enter on the focused Delete preset action removes the preset at 800x600, 110 %, light theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 800x600, 110 %, light theme
 PASS the release sidebar opens My devices for the Forget confirmation at 800x600, 110 %, light theme
 PASS the release My devices card offers Forget at 800x600, 110 %, light theme
 PASS the release Forget dialog opens at 800x600, 110 %, light theme
@@ -367,6 +397,8 @@ PASS the cancelled Forget confirmation keeps the record at 800x600, 110 %, light
 PASS the release Forgot record opens its confirmation for its action at 800x600, 110 %, light theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 800x600, 110 %, light theme
 PASS Tab reaches Forget before Enter at 800x600, 110 %, light theme
+PASS the Forget confirmation closes after Enter at 800x600, 110 %, light theme
+PASS the My devices page reopens after Forget at 800x600, 110 %, light theme
 PASS Enter on the focused Forget action removes the demo record at 800x600, 110 %, light theme
 PASS the release confirm run closes with success at 800x600, 110 %, light theme
 PASS the release confirm run opens My devices with the demo record at 800x600, 110 %, dark theme
@@ -395,7 +427,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 800x600, 110
 PASS the profile menu opens Delete profile for its action at 800x600, 110 %, dark theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 800x600, 110 %, dark theme
 PASS Tab reaches Delete profile before Enter at 800x600, 110 %, dark theme
+PASS the Delete profile confirmation closes after Enter at 800x600, 110 %, dark theme
+PASS the Equalizer page reopens after Delete profile at 800x600, 110 %, dark theme
 PASS Enter on the focused Delete profile action removes the profile at 800x600, 110 %, dark theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 800x600, 110 %, dark theme
 PASS the release sidebar opens Quick presets for the confirm run at 800x600, 110 %, dark theme
 PASS the Quick presets page offers Create preset at 800x600, 110 %, dark theme
 PASS the Create preset dialog opens at 800x600, 110 %, dark theme
@@ -423,7 +458,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 800x600, 110 %
 PASS the preset menu opens Delete preset for its action at 800x600, 110 %, dark theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 800x600, 110 %, dark theme
 PASS Tab reaches Delete preset before Enter at 800x600, 110 %, dark theme
+PASS the Delete preset confirmation closes after Enter at 800x600, 110 %, dark theme
+PASS the Quick presets page reopens after Delete preset at 800x600, 110 %, dark theme
 PASS Enter on the focused Delete preset action removes the preset at 800x600, 110 %, dark theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 800x600, 110 %, dark theme
 PASS the release sidebar opens My devices for the Forget confirmation at 800x600, 110 %, dark theme
 PASS the release My devices card offers Forget at 800x600, 110 %, dark theme
 PASS the release Forget dialog opens at 800x600, 110 %, dark theme
@@ -446,6 +484,8 @@ PASS the cancelled Forget confirmation keeps the record at 800x600, 110 %, dark 
 PASS the release Forgot record opens its confirmation for its action at 800x600, 110 %, dark theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 800x600, 110 %, dark theme
 PASS Tab reaches Forget before Enter at 800x600, 110 %, dark theme
+PASS the Forget confirmation closes after Enter at 800x600, 110 %, dark theme
+PASS the My devices page reopens after Forget at 800x600, 110 %, dark theme
 PASS Enter on the focused Forget action removes the demo record at 800x600, 110 %, dark theme
 PASS the release confirm run closes with success at 800x600, 110 %, dark theme
 PASS the release confirm run opens My devices with the demo record at 800x600, 125 %, light theme
@@ -474,7 +514,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 800x600, 125
 PASS the profile menu opens Delete profile for its action at 800x600, 125 %, light theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 800x600, 125 %, light theme
 PASS Tab reaches Delete profile before Enter at 800x600, 125 %, light theme
+PASS the Delete profile confirmation closes after Enter at 800x600, 125 %, light theme
+PASS the Equalizer page reopens after Delete profile at 800x600, 125 %, light theme
 PASS Enter on the focused Delete profile action removes the profile at 800x600, 125 %, light theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 800x600, 125 %, light theme
 PASS the release sidebar opens Quick presets for the confirm run at 800x600, 125 %, light theme
 PASS the Quick presets page offers Create preset at 800x600, 125 %, light theme
 PASS the Create preset dialog opens at 800x600, 125 %, light theme
@@ -502,7 +545,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 800x600, 125 %
 PASS the preset menu opens Delete preset for its action at 800x600, 125 %, light theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 800x600, 125 %, light theme
 PASS Tab reaches Delete preset before Enter at 800x600, 125 %, light theme
+PASS the Delete preset confirmation closes after Enter at 800x600, 125 %, light theme
+PASS the Quick presets page reopens after Delete preset at 800x600, 125 %, light theme
 PASS Enter on the focused Delete preset action removes the preset at 800x600, 125 %, light theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 800x600, 125 %, light theme
 PASS the release sidebar opens My devices for the Forget confirmation at 800x600, 125 %, light theme
 PASS the release My devices card offers Forget at 800x600, 125 %, light theme
 PASS the release Forget dialog opens at 800x600, 125 %, light theme
@@ -525,6 +571,8 @@ PASS the cancelled Forget confirmation keeps the record at 800x600, 125 %, light
 PASS the release Forgot record opens its confirmation for its action at 800x600, 125 %, light theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 800x600, 125 %, light theme
 PASS Tab reaches Forget before Enter at 800x600, 125 %, light theme
+PASS the Forget confirmation closes after Enter at 800x600, 125 %, light theme
+PASS the My devices page reopens after Forget at 800x600, 125 %, light theme
 PASS Enter on the focused Forget action removes the demo record at 800x600, 125 %, light theme
 PASS the release confirm run closes with success at 800x600, 125 %, light theme
 PASS the release confirm run opens My devices with the demo record at 800x600, 125 %, dark theme
@@ -553,7 +601,10 @@ PASS Space on Cancel closes Delete profile and keeps the profile at 800x600, 125
 PASS the profile menu opens Delete profile for its action at 800x600, 125 %, dark theme
 PASS Cancel can be focused for the Delete profile keyboard confirmation at 800x600, 125 %, dark theme
 PASS Tab reaches Delete profile before Enter at 800x600, 125 %, dark theme
+PASS the Delete profile confirmation closes after Enter at 800x600, 125 %, dark theme
+PASS the Equalizer page reopens after Delete profile at 800x600, 125 %, dark theme
 PASS Enter on the focused Delete profile action removes the profile at 800x600, 125 %, dark theme
+PASS the Delete profile confirmation leaves the empty My profiles state reachable at 800x600, 125 %, dark theme
 PASS the release sidebar opens Quick presets for the confirm run at 800x600, 125 %, dark theme
 PASS the Quick presets page offers Create preset at 800x600, 125 %, dark theme
 PASS the Create preset dialog opens at 800x600, 125 %, dark theme
@@ -581,7 +632,10 @@ PASS Space on Cancel closes Delete preset and keeps the preset at 800x600, 125 %
 PASS the preset menu opens Delete preset for its action at 800x600, 125 %, dark theme
 PASS Cancel can be focused for the Delete preset keyboard confirmation at 800x600, 125 %, dark theme
 PASS Tab reaches Delete preset before Enter at 800x600, 125 %, dark theme
+PASS the Delete preset confirmation closes after Enter at 800x600, 125 %, dark theme
+PASS the Quick presets page reopens after Delete preset at 800x600, 125 %, dark theme
 PASS Enter on the focused Delete preset action removes the preset at 800x600, 125 %, dark theme
+PASS the Delete preset confirmation leaves the empty presets state reachable at 800x600, 125 %, dark theme
 PASS the release sidebar opens My devices for the Forget confirmation at 800x600, 125 %, dark theme
 PASS the release My devices card offers Forget at 800x600, 125 %, dark theme
 PASS the release Forget dialog opens at 800x600, 125 %, dark theme
@@ -604,6 +658,8 @@ PASS the cancelled Forget confirmation keeps the record at 800x600, 125 %, dark 
 PASS the release Forgot record opens its confirmation for its action at 800x600, 125 %, dark theme
 PASS Cancel can be focused for the Forget keyboard confirmation at 800x600, 125 %, dark theme
 PASS Tab reaches Forget before Enter at 800x600, 125 %, dark theme
+PASS the Forget confirmation closes after Enter at 800x600, 125 %, dark theme
+PASS the My devices page reopens after Forget at 800x600, 125 %, dark theme
 PASS Enter on the focused Forget action removes the demo record at 800x600, 125 %, dark theme
 PASS the release confirm run closes with success at 800x600, 125 %, dark theme
 PASS the release window opens a device settings page

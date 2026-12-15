@@ -227,6 +227,7 @@ PASS the Forget confirmation can be closed with its cross
 PASS the closed Forget keeps the connected record
 PASS the record can be forgotten again
 PASS the Forget confirmation can be confirmed
+PASS the My devices page reopens after forgetting the active record
 PASS forgetting the active record releases its session and removes its card
 PASS the window shows the connection off after the active record was forgotten
 PASS the saved records that were not forgotten stay in the catalog
@@ -850,6 +851,8 @@ PASS Space on Cancel closes Delete profile and keeps the profile
 PASS the profile menu opens Delete profile for its action
 PASS Cancel can be focused for the profile keyboard confirmation
 PASS Tab reaches the Delete profile action before Enter
+PASS the Delete profile confirmation closes after Enter
+PASS the Equalizer page reopens after Delete profile
 PASS Enter on the focused Delete profile action removes the profile
 PASS the other saved profile stays after Delete profile
 PASS the sidebar Quick presets entry opens the page for the delete phase
@@ -873,6 +876,8 @@ PASS the cancelled Delete preset confirmation keeps the preset
 PASS the preset menu opens Delete preset for its action
 PASS Cancel can be focused for the preset keyboard confirmation
 PASS Tab reaches the Delete preset action before Enter
+PASS the Delete preset confirmation closes after Enter
+PASS the Quick presets page reopens after Delete preset
 PASS Enter on the focused Delete preset action removes the preset
 PASS the preset page stays after Delete preset
 PASS the library phase kept the one window and process

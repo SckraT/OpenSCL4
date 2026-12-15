@@ -1,12 +1,35 @@
-# F4 ConfirmDialog: Windows gate
+# F4 ConfirmDialog + B deletion postconditions: Windows gate (B2 re-acceptance)
 
-Tree: branch `codex/f4-confirm-dialog`, base `f99973a6be02a02022fd2c18e9ca03f77497e35e` (`origin/master` after
-F4 audit #417). Product changes: `desktop/ui/pages/{add_device,equalizer,presets}.slint` and the `ConfirmDialog`
-row in `desktop/ui/UI_KIT.md`; headless accessibility tests, UIA scenario and evidence are test/documentation
-changes. Host: Microsoft Windows 11 Pro 10.0.26300, one 2560×1440 display at 125 % (`AppliedDPI` = 120),
-PowerShell 7.7.1. Toolchain: rustc 1.99.1 and cargo 1.99.1, Python 3.11.15 (64-bit); debug profile with
-`CARGO_TARGET_DIR=D:\OpenSCL4-target\f4-confirm-dialog`. Commands ran from `D:\OpenSCL4-wt\f4-confirm-dialog` on
-2026-12-15, 07:20–07:29 MSK.
+Branch `audit/integration`, INTEGRATION_SHA `64a67ba1090bc71f5cd896ea83471bd9da9f634d`.
+This is the repeated acceptance (B2) on the integrated tree after A (#432, diagnostics export
+policy) and B (#433, UIA deletion postconditions). B2 changed no product code; the evidence and
+docs are a subsequent evidence commit on top of INTEGRATION_SHA. INTEGRATION_SHA is the code
+revision the executable was built from, not the evidence commit.
+
+Host: Microsoft Windows 11 Pro 10.0.26300; one 2560x1440 display at 125 % (`AppliedDPI` = 120,
+`GetDpiForSystem` = 120); PowerShell 7.7.1; rustc 1.99.1 and cargo 1.99.1; Python 3.11.15
+(64-bit); debug profile. Local machine paths are written as placeholders (`<worktree>`,
+`<target>`, `<out>`): worktree `<worktree>` on branch `audit/integration`,
+`CARGO_TARGET_DIR=<target>\audit-integration`. The gate ran 2026-12-15 11:24:09–11:40:46 MSK;
+the four UI Automation runs ran 11:41:07–12:44:18 MSK.
+
+## Build and executable
+
+```text
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 07s
+exit 0
+```
+
+Initial exe: `<target>\audit-integration\debug\openscl4.exe`, 118 308 864 bytes, SHA-256
+`00422FCE7159DE9203E48C63876B59BE1BE094D95DF4A3D9577C9FD7D73FC195` (11:23:58 MSK).
+During the mandatory gate, `cargo test` relinked the same `debug\openscl4.exe` at 11:32:11 MSK
+(same INTEGRATION_SHA, no source change) to 118 322 176 bytes, SHA-256
+`B5F2464EA6AB2BC02FF249822799A21317C4A48B687787447590660CFDADDD74`.
+All four UIA runs used a frozen copy of that post-gate exe:
+`<target>\audit-integration\frozen\openscl4.exe`, SHA-256
+`B5F2464EA6AB2BC02FF249822799A21317C4A48B687787447590660CFDADDD74`. The hash was checked
+before and after every run and did not change.
 
 ## Project gate
 
@@ -14,8 +37,24 @@ PowerShell 7.7.1. Toolchain: rustc 1.99.1 and cargo 1.99.1, Python 3.11.15 (64-b
 $ cargo fmt --all --check
 exit 0 (no output)
 
+$ cargo check --locked --workspace --all-targets
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 57s
+exit 0
+
+$ cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock -p openscl4-diagnostics -p openscl4-protocol
+76 test suites: 1543 passed, 0 failed, 0 ignored
+exit 0
+
+$ cargo test --locked -p openscl4-models --no-default-features
+23 test suites: 622 passed, 0 failed, 0 ignored
+exit 0
+
+$ cargo test --locked -p openscl4-protocol --test conformance
+1 passed, 0 failed
+exit 0
+
 $ cargo test --locked -p openscq30-lib -p openscq30-desktop
-desktop unittests src/lib.rs: 447 passed (includes the two new confirm_dialogs tests)
+desktop unittests src/lib.rs: 447 passed (includes the two confirm_dialogs tests)
 desktop unittests src/main.rs: 0 passed
 desktop tests/build_resources.rs: 2 passed
 desktop tests/device_art.rs: 1 passed
@@ -27,55 +66,99 @@ lib tests/i18n.rs: 9 passed
 lib tests/profile_migration.rs: 10 passed
 lib doc-tests: 1 passed, 2 ignored
 desktop doc-tests: 0 passed
-total: 893 passed, 0 failed (891 existing + 2 new)
+total: 893 passed, 0 failed, 2 ignored
 exit 0
 
-$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings
-Finished dev profile [unoptimized + debuginfo] target(s) in 2m 18s
+$ cargo test --locked -p openscq30-cli --test device
+63 passed, 0 failed
+exit 0
+
+$ cargo clippy --locked -p openscl4-models -p openscl4-session -p openscl4-diagnostics -p openscl4-transport-mock -p openscq30-desktop --all-targets -- -D warnings
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 54s
 exit 0, no warnings
 
 $ python -m unittest discover -s scripts/tests -v
-Ran 113 tests in 49.975s
+Ran 125 tests in 52.935s
 OK
+exit 0
+
+$ python scripts/model_parity_surfaces.py --report
+Rows: 3403 (1136 capabilities: 1131 model settings + 5 application capabilities)
+Readiness: 3403/3403 = 100.0% (verified + exception)
+  verified    3231   94.9%
+  missing        0    0.0%
+  exception    172    5.1%
+  unknown        0    0.0%
+Blocking rows: 0 (missing 0, unknown 0)
 exit 0
 
 $ python scripts/model_parity_surfaces.py --check
 model parity surface gate: green
 exit 0
 
-$ cargo build --locked -p openscq30-desktop --bin openscl4
-Finished dev profile [unoptimized + debuginfo] target(s) in 18.11s
+$ python scripts/dedup_metrics.py --over 1500
+area                  source  product   test  product lines  physical lines
+core/crates              143       73     70          30409          100156
+lib                      525      521      4          50231           65598
+desktop/src/pilot         26       24      2          15105           35674
+desktop/ui                24       24      0           8537            8537
+total                    718      642     76         104282          209965
+
+Product files above 1500 lines: none
 exit 0
 ```
 
-## UI Automation (virtual A3954, EN/RU, pilot and release entries)
+## UI Automation (B2, virtual A3954, one exe)
 
-All four runs were made before the gate's `cargo test`/`cargo build`, on the debug binary
-`D:\OpenSCL4-target\f4-confirm-dialog\debug\openscl4.exe` with SHA-256
-`C5E3BE8063605FDF5929E8FE2FD64F161942593318EC28FCD0FD8DF347C627F4` (built 2026-12-15 05:48 MSK from the
-same UI sources). The gate's final `cargo build` relinked the same executable path to SHA-256
-`2EE0B202511357732120301BC27590A9000934C60A5292F51240C7E4A5E58C30` (same UI/Rust sources; `cargo fmt`
-reformatted only the `#[cfg(test)]` module in `desktop/src/accessibility.rs` between the first build and the gate).
+Order and results; the runs were strictly sequential, used isolated `-OutDir` directories and the
+same frozen exe with SHA-256
+`B5F2464EA6AB2BC02FF249822799A21317C4A48B687787447590660CFDADDD74`:
 
-```text
-$ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 312 -ExePath <debug>/openscl4.exe -OutDir <out>
-PASSED: 887 checks; SUMMARY: PASS=887 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
-exit 0
+1. pilot EN — 11:41:07–11:59:00 MSK
+   ```text
+   $ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 312 -ExePath <frozen>\openscl4.exe -OutDir <out>\pilot-en
+   SUMMARY: PASS=892 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+   PASSED: 892 checks; evidence in <out>\pilot-en
+   exit 0
+   ```
+2. pilot RU — 11:59:07–12:17:02 MSK
+   ```text
+   $ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 312 -ExePath <frozen>\openscl4.exe -OutDir <out>\pilot-ru
+   SUMMARY: PASS=892 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+   PASSED: 892 checks; evidence in <out>\pilot-ru
+   exit 0
+   ```
+3. release EN — 12:17:08–12:26:46 MSK
+   ```text
+   $ pwsh scripts/pilot-app-check.ps1 -Language en -ReleaseWindow -EvidenceSet 312 -ExePath <frozen>\openscl4.exe -OutDir <out>\release-en
+   SUMMARY: PASS=329 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+   PASSED: 329 checks; evidence in <out>\release-en
+   exit 0
+   ```
+4. release RU — 12:26:53–12:44:18 MSK
+   ```text
+   $ pwsh scripts/pilot-app-check.ps1 -Language ru -ReleaseWindow -EvidenceSet 312 -ExePath <frozen>\openscl4.exe -OutDir <out>\release-ru
+   SUMMARY: PASS=764 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+   PASSED: 764 checks; evidence in <out>\release-ru
+   exit 0
+   ```
 
-$ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 312 -ExePath <debug>/openscl4.exe -OutDir <out>
-PASSED: 887 checks; SUMMARY: PASS=887 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
-exit 0
+Counts grew from the earlier F4 acceptance because of the final B helper's confirmed deletion
+postconditions, reopens and full-page scans: pilot EN/RU 887 → 892 (+5 each), release EN 313 → 329
+(+16), release RU 708 → 764 (+56). The old F4 counts 887/887/313/708 are historical; the B2 counts
+above are the new ones.
 
-$ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 312 -ReleaseWindow -ExePath <debug>/openscl4.exe -OutDir <out>
-PASSED: 313 checks; SUMMARY: PASS=313 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
-exit 0
+The existing evidence set `312-*` was updated (no duplicate set): 8 logs in `docs/evidence/` and
+269 screenshots in `docs/images/`. All 269 saved screenshot names are present; 45 screenshots
+belong to the confirmation flows (33 release matrix: 9 EN + 24 RU including 6 focus shots; 12
+pilot: 6 per language). Every `saved` line in the four UIA logs resolves to a file in the set.
 
-$ pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet 312 -ReleaseWindow -ExePath <debug>/openscl4.exe -OutDir <out>
-PASSED: 708 checks; SUMMARY: PASS=708 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
-exit 0
-```
-
-Evidence files: `docs/evidence/312-{app-check,release-app-check}-{en,ru}-{checks,uia}.txt` and
-`docs/images/312-*.png` (269 screenshots, of which 45 are confirmation-specific: 33 release matrix and 12 pilot).
-The release matrix covers EN: 1280×820 / 100 % / light and 800×600 / 125 % / light; RU: 1280×820 / 100 % /
-light and 800×600 / 100, 110, 125 % in light and dark themes. Details are in `docs/dedup-f4-confirm-dialog.md`.
+Limitations: UIA uses only the virtual `A3954` transport and demo responses; real headphones,
+Bluetooth, applying a write on hardware and any hardware run were not performed. UIA covers EN
+and RU only (the other 13 languages are covered by the translation test). The confirmation card
+geometry is reconstructed from the real title/action rectangles and the 26 px DialogFrame padding
+(the card background is not an accessibility node), and the focus ring is measured through the
+focused button's rectangle; colour/themes come from screenshots. Escape and a focus trap do not
+exist in the product behaviour and are not tested. Full-page scans rely on mouse-wheel scrolling
+and an explicit bottom marker (`Complete = false` without it). Details and coverage are in
+`docs/dedup-f4-confirm-dialog.md` and `docs/dedup-uia-delete-confirmation.md`.

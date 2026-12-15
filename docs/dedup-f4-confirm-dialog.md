@@ -123,51 +123,82 @@
 
 ### 4.2. Прогоны и evidence
 
-Все четыре прогона сделаны на финальной ревизии сценария, debug-бинарником
-`D:\OpenSCL4-target\f4-confirm-dialog\debug\openscl4.exe` (SHA-256
-`C5E3BE8063605FDF5929E8FE2FD64F161942593318EC28FCD0FD8DF347C627F4`) на виртуальном A3954.
-Хост: Windows 11 Pro 10.0.26300, дисплей 2560×1440 при 125 % (`AppliedDPI` = 120),
-PowerShell 7.7.1. Логи и снимки — в `docs/evidence/312-*.txt` и `docs/images/312-*.png`
-(269 снимков всего сета; из них 45 относятся к подтверждениям: 33 снимка матрицы release —
-9 EN и 24 RU, включая 6 focus-снимков, — и 12 снимков пилота, по 6 на язык).
+**Повторная приёмка B2 на интегрированном дереве.** Четыре UIA-прогона выполнены на
+`INTEGRATION_SHA` = `64a67ba1090bc71f5cd896ea83471bd9da9f634d` (ветка `audit/integration`), после
+интеграции A (#432, diagnostics export policy) и B (#433, UIA deletion postconditions). Product-код
+в B2 не менялся; усиление сценария и evidence — отдельный последующий evidence-коммит поверх
+`INTEGRATION_SHA`. Это повторная приёмка после A/B, а не перенос прежних результатов F4.
 
-| Прогон     | Команда (с `-OutDir ... -EvidenceSet 312`) | Итог                 | Checks / UIA                                |
+Все четыре прогона сделаны на одном и том же debug-бинарнике
+`D:\OpenSCL4-target\audit-integration\frozen\openscl4.exe` (копия `debug\openscl4.exe` после
+полного гейта), SHA-256
+`B5F2464EA6AB2BC02FF249822799A21317C4A48B687787447590660CFDADDD74`, 118 322 176 байт, на
+виртуальном A3954. Исходная сборка из `INTEGRATION_SHA` дала
+`00422FCE7159DE9203E48C63876B59BE1BE094D95DF4A3D9577C9FD7D73FC195`, но обязательный гейт
+(`cargo test`) перелинковал `debug\openscl4.exe` в `B5F246...`; для UIA зафиксирована копия этого
+итогового exe. Её SHA-256 проверялся до и после каждого прогона и не менялся. Хост: Windows 11 Pro
+10.0.26300, дисплей 2560×1440 при 125 % (`AppliedDPI` = 120), PowerShell 7.7.1, rustc/cargo 1.99.1,
+Python 3.11.15. Логи и снимки — в `docs/evidence/312-*.txt` и `docs/images/312-*.png` (269 снимков
+всего; из них 45 у подтверждений: 33 снимка release-матрицы — 9 EN и 24 RU, включая 6
+focus-снимков, — и 12 снимков пилота, по 6 на язык).
+
+| Прогон     | Команда (с `-OutDir ... -EvidenceSet 312`) | Итог B2              | Checks / UIA                                |
 | ---------- | ------------------------------------------ | -------------------- | ------------------------------------------- |
-| pilot EN   | `-Language en`                             | `PASSED: 887 checks` | `312-app-check-en-{checks,uia}.txt`         |
-| pilot RU   | `-Language ru`                             | `PASSED: 887 checks` | `312-app-check-ru-{checks,uia}.txt`         |
-| release EN | `-Language en -ReleaseWindow`              | `PASSED: 313 checks` | `312-release-app-check-en-{checks,uia}.txt` |
-| release RU | `-Language ru -ReleaseWindow`              | `PASSED: 708 checks` | `312-release-app-check-ru-{checks,uia}.txt` |
+| pilot EN   | `-Language en`                             | `PASSED: 892 checks` | `312-app-check-en-{checks,uia}.txt`         |
+| pilot RU   | `-Language ru`                             | `PASSED: 892 checks` | `312-app-check-ru-{checks,uia}.txt`         |
+| release EN | `-Language en -ReleaseWindow`              | `PASSED: 329 checks` | `312-release-app-check-en-{checks,uia}.txt` |
+| release RU | `-Language ru -ReleaseWindow`              | `PASSED: 764 checks` | `312-release-app-check-ru-{checks,uia}.txt` |
+
+Счётчики B2 выросли относительно первичной приёмки F4: pilot EN/RU `887 → 892` (+5 каждый),
+release EN `313 → 329` (+16), release RU `708 → 764` (+56). Это результат новых проверок
+финального helper'а B: подтверждённого закрытия и постусловий удаления, повторных открытий и
+полного скана страницы с маркером низа (см. `docs/dedup-uia-delete-confirmation.md`). Прежние
+887/887/313/708 — исторические числа F4 и не являются результатами B2.
 
 Во всех четырёх: `FAIL=0`, `KEYBOARD-FOCUS-FAIL=0`, `OTHER-FAIL=0`. Проверено: EN и RU,
 `ConfirmForgetDialog`/`DeleteProfileDialog`/`DeletePresetDialog`, пилот и release-вход; фокус `Cancel` → Tab → действие,
 Space на `Cancel`, Enter на действии, кольцо вокруг кнопки (UIA-геометрия и focus-снимки),
 тексты и подстановки, 520 px, минимальное окно 800×600 на 100/110/125 % в обеих темах для
-русского и контроль EN на 800×600/125 %.
+русского и контроль EN на 800×600/125 %. В B2 пилотная основная ветка Forget и библиотечные
+ветки Delete profile/Delete preset прошли через
+`Wait-Tree-Confirmed`/`Read-FullPageTree`/`Test-DeletionPostcondition`, а release-матрица — через
+все три диалога в каждом прогоне.
 
 ## 5. Гейт
 
-Полный лог — `docs/evidence/312-gate-windows.txt`. Хост: Windows 11 Pro 10.0.26300, 2560×1440 при
-125 % (`AppliedDPI` = 120), PowerShell 7.7.1, rustc/cargo 1.99.1, Python 3.11.15; debug-профиль,
-`CARGO_TARGET_DIR=D:\OpenSCL4-target\f4-confirm-dialog`.
+Полный лог — `docs/evidence/312-gate-windows.txt`. Это повторная приёмка B2 на `INTEGRATION_SHA`
+`64a67ba1090bc71f5cd896ea83471bd9da9f634d` (после A/B). Хост: Windows 11 Pro 10.0.26300,
+2560×1440 при 125 % (`AppliedDPI` = 120), PowerShell 7.7.1, rustc/cargo 1.99.1, Python 3.11.15;
+debug-профиль, `CARGO_TARGET_DIR=D:\OpenSCL4-target\audit-integration`. Все команды ниже
+завершились с exit 0.
 
-| Команда                                                                                    | Результат                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                  | exit 0, вывода нет                                                                                                                                                                                                                             |
-| `cargo test --locked -p openscq30-lib -p openscq30-desktop`                                | 893 passed, 0 failed: desktop lib 447 (включая 2 новых `confirm_dialogs`), main 0, build_resources 2, device_art 1, entrypoint 6, translations 21, windows_console 1; lib 395 + i18n 9 + profile_migration 10 + doc-tests 1 passed / 2 ignored |
-| `cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings` | exit 0, предупреждений нет; 2m 18s                                                                                                                                                                                                             |
-| `python -m unittest discover -s scripts/tests -v`                                          | Ran 113 tests, OK                                                                                                                                                                                                                              |
-| `python scripts/model_parity_surfaces.py --check`                                          | `model parity surface gate: green`                                                                                                                                                                                                             |
-| `cargo build --locked -p openscq30-desktop --bin openscl4`                                 | exit 0, 18.11s                                                                                                                                                                                                                                 |
-| UIA pilot EN / RU                                                                          | 887 / 887 checks, FAIL 0                                                                                                                                                                                                                       |
-| UIA release EN / RU                                                                        | 313 / 708 checks, FAIL 0                                                                                                                                                                                                                       |
+| Команда                                                                                                                                                             | Результат                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                                                                           | exit 0, вывода нет                                                                                                                                                                                                                        |
+| `cargo check --locked --workspace --all-targets`                                                                                                                    | exit 0; 2m 57s                                                                                                                                                                                                                            |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock -p openscl4-diagnostics -p openscl4-protocol`                                | 1543 passed, 0 failed, 0 ignored (76 test suites)                                                                                                                                                                                         |
+| `cargo test --locked -p openscl4-models --no-default-features`                                                                                                      | 622 passed, 0 failed (23 test suites)                                                                                                                                                                                                     |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                                                                       | 1 passed, 0 failed                                                                                                                                                                                                                        |
+| `cargo test --locked -p openscq30-lib -p openscq30-desktop`                                                                                                         | 893 passed, 0 failed, 2 ignored: desktop 478 (lib 447 включая 2 `confirm_dialogs`, main 0, build_resources 2, device_art 1, entrypoint 6, translations 21, windows_console 1); lib 415 (395 + i18n 9 + profile_migration 10 + doc-test 1) |
+| `cargo test --locked -p openscq30-cli --test device`                                                                                                                | 63 passed, 0 failed                                                                                                                                                                                                                       |
+| `cargo clippy --locked -p openscl4-models -p openscl4-session -p openscl4-diagnostics -p openscl4-transport-mock -p openscq30-desktop --all-targets -- -D warnings` | exit 0, предупреждений нет; 1m 54s                                                                                                                                                                                                        |
+| `python -m unittest discover -s scripts/tests -v`                                                                                                                   | Ran 125 tests, OK (113 прежних + 12 B helper)                                                                                                                                                                                             |
+| `python scripts/model_parity_surfaces.py --report`                                                                                                                  | 3403/3403 = 100.0 % (verified 3231, exception 172, missing 0, unknown 0); Blocking rows 0; exit 0                                                                                                                                         |
+| `python scripts/model_parity_surfaces.py --check`                                                                                                                   | `model parity surface gate: green`                                                                                                                                                                                                        |
+| `python scripts/dedup_metrics.py --over 1500`                                                                                                                       | product-строк 104 282; source/product/test 718/642/76; physical 209 965; `desktop/ui` 8 537; файлов > 1500 нет                                                                                                                            |
+| `cargo build --locked -p openscq30-desktop --bin openscl4`                                                                                                          | exit 0; 4m 07s; exe до гейта — `00422FCE...`; после гейта перелинкован в `B5F246...` (см. ниже)                                                                                                                                           |
+| UIA pilot EN / RU                                                                                                                                                   | 892 / 892 checks, FAIL 0                                                                                                                                                                                                                  |
+| UIA release EN / RU                                                                                                                                                 | 329 / 764 checks, FAIL 0                                                                                                                                                                                                                  |
 
 Проверки переводов (21 тест, все 15 каталогов) входят в `cargo test`; новых/осиротевших ключей
-нет. Все четыре UIA-прогона прошли на одном debug-бинарнике со SHA-256
-`C5E3BE8063605FDF5929E8FE2FD64F161942593318EC28FCD0FD8DF347C627F4` (собран 05:48 MSK из тех же
-исходников UI). Последующий `cargo build` в гейте перелинковал тот же путь в
-`2EE0B202511357732120301BC27590A9000934C60A5292F51240C7E4A5E58C30` — исходники UI/Rust не
-менялись, `cargo fmt` затронул только `#[cfg(test)]`-модуль `accessibility.rs` после первой
-сборки.
+нет. Все четыре UIA-прогона прошли на одном debug-бинарнике
+`D:\OpenSCL4-target\audit-integration\frozen\openscl4.exe` (копия `debug\openscl4.exe` после
+гейта) с SHA-256
+`B5F2464EA6AB2BC02FF249822799A21317C4A48B687787447590660CFDADDD74`. Исходная сборка из
+`INTEGRATION_SHA` дала `00422FCE7159DE9203E48C63876B59BE1BE094D95DF4A3D9577C9FD7D73FC195`;
+обязательный `cargo test` перелинковал exe при неизменном `INTEGRATION_SHA` и без правок
+product-кода. Первичная приёмка F4 (887/887/313/708 и прежний гейт) — историческая; эта таблица
+и `312-gate-windows.txt` — новые результаты B2 на интегрированном дереве.
 
 ## 6. Метрики
 
@@ -187,12 +218,23 @@ Space на `Cancel`, Enter на действии, кольцо вокруг кн
 product-строк не входят: `dedup_metrics.py` считает только `core/crates`, `lib`,
 `desktop/src/pilot` и `desktop/ui`. Аудит §7 называл 104 081 product-строку; повторный замер
 скриптом на чистом базовом коммите даёт 104 071 (разница 10 — в самом аудит-документе), поэтому
-таблица выше сравнивает два одинаковых замера.
+таблица выше сравнивает два одинаковых замера. Повторный замер B2 на `INTEGRATION_SHA`:
+product-строк 104 282 (core/crates 30 409, lib 50 231, desktop/src/pilot 15 105, desktop/ui
+8 537), physical 209 965, source/product/test 718/642/76, product-файлов больше 1 500 строк
+нет. Рост к F4-замеру (+225) даёт влитая A export-policy (#432); таблица выше — исторический
+замер F4 до A/B.
 
 ## 7. Риски и ограничения
 
 - UIA — только виртуальный транспорт (`A3954`); реальные наушники, Bluetooth и применение записи
-  на устройстве не проверялись. Все проверки действий — виртуальный ответ демо-сессии.
+  на устройстве не проверялись, аппаратный прогон не выполнялся. Все проверки действий —
+  виртуальный ответ демо-сессии.
+- B2 подтверждён финальным helper'ом `scripts/uia-postconditions.ps1`: все четыре прогона на
+  `INTEGRATION_SHA` прошли `Wait-Tree-Confirmed`, `Read-FullPageTree` и
+  `Test-DeletionPostcondition` в пилоте (Forget, Delete profile, Delete preset) и в release-матрице.
+  Скан страницы опирается на колесо мыши, `StableReads` и явный маркер низа; без маркера скан
+  неполон (`Complete = false`). Предварительный release EN 329 до финального helper'а (см.
+  `docs/dedup-uia-delete-confirmation.md` §5.1) не считается приёмкой B2.
 - Геометрия карточки в UIA восстанавливается из реальных прямоугольников заголовка и действия и
   26 px padding'а `DialogFrame` (сам фон карточки не является узлом доступности); это проверяет
   ширину 520 px, центрирование и вложенность контролов, но не цвет пикселей — цвет и темы видны
@@ -204,4 +246,6 @@ product-строк не входят: `dedup_metrics.py` считает толь
 - Escape/focus trap не добавлялись и не проверяются — их нет в исходном поведении.
 - Прочие 13 языков покрыты тестом переводов (все `@tr`), UIA проверяет EN и RU.
 - Сценарий UIA расширен: основные проверки существующих фаз не ослаблены и не удалены; новые
-  проверки добавлены в Forget-фазу, библиотечную фазу пилота и отдельную матрицу release-входа.
+  проверки добавлены в Forget-фазу, библиотечную фазу пилота и отдельную матрицу release-входа;
+  в B2 дополнительно проверяются подтверждённые постусловия удаления и полный скан страницы.
+  Новые счётчики — 892/892 и 329/764; старые 887/887/313/708 относятся к F4.

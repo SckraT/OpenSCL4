@@ -5831,21 +5831,21 @@ saved 312-sound-modes-tiles-ru.png
   Image name=''
   Text name='Быстрые пресеты'
   Text name='УСТРОЙСТВО'
-  Text name='Об устройстве'
-   name='' disabled
-  TabItem name='Об устройстве'
-  Text name='Подключения'
-   name='' disabled
-  TabItem name='Подключения'
-  Text name='Питание и подсказки'
-   name='' disabled
-  TabItem name='Питание и подсказки'
-  Text name='Комфорт'
-   name='' disabled
-  TabItem name='Комфорт'
-  Text name='Управление'
-   name='' disabled
   TabItem name='Управление'
+  Image name=''
+  Text name='Управление'
+  TabItem name='Комфорт'
+  Image name=''
+  Text name='Комфорт'
+  TabItem name='Питание и подсказки'
+  Image name=''
+  Text name='Питание и подсказки'
+  TabItem name='Подключения'
+  Image name=''
+  Text name='Подключения'
+  TabItem name='Об устройстве'
+  Image name=''
+  Text name='Об устройстве'
   TabItem name='Мои устройства'
   Image name=''
   Text name='Мои устройства'
@@ -5866,20 +5866,20 @@ saved 312-sound-modes-tiles-ru.png
   Text name='Режим звука'
   Button name='Шумоподавление' toggle=On
   Image name=''
+  Image name=''
   Text name='Шумоподавление'
   Button name='Прозрачность' toggle=Off
   Image name=''
   Text name='Прозрачность'
   Button name='Обычный' toggle=Off
   Image name=''
-   name='' disabled
   Text name='Обычный'
   Text name='Режим шумоподавления'
   Group name='Режим шумоподавления'
   Button name='Custom' toggle=Off
   Text name='Custom'
-   name='' disabled
-   name='' disabled
+  Button name='Адаптивный' toggle=On
+  Text name='Адаптивный'
   Text name='Сила шумоподавления'
   Text name='5 / 5'
   Slider name='Сила шумоподавления' range=5

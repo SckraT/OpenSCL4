@@ -150,20 +150,12 @@ dot-source helper'а и подставляет управляемые чтени
 
 После восстановления исходника тесты снова зелёные; `git diff` не содержит следов мутаций.
 
-## 5. UIA-проверка B
+## 5. UIA-проверка B и повторная приёмка B2
 
-По указанию lead после обнаружения запущенного релизного прогона он был доведён до конца, но
-дополнительные полные прогоны до интеграции A/B не запускались. Полная четырёхпрогонная приёмка
-(pilot EN/RU и release EN/RU) и обновление `docs/evidence/312-*` / `docs/images/312-*` остаются для
-B2 на `INTEGRATION_SHA` после merge A/B.
+### 5.1. Предварительный прогон B до финального helper'а (история)
 
-**Важно о провенансе:** прогон 329 PASS выполнен до финальной доработки helper'а
-(`BottomPattern`/защита от no-op прокрутки; mtime helper'а 10:36 MSK, коммит 11:03 MSK); сам бинарник `openscl4.exe` — SHA-256
-`1B8AE469...0F43AE` (он не пересобирался после прогона). Финальный helper проверен изолированными
-тестами и парсером, но его реальный UIA-прогон будет только в B2 на `INTEGRATION_SHA`; 329 PASS
-не является приёмкой финального helper'а.
-
-Выполненный целевой прогон:
+По указанию lead запущенный релизный прогон был доведён до конца, но дополнительные полные
+прогоны до интеграции A/B не запускались. Это был один release EN-прогон:
 
 ```powershell
 pwsh scripts/pilot-app-check.ps1 -Language en -ReleaseWindow `
@@ -173,23 +165,62 @@ pwsh scripts/pilot-app-check.ps1 -Language en -ReleaseWindow `
 
 - **Бинарник:** `D:\OpenSCL4-target\audit-b-uia\debug\openscl4.exe`, SHA-256
   `1B8AE4692B26AD40A2BD22ED3097644C9DDB0D2A86FB1E8660C05947A90F43AE`; debug-сборка из
-  этого дерева (`cargo build --locked -p openscq30-desktop --bin openscl4`, exit 0).
-- **Хост:** Windows 11 Pro 10.0.26300, PowerShell 7.7.1, rustc/cargo 1.99.1, Python 3.11.15.
+  ветки B.
 - **Результат:** `SUMMARY: PASS=329 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`,
   `PASSED: 329 checks`. Логи: `D:\OpenSCL4-target\audit-b-uia-uia\release-en\312-release-app-check-en-{checks,uia}.txt`,
   `console.log`; снимки — в том же каталоге (не коммитились).
-- **Покрытие:** два confirm-прогона ReleaseWindow — `1280×820`, 100 %, light и `800×600`, 125 %,
-  light: для каждого проверены Delete profile через крестик, Space на Cancel, Enter на Delete,
-  повторное открытие диалога и страницы, полный скан и пустое состояние `My profiles`; Delete preset
-  (крестик, Space на Cancel, Enter, пустое состояние пресетов); Forget через крестик, Cancel и Enter
-  с повторным открытием My devices и полным сканом. Все новые проверки прошли.
-- **Счётчики:** прежний F4 release EN — 313 проверок; добавлено по 8 проверок на confirm-прогон
-  (3 profile + 3 preset + 2 Forget), итого 313 + 2×8 = 329. В B2 ожидаемо: release RU
-  708 + 7×8 = 764 (при неизменном наборе проверок); pilot-счётчики нужно снять заново на
-  интегрированном дереве.
-- **Ограничение:** UIA гоняет только виртуальный транспорт `A3954`; реальные наушники и
-  Bluetooth не проверялись. `-ReleaseWindow` — это релизное окно с legacy-контроллером (не тест
-  легаси-ядра как такового); проверялись именно изменённые сценарии подтверждения.
+- **Почему это не приёмка B2:** прогон выполнен до финальной доработки helper'а
+  (`BottomPattern`/защита от no-op прокрутки; mtime helper'а 10:36 MSK, коммит 11:03 MSK), а
+  бинарник собран из ветки B, не из интегрированного дерева. 329 PASS здесь — исторический факт,
+  не доказательство финального helper'а. Число 329 совпадает с release EN в B2, но это другой
+  прогон: другой exe, другой helper и другое дерево.
+
+### 5.2. Повторная приёмка B2 на `INTEGRATION_SHA`
+
+**Код:** `INTEGRATION_SHA` = `64a67ba1090bc71f5cd896ea83471bd9da9f634d` (ветка `audit/integration`,
+после merge A #432 и B #433). Product-код в B2 не менялся; evidence и документы — отдельный
+последующий evidence-коммит поверх `INTEGRATION_SHA`.
+
+**Бинарник:** `D:\OpenSCL4-target\audit-integration\frozen\openscl4.exe` — копия
+`debug\openscl4.exe` после полного гейта; SHA-256
+`B5F2464EA6AB2BC02FF249822799A21317C4A48B687787447590660CFDADDD74`, 118 322 176 байт. SHA
+проверялся до и после каждого из четырёх прогонов и не менялся. Исходная debug-сборка из
+`INTEGRATION_SHA` дала `00422FCE7159DE9203E48C63876B59BE1BE094D95DF4A3D9577C9FD7D73FC195`;
+`cargo test` в полном гейте перелинковал exe в `B5F246...`, поэтому зафиксирована копия именно
+итогового бинарника.
+
+**Хост:** Windows 11 Pro 10.0.26300, дисплей 2560×1440 при 125 % (`AppliedDPI` = 120), PowerShell
+7.7.1, rustc/cargo 1.99.1, Python 3.11.15.
+
+Все четыре прогона выполнены строго последовательно, на одном exe, на виртуальном A3954, с
+`-EvidenceSet 312` и изолированными `-OutDir`:
+
+| Прогон     | Команда                       | Итог B2              | Checks / UIA (обновлённый набор 312)        |
+| ---------- | ----------------------------- | -------------------- | ------------------------------------------- |
+| pilot EN   | `-Language en`                | `PASSED: 892 checks` | `312-app-check-en-{checks,uia}.txt`         |
+| pilot RU   | `-Language ru`                | `PASSED: 892 checks` | `312-app-check-ru-{checks,uia}.txt`         |
+| release EN | `-Language en -ReleaseWindow` | `PASSED: 329 checks` | `312-release-app-check-en-{checks,uia}.txt` |
+| release RU | `-Language ru -ReleaseWindow` | `PASSED: 764 checks` | `312-release-app-check-ru-{checks,uia}.txt` |
+
+Во всех четырёх: `FAIL=0`, `KEYBOARD-FOCUS-FAIL=0`, `OTHER-FAIL=0`. Обновлены существующие
+`docs/evidence/312-*` (8 логов) и `docs/images/312-*.png` (269 снимков, 45 относятся к
+подтверждениям), а также `docs/evidence/312-gate-windows.txt`.
+
+**Что это доказывает для helper'а B.** Финальный `scripts/uia-postconditions.ps1` реально проверен
+UIA, а не только изолированными тестами: в пилотном прогоне прошли основная ветка Forget
+(`Wait-Tree-Confirmed` на закрытии/удалении, полный скан `Read-FullPageTree` с маркером низа и
+`Test-DeletionPostcondition`, включая отсутствие `Text name='Space One Pro'` и сохранение чужой
+записи) и библиотечные ветки Delete profile/Delete preset (крестик, Cancel/Space, повторные
+открытия, Enter, полный скан, пустые состояния и оставшийся профиль `304 road`). В release-матрице
+все три диалога в каждом из 9 confirm-прогонов (2 EN + 7 RU) прошли через helper: крестик,
+Cancel, повторное открытие, Enter, полный скан и постусловие удаления. В пилотном сценарии
+счётчик вырос с 887 до 892 (+5 на язык), в release EN — с 313 до 329 (+16), в release RU — с 708
+до 764 (+56), как и ожидалось от добавленных постусловий; старые 887/313/708 не являются
+результатами B2.
+
+**Ограничение:** см. §7 — UIA гоняет только виртуальный `A3954`; реальные наушники, Bluetooth и
+аппаратный прогон не выполнялись. `-ReleaseWindow` — релизное окно с legacy-контроллером; B2
+проверяет сценарии подтверждения, а не легаси-ядро как таковое.
 
 ## 6. Гейт
 
@@ -204,17 +235,25 @@ pwsh scripts/pilot-app-check.ps1 -Language en -ReleaseWindow `
 | `cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings`                     | exit 0, предупреждений нет                                                                                                  |
 | `python scripts/model_parity_surfaces.py --check`                                                              | `model parity surface gate: green`                                                                                          |
 | `cargo build --locked -p openscq30-desktop --bin openscl4` (`CARGO_TARGET_DIR=D:\OpenSCL4-target\audit-b-uia`) | exit 0; SHA-256 exe — `1B8AE4...0F43AE` выше                                                                                |
-| UIA release EN (предварительный, до финального helper; см. §5)                                                 | 329 PASS, 0 FAIL; финальный helper — только B2                                                                              |
+| UIA release EN (предварительный, до финального helper; см. §5.1)                                               | 329 PASS, 0 FAIL; исторический, не приёмка B2                                                                               |
+| UIA B2 на INTEGRATION_SHA: pilot EN/RU, release EN/RU (§5.2)                                                   | 892 / 892 / 329 / 764 checks, FAIL 0, KEYBOARD-FOCUS-FAIL 0, OTHER-FAIL 0; финальный helper реально проверен UIA            |
 
 Product-код не менялся, поэтому отдельные core-пакеты и Android не пересобирались.
 
-## 7. Что осталось для B2 и риски
+Повторная приёмка B2 на `INTEGRATION_SHA` прошла полный гейт: `cargo fmt --all --check`,
+`cargo check --locked --workspace --all-targets`, core-тесты, `models --no-default-features`,
+`protocol --test conformance`, `lib + desktop`, `cli --test device`, clippy пяти пакетов,
+Python 125 тестов, parity `--report`/`--check` и `dedup_metrics.py --over 1500` — все exit 0.
+Подробности и числа — в `docs/evidence/312-gate-windows.txt` и
+`docs/dedup-f4-confirm-dialog.md` §5.
 
-- **B2 (после merge A/B):** повторить четыре UIA-прогона на `INTEGRATION_SHA` (pilot EN/RU,
-  release EN/RU), обновить `docs/evidence/312-*.txt` и `docs/images/312-*.png`, снять новые
-  счётчики и приложить их к отчёту. Пилотные ветки (`main Forget`, `library Delete profile/preset`)
-  в этой B-проверке реальным UIA не гонялись — они покрыты общим helper'ом, изолированными
-  тестами и компиляцией/парсером; их первый реальный прогон — в B2.
+## 7. B2-итог, оставшиеся риски и границы
+
+- **B2 выполнен** на `INTEGRATION_SHA`
+  `64a67ba1090bc71f5cd896ea83471bd9da9f634d`: четыре последовательных UIA-прогона прошли на
+  одном exe, включая пилотные ветки (`main Forget`, `library Delete profile/preset`) и
+  release-матрицу; финальный helper реально проверен UIA; `docs/evidence/312-*` и
+  `docs/images/312-*` обновлены. Открытого пункта «B2 осталось» больше нет.
 - **Границы helper'а:** полный скан опирается на колесо мыши (`Scroll-Window 1`) и на то, что
   переданный `-BottomPattern` действительно является маркером низа (вызывающий код передаёт
   локализованные подписи нижних панелей/пустых состояний). No-op прокрутка без маркера даёт
@@ -223,8 +262,10 @@ Product-код не менялся, поэтому отдельные core-па�
   сам маркер виден вверху длинной страницы (неверно выбранный маркер), доказательство низа было бы
   неполным — поэтому маркеры выбраны по нижним панелям/пустым состояниям. Пустое/недоступное
   дерево, лимит 60 шагов и отсутствие маркера дают `Complete = false`. Скан добавляет время
-  confirm-прогонам (два прогона EN заняли несколько минут).
-- **Слот UIA:** полные прогоны B2 запускать только последовательно и после сигнала lead; этот B
-  не запускал параллельных UIA-прогонов и не менял закоммиченный набор evidence.
+  confirm-прогонам (B2: release EN 9m 37s, release RU 17m 25s, пилоты ~17m 54s каждый).
+- **Ограничения UIA:** только виртуальный транспорт `A3954`; реальные наушники, Bluetooth,
+  применение записи на устройстве и аппаратный прогон не проверялись. `-ReleaseWindow` — это
+  релизное окно с legacy-контроллером; проверялись именно изменённые сценарии подтверждения.
+  UIA покрывает EN и RU; остальные языки — тест переводов.
 - **Риски продукта:** логика удаления/Slint не менялась; реальное поведение записи на устройство
   и реальный Bluetooth вне области этой проверки.
