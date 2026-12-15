@@ -7,7 +7,7 @@ import { Strings } from "../strings.slint";
 import { Icon, IconButton, Button, ButtonKind, Note, ProfileCurve, MenuItem, TextField } from "../components/basics.slint";
 import { ScrollArea } from "../components/scrollarea.slint";
 import { PageHeading } from "../shell.slint";
-import { DialogFrame } from "add_device.slint";
+import { DialogFrame, ConfirmDialog } from "add_device.slint";
 
 component FieldTag inherits Rectangle {
     in property <string> text;
@@ -414,27 +414,13 @@ export component LoadPresetDialog inherits DialogFrame {
     }
 }
 
-export component DeletePresetDialog inherits DialogFrame {
+export component DeletePresetDialog inherits ConfirmDialog {
     title: @tr("Delete preset?");
     description: @tr("Delete “{}”? Your current device settings will be kept.", AppState.deleting-preset);
-    dialog-width: 520px;
-    close => { AppState.deleting-preset = ""; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.deleting-preset = ""; }
-        }
-        Button {
-            text: @tr("Delete");
-            kind: ButtonKind.danger;
-            has-icon: true;
-            icon: Icons.trash;
-            clicked => {
-                Actions.preset-delete(AppState.deleting-preset);
-                AppState.deleting-preset = "";
-            }
-        }
+    action-label: @tr("Delete");
+    cancel => { AppState.deleting-preset = ""; }
+    confirm => {
+        Actions.preset-delete(AppState.deleting-preset);
+        AppState.deleting-preset = "";
     }
 }

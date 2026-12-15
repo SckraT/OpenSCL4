@@ -6,7 +6,7 @@ import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow, TextField } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
-import { DialogFrame } from "add_device.slint";
+import { DialogFrame, ConfirmDialog } from "add_device.slint";
 
 export global EqText {
     public pure function frequency(band: EqBand) -> string {
@@ -808,28 +808,14 @@ export component SaveProfileDialog inherits DialogFrame {
     }
 }
 
-export component DeleteProfileDialog inherits DialogFrame {
+export component DeleteProfileDialog inherits ConfirmDialog {
     title: @tr("Delete equalizer profile?");
     description: @tr("Are you sure you want to delete “{}”?", AppState.eq-deleting);
-    dialog-width: 520px;
-    close => { AppState.eq-deleting = ""; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.eq-deleting = ""; }
-        }
-        Button {
-            text: @tr("Delete");
-            kind: ButtonKind.danger;
-            has-icon: true;
-            icon: Icons.trash;
-            clicked => {
-                Actions.eq-delete(AppState.eq-deleting);
-                AppState.eq-deleting = "";
-            }
-        }
+    action-label: @tr("Delete");
+    cancel => { AppState.eq-deleting = ""; }
+    confirm => {
+        Actions.eq-delete(AppState.eq-deleting);
+        AppState.eq-deleting = "";
     }
 }
 

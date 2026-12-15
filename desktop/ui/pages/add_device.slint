@@ -52,6 +52,34 @@ export component DialogFrame inherits Rectangle {
     }
 }
 
+// The shared shell of the destructive confirmations: the 520 px card and the Cancel → action row. Each page
+// keeps its own words and its own state: cancel clears the dialog's field, confirm performs its action and
+// clears it. The Close button follows the same cancel path.
+export component ConfirmDialog inherits DialogFrame {
+    in property <string> action-label;
+    in property <ButtonKind> action-kind: ButtonKind.danger;
+    in property <image> action-icon: Icons.trash;
+    callback cancel();
+    callback confirm();
+    dialog-width: 520px;
+    close => { root.cancel(); }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: @tr("Cancel");
+            clicked => { root.cancel(); }
+        }
+        Button {
+            text: root.action-label;
+            kind: root.action-kind;
+            has-icon: true;
+            icon: root.action-icon;
+            clicked => { root.confirm(); }
+        }
+    }
+}
+
 component KindChips inherits HorizontalLayout {
     spacing: 7px;
     alignment: start;
@@ -341,28 +369,14 @@ export component AddDeviceDialog inherits DialogFrame {
     }
 }
 
-export component ConfirmForgetDialog inherits DialogFrame {
+export component ConfirmForgetDialog inherits ConfirmDialog {
     title: @tr("Forget {}?", AppState.confirm-forget-name);
     description: AppState.linux ? @tr("The device leaves this list together with its profiles and presets in the app. Its pairing with this computer stays.")
         : @tr("The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.");
-    dialog-width: 520px;
-    close => { AppState.confirm-forget-mac = ""; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.confirm-forget-mac = ""; }
-        }
-        Button {
-            text: @tr("Forget");
-            kind: ButtonKind.danger;
-            has-icon: true;
-            icon: Icons.trash;
-            clicked => {
-                Actions.forget(AppState.confirm-forget-mac);
-                AppState.confirm-forget-mac = "";
-            }
-        }
+    action-label: @tr("Forget");
+    cancel => { AppState.confirm-forget-mac = ""; }
+    confirm => {
+        Actions.forget(AppState.confirm-forget-mac);
+        AppState.confirm-forget-mac = "";
     }
 }

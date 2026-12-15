@@ -935,6 +935,44 @@ function Scroll-Until-Tree([string]$namePattern, [int]$timeoutSeconds = 20) {
     }
     return (Read-Tree)
 }
+# Returns the tree once the pattern is in it, walking the page from its top one notch at a time and retrying until the
+# timeout. Unlike the six-notch helper above, this reaches controls far down a one-column page at 125 %.
+function Wait-ScrolledTree {
+    param(
+        [string]$Pattern,
+        [int]$MaxNotches = 30,
+        [int]$TimeoutSeconds = 20
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        $tree = Read-Tree
+        if ($tree -match $Pattern) { return $tree }
+        Scroll-Top
+        for ($index = 0; $index -lt $MaxNotches; $index++) {
+            $tree = Read-Tree
+            if ($tree -match $Pattern) { return $tree }
+            Scroll-Window 1
+        }
+    } while ((Get-Date) -lt $deadline)
+    return (Read-Tree)
+}
+# Whether the pattern is in the tree, scrolling from the top up to the given number of notches without waiting: for a
+# negative assertion (e.g. a deleted row is really gone) so a missing element does not wait out a timeout first.
+function Test-ScrolledTree {
+    param(
+        [string]$Pattern,
+        [int]$MaxNotches = 10
+    )
+    $tree = Read-Tree
+    if ($tree -match $Pattern) { return $true }
+    Scroll-Top
+    for ($index = 0; $index -lt $MaxNotches; $index++) {
+        $tree = Read-Tree
+        if ($tree -match $Pattern) { return $true }
+        Scroll-Window 1
+    }
+    return $false
+}
 # The only text control the preset dialog has: the page below it has no edit fields, so the first Edit is its name.
 function Find-Edit {
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -1226,6 +1264,148 @@ function Assert-SegmentedRingGeometry {
     }
 }
 
+# The shared destructive confirmation (#312): the words the page passes in, the 520 px card, and the Cancel -> action
+# chain. The card's background is not an accessibility node, so its rectangle is reconstructed from the dialog's own
+# layout: DialogFrame pads the title by 26 px at the top-left and the bottom-aligned action by 26 px at the right and
+# bottom. The real UIA rectangles of the five controls must agree with that 520 px centered card and stay inside the
+# window. The keyboard checks use the focused element's own rectangle: the Button component draws its focus ring
+# around the button's cell, so a ring on the card or a group would show up as a wider focused rectangle.
+function Assert-ConfirmDialogLayout {
+    param(
+        [string]$Dialog,
+        [string]$Title,
+        [string]$Description,
+        [string]$Action,
+        [string]$Case = '',
+        [string]$FocusScreenshot = ''
+    )
+    $russian = $Language -eq 'ru'
+    $close = if ($russian) { 'Закрыть' } else { 'Close' }
+    $cancel = if ($russian) { 'Отменить' } else { 'Cancel' }
+    $dpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+
+    $tree = Read-Tree
+    $titleAt = $tree.IndexOf("Text name='$Title'")
+    $closeAt = $tree.IndexOf("Button name='$close'")
+    $descriptionAt = $tree.IndexOf("Text name='$Description'")
+    $cancelAt = $tree.IndexOf("Button name='$cancel'")
+    $actionAt = $tree.IndexOf("Button name='$Action'")
+    Check "the $Dialog confirmation publishes its title, Close, description, Cancel and $Action in tree order$Case" (
+        ($titleAt -ge 0) -and ($closeAt -gt $titleAt) -and ($descriptionAt -gt $closeAt) -and
+        ($cancelAt -gt $descriptionAt) -and ($actionAt -gt $cancelAt))
+
+    $titleElement = Find-Control $Title ([System.Windows.Automation.ControlType]::Text)
+    $descriptionElement = Find-Control $Description ([System.Windows.Automation.ControlType]::Text)
+    $closeElement = Find-Control $close ([System.Windows.Automation.ControlType]::Button)
+    $cancelElement = Find-Control $cancel ([System.Windows.Automation.ControlType]::Button)
+    $actionElement = Find-Control $Action ([System.Windows.Automation.ControlType]::Button)
+    $missing = @()
+    if ($null -eq $titleElement) { $missing += 'title' }
+    if ($null -eq $descriptionElement) { $missing += 'description' }
+    if ($null -eq $closeElement) { $missing += 'Close' }
+    if ($null -eq $cancelElement) { $missing += 'Cancel' }
+    if ($null -eq $actionElement) { $missing += $Action }
+    Check "the $Dialog confirmation exposes its five controls with their roles and labels$Case (missing: $($missing -join ', '))" ($missing.Count -eq 0)
+    if ($missing.Count -gt 0) { return }
+
+    $windowBounds = Window-Rectangle
+    $windowLeft = $windowBounds.Left / $dpi
+    $windowTop = $windowBounds.Top / $dpi
+    $windowRight = $windowBounds.Right / $dpi
+    $windowBottom = $windowBounds.Bottom / $dpi
+    $titleRect = Logical-Rect $titleElement $dpi
+    $descriptionRect = Logical-Rect $descriptionElement $dpi
+    $closeRect = Logical-Rect $closeElement $dpi
+    $cancelRect = Logical-Rect $cancelElement $dpi
+    $actionRect = Logical-Rect $actionElement $dpi
+    $card = [pscustomobject]@{
+        Left = $titleRect.Left - 26
+        Top = $titleRect.Top - 26
+        Right = $actionRect.Right + 26
+        Bottom = $actionRect.Bottom + 26
+        Width = ($actionRect.Right + 26) - ($titleRect.Left - 26)
+        Height = ($actionRect.Bottom + 26) - ($titleRect.Top - 26)
+    }
+    $cardCentre = ($card.Left + $card.Right) / 2
+    $windowCentre = ($windowLeft + $windowRight) / 2
+    Check "the $Dialog confirmation draws the 520 px card centred in the window$Case (width $([Math]::Round($card.Width)) px, centre offset $([Math]::Round($cardCentre - $windowCentre)) px)" (
+        ([Math]::Abs($card.Width - 520) -le 2) -and ([Math]::Abs($cardCentre - $windowCentre) -le 2))
+    Check "the $Dialog confirmation keeps its card inside the window$Case (card $([Math]::Round($card.Left))..$([Math]::Round($card.Right)) x $([Math]::Round($card.Top))..$([Math]::Round($card.Bottom)), window $([Math]::Round($windowLeft))..$([Math]::Round($windowRight)) x $([Math]::Round($windowTop))..$([Math]::Round($windowBottom)))" (
+        ($card.Left -ge $windowLeft - 1) -and ($card.Right -le $windowRight + 1) -and
+        ($card.Top -ge $windowTop - 1) -and ($card.Bottom -le $windowBottom + 1))
+
+    $controls = @($titleRect, $descriptionRect, $closeRect, $cancelRect, $actionRect)
+    $outside = @()
+    foreach ($control in $controls) {
+        if (-not (Test-Rect-Contains $card $control)) { $outside += "$([Math]::Round($control.Left))..$([Math]::Round($control.Right)) x $([Math]::Round($control.Top))..$([Math]::Round($control.Bottom))" }
+    }
+    $offscreen = @(@($titleElement, $descriptionElement, $closeElement, $cancelElement, $actionElement) | Where-Object { $_.Current.IsOffscreen }).Count
+    Check "the $Dialog confirmation draws its title, description and buttons inside the card$Case (outside: $($outside -join '; '))" (($outside.Count -eq 0) -and ($offscreen -eq 0))
+    Check "the $Dialog confirmation keeps Cancel left of $Action and both inside the card$Case" (
+        ($cancelRect.Left -lt $actionRect.Left) -and ($cancelRect.Right -le $actionRect.Left - 2) -and
+        (Test-Rect-Contains $card $cancelRect) -and (Test-Rect-Contains $card $actionRect))
+
+    $cancelFocused = Focus-Named (Name-Pattern $cancel)
+    $focused = Focused-Element
+    $focusedRect = if ($null -eq $focused) { $null } else { Logical-Rect $focused $dpi }
+    Check "Cancel can be focused with the keyboard$Case" ($cancelFocused -and ($null -ne $focused) -and ($focused.Current.Name -eq $cancel))
+    Check "the focused Cancel is the button's own rectangle, not the card's$Case" (
+        ($null -ne $focusedRect) -and ($focusedRect.Width -lt ($card.Width / 2)) -and
+        ([Math]::Abs($focusedRect.Left - $cancelRect.Left) -le 2) -and ([Math]::Abs($focusedRect.Top - $cancelRect.Top) -le 2) -and
+        ([Math]::Abs($focusedRect.Width - $cancelRect.Width) -le 2) -and ([Math]::Abs($focusedRect.Height - $cancelRect.Height) -le 2))
+
+    Press-Tab
+    Start-Sleep -Milliseconds 250
+    $afterTab = Focused-Element
+    $afterTabRect = if ($null -eq $afterTab) { $null } else { Logical-Rect $afterTab $dpi }
+    Check "Tab moves from Cancel to $Action in the $Dialog confirmation$Case" (
+        ($null -ne $afterTab) -and ($afterTab.Current.Name -eq $Action))
+    Check "the focused $Action is the button's own rectangle, not the card's$Case" (
+        ($null -ne $afterTabRect) -and ($afterTabRect.Width -lt ($card.Width / 2)) -and
+        ([Math]::Abs($afterTabRect.Left - $actionRect.Left) -le 2) -and ([Math]::Abs($afterTabRect.Top - $actionRect.Top) -le 2) -and
+        ([Math]::Abs($afterTabRect.Width - $actionRect.Width) -le 2) -and ([Math]::Abs($afterTabRect.Height - $actionRect.Height) -le 2) -and
+        (Test-Rect-Contains $card $afterTabRect))
+    if ($FocusScreenshot -ne '') { Save-Screenshot $FocusScreenshot $handle }
+}
+
+# Writes a value into a named edit control through UI Automation's value pattern, e.g. the Save-profile dialog's Name
+# field on the Equalizer page, where the band fields are edits too and the first edit is not the dialog's field.
+function Set-Edit-Named-Text([string]$namePattern, [string]$value) {
+    Ensure-Foreground
+    $element = Find-Edit-Named $namePattern
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        for ($attempt = 0; $attempt -lt 4; $attempt++) {
+            try {
+                $pattern.SetValue($value)
+                Start-Sleep -Milliseconds 300
+                if ($pattern.Current.Value -eq $value) { return $true }
+            } catch { }
+        }
+    }
+    return $false
+}
+
+# Opens the destructive confirmation that hangs off a saved profile's or preset card's own "more" menu: scroll its
+# menu button into the tree, open the menu, invoke its Delete item, and wait for the shared confirmation's title.
+function Open-ConfirmDeleteDialog {
+    param(
+        [string]$MoreLabel,
+        [string]$DeleteLabel,
+        [string]$Title,
+        [int]$MaxNotches = 36
+    )
+    $null = Wait-ScrolledTree ([regex]::Escape($MoreLabel)) $MaxNotches 15
+    if (-not (Invoke-Named "^$([regex]::Escape($MoreLabel))$")) { return $false }
+    $menuPattern = "Button name='" + [regex]::Escape($DeleteLabel) + "'"
+    $menuTree = Wait-Tree $menuPattern 10
+    if (-not ($menuTree -match $menuPattern)) { return $false }
+    if (-not (Invoke-Named "^$([regex]::Escape($DeleteLabel))$")) { return $false }
+    $dialogTree = Wait-Tree ([regex]::Escape($Title)) 15
+    return ($dialogTree -match [regex]::Escape($Title))
+}
+
 # The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
 # controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
 # Settings page. It checks the release window's identity, the state the shared controls publish to assistive
@@ -1439,6 +1619,231 @@ function Invoke-ReleaseWindowScenario {
     }
     # The killed process releases the configuration's single-instance claim; give the next start a moment to take it.
     Start-Sleep -Seconds 1
+
+    # --- the shared destructive confirmations (#312) on the release entry, in the audit's window/theme/scale matrix ---
+    # Both window entries render the same AppWindow. The release entry starts with its debug demo Liberty 4 Pro as a
+    # saved catalog record: My devices offers Forget, the Equalizer page's own Save profile dialog creates a profile
+    # and Quick presets' Create preset dialog creates a preset (the release editor then closes through its cross). Each
+    # fresh process drives the three destructive confirmations: their title/description/buttons, the 520 px card,
+    # Close and Cancel paths, focus and Tab order, Space/Enter and the page effect. The first run per language is the
+    # functional 1280 x 820 / 100 % / light pass; the rest are the 800 x 600 matrix at 100/110/125 % in both themes
+    # (Russian, the longest text) and the English 800 x 600 / 125 % wrap control.
+    $confirmClose = if ($Language -eq 'ru') { 'Закрыть' } else { 'Close' }
+    $confirmCancel = if ($Language -eq 'ru') { 'Отменить' } else { 'Cancel' }
+    $confirmDelete = if ($Language -eq 'ru') { 'Удалить' } else { 'Delete' }
+    $confirmForgetAction = if ($Language -eq 'ru') { 'Забыть' } else { 'Forget' }
+    $confirmForgetDevice = if ($Language -eq 'ru') { 'Забыть устройство' } else { 'Forget device' }
+    $confirmSaveProfile = if ($Language -eq 'ru') { 'Сохранить профиль' } else { 'Save profile' }
+    $confirmSave = if ($Language -eq 'ru') { 'Сохранить' } else { 'Save' }
+    $confirmName = if ($Language -eq 'ru') { 'Название' } else { 'Name' }
+    $confirmCreatePreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    $confirmCreate = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
+    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $confirmSaveProfileDescription = if ($Language -eq 'ru') { 'Сохраните текущие значения эквалайзера устройства для повторного использования.' } else { 'Save the current device equalizer values as a reusable profile.' }
+    $confirmPresetEditor = if ($Language -eq 'ru') { 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.' } else { 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.' }
+    $confirmProfileName = '312 profile'
+    $confirmPresetName = '312 preset'
+    $confirmMoreProfile = if ($Language -eq 'ru') { "Ещё для «$confirmProfileName»" } else { "More for `u{201C}$confirmProfileName`u{201D}" }
+    $confirmMorePreset = if ($Language -eq 'ru') { "Действия с пресетом «$confirmPresetName»" } else { "More actions for $confirmPresetName" }
+    $confirmProfileDeleteTitle = if ($Language -eq 'ru') { 'Удалить профиль эквалайзера?' } else { 'Delete equalizer profile?' }
+    $confirmProfileDeleteDescription = if ($Language -eq 'ru') { "Вы уверены, что хотите удалить «$confirmProfileName»?" } else { "Are you sure you want to delete `u{201C}$confirmProfileName`u{201D}?" }
+    $confirmPresetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
+    $confirmPresetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$confirmPresetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$confirmPresetName`u{201D}? Your current device settings will be kept." }
+    $confirmForgetTitle = if ($Language -eq 'ru') { 'Забыть Liberty 4 Pro?' } else { 'Forget Liberty 4 Pro?' }
+    $confirmForgetDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка вместе с его профилями и пресетами в приложении. Сопряжение в Windows сохранится.' } else { 'The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.' }
+    $confirmMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
+    $confirmEqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
+    $confirmPresetsName = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $confirmRuns = if ($Language -eq 'ru') {
+        @(
+            @{ Size = '1280x820'; Width = 1280; Height = 820; Scale = '100'; Theme = 'light' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '100'; Theme = 'light' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '100'; Theme = 'dark' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '110'; Theme = 'light' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '110'; Theme = 'dark' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '125'; Theme = 'light' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '125'; Theme = 'dark' }
+        )
+    } else {
+        @(
+            @{ Size = '1280x820'; Width = 1280; Height = 820; Scale = '100'; Theme = 'light' },
+            @{ Size = '800x600'; Width = 800; Height = 600; Scale = '125'; Theme = 'light' }
+        )
+    }
+    foreach ($confirmRun in $confirmRuns) {
+        $confirmCase = "at $($confirmRun.Size), $($confirmRun.Scale) %, $($confirmRun.Theme) theme"
+        $confirmShotPrefix = "$($confirmRun.Size)-$($confirmRun.Scale)-$($confirmRun.Theme)"
+        $confirmFirstRun = ($confirmRun.Size -eq '1280x820')
+        $confirmConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-confirm-" + [guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force $confirmConfig | Out-Null
+        Set-Content -Path (Join-Path $confirmConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+theme = "$($confirmRun.Theme)"
+contentScale = "$($confirmRun.Scale)"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+        $env:OPENSCL4_CONFIG_DIR = $confirmConfig
+        $env:OPENSCQ30_PAGE = 'devices'
+        Start-Sleep -Milliseconds 600
+        $confirmProcess = Start-Process -FilePath $ExePath -PassThru
+        $confirmHandle = [IntPtr]::Zero
+        try {
+            $confirmHandle = Initialize-AppWindow $confirmProcess.Id
+            $handle = $confirmHandle
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($confirmHandle)
+            $confirmDpi = [PilotApp]::GetDpiForWindow($confirmHandle) / 96.0
+            $confirmForgetPattern = "Button name='" + [regex]::Escape($confirmForgetDevice) + "'"
+            $confirmReady = Wait-Tree $confirmForgetPattern 30
+            Check "the release confirm run opens My devices with the demo record $confirmCase" (
+                ($confirmReady -match $confirmForgetPattern) -and ($confirmReady -match 'Liberty 4 Pro'))
+            [PilotApp]::SetWindowPos($confirmHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($confirmRun.Width * $confirmDpi) + 16, [int][Math]::Round($confirmRun.Height * $confirmDpi) + 40, 0x0040) | Out-Null
+            Start-Sleep -Milliseconds 900
+            $null = Wait-Tree $confirmForgetPattern 15
+            if ($confirmFirstRun) { $null = Dump-Tree "Release window: destructive confirmations $confirmCase" }
+
+            # Delete profile: create one through the Equalizer page's Save profile dialog, then its menu's Delete.
+            Check "the release sidebar opens Equalizer for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmEqName))$")
+            $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера' 20
+            $confirmSavePattern = "Button name='" + [regex]::Escape($confirmSaveProfile) + "'"
+            $confirmSaveTree = Wait-ScrolledTree $confirmSavePattern 30 20
+            Check "the Equalizer page offers Save profile $confirmCase" ($confirmSaveTree -match $confirmSavePattern)
+            Check "the Save profile dialog opens $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmSaveProfile))$")
+            $null = Wait-Tree ("Edit name='" + [regex]::Escape($confirmName) + "'") 15
+            Check "the profile name can be written $confirmCase" (Set-Edit-Named-Text (Name-Pattern $confirmName) $confirmProfileName)
+            Check "the Save profile dialog accepts the name $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmSave))$")
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmSaveProfileDescription) } 15
+            $confirmProfileMenu = Wait-ScrolledTree ([regex]::Escape($confirmMoreProfile)) 30 20
+            Check "the saved profile offers its menu $confirmCase" ($confirmProfileMenu -match [regex]::Escape($confirmMoreProfile))
+            Check "the profile menu opens the Delete profile confirmation $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMoreProfile -DeleteLabel $confirmDelete -Title $confirmProfileDeleteTitle)
+            Save-Screenshot "confirm-profile-$confirmShotPrefix"
+            $confirmProfileFocus = if ($confirmFirstRun) { "confirm-profile-focus-$confirmShotPrefix" } else { '' }
+            Assert-ConfirmDialogLayout -Dialog 'Delete profile' -Title $confirmProfileDeleteTitle -Description $confirmProfileDeleteDescription -Action $confirmDelete -Case " $confirmCase" -FocusScreenshot $confirmProfileFocus
+            Check "the Delete profile confirmation closes with its cross $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmClose))$")
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmProfileDeleteTitle) } 10
+            Start-Sleep -Milliseconds 400
+            $confirmProfileAfterClose = Read-Tree
+            Check "the closed Delete profile confirmation keeps the profile $confirmCase" ($confirmProfileAfterClose -match [regex]::Escape($confirmMoreProfile))
+            Check "the profile menu opens Delete profile again $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMoreProfile -DeleteLabel $confirmDelete -Title $confirmProfileDeleteTitle)
+            Check "Cancel can be focused in the Delete profile confirmation $confirmCase" (Focus-Named (Name-Pattern $confirmCancel))
+            Press-Key 0x20
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmProfileDeleteTitle) } 10
+            Start-Sleep -Milliseconds 400
+            $confirmProfileAfterCancel = Read-Tree
+            Check "Space on Cancel closes Delete profile and keeps the profile $confirmCase" ($confirmProfileAfterCancel -match [regex]::Escape($confirmMoreProfile))
+            Check "the profile menu opens Delete profile for its action $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMoreProfile -DeleteLabel $confirmDelete -Title $confirmProfileDeleteTitle)
+            Check "Cancel can be focused for the Delete profile keyboard confirmation $confirmCase" (Focus-Named (Name-Pattern $confirmCancel))
+            Press-Tab
+            Start-Sleep -Milliseconds 250
+            $confirmFocusedProfile = Focused-Element
+            Check "Tab reaches Delete profile before Enter $confirmCase" (($null -ne $confirmFocusedProfile) -and ($confirmFocusedProfile.Current.Name -eq $confirmDelete))
+            Press-Key 0x0D
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmProfileDeleteTitle) } 10
+            Start-Sleep -Milliseconds 600
+            $null = Wait-ScrolledTree ([regex]::Escape($confirmProfilesHeading)) 36 20
+            Scroll-Window 2
+            $confirmProfilePanel = Read-Tree
+            Check "Enter on the focused Delete profile action removes the profile $confirmCase" (-not ($confirmProfilePanel -match [regex]::Escape($confirmMoreProfile)))
+
+            # Delete preset: create one through Quick presets' Create preset dialog (the release editor then closes
+            # through its cross), then its card menu's Delete.
+            Check "the release sidebar opens Quick presets for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmPresetsName))$")
+            $confirmCreatePattern = "Button name='" + [regex]::Escape($confirmCreatePreset) + "'"
+            $confirmPresetsReady = Wait-Tree $confirmCreatePattern 20
+            Check "the Quick presets page offers Create preset $confirmCase" ($confirmPresetsReady -match $confirmCreatePattern)
+            Check "the Create preset dialog opens $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmCreatePreset))$")
+            $null = Wait-Tree ("Edit name='" + [regex]::Escape($confirmName) + "'") 15
+            Check "the preset name can be written $confirmCase" (Set-Edit-Named-Text (Name-Pattern $confirmName) $confirmPresetName)
+            Check "the Create preset dialog accepts the name $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmCreate))$")
+            $confirmEditorTree = Wait-Tree ([regex]::Escape($confirmPresetEditor)) 20
+            Check "the release preset editor opens after creating the preset $confirmCase" ($confirmEditorTree -match [regex]::Escape($confirmPresetEditor))
+            Check "the preset editor can be closed after the preset is saved $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmClose))$")
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmPresetEditor) } 10
+            $confirmPresetMenu = Wait-ScrolledTree ([regex]::Escape($confirmMorePreset)) 24 15
+            Check "the saved preset offers its menu $confirmCase" ($confirmPresetMenu -match [regex]::Escape($confirmMorePreset))
+            Check "the preset menu opens the Delete preset confirmation $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMorePreset -DeleteLabel $confirmDelete -Title $confirmPresetDeleteTitle)
+            Save-Screenshot "confirm-preset-$confirmShotPrefix"
+            $confirmPresetFocus = if ($confirmFirstRun) { "confirm-preset-focus-$confirmShotPrefix" } else { '' }
+            Assert-ConfirmDialogLayout -Dialog 'Delete preset' -Title $confirmPresetDeleteTitle -Description $confirmPresetDeleteDescription -Action $confirmDelete -Case " $confirmCase" -FocusScreenshot $confirmPresetFocus
+            Check "the Delete preset confirmation closes with its cross $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmClose))$")
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmPresetDeleteTitle) } 10
+            Start-Sleep -Milliseconds 400
+            $confirmPresetAfterClose = Read-Tree
+            Check "the closed Delete preset confirmation keeps the preset $confirmCase" ($confirmPresetAfterClose -match [regex]::Escape($confirmMorePreset))
+            Check "the preset menu opens Delete preset again $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMorePreset -DeleteLabel $confirmDelete -Title $confirmPresetDeleteTitle)
+            Check "Cancel can be focused in the Delete preset confirmation $confirmCase" (Focus-Named (Name-Pattern $confirmCancel))
+            Press-Key 0x20
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmPresetDeleteTitle) } 10
+            Start-Sleep -Milliseconds 400
+            $confirmPresetAfterCancel = Read-Tree
+            Check "Space on Cancel closes Delete preset and keeps the preset $confirmCase" ($confirmPresetAfterCancel -match [regex]::Escape($confirmMorePreset))
+            Check "the preset menu opens Delete preset for its action $confirmCase" (Open-ConfirmDeleteDialog -MoreLabel $confirmMorePreset -DeleteLabel $confirmDelete -Title $confirmPresetDeleteTitle)
+            Check "Cancel can be focused for the Delete preset keyboard confirmation $confirmCase" (Focus-Named (Name-Pattern $confirmCancel))
+            Press-Tab
+            Start-Sleep -Milliseconds 250
+            $confirmFocusedPreset = Focused-Element
+            Check "Tab reaches Delete preset before Enter $confirmCase" (($null -ne $confirmFocusedPreset) -and ($confirmFocusedPreset.Current.Name -eq $confirmDelete))
+            Press-Key 0x0D
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmPresetDeleteTitle) } 10
+            Start-Sleep -Milliseconds 600
+            Check "Enter on the focused Delete preset action removes the preset $confirmCase" (-not (Test-ScrolledTree ([regex]::Escape($confirmMorePreset)) 6))
+
+            # The Forget confirmation last: confirming it removes the demo record and releases its session.
+            Check "the release sidebar opens My devices for the Forget confirmation $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmMyDevices))$")
+            $confirmDevicesReady = Wait-Tree $confirmForgetPattern 20
+            Check "the release My devices card offers Forget $confirmCase" ($confirmDevicesReady -match $confirmForgetPattern)
+            Check "the release Forget dialog opens $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$")
+            $null = Wait-Tree ([regex]::Escape($confirmForgetTitle)) 15
+            Save-Screenshot "confirm-forget-$confirmShotPrefix"
+            $confirmForgetFocus = if ($confirmFirstRun) { "confirm-forget-focus-$confirmShotPrefix" } else { '' }
+            Assert-ConfirmDialogLayout -Dialog 'Forget' -Title $confirmForgetTitle -Description $confirmForgetDescription -Action $confirmForgetAction -Case " $confirmCase" -FocusScreenshot $confirmForgetFocus
+            Check "the Forget confirmation closes with its cross $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmClose))$")
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmForgetTitle) } 10
+            Start-Sleep -Milliseconds 400
+            $confirmForgetAfterClose = Read-Tree
+            Check "the closed Forget confirmation keeps the record $confirmCase" ($confirmForgetAfterClose -match $confirmForgetPattern)
+            Check "the release Forgot record opens its confirmation again $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$")
+            $null = Wait-Tree ([regex]::Escape($confirmForgetTitle)) 15
+            Check "Cancel can be focused in the Forget confirmation $confirmCase" (Focus-Named (Name-Pattern $confirmCancel))
+            Check "the Forget confirmation can be cancelled $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmCancel))$")
+            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmForgetTitle) } 10
+            Start-Sleep -Milliseconds 400
+            $confirmForgetAfterCancel = Read-Tree
+            Check "the cancelled Forget confirmation keeps the record $confirmCase" ($confirmForgetAfterCancel -match $confirmForgetPattern)
+            Check "the release Forgot record opens its confirmation for its action $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$")
+            $null = Wait-Tree ([regex]::Escape($confirmForgetTitle)) 15
+            Check "Cancel can be focused for the Forget keyboard confirmation $confirmCase" (Focus-Named (Name-Pattern $confirmCancel))
+            Press-Tab
+            Start-Sleep -Milliseconds 250
+            $confirmFocusedForget = Focused-Element
+            Check "Tab reaches Forget before Enter $confirmCase" (($null -ne $confirmFocusedForget) -and ($confirmFocusedForget.Current.Name -eq $confirmForgetAction))
+            Press-Key 0x0D
+            $confirmForgotten = Wait-Tree-Condition {
+                param($tree)
+                ($tree -notmatch [regex]::Escape($confirmForgetTitle)) -and
+                ($tree -notmatch [regex]::Escape("Button name='$confirmForgetDevice'")) -and
+                ($tree -notmatch [regex]::Escape('SOUNDCORE · A3954'))
+            } 15
+            Check "Enter on the focused Forget action removes the demo record $confirmCase" (
+                ($confirmForgotten -notmatch [regex]::Escape($confirmForgetTitle)) -and
+                ($confirmForgotten -notmatch [regex]::Escape("Button name='$confirmForgetDevice'")) -and
+                ($confirmForgotten -notmatch [regex]::Escape('SOUNDCORE · A3954')))
+
+            [PilotApp]::PostMessage($confirmHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            $confirmClosed = $confirmProcess.WaitForExit(20000)
+            Check "the release confirm run closes with success $confirmCase" ($confirmClosed -and $confirmProcess.ExitCode -eq 0)
+        }
+        finally {
+            if ($null -ne $confirmProcess -and -not $confirmProcess.HasExited) {
+                $confirmProcess.Kill()
+                $confirmProcess.WaitForExit(5000) | Out-Null
+            }
+            Remove-Item -Recurse -Force $confirmConfig -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 600
+    }
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+
     $pageConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-page-" + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Force $pageConfig | Out-Null
     Set-Content -Path (Join-Path $pageConfig 'openscl4-config.toml') -Value @"
@@ -2543,10 +2948,13 @@ try {
     Check 'the failed Add dialog left the one session connected' ($afterCancel -match [regex]::Escape("Text name='$connectedLabel'"))
 
     # The existing Forget confirmation: Cancel keeps the record, confirming releases its session and removes it.
+    $forgetDialogTitle = if ($Language -eq 'ru') { "Забыть ${spaceOnePro}?" } else { "Forget ${spaceOnePro}?" }
+    $forgetFullDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка вместе с его профилями и пресетами в приложении. Сопряжение в Windows сохранится.' } else { 'The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.' }
     Check 'the added record can be forgotten from its card' (Invoke-Named-At "^$forgetName$" 3)
     $forgetDialog = Wait-Tree ([regex]::Escape($forgetDescription))
     Save-Screenshot 'forget-confirm'
     Check 'the existing Forget confirmation names the record and keeps its data note' (($forgetDialog -match [regex]::Escape($forgetTitle)) -and ($forgetDialog -match [regex]::Escape($forgetDescription)))
+    Assert-ConfirmDialogLayout -Dialog 'Forget' -Title $forgetDialogTitle -Description $forgetFullDescription -Action $forgetConfirmName -FocusScreenshot 'forget-confirm-focus'
     Check 'Cancel keeps the record' (Invoke-Named "^$cancelName$")
     $keptDevices = Wait-Tree-Condition {
         param($tree)
@@ -2554,6 +2962,16 @@ try {
     } 10
     $null = Dump-Tree 'My devices page after cancelling Forget'
     Check 'the cancelled Forget keeps the connected record' ($keptDevices -match 'A3062')
+    # The dialog's own close cross runs the same cancel path: the record and its session stay, nothing is forgotten.
+    Check 'the record can be opened for its close cross' (Invoke-Named-At "^$forgetName$" 3)
+    $null = Wait-Tree ([regex]::Escape($forgetDescription))
+    Check 'the Forget confirmation can be closed with its cross' (Invoke-Named "^$closeName$")
+    $closedForget = Wait-Tree-Condition {
+        param($tree)
+        ($tree -notmatch [regex]::Escape($forgetDescription)) -and ($tree -match 'A3062') -and ($tree -match [regex]::Escape("Text name='$connectedLabel'"))
+    } 10
+    $null = Dump-Tree 'My devices page after closing Forget with its cross'
+    Check 'the closed Forget keeps the connected record' ($closedForget -match 'A3062')
     Check 'the record can be forgotten again' (Invoke-Named-At "^$forgetName$" 3)
     $null = Wait-Tree ([regex]::Escape($forgetDescription))
     Check 'the Forget confirmation can be confirmed' (Invoke-Named "^$forgetConfirmName$")
@@ -4260,6 +4678,73 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             Check 'the exported file carries the imported gains' $gainsMatch
         }
 
+        # --- the shared destructive confirmations (#312) on the saved-profile and preset menus ---
+        # Cancel, the close cross and confirming the action all run the same dialog shell in add_device.slint; the
+        # profile and preset pages keep their own words, their own state field and their own Actions callback. The
+        # profile and preset are removed after every other library check has read them.
+        $deleteAction = if ($Language -eq 'ru') { 'Удалить' } else { 'Delete' }
+        $moreProfileAlt = if ($Language -eq 'ru') { "Ещё для «$altProfileName»" } else { "More for `u{201C}$altProfileName`u{201D}" }
+        $moreProfileRoad = if ($Language -eq 'ru') { "Ещё для «$profileName»" } else { "More for `u{201C}$profileName`u{201D}" }
+        $profileDeleteTitle = if ($Language -eq 'ru') { 'Удалить профиль эквалайзера?' } else { 'Delete equalizer profile?' }
+        $profileDeleteDescription = if ($Language -eq 'ru') { "Вы уверены, что хотите удалить «$altProfileName»?" } else { "Are you sure you want to delete `u{201C}$altProfileName`u{201D}?" }
+        $presetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
+        $presetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$presetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$presetName`u{201D}? Your current device settings will be kept." }
+        $morePreset = if ($Language -eq 'ru') { "Действия с пресетом «$presetName»" } else { "More actions for $presetName" }
+
+        Check 'the profile menu opens the Delete profile confirmation' (Open-ConfirmDeleteDialog -MoreLabel $moreProfileAlt -DeleteLabel $deleteAction -Title $profileDeleteTitle)
+        Save-Screenshot 'delete-profile-confirm'
+        Assert-ConfirmDialogLayout -Dialog 'Delete profile' -Title $profileDeleteTitle -Description $profileDeleteDescription -Action $deleteAction -FocusScreenshot 'delete-profile-confirm-focus'
+        Check 'the Delete profile confirmation can be closed with its cross' (Invoke-Named "^$closeName$")
+        $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($profileDeleteTitle) } 10
+        $profileAfterClose = Wait-ScrolledTree ([regex]::Escape($moreProfileAlt)) 24
+        Check 'the closed Delete profile confirmation keeps the profile' ($profileAfterClose -match [regex]::Escape($moreProfileAlt))
+        Check 'the profile menu opens Delete profile again' (Open-ConfirmDeleteDialog -MoreLabel $moreProfileAlt -DeleteLabel $deleteAction -Title $profileDeleteTitle)
+        Check 'Cancel can be focused in the Delete profile confirmation' (Focus-Named (Name-Pattern $cancelName))
+        Press-Key 0x20
+        $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($profileDeleteTitle) } 10
+        $profileAfterCancel = Wait-ScrolledTree ([regex]::Escape($moreProfileAlt)) 24
+        Check 'Space on Cancel closes Delete profile and keeps the profile' ($profileAfterCancel -match [regex]::Escape($moreProfileAlt))
+        Check 'the profile menu opens Delete profile for its action' (Open-ConfirmDeleteDialog -MoreLabel $moreProfileAlt -DeleteLabel $deleteAction -Title $profileDeleteTitle)
+        Check 'Cancel can be focused for the profile keyboard confirmation' (Focus-Named (Name-Pattern $cancelName))
+        Press-Tab
+        Start-Sleep -Milliseconds 250
+        $focusedDeleteProfile = Focused-Element
+        Check 'Tab reaches the Delete profile action before Enter' (($null -ne $focusedDeleteProfile) -and ($focusedDeleteProfile.Current.Name -eq $deleteAction))
+        Press-Key 0x0D
+        $null = Wait-Tree-Condition { param($tree) ($tree -notmatch [regex]::Escape($profileDeleteTitle)) -and ($tree -notmatch [regex]::Escape("Button name='$moreProfileAlt'")) } 15
+        $profileRemaining = Wait-ScrolledTree ([regex]::Escape($moreProfileRoad)) 24
+        Check 'Enter on the focused Delete profile action removes the profile' (-not ($profileRemaining -match [regex]::Escape($altProfileName)))
+        Check 'the other saved profile stays after Delete profile' ($profileRemaining -match [regex]::Escape($moreProfileRoad))
+
+        Check 'the sidebar Quick presets entry opens the page for the delete phase' (Focus-Named "^$([regex]::Escape($presetsName))$")
+        Press-Key 0x20
+        $null = Wait-Tree ([regex]::Escape($createPresetName)) 20
+        Scroll-Top
+        Check 'the preset menu opens the Delete preset confirmation' (Open-ConfirmDeleteDialog -MoreLabel $morePreset -DeleteLabel $deleteAction -Title $presetDeleteTitle)
+        Save-Screenshot 'delete-preset-confirm'
+        Assert-ConfirmDialogLayout -Dialog 'Delete preset' -Title $presetDeleteTitle -Description $presetDeleteDescription -Action $deleteAction -FocusScreenshot 'delete-preset-confirm-focus'
+        Check 'the Delete preset confirmation can be closed with its cross' (Invoke-Named "^$closeName$")
+        $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($presetDeleteTitle) } 10
+        $presetAfterClose = Wait-ScrolledTree ([regex]::Escape($morePreset)) 24
+        Check 'the closed Delete preset confirmation keeps the preset' ($presetAfterClose -match [regex]::Escape($morePreset))
+        Check 'the preset menu opens Delete preset again' (Open-ConfirmDeleteDialog -MoreLabel $morePreset -DeleteLabel $deleteAction -Title $presetDeleteTitle)
+        Check 'Cancel can be focused in the Delete preset confirmation' (Focus-Named (Name-Pattern $cancelName))
+        Check 'the Delete preset confirmation can be cancelled' (Invoke-Named "^$([regex]::Escape($cancelName))$")
+        $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($presetDeleteTitle) } 10
+        $presetAfterCancel = Wait-ScrolledTree ([regex]::Escape($morePreset)) 24
+        Check 'the cancelled Delete preset confirmation keeps the preset' ($presetAfterCancel -match [regex]::Escape($morePreset))
+        Check 'the preset menu opens Delete preset for its action' (Open-ConfirmDeleteDialog -MoreLabel $morePreset -DeleteLabel $deleteAction -Title $presetDeleteTitle)
+        Check 'Cancel can be focused for the preset keyboard confirmation' (Focus-Named (Name-Pattern $cancelName))
+        Press-Tab
+        Start-Sleep -Milliseconds 250
+        $focusedDeletePreset = Focused-Element
+        Check 'Tab reaches the Delete preset action before Enter' (($null -ne $focusedDeletePreset) -and ($focusedDeletePreset.Current.Name -eq $deleteAction))
+        Press-Key 0x0D
+        $null = Wait-Tree-Condition { param($tree) ($tree -notmatch [regex]::Escape($presetDeleteTitle)) -and ($tree -notmatch [regex]::Escape("Button name='$morePreset'")) } 15
+        $presetRemaining = Wait-ScrolledTree ([regex]::Escape($createPresetName)) 24
+        Check 'Enter on the focused Delete preset action removes the preset' (-not ($presetRemaining -match [regex]::Escape($presetName)))
+        Check 'the preset page stays after Delete preset' ($presetRemaining -match [regex]::Escape($createPresetName))
+
         Check 'the library phase kept the one window and process' ([PilotApp]::IsWindowVisible($libraryHandle) -and (-not $libraryProcess.HasExited))
         [PilotApp]::PostMessage($libraryHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         $libraryClosed = $libraryProcess.WaitForExit(20000)
@@ -4355,7 +4840,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
@@ -4381,4 +4866,3 @@ finally {
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
 Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
-
