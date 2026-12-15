@@ -520,10 +520,7 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
                 TrayPlacementError::InvalidPanelSize,
             ));
         }
-        let panel_size = TrayPanelSize::new(
-            physical.width as f32 / scale,
-            physical.height as f32 / scale,
-        );
+        let panel_size = logical_size_from_physical(physical, scale);
         let monitor = self.platform.monitor_for(anchor)?;
         let placement =
             place_tray_panel(anchor, panel_size, monitor).map_err(TrayWindowError::Placement)?;
@@ -609,6 +606,17 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
 
 fn is_escape_key(event: &KeyEvent) -> bool {
     event.logical_key == Key::Named(NamedKey::Escape)
+}
+
+/// Converts a physical window size back to logical pixels for a reflow.
+///
+/// Physical sizes were rounded up when the panel was laid out. Subtracting half a physical pixel
+/// before converting keeps `ceil(logical * scale)` at the same physical size at fractional DPI,
+/// so a resize event cannot start a one-pixel growth loop.
+fn logical_size_from_physical(size: PhysicalSize, scale: f32) -> TrayPanelSize {
+    let scale = f64::from(scale);
+    let logical = |physical: u32| ((f64::from(physical) - 0.5).max(0.5) / scale) as f32;
+    TrayPanelSize::new(logical(size.width), logical(size.height))
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use slint::{
 use super::{
     TRAY_FOCUS_RACE_GUARD, TrayAnchor, TrayHideReason, TrayMonitor, TrayPlacement,
     TrayPlacementError, TrayPlatform, TrayPlatformError, TrayPoint, TrayRect, TraySize, TrayToggle,
-    TrayWindow, TrayWindowError,
+    TrayWindow, TrayWindowError, place_tray_panel,
 };
 
 slint::slint! {
@@ -555,4 +555,24 @@ fn a_failed_reposition_of_an_open_panel_hides_it_and_notifies_layout_failed() {
         [TrayHideReason::LayoutFailed],
         fixture.hidden.borrow().as_slice()
     );
+}
+
+#[test]
+fn reflow_of_rounded_physical_sizes_stays_stable_at_unusual_dpi() {
+    let anchor = TrayAnchor::point(1000, 500);
+    for dpi in [96, 106, 110, 120, 144, 168, 192, 240] {
+        let scale = f64::from(dpi) / 96.0;
+        let monitor = TrayMonitor::new(TrayRect::new(0, 0, 3840, 2160), dpi);
+        for logical in [376.0_f32, 376.4, 416.0, 360.0] {
+            let physical = (f64::from(logical) * scale).ceil() as u32;
+            let expected = TraySize::new(physical, physical);
+            let measured = super::logical_size_from_physical(
+                slint::PhysicalSize::new(expected.width, expected.height),
+                scale as f32,
+            );
+            let placement = place_tray_panel(anchor, measured, monitor)
+                .unwrap_or_else(|error| panic!("dpi {dpi}: {error}"));
+            assert_eq!(expected, placement.size, "dpi {dpi}, logical {logical}");
+        }
+    }
 }
