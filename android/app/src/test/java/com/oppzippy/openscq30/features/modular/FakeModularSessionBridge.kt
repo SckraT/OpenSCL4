@@ -41,6 +41,10 @@ internal class FakeModularSessionBridge(
 ) : ModularSessionBridge {
     var openCount = 0
         private set
+    var openDemoCount = 0
+        private set
+    var openRealCount = 0
+        private set
     var closeCount = 0
         private set
     var subscribeCount = 0
@@ -65,6 +69,9 @@ internal class FakeModularSessionBridge(
     var listener: ModularSessionListener? = null
         private set
 
+    /** Optional shared log of open/close/subscribe calls, set by [FakeModularSessions]. */
+    var events: MutableList<String>? = null
+
     var current: ModularSessionView = closedView(0uL, generation.toULong())
         private set
 
@@ -78,6 +85,12 @@ internal class FakeModularSessionBridge(
 
     /** Result the next stored-preset application returns. */
     var nextStoredPresetResult: ModularStoredPresetApply? = null
+
+    /** The real RFCOMM targets the bridge was asked to open, in order. */
+    val openRealTargets = mutableListOf<ModularRfcommTarget>()
+
+    /** The connectors passed with those real targets. */
+    val openRealConnectors = mutableListOf<AndroidRfcommConnector>()
 
     /** Overrides the next settings write result; the write still records the request. */
     var nextWriteResult: ModularWriteResult? = null
@@ -174,17 +187,27 @@ internal class FakeModularSessionBridge(
     }
 
     override fun openDemo() {
+        events?.add("openDemo")
         openCount++
+        openDemoCount++
         openFailure?.let { throw it }
         current = connectingView(1uL, generation.toULong())
     }
 
-    override fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector): Unit =
-        throw UnsupportedOperationException("the fake bridge opens the demo session only")
+    override fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector) {
+        events?.add("openReal")
+        openCount++
+        openRealCount++
+        openRealTargets += target
+        openRealConnectors += connector
+        openFailure?.let { throw it }
+        current = connectingView(1uL, generation.toULong())
+    }
 
     override fun currentView(): ModularSessionView = current
 
     override fun subscribe(listener: ModularSessionListener): ModularSessionRegistration {
+        events?.add("subscribe")
         subscribeCount++
         activeRegistrations++
         this.listener = listener
@@ -261,6 +284,7 @@ internal class FakeModularSessionBridge(
     }
 
     override fun closeSession() {
+        events?.add("close")
         closeStarted = true
         closeCount++
         if (closeGateArmed) {
@@ -282,6 +306,7 @@ internal class FakeModularSessionBridge(
     }
 
     override fun destroy() {
+        events?.add("destroy")
         destroyed = true
     }
 
@@ -421,6 +446,7 @@ internal class FakeModularSessions(
     private val generations: List<Long> = emptyList(),
 ) : () -> ModularSessionBridge {
     val created = mutableListOf<FakeModularSessionBridge>()
+    val events = mutableListOf<String>()
     private var nextOpenFailure: Exception? = null
     private var nextModelIndex = 0
 
@@ -429,6 +455,7 @@ internal class FakeModularSessions(
         generation = generations.getOrNull(nextModelIndex) ?: 1L,
     ).also { bridge ->
         nextModelIndex += 1
+        bridge.events = events
         created += bridge
         nextOpenFailure?.let { failure ->
             bridge.failOpenWith(failure)

@@ -2,9 +2,12 @@ package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularSessionTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.toPilotView
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
@@ -87,6 +90,8 @@ class AutoConnectCoordinator private constructor(
         recoveryWindow: Duration = RECOVERY_WINDOW,
         retryDelays: List<Duration> = RETRY_DELAYS,
         attemptTimeout: Duration = ATTEMPT_TIMEOUT,
+        targetResolver: ModularTargetResolver? = null,
+        closedMode: () -> Boolean = { false },
     ) : this(
         isAutoConnectEnabled = isAutoConnectEnabled,
         associatedAddresses = { emptyList() },
@@ -100,6 +105,8 @@ class AutoConnectCoordinator private constructor(
             recoveryWindow = recoveryWindow,
             retryDelays = retryDelays,
             attemptTimeout = attemptTimeout,
+            targetResolver = targetResolver,
+            closedMode = closedMode,
         ),
     )
 
@@ -159,9 +166,23 @@ class AutoConnectCoordinator private constructor(
      * A manual open or retry request from the pilot screen; the autoconnect toggle does not gate it.
      *
      * [expectedRevision] binds the request to the surface revision it was built from; a request that was
-     * already replaced when it reaches the queue is dropped instead of opening a session of its own.
+     * already replaced when it reaches the queue is dropped instead of opening a session of its own. The
+     * request targets the device the coordinator opened last (the virtual A3954 demo before any other
+     * target), so Retry retries the same device instead of switching to the demo.
      */
     fun requestSessionOpen(expectedRevision: Long? = null) = pilotSession().requestOpen(expectedRevision)
+
+    /**
+     * Opens the saved device the standard selection chose, through the same serialized owner as the pilot
+     * session. The autoconnect toggle does not gate a manual request.
+     *
+     * The coordinator resolves the target before any socket opens: an explicit demo record opens the
+     * virtual A3954, every other device is a real RFCOMM target. A failed selection ends in a typed cause
+     * without a simulator or legacy fallback, and selecting another device releases the previous session
+     * and its socket before the next one opens.
+     */
+    fun requestSavedDeviceOpen(macAddress: String, expectedRevision: Long? = null) =
+        pilotSession().requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision)
 
     /**
      * An allowed OS Bluetooth or companion-presence event that asks for the pilot's session.
@@ -227,6 +248,8 @@ class AutoConnectCoordinator private constructor(
         private val recoveryWindow: Duration,
         private val retryDelays: List<Duration>,
         private val attemptTimeout: Duration,
+        private val targetResolver: ModularTargetResolver?,
+        private val closedMode: () -> Boolean,
     ) {
         private val events = Channel<Event>(Channel.UNLIMITED)
         private val _view = MutableStateFlow(service.sessionView.value)
@@ -267,6 +290,7 @@ class AutoConnectCoordinator private constructor(
         private var selectedAddress: String? = null
         private var retryJob: Job? = null
         private var windowJob: Job? = null
+        private var campaignTarget: CampaignTarget = CampaignTarget.DemoA3954
 
         /** Set by an explicit disconnect and cleared by any manual or system attempt request. */
         @Volatile
@@ -287,6 +311,10 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.ManualOpen(expectedRevision))
         }
 
+        fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null) {
+            events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision))
+        }
+
         fun requestSystemOpen(address: String) {
             events.trySend(Event.SystemOpen(address))
         }
@@ -304,13 +332,24 @@ class AutoConnectCoordinator private constructor(
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
-                    onManualOpen()
+                    onManualOpen(campaignTarget, bindSavedPilotAddress = true)
+                }
+
+                is Event.SavedDeviceOpen -> {
+                    if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
+                        return
+                    }
+                    onManualOpen(CampaignTarget.SavedDevice(event.macAddress), bindSavedPilotAddress = false)
                 }
 
                 is Event.SystemOpen -> {
-                    if (canStart() && isAutoConnectEnabled() && event.address == selectedAddress) {
-                        beginCampaign()
+                    if (!canStart() || !isAutoConnectEnabled()) return
+                    val target = when {
+                        closedMode() -> CampaignTarget.SavedDevice(event.address)
+                        event.address == selectedAddress -> CampaignTarget.DemoA3954
+                        else -> return
                     }
+                    beginCampaign(target)
                 }
 
                 is Event.ProfileResolved -> {
@@ -345,21 +384,34 @@ class AutoConnectCoordinator private constructor(
 
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
-        private fun onManualOpen() {
-            if (!canStart()) return
-            clearProfileBinding()
-            beginCampaign()
-            val lookupId = profileLookupId
-            // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
-            profileLookup = scope.launch {
-                val address = try {
-                    savedPilotAddress()?.let(::canonicalMacAddress)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
+        private suspend fun onManualOpen(target: CampaignTarget, bindSavedPilotAddress: Boolean) {
+            if (target == campaignTarget &&
+                (phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active)
+            ) {
+                // The request coincides with the attempt that is already running for this target.
+                return
+            }
+            if (phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active) {
+                // Another target was selected: release the previous session and its socket first.
+                releaseForSwitch()
+            }
+            if (bindSavedPilotAddress) {
+                clearProfileBinding()
+            }
+            beginCampaign(target)
+            if (bindSavedPilotAddress) {
+                val lookupId = profileLookupId
+                // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
+                profileLookup = scope.launch {
+                    val address = try {
+                        savedPilotAddress()?.let(::canonicalMacAddress)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Exception) {
+                        null
+                    }
+                    events.send(Event.ProfileResolved(lookupId, address))
                 }
-                events.send(Event.ProfileResolved(lookupId, address))
             }
         }
 
@@ -370,7 +422,8 @@ class AutoConnectCoordinator private constructor(
             selectedAddress = null
         }
 
-        private fun beginCampaign() {
+        private fun beginCampaign(target: CampaignTarget) {
+            campaignTarget = target
             // A manual or system request is the explicit way out of the disconnected state.
             explicitlyDisconnected = false
             phase = Phase.Opening
@@ -380,6 +433,30 @@ class AutoConnectCoordinator private constructor(
             val attempt = nextEpoch()
             startAttempt(attempt)
             startWindow(attempt)
+        }
+
+        /**
+         * Releases the session of the replaced target and waits for its socket before another opens.
+         *
+         * The epoch moves on first, so every outcome and delayed revision of the replaced attempt is
+         * ignored. The confirmed snapshot belongs to the old device and is cleared with the cause.
+         */
+        private suspend fun releaseForSwitch() {
+            nextEpoch()
+            retryJob?.cancel()
+            retryJob = null
+            windowJob?.cancel()
+            windowJob = null
+            val inFlight = attemptJob
+            attemptJob = null
+            inFlight?.cancelAndJoin()
+            cleanupJob?.join()
+            cleanupJob = null
+            releaseForStop()
+            lastConfirmed = null
+            lastFailure = null
+            currentToken = null
+            explicitlyDisconnected = false
         }
 
         private fun beginRecovery(failed: ModularSessionView) {
@@ -617,7 +694,12 @@ class AutoConnectCoordinator private constructor(
             var releaseFailure: ModularSessionFailure? = null
             return try {
                 releaseFailure = releasePreviousSession()
-                service.openSession()
+                when (val resolved = resolveTarget()) {
+                    is ModularTargetResolution.Failed ->
+                        return AttemptOutcome.Failed(releaseFailure ?: resolved.failure)
+
+                    is ModularTargetResolution.Selected -> service.openSession(resolved.target)
+                }
                 val settled = withTimeoutOrNull(attemptTimeout) {
                     // The published pair is atomic: the attempt never observes a settled view before the
                     // session token that owns it has been published.
@@ -638,6 +720,20 @@ class AutoConnectCoordinator private constructor(
                 // session this attempt released is more informative than the generic connect cause.
                 AttemptOutcome.Failed(releaseFailure ?: CONNECT_FAILURE)
             }
+        }
+
+        /**
+         * Resolves the campaign target before any socket opens.
+         *
+         * The virtual demo needs no lookup. A saved device is resolved to its real RFCOMM target (or the
+         * explicit demo record) from the device's saved record and discovered service UUIDs; a resolution
+         * failure is a typed cause and never opens the demo or the legacy path instead.
+         */
+        private suspend fun resolveTarget(): ModularTargetResolution = when (val target = campaignTarget) {
+            CampaignTarget.DemoA3954 -> ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
+
+            is CampaignTarget.SavedDevice -> targetResolver?.resolve(target.macAddress)
+                ?: ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
         }
 
         /**
@@ -739,6 +835,7 @@ class AutoConnectCoordinator private constructor(
 
         private sealed interface Event {
             data class ManualOpen(val expectedRevision: Long?) : Event
+            data class SavedDeviceOpen(val macAddress: String, val expectedRevision: Long?) : Event
             data class SystemOpen(val address: String) : Event
             data class ProfileResolved(val lookupId: Long, val address: String?) : Event
             data object SessionChanged : Event
@@ -765,6 +862,15 @@ class AutoConnectCoordinator private constructor(
             Recovering,
             Lost,
         }
+
+        /** What one campaign opens; the same target is kept through its recovery attempts. */
+        private sealed interface CampaignTarget {
+            data object DemoA3954 : CampaignTarget
+
+            data class SavedDevice(val macAddress: String) : CampaignTarget {
+                override fun toString(): String = "SavedDevice"
+            }
+        }
     }
 
     private companion object {
@@ -789,5 +895,10 @@ class AutoConnectCoordinator private constructor(
         )
 
         val TIMEOUT_FAILURE = ModularSessionFailure.Timeout(ModularIoStage.CONNECT)
+
+        val TARGET_UNAVAILABLE = ModularSessionFailure.Transport(
+            stage = ModularIoStage.CONNECT,
+            failure = ModularTransportFailure.UNAVAILABLE,
+        )
     }
 }

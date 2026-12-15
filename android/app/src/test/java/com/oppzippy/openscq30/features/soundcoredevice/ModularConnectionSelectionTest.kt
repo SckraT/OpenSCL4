@@ -1,0 +1,217 @@
+package com.oppzippy.openscq30.features.soundcoredevice
+
+import com.oppzippy.openscq30.features.modular.ModularSessionTarget
+import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
+import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import java.util.UUID
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The backend, the physical target and the RFCOMM service UUID are chosen before a socket is opened.
+ *
+ * The UUIDs are the recorded Soundcore service IDs of the shared core: the D1202 and D1202C public
+ * codes share one driver and are selected only by the vendor UUID the device reports, never by the
+ * saved model code or the device name.
+ */
+class ModularConnectionSelectionTest {
+    @Test
+    fun closedModeOffKeepsTheLegacyBackendForRealAndDemoDevices() {
+        assertEquals(
+            ConnectionBackend.LEGACY,
+            selectConnectionBackend(closedMode = false, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", false)),
+        )
+        assertEquals(
+            ConnectionBackend.LEGACY,
+            selectConnectionBackend(closedMode = false, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", true)),
+        )
+    }
+
+    @Test
+    fun closedModeSelectsModularRealForARealRecordAndModularDemoForADemoRecord() {
+        assertEquals(
+            ConnectionBackend.MODULAR_REAL,
+            selectConnectionBackend(closedMode = true, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", false)),
+        )
+        assertEquals(
+            ConnectionBackend.MODULAR_DEMO,
+            selectConnectionBackend(closedMode = true, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", true)),
+        )
+    }
+
+    @Test
+    fun aRealRecordResolvesToItsOwnRfcommTargetWithTheVendorServiceUuid() = runTest {
+        val device = PairedDevice(ADDRESS, "SoundcoreA3954", false)
+        val resolver = ModularTargetResolver({ listOf(device) }, discoveryOf(D1202C_SERVICE_UUID))
+        val resolution = resolver.resolve(ADDRESS)
+
+        assertEquals(
+            ModularTargetResolution.Selected(ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202C_SERVICE_UUID)),
+            resolution,
+        )
+    }
+
+    @Test
+    fun aDemoA3954IsTheExplicitDemoTargetAndReadsNoBluetoothUuid() = runTest {
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)) },
+            { error("the explicit demo must not read Bluetooth service UUIDs") },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun aDemoRecordOfAnotherModelIsRefusedInsteadOfOpeningTheA3954OrLegacyPath() = runTest {
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreA3062", true)) },
+            { error("a refused demo record must not open a socket") },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.UNAVAILABLE),
+            ),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun d1202AndD1202cAreChosenFromTheReportedUuidNotFromTheSavedModel() = runTest {
+        // The saved record names the P31i (D1202) but the device reports the R60i NC service (D1202C):
+        // the reported connection metadata selects the public code.
+        val savedD1202 = PairedDevice(ADDRESS, "SoundcoreD1202", false)
+        val discovered = listOf(OTHER_SERVICE_UUID, SERIAL_PORT_UUID, D1202C_SERVICE_UUID)
+        val resolver = ModularTargetResolver({ listOf(savedD1202) }, discoveryOf(*discovered.toTypedArray()))
+
+        assertEquals(
+            ModularTargetResolution.Selected(ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202C_SERVICE_UUID)),
+            resolver.resolve(ADDRESS),
+        )
+
+        val savedD1202c = PairedDevice(ADDRESS, "SoundcoreD1202C", false)
+        val d1202Resolver = ModularTargetResolver(
+            { listOf(savedD1202c) },
+            discoveryOf(OTHER_SERVICE_UUID, D1202_SERVICE_UUID),
+        )
+        assertEquals(
+            ModularTargetResolution.Selected(ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID)),
+            d1202Resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun aDeviceWithoutAVendorUuidFallsBackToTheSerialPortProfile() = runTest {
+        val resolver = ModularTargetResolver({ emptyList() }, discoveryOf(OTHER_SERVICE_UUID))
+
+        assertEquals(
+            ModularTargetResolution.Selected(ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), SERIAL_PORT_UUID)),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun theVendorUuidIsChosenOverTheSerialPortProfileAndOtherUuids() {
+        assertEquals(
+            D1202C_SERVICE_UUID,
+            RfcommServiceUuid.select(listOf(OTHER_SERVICE_UUID, SERIAL_PORT_UUID, D1202C_SERVICE_UUID)),
+        )
+        assertTrue(RfcommServiceUuid.isSoundcoreVendor(D1202_SERVICE_UUID))
+        assertTrue(RfcommServiceUuid.isSoundcoreVendor(D1202C_SERVICE_UUID))
+        assertFalse(RfcommServiceUuid.isSoundcoreVendor(SERIAL_PORT_UUID))
+        assertFalse(RfcommServiceUuid.isSoundcoreVendor(OTHER_SERVICE_UUID))
+    }
+
+    @Test
+    fun twoDevicesOfOneModelResolveToTheirOwnAddresses() = runTest {
+        val devices = listOf(
+            PairedDevice(ADDRESS, "SoundcoreA3954", false),
+            PairedDevice(OTHER_ADDRESS, "SoundcoreA3954", false),
+        )
+        val resolver = ModularTargetResolver({ devices }, discoveryOf(D1202_SERVICE_UUID))
+
+        assertEquals(
+            ModularTargetResolution.Selected(ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID)),
+            resolver.resolve(ADDRESS.lowercase()),
+        )
+        assertEquals(
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(OTHER_ADDRESS.lowercase(), D1202_SERVICE_UUID),
+            ),
+            resolver.resolve(OTHER_ADDRESS),
+        )
+    }
+
+    @Test
+    fun aDeniedPermissionBecomesATypedAccessDeniedFailureBeforeAnySocket() = runTest {
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)) },
+            { RfcommServiceDiscovery.PermissionDenied },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.ACCESS_DENIED),
+            ),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun unavailableAndMissingDevicesKeepTheirOwnTypedCauses() = runTest {
+        val saved = { listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)) }
+
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.UNAVAILABLE),
+            ),
+            ModularTargetResolver(saved, { RfcommServiceDiscovery.Unavailable }).resolve(ADDRESS),
+        )
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.DEVICE_NOT_FOUND),
+            ),
+            ModularTargetResolver(saved, { RfcommServiceDiscovery.DeviceNotFound }).resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun onlyTheVirtualA3954CanBeAnExplicitDemo() {
+        assertTrue(isVirtualA3954Demo("SoundcoreA3954"))
+        assertTrue(isVirtualA3954Demo("A3954"))
+        assertFalse(isVirtualA3954Demo("SoundcoreA3062"))
+        assertFalse(isVirtualA3954Demo("SoundcoreA3949"))
+    }
+
+    @Test
+    fun aRfcommTargetNeverPrintsItsAddress() {
+        val target = ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID)
+
+        assertFalse(target.toString().contains(ADDRESS, ignoreCase = true))
+    }
+
+    private fun discoveryOf(vararg uuids: UUID): RfcommServiceDiscoverySource =
+        RfcommServiceDiscoverySource { RfcommServiceDiscovery.Discovered(uuids.toList()) }
+
+    private companion object {
+        const val ADDRESS = "AA:BB:CC:DD:EE:FF"
+        const val OTHER_ADDRESS = "AA:BB:CC:DD:EE:11"
+
+        val SERIAL_PORT_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
+        val OTHER_SERVICE_UUID: UUID = UUID.fromString("11111111-2222-3333-4444-555555555555")
+
+        /** Recorded service ID of the P31i (`D1202_SERVICE_ID` in the shared core). */
+        val D1202_SERVICE_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202")
+
+        /** Recorded service ID of the R60i NC (`D1202C_SERVICE_ID` in the shared core). */
+        val D1202C_SERVICE_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e71202c")
+    }
+}

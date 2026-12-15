@@ -1,0 +1,486 @@
+package com.oppzippy.openscq30.features.autoconnect
+
+import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
+import com.oppzippy.openscq30.features.modular.FakeModularSessions
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotUiState
+import com.oppzippy.openscq30.features.modular.failedView
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
+import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
+import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommLink
+import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
+import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
+import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The coordinator as the single owner of a selected saved device (closed mode).
+ *
+ * The resolver is the real [ModularTargetResolver] over a scripted saved-device list and a scripted
+ * `BluetoothDevice.uuids` answer; the modular service is the real service over the fake bridge of the
+ * modular service tests, so these tests count every open, subscribe and close the service performs.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AutoConnectCoordinatorTargetTest {
+    @Test
+    fun aSavedDeviceOpensItsRealTargetAndNeverTheDemo() = runTest {
+        val connector = FakeConnector()
+        val fixture = fixture(listOf(realA3954()), connector = connector)
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        val bridge = fixture.bridges.last()
+        assertEquals(0, bridge.openDemoCount)
+        assertEquals(1, bridge.openRealCount)
+        assertEquals(ADDRESS.lowercase(), bridge.openRealTargets.single().macAddress)
+        assertEquals(SERVICE_UUID, bridge.openRealTargets.single().serviceUuid)
+        assertSame(connector, bridge.openRealConnectors.single())
+        assertTrue(fixture.service.isOpen)
+        assertFalse("a session that has not synchronized yet admits no write", writable(fixture.coordinator))
+
+        bridge.emitReady()
+        runCurrent()
+        assertTrue(ready(fixture.coordinator, fixture.service))
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aRealOpenFailureNeverStartsTheDemoOrASecondBackend() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.bridges.failNextOpen(IllegalStateException("the selected socket could not be opened"))
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Failed)
+        assertTrue("every attempt opened the selected real target", fixture.bridges.created.isNotEmpty())
+        assertTrue(
+            "no attempt of a failing real target falls back to the virtual demo",
+            fixture.bridges.created.all { it.openDemoCount == 0 },
+        )
+        assertTrue(
+            "every attempt of a failing real target opens a real target",
+            fixture.bridges.created.all { it.openRealCount == 1 },
+        )
+        assertTrue(
+            "the attempts all name the selected device",
+            fixture.bridges.created.all { it.openRealTargets.single().macAddress == ADDRESS.lowercase() },
+        )
+    }
+
+    @Test
+    fun aRealAccessDeniedEndsInTheTypedCauseWithoutAnyDemoAttempt() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val bridge = fixture.bridges.last()
+        bridge.emit(failedView(bridge.current.revision + 1uL, ACCESS_DENIED, lastConfirmed = null))
+        runCurrent()
+
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(ACCESS_DENIED, failed.failure)
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(0, bridge.openDemoCount)
+
+        advanceTimeBy(WINDOW * 2)
+        runCurrent()
+        assertEquals("a denied permission is terminal", 1, fixture.bridges.created.size)
+    }
+
+    @Test
+    fun switchingToTheSecondDeviceOfOneModelReleasesTheFirstSessionFirst() = runTest {
+        val devices = listOf(realA3954(), realA3954(OTHER_ADDRESS))
+        val fixture = fixture(devices)
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+        val first = fixture.bridges.last()
+
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+
+        assertEquals(2, fixture.bridges.created.size)
+        assertEquals(1, first.closeCount)
+        assertEquals(0, first.activeRegistrations)
+        assertEquals(1, first.registrationUnsubscribes)
+        assertTrue(first.destroyed)
+        val second = fixture.bridges.last()
+        assertEquals(1, second.openRealCount)
+        assertEquals(0, second.openDemoCount)
+        assertEquals(OTHER_ADDRESS.lowercase(), second.openRealTargets.single().macAddress)
+        assertEquals(
+            listOf("openReal", "subscribe", "close", "destroy", "openReal", "subscribe"),
+            fixture.bridges.events,
+        )
+        assertTrue(fixture.service.isOpen)
+
+        second.emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        // A revision that arrives after the replaced session was closed belongs to the old device.
+        val staleListener = requireNotNull(first.listener)
+        staleListener.onView(
+            failedView(
+                revision = first.current.revision + 10uL,
+                failure = DISCONNECTED_FAILURE,
+                lastConfirmed = snapshot(),
+            ),
+        )
+        runCurrent()
+        assertTrue("a late revision of the replaced device is ignored", writable(fixture.coordinator))
+        assertEquals(2, fixture.bridges.created.size)
+        assertEquals(OTHER_ADDRESS.lowercase(), second.openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun switchingDevicesDropsTheConfirmedSnapshotOfThePreviousOne() = runTest {
+        val devices = listOf(realA3954(), realA3954(OTHER_ADDRESS))
+        val fixture = fixture(devices)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Connecting)
+
+        // The new device fails before it confirmed anything: the old snapshot must not come back.
+        val second = fixture.bridges.last()
+        second.emit(failedView(second.current.revision + 1uL, DISCONNECTED_FAILURE, lastConfirmed = null))
+        runCurrent()
+        assertTrue(
+            "a failed new device must not resurrect the previous device's confirmed snapshot",
+            fixture.coordinator.sessionView.value.connection is ModularConnection.Connecting,
+        )
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(DISCONNECTED_FAILURE, failed.failure)
+        assertEquals(null, failed.lastConfirmed)
+    }
+
+    @Test
+    fun aPresenceEventAndAManualSelectionOfTheSameDeviceShareOneAttempt() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+        assertEquals("coinciding requests of an active device open nothing", 1, fixture.bridges.created.size)
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aPresenceEventOpensTheSavedDeviceOfClosedModeWithoutAManualOpen() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+        assertEquals(0, fixture.bridges.last().openDemoCount)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aPresenceEventDoesNotStartASessionWhenAutoConnectIsOff() = runTest {
+        val fixture = fixture(listOf(realA3954()), autoConnect = { false })
+
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+
+        assertTrue(fixture.bridges.created.isEmpty())
+    }
+
+    @Test
+    fun anActiveRealSessionRecoversWithAutoConnectOffAndExplicitDisconnectCancelsIt() = runTest {
+        var enabled = true
+        val fixture = fixture(listOf(realA3954()), autoConnect = { enabled })
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        // The autoconnect switch is off when the link drops: the active session still recovers.
+        enabled = false
+        fixture.bridges.emitFailure()
+        runCurrent()
+
+        val recovering = fixture.coordinator.sessionView.value.connection as ModularConnection.Reconnecting
+        assertEquals(snapshot(), recovering.lastConfirmed)
+        assertEquals(DISCONNECTED_FAILURE, recovering.failure)
+        assertEquals("the recovery attempt is the same real target", 2, fixture.bridges.created.size)
+        val recovery = fixture.bridges.last()
+        assertEquals(1, recovery.openRealCount)
+        assertEquals(0, recovery.openDemoCount)
+        assertEquals(ADDRESS.lowercase(), recovery.openRealTargets.single().macAddress)
+
+        val disconnect = backgroundScope.launch { fixture.coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue(disconnect.isCompleted)
+        assertFalse(fixture.service.isOpen)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        val closing = fixture.bridges.last()
+        assertEquals(1, closing.closeCount)
+        assertEquals(0, closing.activeRegistrations)
+        assertEquals(1, closing.registrationUnsubscribes)
+        assertTrue(closing.destroyed)
+
+        val attempts = fixture.bridges.created.size
+        advanceTimeBy(WINDOW * 2)
+        runCurrent()
+        assertEquals("an explicit disconnect cancels the pending recovery", attempts, fixture.bridges.created.size)
+    }
+
+    @Test
+    fun theRecoveryWindowOfARealTargetEndsWithTheConfirmedSnapshotTheCauseAndRetry() = runTest {
+        val fixture = fixture(listOf(realA3954()), autoConnect = { false })
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.bridges.emitFailure()
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Reconnecting)
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(DISCONNECTED_FAILURE, failed.failure)
+        assertEquals(snapshot(), failed.lastConfirmed)
+        assertFalse("writes must wait for a fresh synchronization", writable(fixture.coordinator))
+        val attemptsAtTimeout = fixture.bridges.created.size
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        assertEquals("no attempt starts after the window", attemptsAtTimeout, fixture.bridges.created.size)
+
+        // The shared Retry action of the screen, notification and widget retries the same saved target.
+        fixture.coordinator.requestSessionOpen()
+        runCurrent()
+        assertEquals(attemptsAtTimeout + 1, fixture.bridges.created.size)
+        val retried = fixture.bridges.last()
+        assertEquals(1, retried.openRealCount)
+        assertEquals(0, retried.openDemoCount)
+        assertEquals(ADDRESS.lowercase(), retried.openRealTargets.single().macAddress)
+
+        retried.emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aDeniedPermissionIsATypedTerminalCauseAndOpensNoSocket() = runTest {
+        val fixture = fixture(
+            listOf(realA3954()),
+            discovery = FixedDiscovery(RfcommServiceDiscovery.PermissionDenied),
+        )
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(ACCESS_DENIED, failed.failure)
+        assertEquals(null, failed.lastConfirmed)
+        assertTrue("a denied permission opens no session and no socket", fixture.bridges.created.isEmpty())
+        assertEquals("the resolver asked the phone and got the typed denial", 1, fixture.discovery.requested.size)
+
+        advanceTimeBy(WINDOW * 2)
+        runCurrent()
+        assertTrue(fixture.bridges.created.isEmpty())
+    }
+
+    @Test
+    fun anUnavailableDeviceEndsAfterTheWindowWithoutOpeningASocket() = runTest {
+        val fixture = fixture(
+            listOf(realA3954()),
+            discovery = FixedDiscovery(RfcommServiceDiscovery.Unavailable),
+        )
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        advanceTimeBy(WINDOW)
+        runCurrent()
+
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(
+            ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.UNAVAILABLE),
+            failed.failure,
+        )
+        assertTrue("no socket is opened without a resolved target", fixture.bridges.created.isEmpty())
+    }
+
+    @Test
+    fun aDemoRecordOpensOnlyTheExplicitDemoAndReadsNoRfcommUuid() = runTest {
+        val fixture = fixture(
+            listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)),
+            discovery = FixedDiscovery(RfcommServiceDiscovery.PermissionDenied),
+        )
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.last().openDemoCount)
+        assertEquals(0, fixture.bridges.last().openRealCount)
+        assertTrue("the explicit demo must not read Bluetooth service UUIDs", fixture.discovery.requested.isEmpty())
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aDemoRecordOfAnotherModelIsRefusedInsteadOfOpeningTheA3954OrLegacyPath() = runTest {
+        val fixture = fixture(listOf(PairedDevice(ADDRESS, "SoundcoreA3062", true)))
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        advanceTimeBy(WINDOW)
+        runCurrent()
+
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(
+            ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.UNAVAILABLE),
+            failed.failure,
+        )
+        assertTrue("a non-A3954 demo opens neither the A3954 simulator nor a socket", fixture.bridges.created.isEmpty())
+    }
+
+    @Test
+    fun d1202AndD1202cAreSelectedByTheReportedUuidInTheRealTarget() = runTest {
+        val savedD1202 = PairedDevice(ADDRESS, "SoundcoreD1202", false)
+        val fixture = fixture(
+            listOf(savedD1202),
+            discovery = FixedDiscovery(RfcommServiceDiscovery.Discovered(listOf(D1202C_UUID))),
+        )
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val target = fixture.bridges.last().openRealTargets.single()
+        assertEquals(D1202C_UUID, target.serviceUuid)
+    }
+
+    private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)
+
+    private fun TestScope.fixture(
+        devices: List<PairedDevice>,
+        discovery: FixedDiscovery = FixedDiscovery(RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))),
+        autoConnect: () -> Boolean = { true },
+        closedMode: () -> Boolean = { true },
+        connector: AndroidRfcommConnector = FakeConnector(),
+    ): Fixture {
+        val bridges = FakeModularSessions()
+        val service = ModularDeviceService(
+            StandardTestDispatcher(testScheduler),
+            bridges,
+            { connector },
+        )
+        val coordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = autoConnect,
+            session = service,
+            scope = backgroundScope,
+            targetResolver = ModularTargetResolver({ devices }, discovery),
+            closedMode = closedMode,
+        )
+        return Fixture(bridges, service, coordinator, discovery)
+    }
+
+    private fun ready(coordinator: AutoConnectCoordinator, service: ModularDeviceService): Boolean =
+        coordinator.sessionView.value.connection is ModularConnection.Ready &&
+            service.sessionView.value.connection is ModularConnection.Ready
+
+    private fun writable(coordinator: AutoConnectCoordinator): Boolean =
+        ModularPilotUiState(view = coordinator.sessionView.value.toPilotView()).canChangeMode
+
+    private data class Fixture(
+        val bridges: FakeModularSessions,
+        val service: ModularDeviceService,
+        val coordinator: AutoConnectCoordinator,
+        val discovery: FixedDiscovery,
+    )
+
+    private class FixedDiscovery(private val result: RfcommServiceDiscovery) : RfcommServiceDiscoverySource {
+        val requested = mutableListOf<String>()
+
+        override suspend fun serviceUuids(macAddress: String): RfcommServiceDiscovery {
+            requested += macAddress
+            return result
+        }
+    }
+
+    private class FakeConnector : AndroidRfcommConnector {
+        override suspend fun open(target: ModularRfcommTarget, link: AndroidRfcommLink): ModularRfcommService =
+            error("the fake bridge does not open a platform socket")
+
+        override suspend fun write(data: ByteArray) = error("the fake bridge does not write")
+
+        override fun closeSocket() = Unit
+    }
+
+    private companion object {
+        const val ADDRESS = "AA:BB:CC:DD:EE:FF"
+        const val OTHER_ADDRESS = "AA:BB:CC:DD:EE:11"
+
+        val SERVICE_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202")
+        val D1202C_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e71202c")
+
+        val WINDOW = 30.seconds
+
+        val ACCESS_DENIED = ModularSessionFailure.Transport(
+            ModularIoStage.CONNECT,
+            ModularTransportFailure.ACCESS_DENIED,
+        )
+    }
+}

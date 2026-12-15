@@ -147,6 +147,8 @@
     <string name="session_reason_security_failure">Bluetooth security check failed</string>
     <string name="session_reason_connection_failed">The device could not be connected</string>
     <string name="modular_pilot_title">Modular session pilot</string>
+    <string name="modular_session_entry_title">Modular session (closed pilot)</string>
+    <string name="modular_session_entry_description">Connect saved devices through the modular session instead of the legacy path</string>
     <string name="modular_pilot_entry_title">Modular session pilot</string>
     <string name="modular_pilot_entry_description">Open the virtual Liberty 4 Pro through the new bridge</string>
     <string name="modular_pilot_connection_label">Connection</string>

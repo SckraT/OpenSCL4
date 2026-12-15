@@ -54,3 +54,20 @@ internal fun ConnectionStatus.isSameSession(macAddress: String): Boolean = when 
     is ConnectionStatus.Recovering -> this.macAddress.equals(macAddress, ignoreCase = true)
     else -> false
 }
+
+/**
+ * Whether this status belongs to a legacy connection that still owns a socket or its recovery.
+ *
+ * A closed-mode selection releases such a connection before the modular session opens its own socket.
+ */
+internal fun ConnectionStatus.holdsLegacySession(): Boolean = when (this) {
+    is ConnectionStatus.Connecting,
+    is ConnectionStatus.Connected,
+    is ConnectionStatus.Recovering,
+    is ConnectionStatus.Lost,
+    -> true
+
+    ConnectionStatus.AwaitingConnection,
+    ConnectionStatus.Disconnected,
+    -> false
+}

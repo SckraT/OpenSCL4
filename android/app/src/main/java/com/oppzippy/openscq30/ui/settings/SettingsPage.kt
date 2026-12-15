@@ -138,6 +138,7 @@ private fun SettingsContent(
     val soundModesView by viewModel.soundModesView.collectAsState()
     val showOneEarbudBadge by viewModel.showOneEarbudBadge.collectAsState()
     val systemBatteryMode by viewModel.systemBatteryMode.collectAsState()
+    val modularSession by viewModel.modularSession.collectAsState()
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     var showWidgetHelp by remember { mutableStateOf(false) }
@@ -314,6 +315,14 @@ private fun SettingsContent(
                     }
                     val modularPilot = onModularPilot
                     if (modularPilot != null) {
+                        SettingsDivider()
+                        SettingsToggle(
+                            title = stringResource(R.string.modular_session_entry_title),
+                            description = stringResource(R.string.modular_session_entry_description),
+                            icon = R.drawable.bluetooth_24px,
+                            checked = modularSession,
+                            onCheckedChange = viewModel::setModularSession,
+                        )
                         SettingsDivider()
                         SettingsAction(
                             title = stringResource(R.string.modular_pilot_entry_title),

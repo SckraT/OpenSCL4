@@ -1,8 +1,12 @@
 package com.oppzippy.openscq30.features.modular
 
+import android.content.Context
+import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommConnectorImpl
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
@@ -10,8 +14,10 @@ import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,9 +42,33 @@ import kotlinx.coroutines.withContext
 class ModularDeviceService internal constructor(
     private val dispatcher: CoroutineDispatcher,
     private val createSession: () -> ModularSessionBridge,
+    /** Builds the Android connector of a real session; absent when the service only bears the demo. */
+    private val createConnector: (() -> AndroidRfcommConnector)?,
 ) {
-    /** Creates the production service that opens the virtual A3954 through the UniFFI bridge. */
+    internal constructor(
+        dispatcher: CoroutineDispatcher,
+        createSession: () -> ModularSessionBridge,
+    ) : this(dispatcher, createSession, createConnector = null)
+
+    /**
+     * Creates the production service that opens the explicit virtual A3954 demo through the UniFFI bridge.
+     *
+     * This constructor has no Android context, so a real target cannot be opened with it; the Hilt module
+     * uses [ModularDeviceService] with the application context.
+     */
     constructor() : this(Dispatchers.IO, { UniFfiModularSessionBridge(ModularSessionService()) })
+
+    /** Creates the production service with the Android RFCOMM connector of a real target. */
+    constructor(context: Context) : this(
+        Dispatchers.IO,
+        { UniFfiModularSessionBridge(ModularSessionService()) },
+        {
+            AndroidRfcommConnectorImpl(
+                context.applicationContext,
+                CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            )
+        },
+    )
 
     private val lock = Any()
     private val lifecycle = Mutex()
@@ -78,17 +108,21 @@ class ModularDeviceService internal constructor(
         get() = synchronized(lock) { session?.let { ModularSessionToken(it.generation) } }
 
     /**
-     * Opens the virtual A3954 session through the bridge and registers its one listener.
+     * Opens the session for [target] through the bridge and registers its one listener.
      *
+     * The target is already resolved by the caller before any socket opens: [ModularSessionTarget.DemoA3954]
+     * is the explicit virtual A3954 demo, [ModularSessionTarget.Rfcomm] is a real Android RFCOMM target.
      * The call waits for a close that is still releasing the previous session, so a re-entered screen can
      * never observe two sessions. Repeated calls while the session is open are a no-op.
      */
-    suspend fun openSession() = withContext(NonCancellable + dispatcher) {
-        lifecycle.withLock {
-            if (synchronized(lock) { session != null }) {
-                return@withLock
+    suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
+        withContext(NonCancellable + dispatcher) {
+            lifecycle.withLock {
+                if (synchronized(lock) { session != null }) {
+                    return@withLock
+                }
+                openLocked(target)
             }
-            openLocked()
         }
     }
 
@@ -226,7 +260,7 @@ class ModularDeviceService internal constructor(
             }
         }
 
-    private fun openLocked() {
+    private fun openLocked(target: ModularSessionTarget) {
         val opened = createSession()
         val generation = synchronized(lock) {
             val generation = nextGeneration
@@ -234,7 +268,18 @@ class ModularDeviceService internal constructor(
             generation
         }
         try {
-            opened.openDemo()
+            when (target) {
+                ModularSessionTarget.DemoA3954 -> opened.openDemo()
+
+                is ModularSessionTarget.Rfcomm -> {
+                    val connector = createConnector?.invoke()
+                        ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
+                    opened.openReal(
+                        ModularRfcommTarget(macAddress = target.macAddress, serviceUuid = target.serviceUuid),
+                        connector,
+                    )
+                }
+            }
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
                 val active = ActiveSession(generation, opened, initial.revision)

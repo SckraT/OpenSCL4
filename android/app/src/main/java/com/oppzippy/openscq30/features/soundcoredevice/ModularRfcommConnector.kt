@@ -133,7 +133,10 @@ internal class AndroidRfcommConnectorImpl(
         } catch (_: SecurityException) {
             throw AndroidRfcommException.PermissionDenied()
         } ?: throw AndroidRfcommException.AdapterUnavailable()
-        val device = bondedDevices.firstOrNull { it.address == target.macAddress }
+        // The selected target carries the coordinator's canonical address; Android reports upper-case
+        // addresses, so the bonded device is matched case-insensitively (the shared MacAddr6 comparison
+        // on the Rust side is case-insensitive as well).
+        val device = bondedDevices.firstOrNull { it.address.equals(target.macAddress, ignoreCase = true) }
             ?: throw AndroidRfcommException.DeviceNotFound()
         val socket = try {
             createSocket(device, target.serviceUuid)

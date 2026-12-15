@@ -286,6 +286,31 @@ class ModularRfcommTransportTest {
     }
 
     @Test(timeout = 60_000)
+    fun theSelectedTargetAddressFindsTheBondedDeviceIgnoringCase() = runBlocking {
+        val mocks = BluetoothMocks()
+        val scope = testScope()
+        val input = RfcommTestInputStream()
+        val socket = mockSocket(input, fakeA3954OutputStream(input))
+        var openedAddress: String? = null
+        val connector = connector(mocks, scope) { device, _ ->
+            openedAddress = device.address
+            socket
+        }
+        try {
+            // The coordinator's target carries the canonical lower-case address; Android reports the
+            // bonded device in upper case.
+            connector.connect(
+                ModularRfcommTarget(TEST_ADDRESS.lowercase(), UUID.fromString(TEST_SERVICE_UUID)),
+                RecordingSink(),
+            )
+            assertEquals("the lower-case target selects the bonded device", TEST_ADDRESS, openedAddress)
+        } finally {
+            connector.closeSocket()
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 60_000)
     fun theAndroidConnectorOpensTheSelectedTargetUuidAndFeedsChunksFromAnIoThread() = runBlocking {
         val mocks = BluetoothMocks()
         val scope = testScope()

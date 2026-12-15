@@ -190,6 +190,30 @@ fresh state sync. Kotlin JVM tests cover the socket connector with mocked Blueto
 devices and a blocking fake socket, including the real generated bindings, typed
 failures and the absence of a demo fallback.
 
+The standard `DeviceService` reaches the same session in the explicit closed mode
+("Modular session (closed pilot)" in Settings, off by default until #278). It chooses
+its backend before opening a socket: without closed mode the legacy path is unchanged,
+and in closed mode the saved record decides between the real RFCOMM target and the
+explicit virtual A3954 demo. The real target is resolved from the saved address and
+the RFCOMM service UUID of `BluetoothDevice.uuids` — the Soundcore vendor service when
+present, otherwise the serial-port profile — so D1202 and D1202C are selected by the
+reported UUID, never by the saved model or the device name. A demonstration record of
+another model is refused instead of opening the A3954 simulator or the legacy path,
+and a denied permission or unavailable device is a typed cause before any socket
+opens. Manual selections from the device list, presence events and the session's
+typed RFCOMM loss all enter the one `AutoConnectCoordinator` queue: coinciding
+requests share one attempt, selecting another device releases the previous
+subscription, queue and socket before the next target opens, and a late revision or
+outcome of the replaced session is ignored. With `ReconnectPolicy::External` the
+loss of an active session starts the 30-second recovery without another ACL event
+even when autoconnect is off; writes stay unavailable until a fresh synchronization,
+an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
+the typed cause and Retry remains shown. `DeviceService` exposes the shared
+`ModularPilotState` flow for the standard screen (#424), keeps the session when the
+screen is left, and releases the subscription, the command queue and the socket when
+the service stops. No address, serial number or source name reaches a log, error or
+screen.
+
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
 `connectedX86_64DebugAndroidTest`, or `connectedArm64-v8aDebugAndroidTest` on an

@@ -1,12 +1,16 @@
 package com.oppzippy.openscq30.features.modular
 
+import android.content.Context
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +26,8 @@ object ModularDeviceServiceModule {
      */
     @Provides
     @Singleton
-    fun provideModularDeviceService(): ModularDeviceService = ModularDeviceService()
+    fun provideModularDeviceService(@ApplicationContext context: Context): ModularDeviceService =
+        ModularDeviceService(context)
 
     /**
      * The owner of opening and reopening the modular pilot session is application-scoped too: it has to
@@ -39,11 +44,17 @@ object ModularDeviceServiceModule {
         service: ModularDeviceService,
         preferences: Preferences,
         session: OpenScq30Session,
+        @ApplicationContext context: Context,
     ): AutoConnectCoordinator = AutoConnectCoordinator(
         isAutoConnectEnabled = { preferences.autoConnect },
         session = service,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         savedPilotAddress = { savedA3954Address(session.pairedDevices()) },
+        targetResolver = ModularTargetResolver(
+            savedDevices = { session.pairedDevices() },
+            discovery = AndroidRfcommServiceDiscovery(context.applicationContext),
+        ),
+        closedMode = { preferences.modularSession },
     )
 
     /** The Android sink of the one shared pilot surface projection. */
