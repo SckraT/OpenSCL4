@@ -36,7 +36,8 @@ object ModularDeviceServiceModule {
      * Its queue must be able to wait while the screen is gone, so it runs on its own scope instead of a
      * view-model scope. The legacy autoconnect path keeps its own coordinator in `AutoConnectService` for the
      * device service it owns, and that service forwards every allowed OS event it acts on into this instance,
-     * so the pilot queue is the production owner of the one modular session.
+     * so this queue is the production owner of the one modular session: the pilot screen's explicit demo
+     * and the standard `DeviceService`'s closed mode select their targets through it before a socket opens.
      */
     @Provides
     @Singleton

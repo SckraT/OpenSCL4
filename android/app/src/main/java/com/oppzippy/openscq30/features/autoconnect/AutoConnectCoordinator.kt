@@ -41,7 +41,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * starts their device service ([handleConnectedDevice], [handleConnectedProfile],
  * [reconcileConnectedDevices]). The modular pilot is the second face of the same owner: a manual request,
  * an allowed OS event and the typed loss reported by the session converge into one queue
- * ([requestSessionOpen], [requestSessionSystemEvent], [sessionView]). At most one attempt runs at a time
+ * ([requestSessionOpen], [requestSavedDeviceOpen], [requestSessionSystemEvent], [sessionView]). At most
+ * one attempt runs at a time
  * and the next one starts only after the previous attempt finished and the earlier session released its
  * socket: every attempt closes the session that is still open before it opens the next one, and
  * [ModularDeviceService] serializes close and open.
@@ -57,8 +58,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * [ADR-0004](../../../../../docs/adr/0004-autoconnect-companion-presence.md) owns the autoconnect toggle and
  * the presence flow. [AutoConnectService] forwards the eligible address to [requestSessionSystemEvent].
- * An explicit pilot open binds events to a single saved A3954 for the virtual scenario. The Android
- * platform transport and its device selection are part of #276.
+ * An explicit pilot open binds events to a single saved A3954 for the virtual scenario. A saved-device
+ * selection of the closed mode opens its resolved target: the real Android RFCOMM target or the explicit
+ * A3954 demo. [requestSavedDeviceOpen] takes the address selected in the standard device list and the
+ * resolver chooses the target before any socket opens; selecting another device releases the previous
+ * session first. The Android platform transport is #297 and hardware acceptance remains #276.
  */
 class AutoConnectCoordinator private constructor(
     private val isAutoConnectEnabled: () -> Boolean,
