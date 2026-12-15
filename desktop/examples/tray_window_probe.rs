@@ -1,0 +1,169 @@
+//! Isolated desktop probe for the tray panel window lifecycle.
+//!
+//! This is a test-only executable, not a product screen: it registers the real `Tray` icon from
+//! `tray.slint` and a small frameless Slint window that exercises the public `tray_window` API.
+//! Run it with `cargo run --locked -p openscq30-desktop --example tray_window_probe`.
+
+use std::time::Duration;
+
+use openscq30_desktop::{
+    Tray,
+    tray_window::{TrayToggle, TrayWindow},
+};
+use slint::LogicalSize;
+
+slint::slint! {
+    export component ProbePanel inherits Window {
+        no-frame: true;
+        width: 376px;
+        height: 360px + 56px * root.extra-rows;
+        background: transparent;
+        in-out property <int> extra-rows: 0;
+        callback open-main();
+        callback close-panel();
+
+        Rectangle {
+            width: root.width;
+            height: root.height;
+            background: #231f29;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: #5b4b70;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: "OpenSCL4 tray window probe";
+                    color: #f1edf6;
+                    font-size: 18px;
+                }
+                Text {
+                    text: root.extra-rows == 0 ? "No child rows" : "Child rows added";
+                    color: #cac1d1;
+                    font-size: 13px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Rectangle {
+                        width: 124px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #d4baff;
+                        Text {
+                            text: "Add child row";
+                            color: #311356;
+                            font-size: 12px;
+                        }
+                        TouchArea {
+                            clicked => { root.extra-rows += 1; }
+                        }
+                    }
+                    Rectangle {
+                        width: 100px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #38323f;
+                        Text {
+                            text: "Open main";
+                            color: #f1edf6;
+                            font-size: 12px;
+                        }
+                        TouchArea {
+                            clicked => { root.open-main(); }
+                        }
+                    }
+                    Rectangle {
+                        width: 80px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #38323f;
+                        Text {
+                            text: "Close";
+                            color: #f1edf6;
+                            font-size: 12px;
+                        }
+                        TouchArea {
+                            clicked => { root.close-panel(); }
+                        }
+                    }
+                }
+                for row in root.extra-rows: Text {
+                    text: "Resize row";
+                    color: #cac1d1;
+                    font-size: 13px;
+                }
+            }
+        }
+    }
+}
+
+fn log_placement(outcome: TrayToggle) {
+    match outcome {
+        TrayToggle::Shown(placement) => eprintln!(
+            "PROBE shown x={} y={} width={} height={} clamped={}",
+            placement.position.x,
+            placement.position.y,
+            placement.size.width,
+            placement.size.height,
+            placement.size_clamped
+        ),
+        TrayToggle::Hidden(reason) => eprintln!("PROBE hidden by toggle: {reason:?}"),
+        TrayToggle::IgnoredFocusRace => eprintln!("PROBE ignored focus race"),
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .select()?;
+
+    let panel = ProbePanel::new()?;
+    let tray = Tray::new()?;
+    let initial_size = LogicalSize::new(376.0, 360.0);
+    let controller = TrayWindow::new(&panel, |reason| {
+        eprintln!("PROBE hidden: {reason:?}");
+    });
+
+    let tray_controller = controller.clone();
+    tray.on_open(
+        move || match tray_controller.toggle_at_cursor(initial_size) {
+            Ok(outcome) => log_placement(outcome),
+            Err(error) => eprintln!("PROBE fallback main: {error}"),
+        },
+    );
+
+    let quit_controller = controller.clone();
+    tray.on_quit(move || {
+        let _ = quit_controller.hide();
+        eprintln!("PROBE quit");
+        let _ = slint::quit_event_loop();
+    });
+
+    let close_controller = controller.clone();
+    panel.on_close_panel(move || match close_controller.hide() {
+        Ok(true) => eprintln!("PROBE close button hidden"),
+        Ok(false) => eprintln!("PROBE close button no-op"),
+        Err(error) => eprintln!("PROBE close button error: {error}"),
+    });
+
+    let main_controller = controller.clone();
+    panel.on_open_main(move || {
+        let _ = main_controller.hide();
+        eprintln!("PROBE open-main requested; panel hidden");
+    });
+
+    eprintln!("PROBE ready; waiting for a tray click");
+    slint::Timer::single_shot(Duration::from_secs(300), || {
+        eprintln!("PROBE timeout-quit");
+        let _ = slint::quit_event_loop();
+    });
+    slint::run_event_loop()?;
+    let _ = controller.hide();
+    drop(tray);
+    eprintln!("PROBE end");
+    Ok(())
+}
