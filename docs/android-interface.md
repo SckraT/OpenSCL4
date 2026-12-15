@@ -165,11 +165,15 @@ consumes an OS request. Explicit disconnect clears the binding and cancels the
 lookup. A delayed result cannot restore a previous binding. The modular
 transport's only virtual entry point is the explicit `ModularSessionService.openDemo()`.
 The real entry point `ModularSessionService.openReal(target, connector)` takes the
-selected paired device address and the RFCOMM service UUID the platform actually
-opens; Kotlin's `AndroidRfcommConnector` connects the `BluetoothSocket`, returns the
-metadata of the opened service and pushes read chunks into the bounded Rust queue of
-`AndroidRfcommLink` from an I/O thread. The provider validates that metadata, hands
-the socket to `LinkTx`/`LinkRx` and maps platform failures onto the typed transport
+selected paired device address and the RFCOMM service UUID that the caller (#422)
+chooses from `BluetoothDevice.uuids`. Kotlin's `AndroidRfcommConnector` connects the
+`BluetoothSocket` with that UUID, reports metadata for the connected socket (the
+remote address observed from the socket's `remoteDevice`, and the selected UUID —
+Android does not expose the opened UUID independently) and pushes read chunks into
+the bounded Rust queue of `AndroidRfcommLink` from an I/O thread. The provider
+compares that metadata with the requested target (catching a connector that opened
+another target; the UUID comparison is not an independent observation), hands the
+socket to `LinkTx`/`LinkRx` and maps platform failures onto the typed transport
 results; a failed real target never falls back to the virtual A3954 or the legacy
 path. Selecting that target from the standard `DeviceService` is
 [#422](https://github.com/SckraT/OpenSCL4/issues/422); the release default stays

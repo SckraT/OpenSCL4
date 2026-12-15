@@ -222,7 +222,7 @@ private class ScriptedBindingsConnector : AndroidRfcommConnector {
         }
     }
 
-    override suspend fun closeSocket() {
+    override fun closeSocket() {
         closeCalls++
     }
 }
@@ -256,11 +256,18 @@ class ModularRfcommTransportTest {
 
     private fun testScope() = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun mockSocket(input: RfcommTestInputStream, output: OutputStream): BluetoothSocket {
+    private fun mockSocket(
+        input: RfcommTestInputStream,
+        output: OutputStream,
+        address: String = TEST_ADDRESS,
+    ): BluetoothSocket {
+        val remote = mockk<BluetoothDevice>()
+        every { remote.address } returns address
         val socket = mockk<BluetoothSocket>()
         every { socket.connect() } just Runs
         every { socket.inputStream } returns input
         every { socket.outputStream } returns output
+        every { socket.remoteDevice } returns remote
         every { socket.close() } answers { input.close() }
         return socket
     }
@@ -313,7 +320,7 @@ class ModularRfcommTransportTest {
                 sink.threads.all { it != Thread.currentThread() },
             )
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
     }
@@ -348,7 +355,7 @@ class ModularRfcommTransportTest {
             awaitCondition("the read loop still delivers chunks after the write") { sink.chunks.size == 1 }
             assertArrayEquals(byteArrayOf(5), sink.chunks.single())
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
     }
@@ -473,10 +480,13 @@ class ModularRfcommTransportTest {
             override fun write(b: ByteArray): Unit = throw IOException("write failed")
         }
         val inputClose = CountDownLatch(1)
+        val remote = mockk<BluetoothDevice>()
+        every { remote.address } returns TEST_ADDRESS
         val socket = mockk<BluetoothSocket>()
         every { socket.connect() } just Runs
         every { socket.inputStream } returns input
         every { socket.outputStream } returns output
+        every { socket.remoteDevice } returns remote
         every { socket.close() } answers {
             inputClose.countDown()
             input.close()
@@ -496,7 +506,7 @@ class ModularRfcommTransportTest {
             }
             inputClose.await(5, TimeUnit.SECONDS)
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
 
@@ -510,7 +520,7 @@ class ModularRfcommTransportTest {
             assertTrue(revokedSink.awaitEnd())
             assertTrue(revokedSink.errors.single() is AndroidRfcommException.PermissionDenied)
         } finally {
-            revokedConnector.close()
+            revokedConnector.closeSocket()
         }
     }
 
@@ -528,8 +538,8 @@ class ModularRfcommTransportTest {
         try {
             val sink = RecordingSink()
             connector.connect(target(), sink)
-            connector.close()
-            connector.close()
+            connector.closeSocket()
+            connector.closeSocket()
             assertTrue("close released the socket", closeCalls.get() >= 1)
             assertFalse("closing the link does not report a spurious I/O failure", sink.awaitEnd(300))
             try {
@@ -539,7 +549,7 @@ class ModularRfcommTransportTest {
                 // expected
             }
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
     }
@@ -568,7 +578,7 @@ class ModularRfcommTransportTest {
             assertTrue("the timed out socket is closed", released.await(2, TimeUnit.SECONDS))
             verify(timeout = 3000) { socket.close() }
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
     }
@@ -593,7 +603,7 @@ class ModularRfcommTransportTest {
             assertTrue("cancellation closes the connecting socket", released.await(2, TimeUnit.SECONDS))
             assertTrue(attempt.isCancelled)
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
     }
@@ -631,7 +641,7 @@ class ModularRfcommTransportTest {
             awaitCondition("the new read loop delivers its chunk") { secondSink.chunks.size == 1 }
             assertTrue("the old sink receives nothing after the switch", firstSink.chunks.isEmpty())
         } finally {
-            connector.close()
+            connector.closeSocket()
             scope.cancel()
         }
     }
@@ -776,6 +786,87 @@ class ModularRfcommTransportTest {
         } finally {
             runCatching { service.closeSession() }
             runCatching { service.destroy() }
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun aCloseRequestedWhileConnectingStopsTheAttemptAfterConnectReturns() = runBlocking {
+        val mocks = BluetoothMocks()
+        val scope = testScope()
+        val input = RfcommTestInputStream()
+        val socket = mockSocket(input, OutputStream.nullOutputStream())
+        val closeCalls = AtomicInteger()
+        every { socket.close() } answers {
+            closeCalls.incrementAndGet()
+            input.close()
+        }
+        lateinit var connector: AndroidRfcommConnectorImpl
+        every { socket.connect() } answers {
+            // A close/cancel racing the successful connect: the request arrives before the
+            // connector installs the attempt and launches the read loop.
+            connector.closeSocket()
+        }
+        connector = connector(mocks, scope) { _, _ -> socket }
+        val sink = RecordingSink()
+        try {
+            connector.connect(target(), sink)
+            fail("a close observed after connect must not install the read loop")
+        } catch (_: AndroidRfcommException.Closed) {
+            // expected
+        }
+        assertTrue("the socket is closed by the racing request", closeCalls.get() >= 1)
+        assertTrue(sink.chunks.isEmpty())
+        assertFalse("no socket-read error is reported after the deliberate close", sink.awaitEnd(200))
+        try {
+            connector.write(byteArrayOf(1))
+            fail("no active socket remains")
+        } catch (_: AndroidRfcommException.Closed) {
+            // expected
+        }
+        scope.cancel()
+    }
+
+    @Test(timeout = 60_000)
+    fun theConnectorReportsTheRemoteAddressOfTheConnectedSocket() = runBlocking {
+        val mocks = BluetoothMocks()
+        val scope = testScope()
+        val input = RfcommTestInputStream()
+        val socket = mockSocket(input, OutputStream.nullOutputStream(), address = "02:00:00:00:00:99")
+        val connector = connector(mocks, scope) { _, _ -> socket }
+        try {
+            val opened = connector.connect(target(), RecordingSink())
+            assertEquals(
+                "the address is observed from the connected socket's remoteDevice",
+                "02:00:00:00:00:99",
+                opened.macAddress,
+            )
+            assertEquals(UUID.fromString(TEST_SERVICE_UUID), opened.serviceUuid)
+        } finally {
+            connector.closeSocket()
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun aSecurityFailureOpeningTheSocketStreamIsAPermissionDenial() = runBlocking {
+        val mocks = BluetoothMocks()
+        val scope = testScope()
+        val remote = mockk<BluetoothDevice>()
+        every { remote.address } returns TEST_ADDRESS
+        val socket = mockk<BluetoothSocket>()
+        every { socket.connect() } just Runs
+        every { socket.remoteDevice } returns remote
+        every { socket.inputStream } answers { throw SecurityException("revoked before read") }
+        every { socket.close() } just Runs
+        val connector = connector(mocks, scope) { _, _ -> socket }
+        val sink = RecordingSink()
+        try {
+            connector.connect(target(), sink)
+            assertTrue("the read setup failure is reported", sink.awaitEnd())
+            assertTrue(sink.errors.single() is AndroidRfcommException.PermissionDenied)
+        } finally {
+            connector.closeSocket()
             scope.cancel()
         }
     }

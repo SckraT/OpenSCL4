@@ -25,7 +25,7 @@ use openscl4_models::{
 use openscl4_protocol::FrameDecoder;
 use openscl4_transport::{ConnectTarget, LinkTx, RedactedMac, TransportError, TransportProvider};
 use openscl4_transport_mock::{VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice};
-use tokio::sync::{Mutex as AsyncMutex, Notify};
+use tokio::sync::Notify;
 
 use crate::serializable;
 
@@ -380,9 +380,8 @@ impl AndroidRfcommConnector for ScriptedA3954Connector {
         Ok(())
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
+    fn close_socket(&self) {
         self.close_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(())
     }
 }
 
@@ -416,9 +415,7 @@ impl AndroidRfcommConnector for RefusingConnector {
         Err(AndroidRfcommError::Closed)
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
-        Ok(())
-    }
+    fn close_socket(&self) {}
 }
 
 /// A gate that holds the platform read loop before it pushes any chunk.
@@ -458,13 +455,14 @@ struct VirtualConnector {
     link: Mutex<Option<Arc<AndroidRfcommLink>>>,
     targets: Mutex<Vec<ModularRfcommTarget>>,
     writes: Mutex<Vec<Vec<u8>>>,
-    tx: AsyncMutex<Option<Box<dyn LinkTx>>>,
+    tx: Mutex<Option<Box<dyn LinkTx>>>,
     open_calls: AtomicUsize,
     close_calls: AtomicUsize,
     pump_finished: Arc<AtomicBool>,
     piece_size: Option<usize>,
     gate: Option<Arc<ChunkGate>>,
     write_error: Mutex<Option<AndroidRfcommError>>,
+    closed: AtomicBool,
 }
 
 impl VirtualConnector {
@@ -474,13 +472,14 @@ impl VirtualConnector {
             link: Mutex::new(None),
             targets: Mutex::new(Vec::new()),
             writes: Mutex::new(Vec::new()),
-            tx: AsyncMutex::new(None),
+            tx: Mutex::new(None),
             open_calls: AtomicUsize::new(0),
             close_calls: AtomicUsize::new(0),
             pump_finished: Arc::new(AtomicBool::new(false)),
             piece_size: None,
             gate: None,
             write_error: Mutex::new(None),
+            closed: AtomicBool::new(false),
         })
     }
 
@@ -541,6 +540,7 @@ impl AndroidRfcommConnector for VirtualConnector {
         link: Arc<AndroidRfcommLink>,
     ) -> Result<ModularRfcommService, AndroidRfcommError> {
         self.open_calls.fetch_add(1, Ordering::SeqCst);
+        self.closed.store(false, Ordering::SeqCst);
         self.targets
             .lock()
             .expect("the target list is never poisoned")
@@ -551,7 +551,7 @@ impl AndroidRfcommConnector for VirtualConnector {
             .await
             .map_err(|_| AndroidRfcommError::ServiceUnavailable)?;
         let (tx, mut rx) = transport.split();
-        *self.tx.lock().await = Some(tx);
+        *self.tx.lock().expect("the tx slot is never poisoned") = Some(tx);
         *self.link.lock().expect("the link slot is never poisoned") = Some(Arc::clone(&link));
         let handle = tokio::runtime::Handle::current();
         let finished = Arc::clone(&self.pump_finished);
@@ -593,22 +593,32 @@ impl AndroidRfcommConnector for VirtualConnector {
             .lock()
             .expect("the write list is never poisoned")
             .push(data.clone());
-        let mut guard = self.tx.lock().await;
-        let Some(tx) = guard.as_mut() else {
-            return Err(AndroidRfcommError::Closed);
-        };
-        tx.send(Bytes::from(data))
+        let mut tx = self
+            .tx
+            .lock()
+            .expect("the tx slot is never poisoned")
+            .take()
+            .ok_or(AndroidRfcommError::Closed)?;
+        let result = tx
+            .send(Bytes::from(data))
             .await
-            .map_err(|_| AndroidRfcommError::Io)
+            .map_err(|_| AndroidRfcommError::Io);
+        if result.is_ok() && !self.closed.load(Ordering::SeqCst) {
+            *self.tx.lock().expect("the tx slot is never poisoned") = Some(tx);
+        }
+        result
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
+    fn close_socket(&self) {
         self.close_calls.fetch_add(1, Ordering::SeqCst);
-        let mut guard = self.tx.lock().await;
-        if let Some(mut tx) = guard.take() {
-            let _ = tokio::time::timeout(Duration::from_secs(2), tx.close()).await;
-        }
-        Ok(())
+        self.closed.store(true, Ordering::SeqCst);
+        // Dropping the virtual transmitter ends the pump's read loop; the
+        // synchronous platform close cannot await the async trait close.
+        let _ = self
+            .tx
+            .lock()
+            .expect("the tx slot is never poisoned")
+            .take();
     }
 }
 
@@ -661,9 +671,7 @@ impl AndroidRfcommConnector for GatedWriteConnector {
         Ok(())
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
-        Ok(())
-    }
+    fn close_socket(&self) {}
 }
 
 /// A connector whose open future never resolves; dropping the session's
@@ -671,6 +679,7 @@ impl AndroidRfcommConnector for GatedWriteConnector {
 struct BlockingOpenConnector {
     entered: AtomicBool,
     cancelled: AtomicUsize,
+    close_calls: AtomicUsize,
     link: Mutex<Option<Arc<AndroidRfcommLink>>>,
 }
 
@@ -679,6 +688,7 @@ impl BlockingOpenConnector {
         Arc::new(Self {
             entered: AtomicBool::new(false),
             cancelled: AtomicUsize::new(0),
+            close_calls: AtomicUsize::new(0),
             link: Mutex::new(None),
         })
     }
@@ -719,8 +729,8 @@ impl AndroidRfcommConnector for BlockingOpenConnector {
         Err(AndroidRfcommError::Closed)
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
-        Ok(())
+    fn close_socket(&self) {
+        self.close_calls.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -768,9 +778,8 @@ impl AndroidRfcommConnector for LinkOnlyConnector {
         Ok(())
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
+    fn close_socket(&self) {
         self.close_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(())
     }
 }
 
@@ -807,9 +816,7 @@ impl AndroidRfcommConnector for WriteFailingConnector {
         Err(self.write_error)
     }
 
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError> {
-        Ok(())
-    }
+    fn close_socket(&self) {}
 }
 
 #[test]
@@ -956,7 +963,7 @@ fn the_service_uuid_metadata_selects_the_d1202_family_code() {
     let snapshot = wait_for_ready(&service);
     assert_eq!(
         snapshot.model, "D1202",
-        "the UUID of the actually opened service selected the public code"
+        "the selected service UUID selected the public code"
     );
     assert_eq!(connector.targets(), vec![target]);
     service.close_session().expect("close D1202");
@@ -1344,11 +1351,11 @@ fn closing_releases_a_producer_blocked_on_the_full_queue() {
         assert!(done_rx.try_recv().is_err(), "the producer is parked");
 
         tx.close().await;
-        assert_eq!(rx.recv().await, Err(TransportError::Closed));
         let refused = done_rx
             .recv_timeout(Duration::from_secs(5))
             .expect("closing the link releases the blocked producer");
         assert_eq!(refused, Err(AndroidRfcommLinkError::Closed));
+        assert_eq!(rx.recv().await, Err(TransportError::Closed));
         pushing.join().expect("the producer thread joins");
     });
 }
@@ -1387,6 +1394,78 @@ fn queued_chunks_are_delivered_before_the_reported_end() {
 }
 
 #[test]
+fn dropping_a_link_closes_the_platform_socket() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the test runtime starts");
+    runtime.block_on(async {
+        let connector = LinkOnlyConnector::new();
+        let provider = AndroidRfcommTransportProvider::new(connector.clone());
+        let target = a3954_target([0x10, 0x20, 0x30, 0x40, 0x50, 0x18]);
+        let link = provider
+            .connect(&connect_target(&target))
+            .await
+            .expect("the provider opens the link");
+        assert_eq!(connector.close_calls.load(Ordering::SeqCst), 0);
+        // The runner's biased select can drop the `Ok(link)` result when a close
+        // was requested in the same poll; the link's Drop must release the socket.
+        drop(link);
+        assert_eq!(
+            connector.close_calls.load(Ordering::SeqCst),
+            1,
+            "dropping the connected link closes the platform socket"
+        );
+        assert_eq!(
+            connector.link().push_chunk(vec![0x01]),
+            Err(AndroidRfcommLinkError::Closed)
+        );
+
+        let link = provider
+            .connect(&connect_target(&target))
+            .await
+            .expect("the provider opens a fresh link");
+        let (tx, rx) = link.split();
+        drop(tx);
+        assert_eq!(connector.close_calls.load(Ordering::SeqCst), 2);
+        drop(rx);
+        assert_eq!(
+            connector.close_calls.load(Ordering::SeqCst),
+            2,
+            "the second half's drop does not close the platform twice"
+        );
+    });
+}
+
+#[test]
+fn pushing_from_a_tokio_context_is_a_typed_result_not_a_panic() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the test runtime starts");
+    runtime.block_on(async {
+        let connector = LinkOnlyConnector::new();
+        let target = a3954_target([0x10, 0x20, 0x30, 0x40, 0x50, 0x19]);
+        let link = AndroidRfcommTransportProvider::new(connector.clone())
+            .connect(&connect_target(&target))
+            .await
+            .expect("the provider opens the link");
+        let link_handle = connector.link();
+        let (mut tx, mut rx) = link.split();
+        link_handle
+            .push_chunk(vec![0x42])
+            .expect("the bounded queue accepts a chunk from an async context without panicking");
+        assert_eq!(rx.recv().await.expect("the chunk arrives")[..], [0x42]);
+        tx.close().await;
+        assert_eq!(
+            link_handle.push_chunk(vec![0x43]),
+            Err(AndroidRfcommLinkError::Closed),
+            "a late chunk after close is a typed refusal"
+        );
+    });
+}
+
+#[test]
 fn cancelling_an_open_attempt_drops_the_connect_future() {
     let service = ModularSessionService::new();
     let connector = BlockingOpenConnector::new();
@@ -1410,6 +1489,11 @@ fn cancelling_an_open_attempt_drops_the_connect_future() {
         connector.cancelled.load(Ordering::SeqCst),
         1,
         "the pending open future was dropped, so UniFFI cancels the Kotlin coroutine"
+    );
+    assert_eq!(
+        connector.close_calls.load(Ordering::SeqCst),
+        1,
+        "the abandoned attempt's drop guard closes the platform socket"
     );
     assert!(!service.is_open());
     assert!(matches!(

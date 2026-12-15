@@ -282,13 +282,15 @@ impl ModularSessionService {
     ///
     /// The target carries the paired device address and the RFCOMM service
     /// UUID selected for it; two devices of one model are different targets.
+    /// The caller (#422) picks that UUID from `BluetoothDevice.uuids`.
     /// Kotlin's [`AndroidRfcommConnector`] opens the `BluetoothSocket`, pushes
-    /// the received chunks into the bounded Rust queue and returns the
-    /// metadata of the service that was actually opened. The session runs with
-    /// `ReconnectPolicy::External`: a transport failure ends in a typed
-    /// `Failed` revision and is never replaced by the virtual A3954 or the
-    /// legacy client path. One service owns at most one session; close it
-    /// before opening another target.
+    /// the received chunks into the bounded Rust queue and reports the
+    /// metadata of the connected socket: its remote address and the selected
+    /// service UUID (Android does not expose the opened UUID independently).
+    /// The session runs with `ReconnectPolicy::External`: a transport failure
+    /// ends in a typed `Failed` revision and is never replaced by the virtual
+    /// A3954 or the legacy client path. One service owns at most one session;
+    /// close it before opening another target.
     pub fn open_real(
         &self,
         target: ModularRfcommTarget,
@@ -602,8 +604,9 @@ impl ModularSessionService {
 
     /// Starts a session for an explicit transport provider.
     ///
-    /// The platform path uses the virtual A3954; tests use this seam for fault
-    /// injection and for providers that fail to open the link.
+    /// [`Self::open_demo`] and [`Self::open_real`] build their providers here;
+    /// tests use this seam for fault injection, scripted transports and
+    /// providers that fail to open the link.
     pub fn open_with(
         &self,
         provider: impl TransportProvider + 'static,

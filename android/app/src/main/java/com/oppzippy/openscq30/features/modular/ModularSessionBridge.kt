@@ -17,7 +17,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
  *
  * This is the seam between [ModularDeviceService] and the UniFFI binding. The generated class implements
  * it in production; JVM tests replace it with a controlled bridge that delivers listener revisions in an
- * exact order. The exported UniFFI surface itself does not change.
+ * exact order. The bridge follows the generated service's exported methods, including the RFCOMM
+ * `openDemo`/`openReal` entry points.
  */
 internal interface ModularSessionBridge {
     /** Opens the explicitly selected virtual A3954 demo session. */

@@ -27,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -64,8 +65,13 @@ private class GeneratedModularRfcommLinkSink(private val link: AndroidRfcommLink
  *
  * One instance owns at most one `BluetoothSocket` and its read loop. [open] connects the socket for the
  * selected target on an I/O dispatcher, starts the read loop off the main thread and returns the metadata
- * of the service that was actually opened. Writes run on the I/O dispatcher independently of the read
- * loop. [close] cancels the read loop and closes the socket; it is idempotent.
+ * the platform reports for the connected socket. The remote address is read from the connected socket's
+ * `remoteDevice`; Android's `BluetoothSocket` does not expose the opened UUID, so [ModularRfcommService]
+ * carries the [ModularRfcommTarget.serviceUuid] the connector selected from the target and passed to
+ * `createRfcommSocketToServiceRecord`. Writes run on the I/O dispatcher independently of the read loop.
+ * [closeSocket] is synchronous (the Rust bridge calls it from its drop guards), idempotent, cancels the
+ * read loop and closes the socket; a connect in progress observes the same close request before it
+ * starts the read loop.
  *
  * Read chunks go straight into the generated [AndroidRfcommLink]: the bounded queue, the streaming frame
  * decoder and the session that frames every packet live on the Rust side. Kotlin never parses or assembles
@@ -94,9 +100,13 @@ internal class AndroidRfcommConnectorImpl(
     }
 
     private val lock = Any()
-    private var active: ActiveSocket? = null
 
-    private class ActiveSocket(val socket: BluetoothSocket, val sink: ModularRfcommLinkSink) {
+    /** Incremented by every close request so a concurrent connect can observe it. */
+    private var generation = 0L
+    private var connecting: BluetoothSocket? = null
+    private var active: Attempt? = null
+
+    private class Attempt(val socket: BluetoothSocket, val sink: ModularRfcommLinkSink) {
         var readJob: Job? = null
     }
 
@@ -105,11 +115,12 @@ internal class AndroidRfcommConnectorImpl(
 
     /**
      * Testable core of [open] over a [ModularRfcommLinkSink]: opens the socket for [target], starts the
-     * read loop and returns the metadata of the service that was actually opened.
+     * read loop and returns the metadata the platform reports for the connected socket.
      */
     internal suspend fun connect(target: ModularRfcommTarget, sink: ModularRfcommLinkSink): ModularRfcommService {
         // A reused connector must not keep the previous socket or its read loop alive.
-        close()
+        closeSocket()
+        val attemptGeneration = synchronized(lock) { generation }
         requireBluetoothPermission()
         val manager = context.getSystemService(BluetoothManager::class.java)
             ?: throw AndroidRfcommException.AdapterUnavailable()
@@ -131,13 +142,49 @@ internal class AndroidRfcommConnectorImpl(
         } catch (_: IOException) {
             throw AndroidRfcommException.ServiceUnavailable()
         }
+        synchronized(lock) { connecting = socket }
 
-        var connected = false
+        var handedOff = false
         try {
             withTimeout(connectTimeoutMs) {
                 connectSocket(socket)
             }
-            connected = true
+            // A close (or a dropped Rust future) can arrive right after connect() succeeded.
+            // Do not install the attempt or start the read loop on a closed request.
+            currentCoroutineContext().ensureActive()
+            val openedAddress = socket.remoteDevice.address
+            val attempt = Attempt(socket, sink)
+            val installed = synchronized(lock) {
+                if (generation == attemptGeneration) {
+                    connecting = null
+                    active = attempt
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!installed) {
+                throw AndroidRfcommException.Closed()
+            }
+            val job = coroutineScope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
+                readLoop(socket, sink)
+            }
+            val started = synchronized(lock) {
+                if (active === attempt) {
+                    attempt.readJob = job
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!started) {
+                // closeSocket() raced the successful connect; it must not leave a read loop behind.
+                job.cancel()
+                throw AndroidRfcommException.Closed()
+            }
+            job.start()
+            handedOff = true
+            return ModularRfcommService(macAddress = openedAddress, serviceUuid = target.serviceUuid)
         } catch (_: TimeoutCancellationException) {
             throw AndroidRfcommException.TimedOut()
         } catch (error: CancellationException) {
@@ -147,26 +194,15 @@ internal class AndroidRfcommConnectorImpl(
         } catch (_: IOException) {
             throw AndroidRfcommException.Io()
         } finally {
-            if (!connected) {
-                closeSocket(socket)
+            if (!handedOff) {
+                synchronized(lock) {
+                    if (connecting === socket) {
+                        connecting = null
+                    }
+                }
+                closeSocketOf(socket)
             }
         }
-
-        val opened = ActiveSocket(socket, sink)
-        synchronized(lock) { active = opened }
-        val job = coroutineScope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
-            readLoop(socket, sink)
-        }
-        synchronized(lock) {
-            if (active === opened) {
-                opened.readJob = job
-                job.start()
-            } else {
-                // close() raced the successful connect; it must not leave a read loop behind.
-                job.cancel()
-            }
-        }
-        return ModularRfcommService(macAddress = target.macAddress, serviceUuid = target.serviceUuid)
     }
 
     override suspend fun write(data: ByteArray) {
@@ -184,24 +220,24 @@ internal class AndroidRfcommConnectorImpl(
         }
     }
 
-    override suspend fun closeSocket() {
-        close()
-    }
-
     /**
-     * Releases the active socket and cancels its read loop. Idempotent; a connect that is still in
-     * progress is closed by the cancellation of its coroutine instead.
+     * Closes the active socket, cancels the read loop and any connect attempt that is still in progress.
+     * Called synchronously from the Rust bridge's close and drop guards, so it never suspends; repeated
+     * calls and a call while connecting are harmless.
      */
-    suspend fun close() {
-        val closing = synchronized(lock) {
-            val current = active
+    override fun closeSocket() {
+        val closing: Attempt?
+        val connectingSocket: BluetoothSocket?
+        synchronized(lock) {
+            generation += 1
+            closing = active
             active = null
-            current
-        } ?: return
-        closing.readJob?.cancel()
-        withContext(NonCancellable + ioDispatcher) {
-            runCatching { closing.socket.close() }
+            connectingSocket = connecting
+            connecting = null
         }
+        closing?.readJob?.cancel()
+        connectingSocket?.let { runCatching { it.close() } }
+        closing?.socket?.let { runCatching { it.close() } }
     }
 
     private fun requireBluetoothPermission() {
@@ -237,7 +273,7 @@ internal class AndroidRfcommConnectorImpl(
         }
     }
 
-    private suspend fun closeSocket(socket: BluetoothSocket) {
+    private suspend fun closeSocketOf(socket: BluetoothSocket) {
         withContext(NonCancellable + ioDispatcher) {
             runCatching { socket.close() }
         }
@@ -257,7 +293,7 @@ internal class AndroidRfcommConnectorImpl(
                     return
                 } catch (_: IOException) {
                     // A close initiated by the session has already closed the Rust link, so reporting
-                    // the end is a no-op there; a spontaneous socket failure becomes the typed EOF.
+                    // the end is a no-op there; a spontaneous socket failure becomes the typed error.
                     if (currentCoroutineContext().isActive) {
                         sink.readEnded(AndroidRfcommException.Io())
                     }
@@ -276,6 +312,10 @@ internal class AndroidRfcommConnectorImpl(
             }
         } catch (error: CancellationException) {
             throw error
+        } catch (_: SecurityException) {
+            if (currentCoroutineContext().isActive) {
+                runCatching { sink.readEnded(AndroidRfcommException.PermissionDenied()) }
+            }
         } catch (_: Throwable) {
             // A platform failure in the read setup must not leave the session waiting forever.
             if (currentCoroutineContext().isActive) {

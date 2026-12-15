@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
+    collections::VecDeque,
     fmt,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -27,7 +28,7 @@ use bytes::Bytes;
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::Notify;
 
 use crate::serializable;
 
@@ -41,8 +42,12 @@ pub(super) const CHUNK_QUEUE_CAPACITY: usize = 32;
 ///
 /// Two devices of one model have different `mac_address` values and therefore
 /// different targets. The service UUID carries the connection metadata the
-/// session needs to select the public code of the D1202 family; it is the UUID
-/// the platform actually opens, not a placeholder.
+/// session needs to select the public code of the D1202 family. The caller
+/// (#422) picks it from `BluetoothDevice.uuids` (the Soundcore vendor RFCOMM
+/// service when present, otherwise the serial-port profile, as the legacy and
+/// Windows paths do) and Kotlin passes exactly this UUID to
+/// `createRfcommSocketToServiceRecord`; it is the service the platform is asked
+/// to open.
 #[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ModularRfcommTarget {
     /// Bluetooth address of the selected paired device. Never formatted into
@@ -61,11 +66,16 @@ impl fmt::Debug for ModularRfcommTarget {
     }
 }
 
-/// Metadata of the service the platform actually opened.
+/// Metadata reported by the platform after the socket connected.
 ///
-/// The connector returns this after the socket connected. The provider checks
-/// it against the requested target before handing the link to the session, so
-/// the model hint can only come from the connection that was really opened.
+/// `mac_address` is the address of the connected socket's remote device. The
+/// Android `BluetoothSocket` API does not expose the UUID it opened, so
+/// `service_uuid` is the UUID the connector selected and passed to
+/// `createRfcommSocketToServiceRecord`; it is not an independently observed
+/// value from Android. The provider compares this record with the requested
+/// target before handing the link to the session: the comparison catches a
+/// connector that reports or opens another target, but it does not turn the
+/// selected service UUID into an independent observation.
 #[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ModularRfcommService {
     /// Bluetooth address of the connected device.
@@ -164,33 +174,43 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct LinkState {
-    /// Sender side of the bounded chunk queue while the platform may still
-    /// push chunks. Taken when the read loop ends or the link closes.
-    sender: Option<mpsc::Sender<Bytes>>,
+struct QueueState {
+    chunks: VecDeque<Bytes>,
     /// Terminal read failure reported by the platform (EOF, revoked
     /// permission, socket I/O). Chunks already queued are drained first.
     ended: Option<TransportError>,
     closed: bool,
 }
 
+/// The bounded chunk queue and its synchronization.
+///
+/// `push_chunk` and `recv` decide under the same state lock that `close` and
+/// `read_ended` take. A producer that already saw an open link therefore
+/// cannot enqueue a chunk after the link closed: it waits on `space` without
+/// holding the lock, and close/EOF wake it to observe the closed state. The
+/// blocking wait uses a condition variable rather than a runtime-bound channel
+/// API, so a call from a Tokio context blocks or returns a typed error but
+/// never panics.
 struct LinkShared {
-    state: Mutex<LinkState>,
-    /// Flips to `true` exactly once when the session closes the link; a pending
-    /// `recv` selects on it and is released immediately.
-    closing: watch::Sender<bool>,
+    state: Mutex<QueueState>,
+    /// Wakes a producer waiting for room when a chunk is consumed, the read
+    /// loop ends or the link closes.
+    space: std::sync::Condvar,
+    /// Wakes the single async receiver when a chunk arrives, the read loop ends
+    /// or the link closes.
+    wake: Notify,
 }
 
 impl LinkShared {
-    fn new(sender: mpsc::Sender<Bytes>) -> Self {
-        let (closing, _) = watch::channel(false);
+    fn new() -> Self {
         Self {
-            state: Mutex::new(LinkState {
-                sender: Some(sender),
+            state: Mutex::new(QueueState {
+                chunks: VecDeque::with_capacity(CHUNK_QUEUE_CAPACITY),
                 ended: None,
                 closed: false,
             }),
-            closing,
+            space: std::sync::Condvar::new(),
+            wake: Notify::new(),
         }
     }
 
@@ -206,27 +226,35 @@ impl LinkShared {
             return false;
         }
         state.closed = true;
-        state.sender = None;
-        let _ = self.closing.send_replace(true);
+        drop(state);
+        // A full queue may have parked the platform read loop; it must observe
+        // the closed state and stop instead of waiting for room forever.
+        self.space.notify_all();
+        self.wake.notify_waiters();
         true
     }
 
     fn push_chunk(&self, chunk: Vec<u8>) -> Result<(), AndroidRfcommLinkError> {
-        let sender = {
-            let state = lock(&self.state);
+        let mut state = lock(&self.state);
+        loop {
+            // The state is re-checked after every wait under the same lock that
+            // close/EOF take, so an already closed link never accepts a chunk.
             if state.closed || state.ended.is_some() {
                 return Err(AndroidRfcommLinkError::Closed);
             }
-            state.sender.clone()
-        };
-        let sender = sender.ok_or(AndroidRfcommLinkError::Closed)?;
-        // `blocking_send` waits while the bounded queue is full: the platform
-        // read loop pauses until the session drains a chunk. When the link
-        // closes, the receiver is closed or dropped and the chunk is refused
-        // with a typed error instead of being silently lost.
-        sender
-            .blocking_send(Bytes::from(chunk))
-            .map_err(|_| AndroidRfcommLinkError::Closed)
+            if state.chunks.len() < CHUNK_QUEUE_CAPACITY {
+                state.chunks.push_back(Bytes::from(chunk));
+                drop(state);
+                self.wake.notify_one();
+                return Ok(());
+            }
+            // A bounded queue applies backpressure: the platform read loop
+            // waits for the session to consume a chunk. No chunk is dropped.
+            state = self
+                .space
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     fn read_ended(&self, error: AndroidRfcommError) {
@@ -235,9 +263,37 @@ impl LinkShared {
             return;
         }
         state.ended = Some(error.into_transport_error());
-        // Keep the receiver open for the queued chunks; dropping the last
-        // sender lets the reader drain them and then observe `ended`.
-        state.sender = None;
+        drop(state);
+        // Producers parked on a full queue and the async receiver both observe
+        // the ended state; queued chunks stay available for the receiver.
+        self.space.notify_all();
+        self.wake.notify_waiters();
+    }
+
+    async fn recv(&self) -> Result<Bytes, TransportError> {
+        loop {
+            // Register the wake-up before checking the queue so a concurrent
+            // push/end/close cannot be missed between the check and the await.
+            let notified = self.wake.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let mut state = lock(&self.state);
+                if state.closed {
+                    return Err(TransportError::Closed);
+                }
+                if let Some(chunk) = state.chunks.pop_front() {
+                    drop(state);
+                    self.space.notify_one();
+                    return Ok(chunk);
+                }
+                if let Some(error) = state.ended {
+                    // Chunks queued before EOF/failure were drained above.
+                    return Err(error);
+                }
+            }
+            notified.await;
+        }
     }
 }
 
@@ -281,10 +337,12 @@ impl AndroidRfcommLink {
 ///
 /// Kotlin implements this over `BluetoothSocket`: [`Self::open`] connects on a
 /// worker thread, starts the read loop feeding the supplied
-/// [`AndroidRfcommLink`] and returns the metadata of the service that was
-/// actually opened. Dropping the future of [`Self::open`] cancels the Kotlin
-/// coroutine, which closes a socket that is still connecting. [`Self::write`]
-/// runs on a worker thread independently of the read loop; [`Self::close`] is
+/// [`AndroidRfcommLink`] and returns the metadata the platform reports for the
+/// connected socket. Dropping the future of [`Self::open`] cancels the Kotlin
+/// coroutine, which closes a socket that is still connecting; if the connector
+/// already completed, the Rust provider's drop guard calls
+/// [`Self::close_socket`]. [`Self::write`] runs on a worker thread
+/// independently of the read loop; [`Self::close_socket`] is synchronous,
 /// idempotent and releases the socket and the read loop.
 #[uniffi::export(with_foreign)]
 #[async_trait]
@@ -301,10 +359,11 @@ pub trait AndroidRfcommConnector: Send + Sync {
 
     /// Closes the socket and stops the read loop. Idempotent.
     ///
-    /// Named close_socket rather than close because UniFFI generates an
-    /// AutoCloseable wrapper for a foreign trait and its non-suspending
-    /// close() would conflict with this suspending call.
-    async fn close_socket(&self) -> Result<(), AndroidRfcommError>;
+    /// Synchronous so the Rust drop guards can release the socket from `Drop`
+    /// without a runtime, as the legacy Android RFCOMM writer does. Named
+    /// `close_socket` rather than `close` because UniFFI generates an
+    /// `AutoCloseable` wrapper for a foreign trait.
+    fn close_socket(&self);
 }
 
 /// The real Android RFCOMM [`TransportProvider`] over a Kotlin connector.
@@ -319,17 +378,28 @@ impl AndroidRfcommTransportProvider {
     }
 }
 
-/// Marks the link closed if the attempt is abandoned before it returns.
+/// Marks the link closed and releases the platform socket if the attempt is
+/// abandoned before it returns (cancelled open, dropped result or dropped link).
 struct ConnectGuard {
     shared: Arc<LinkShared>,
+    connector: Arc<dyn AndroidRfcommConnector>,
     armed: bool,
 }
 
 impl Drop for ConnectGuard {
     fn drop(&mut self) {
-        if self.armed {
-            self.shared.mark_closed();
+        if self.armed && self.shared.mark_closed() {
+            self.connector.close_socket();
         }
+    }
+}
+
+/// Closes the link and releases the platform socket when a link half is
+/// dropped without an explicit close (for example the runner drops the
+/// `Ok(link)` result because a concurrent close won its biased select).
+fn close_on_drop(shared: &LinkShared, connector: &dyn AndroidRfcommConnector) {
+    if shared.mark_closed() {
+        connector.close_socket();
     }
 }
 
@@ -348,13 +418,13 @@ impl TransportProvider for AndroidRfcommTransportProvider {
             mac_address: serializable::MacAddr6(macaddr::MacAddr6::from(target.mac.octets())),
             service_uuid: serializable::Uuid(uuid::Uuid::from_bytes(service)),
         };
-        let (sender, chunks) = mpsc::channel(CHUNK_QUEUE_CAPACITY);
-        let shared = Arc::new(LinkShared::new(sender));
+        let shared = Arc::new(LinkShared::new());
         let link = Arc::new(AndroidRfcommLink {
             shared: Arc::clone(&shared),
         });
         let mut guard = ConnectGuard {
             shared: Arc::clone(&shared),
+            connector: Arc::clone(&self.connector),
             armed: true,
         };
         let opened = self
@@ -364,37 +434,49 @@ impl TransportProvider for AndroidRfcommTransportProvider {
             .map_err(|error| error.into_transport_error())?;
         if opened.mac_address != request.mac_address || opened.service_uuid != request.service_uuid
         {
-            // The socket the platform opened is not the target the session
+            // The metadata the platform reported is not the target the session
             // was started for. The model hint must not describe another
-            // service, so the connection is refused and the platform closed.
-            guard.armed = false;
-            shared.mark_closed();
-            let _ = self.connector.close_socket().await;
+            // service, so the connection is refused and the platform closed by
+            // the guard's drop.
             return Err(TransportError::Io);
         }
         guard.armed = false;
         Ok(Box::new(AndroidRfcommTransportLink {
-            shared,
-            connector: Arc::clone(&self.connector),
-            chunks,
+            parts: Some(AndroidRfcommLinkParts {
+                shared,
+                connector: Arc::clone(&self.connector),
+            }),
         }))
     }
 }
 
 struct AndroidRfcommTransportLink {
+    /// Taken by `split`; a link that is dropped before or after a split is
+    /// still closed by the halves or by this type's `Drop`.
+    parts: Option<AndroidRfcommLinkParts>,
+}
+
+struct AndroidRfcommLinkParts {
     shared: Arc<LinkShared>,
     connector: Arc<dyn AndroidRfcommConnector>,
-    chunks: mpsc::Receiver<Bytes>,
+}
+
+impl Drop for AndroidRfcommTransportLink {
+    fn drop(&mut self) {
+        if let Some(parts) = &self.parts {
+            close_on_drop(&parts.shared, parts.connector.as_ref());
+        }
+    }
 }
 
 impl TransportLink for AndroidRfcommTransportLink {
-    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
-        let Self {
-            shared,
-            connector,
-            chunks,
-        } = *self;
-        let closing = shared.closing.subscribe();
+    fn split(mut self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let parts = self
+            .parts
+            .take()
+            .expect("a transport link is split exactly once");
+        let AndroidRfcommLinkParts { shared, connector } = parts;
+        let rx_connector = Arc::clone(&connector);
         (
             Box::new(AndroidRfcommTx {
                 shared: Arc::clone(&shared),
@@ -402,8 +484,7 @@ impl TransportLink for AndroidRfcommTransportLink {
             }),
             Box::new(AndroidRfcommRx {
                 shared,
-                chunks,
-                closing,
+                connector: rx_connector,
             }),
         )
     }
@@ -429,50 +510,33 @@ impl LinkTx for AndroidRfcommTx {
     async fn close(&mut self) {
         if self.shared.mark_closed() {
             // The link is already closed for the session, so a pending `recv`
-            // is released and a late chunk is refused even while the platform
-            // close is still running.
-            let _ = self.connector.close_socket().await;
+            // is released and a late chunk is refused while the platform
+            // close runs.
+            self.connector.close_socket();
         }
+    }
+}
+
+impl Drop for AndroidRfcommTx {
+    fn drop(&mut self) {
+        close_on_drop(&self.shared, self.connector.as_ref());
     }
 }
 
 struct AndroidRfcommRx {
     shared: Arc<LinkShared>,
-    chunks: mpsc::Receiver<Bytes>,
-    closing: watch::Receiver<bool>,
+    connector: Arc<dyn AndroidRfcommConnector>,
 }
 
 #[async_trait]
 impl LinkRx for AndroidRfcommRx {
     async fn recv(&mut self) -> Result<Bytes, TransportError> {
-        if self.shared.is_closed() {
-            self.chunks.close();
-            return Err(TransportError::Closed);
-        }
-        tokio::select! {
-            biased;
-            changed = self.closing.changed() => {
-                // The watch sender lives in the shared link; a changed
-                // value or a closed watch means the session closed it.
-                let _ = changed;
-                self.chunks.close();
-                Err(TransportError::Closed)
-            }
-            chunk = self.chunks.recv() => {
-                match chunk {
-                    Some(chunk) => Ok(chunk),
-                    None => {
-                        let state = lock(&self.shared.state);
-                        if state.closed {
-                            Err(TransportError::Closed)
-                        } else {
-                            // Chunks queued before EOF/failure were drained
-                            // above; now report the terminal platform error.
-                            Err(state.ended.unwrap_or(TransportError::Closed))
-                        }
-                    }
-                }
-            }
-        }
+        self.shared.recv().await
+    }
+}
+
+impl Drop for AndroidRfcommRx {
+    fn drop(&mut self) {
+        close_on_drop(&self.shared, self.connector.as_ref());
     }
 }
