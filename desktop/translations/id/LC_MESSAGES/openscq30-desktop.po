@@ -1474,3 +1474,20 @@ msgstr "Arsip tidak dapat disimpan."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "Arsip berisi manifes dan bingkai apa pun yang ditangkap saat halaman ini terbuka. Arsip mungkin tidak berisi bingkai."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Kontrol cepat"
+
+msgid "Reconnecting…"
+msgstr "Menyambungkan ulang…"
+
+msgid "Unknown"
+msgstr "Tidak diketahui"
+
+msgid "Waiting for confirmation"
+msgstr "Menunggu konfirmasi"
+
+msgid "The command could not be applied. Try again."
+msgstr "Perintah tidak dapat diterapkan. Coba lagi."

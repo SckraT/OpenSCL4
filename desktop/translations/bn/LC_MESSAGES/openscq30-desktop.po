@@ -1477,3 +1477,20 @@ msgstr "আর্কাইভ সংরক্ষণ করা যায়নি
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "সংরক্ষণাগারে ম্যানিফেস্ট এবং এই পৃষ্ঠাটি খোলা থাকাকালীন ধারণ করা যেকোনো ফ্রেম থাকে। এতে কোনো ফ্রেম নাও থাকতে পারে।"
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "দ্রুত নিয়ন্ত্রণ"
+
+msgid "Reconnecting…"
+msgstr "পুনরায় সংযোগ করা হচ্ছে…"
+
+msgid "Unknown"
+msgstr "অজানা"
+
+msgid "Waiting for confirmation"
+msgstr "নিশ্চিতকরণের অপেক্ষায়"
+
+msgid "The command could not be applied. Try again."
+msgstr "কমান্ড প্রয়োগ করা যায়নি। আবার চেষ্টা করুন।"

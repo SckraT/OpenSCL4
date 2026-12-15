@@ -48,6 +48,16 @@ mod tray_ui {
 }
 pub use tray_ui::{Tray, TrayPreset};
 
+// The compact tray panel (#441) is a root component of its own: its theme, content scale and language are that
+// compilation unit's globals, separate from the window's. The window that places it (W7) either imports the same
+// slint file into its own unit or sets these globals on this component.
+pub mod tray_panel_ui {
+    include!(concat!(env!("OUT_DIR"), "/tray_panel.rs"));
+}
+pub use tray_panel_ui::{
+    TrayPanel, TrayPanelBattery, TrayPanelConnection, TrayPanelMode, TrayPanelPreset,
+};
+
 /// Where the app keeps its database, settings and logs. `OPENSCL4_CONFIG_DIR` overrides it.
 pub fn config_directory() -> anyhow::Result<std::path::PathBuf> {
     match std::env::var_os("OPENSCL4_CONFIG_DIR") {

@@ -15,20 +15,21 @@ equalizer validation, presets and quick-toggle rules live in `lib/src/client/` a
 
 ## 1. Layers
 
-| Layer              | File                                                                             | Holds                                                                                   |
-| ------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Theme              | `theme.slint`                                                                    | colour palette, `content-scale`, dimensional and type tokens                            |
-| Primitives         | `components/basics.slint`                                                        | composition, type, input, controls, feedback and structure primitives                   |
-| Shared controls    | `components/settings.slint`, `select.slint`, `range_slider.slint`, `modes.slint` | setting rows and panels, segmented choice, drop-down, slider, sound-mode tiles/scale    |
-| Overflow           | `components/scrollarea.slint`                                                    | the window's scroll container and its bar                                               |
-| Runtime labels     | `components/localized.slint`                                                     | `LocalizedText`: device-supplied setting names, option values, mode names               |
-| Runtime sentences  | `messages.slint`                                                                 | `Messages.text(UiMessage)` and `MessageParts`, the phrase catalog                       |
-| Window model       | `types.slint`                                                                    | `UiMessage`, `Page`, row/panel/block structures, `AppState`, `Actions`; no device logic |
-| Window words       | `strings.slint`                                                                  | page titles, slogans, descriptions, sections, icons and shared words                    |
-| Shell              | `shell.slint`                                                                    | sidebar, page heading, status bar                                                       |
-| Pages and dialogs  | `pages/*.slint`                                                                  | page composition and the dialog frames                                                  |
-| Application window | `app.slint`                                                                      | `AppWindow`: the shell, routes, banners, toast and dialog overlays                      |
-| Behaviour          | `../src/model/`, `../src/controller.rs`, `../src/app/`, `../src/pilot/`          | what the window shows and what it can ask for (Rust)                                    |
+| Layer              | File                                                                             | Holds                                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme              | `theme.slint`                                                                    | colour palette, `content-scale`, dimensional and type tokens                                                                                                                       |
+| Primitives         | `components/basics.slint`                                                        | composition, type, input, controls, feedback and structure primitives                                                                                                              |
+| Shared controls    | `components/settings.slint`, `select.slint`, `range_slider.slint`, `modes.slint` | setting rows and panels, segmented choice, drop-down, slider, sound-mode tiles/scale                                                                                               |
+| Overflow           | `components/scrollarea.slint`                                                    | the window's scroll container and its bar                                                                                                                                          |
+| Runtime labels     | `components/localized.slint`                                                     | `LocalizedText`: device-supplied setting names, option values, mode names                                                                                                          |
+| Runtime sentences  | `messages.slint`                                                                 | `Messages.text(UiMessage)` and `MessageParts`, the phrase catalog                                                                                                                  |
+| Window model       | `types.slint`                                                                    | `UiMessage`, `Page`, row/panel/block structures, `AppState`, `Actions`; no device logic                                                                                            |
+| Window words       | `strings.slint`                                                                  | page titles, slogans, descriptions, sections, icons and shared words                                                                                                               |
+| Tray panel         | `tray_panel.slint`                                                               | `TrayPanel`: the compact Windows panel root component, its view structures and its own `TrayPanelText` words; compiled as a Slint unit of its own, with no `AppState` or `Actions` |
+| Shell              | `shell.slint`                                                                    | sidebar, page heading, status bar                                                                                                                                                  |
+| Pages and dialogs  | `pages/*.slint`                                                                  | page composition and the dialog frames                                                                                                                                             |
+| Application window | `app.slint`                                                                      | `AppWindow`: the shell, routes, banners, toast and dialog overlays                                                                                                                 |
+| Behaviour          | `../src/model/`, `../src/controller.rs`, `../src/app/`, `../src/pilot/`          | what the window shows and what it can ask for (Rust)                                                                                                                               |
 
 `../src/messages.rs` holds the typed keys and constructors for the phrases the model sends; `../src/presentation.rs`
 applies the saved theme, accent, content scale and card order to the window. `ui/pilot.slint` is the previous
@@ -131,27 +132,75 @@ comparison stand `ui/pilot.slint` reads it directly; the legacy controller does 
 behaviour through `Actions` and keeps dialog-local state in the `AppState` flags; it does not reach the device or the
 files itself.
 
+### Windows tray panel (#441)
+
+`TrayPanel` in `desktop/ui/tray_panel.slint` is the compact Windows notification-area panel. It is a root component,
+not an `AppWindow` page: it reads no `AppState` or `Actions`; #445 places it in its own window. `build.rs` compiles
+it as its own Slint unit (`tray_panel_ui`), which exports `TrayPanel`, the four view types, `Theme` and
+`PaletteChoice`, and bundles the same 15 translation documents as the window. Its interface is the tray view contract
+agreed with the tray model:
+
+| Interface                                                                               | Meaning                                                                                                                                                          |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                               |
+| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action. |
+| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                 |
+| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.             |
+| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                            |
+| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 command failed, 2 partial preset. Values added later show the generic failure wording.                        |
+| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                        |
+| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                               |
+| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                |
+
+The default size is `376px * Theme.content-scale` wide and the height of the sections actually present; #445 may
+override the width when it places the component. It uses `Theme` for colour, type, spacing, radius and the content
+scale. The host window keeps the application's `default-font-family: "Onest"` and `default-font-size: Theme.font-body`
+for the shared `Button`, `Banner` and `StatusIcon` text, as `AppWindow` does.
+
+- The device card is a region named by the model (or the connection word when the name is empty) and shows the
+  illustration, name, status word with a coloured dot, one battery line per available entry, and Connect/Retry when
+  the model offers them. A single whole-device battery has no caption; sides and the case keep their caption. A known
+  0 % draws an empty bar and reads “0 %”; `known: false` reads “Unknown”. A hidden or empty battery block leaves no
+  row, gap or caption. With no model name the card's title is the connection word.
+- Modes and presets draw only the entries passed, at most three equal columns per row (a `FlexboxLayout` whose
+  children have an explicit width and whose preset label has a definite width so its wrapped height is measured).
+  Further entries wrap to another row; a long label wraps inside its cell instead of clipping or pushing the action.
+  `show-modes` / `show-presets` false and an empty list both hide the whole section, its heading and its gap.
+- A mode tile is checked only for `mode-index`; `pending-mode` draws a border, a pending mark and the accessible
+  description “Waiting for confirmation”, and is never checked. A preset state 1 keeps an outlined accent tile with a
+  check and announces “Matches current settings”; state 2 is the filled primary selection and announces “Applied”.
+  Both are checkable and checked because the confirmed settings match; state 0 is neither. A pending key shows the
+  pending mark; `enabled: false`, `busy` or a connection other than `ready` dims the control, leaves it out of the
+  Tab chain and makes its accessible default action do nothing. Every action leaves through its callback.
+- Connect is offered while `can-connect` is true for a link that is not establishing or ready; Retry while
+  `can-retry` is true for those states. On a ready link a non-zero notice draws the error `Banner` with Retry when
+  `can-retry` is true and not busy; the card does not duplicate that Retry. The footer (`Open OpenSCL4`, `Quit`)
+  stays enabled while busy. There is no panel-local theme switch, no LDAC toggle, and no gaming, multipoint or ANC
+  control.
+
 ## 4. States and assistive technology
 
 A control declares the state it already draws. Slint publishes neither a checked state nor a disabled state unless
 the corresponding accessibility property is bound, so the binding is part of the component contract; the table below
 lists what each control currently declares.
 
-| Control                                                      | Announcement                                                                                                                                                                                                        |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Button`, `IconButton`, `TextLink`, `MenuItem`               | role `button`, an accessible label, `Button`'s `accessible-enabled` from `enabled`, and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                      |
-| `Chip`, `ModeTile`, `Swatch`, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                                                                 |
-| `Segmented`                                                  | role `groupbox` with its label; every option is a `button` with `accessible-enabled` from the control's `enabled`, `accessible-checkable` before `accessible-checked`                                               |
-| `Toggle`                                                     | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                                                                   |
-| `CheckRow`                                                   | role `checkbox`, label, checkable and checked                                                                                                                                                                       |
-| `Select`                                                     | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                                                               |
-| `RangeSlider`                                                | role `slider`, label, `accessible-enabled` from `enabled`, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag |
-| `TextField`                                                  | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                                                            |
-| `ProgressBar`                                                | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                                                               |
-| `StatusIcon`                                                 | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                                                              |
-| Battery tiles                                                | role `text` with label and value                                                                                                                                                                                    |
-| Navigation item                                              | role `tab`, its page name and the selected state                                                                                                                                                                    |
-| Device hero, quick-toggle panel, device card                 | role `region` with its own label, so the hero, the toggles and each card are separate landmarks                                                                                                                     |
+| Control                                                      | Announcement                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`, `IconButton`, `TextLink`, `MenuItem`               | role `button`, an accessible label, `Button`'s `accessible-enabled` from `enabled`, and the default action; `Button` gates its touch, keyboard and default action by `enabled`                                                                                                                                          |
+| `Chip`, `ModeTile`, `Swatch`, `Select` row, preset field row | role `button`/`checkbox`, label, `accessible-checkable` before `accessible-checked`                                                                                                                                                                                                                                     |
+| `TrayModeButton`, `TrayPresetButton`                         | role `button`, the mode label / preset name, `accessible-enabled` from the effective (connection, busy, entry) state, `accessible-checkable` before `accessible-checked`; a pending key also announces “Waiting for confirmation”; Enter/Space activates and the 2 px focus ring is drawn inside the control's own cell |
+| Tray device card, panel, section                             | card and root are `region` (named by the model or “Quick controls”); a battery line is role `text` with its full reading (“Left: 97 %”, “Battery: Unknown”); the connection word is text; “Sound mode” and “Quick presets” are `groupbox` landmarks                                                                     |
+| `Segmented`                                                  | role `groupbox` with its label; every option is a `button` with `accessible-enabled` from the control's `enabled`, `accessible-checkable` before `accessible-checked`                                                                                                                                                   |
+| `Toggle`                                                     | role `switch`, label, `accessible-enabled`, checkable and checked                                                                                                                                                                                                                                                       |
+| `CheckRow`                                                   | role `checkbox`, label, checkable and checked                                                                                                                                                                                                                                                                           |
+| `Select`                                                     | role `combobox`, label, enabled, value, expandable/expanded and the expand action; its rows announce the selected one                                                                                                                                                                                                   |
+| `RangeSlider`                                                | role `slider`, label, `accessible-enabled` from `enabled`, value with minimum, maximum and step, and increment/decrement/set-value actions. A set-value request is snapped to the drag grid and bounded like a drag                                                                                                     |
+| `TextField`                                                  | the text input announces the field's label (or its placeholder) and the placeholder text                                                                                                                                                                                                                                |
+| `ProgressBar`                                                | role `progress-indicator` with the clamped fraction and its 0…1 range                                                                                                                                                                                                                                                   |
+| `StatusIcon`                                                 | role `text` with the state's word: Succeeded, Failed, Pending, Not run                                                                                                                                                                                                                                                  |
+| Battery tiles                                                | role `text` with label and value                                                                                                                                                                                                                                                                                        |
+| Navigation item                                              | role `tab`, its page name and the selected state                                                                                                                                                                                                                                                                        |
+| Device hero, quick-toggle panel, device card                 | role `region` with its own label, so the hero, the toggles and each card are separate landmarks                                                                                                                                                                                                                         |
 
 Visible states:
 
@@ -179,7 +228,8 @@ Visible states:
   `AppState.app-controls-focusable` is true — `Toggle`, `CheckRow`, `Segmented` and `Swatch` take focus and
   space/enter. Both the release window and the closed pilot opt in, so the two entries present one keyboard chain;
   the comparison stand (`ui/pilot.slint`) keeps its previous chain. `IconButton`, `TextLink` and `MenuItem` are
-  pointer and default-action controls.
+  pointer and default-action controls. The tray panel's mode tiles and preset buttons take focus and Enter/Space
+  like `ModeTile`; its connection and footer actions use `Button`. A disabled entry leaves the Tab chain.
 
 ## 5. Responsive layout and content scale
 
@@ -200,6 +250,7 @@ The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content sca
 | Two-column pages       | main column plus an aside: 280–380 px or 34 % on Equalizer and Settings, 280–420 px or 36 % on the section pages                                                                                                                                                                             |
 | Presets                | two cards per row in the wide arrangement, one otherwise                                                                                                                                                                                                                                     |
 | Dialogs                | the card is at most `dialog-width` (680 px default, 520–600 px where a dialog sets its own) and at most the window minus 48 px; its height is at most the window minus 60 px, and a dialog whose content can grow gives that content its own `ScrollArea`                                    |
+| Tray panel             | default width `376 px × scale`, height from the content; a hidden or empty section, battery block or notice leaves no space; modes and presets use at most three equal columns and further entries wrap to rows; a long label wraps inside its cell; a host may set the width                |
 | Overflow               | the window's page content is inside the window's `ScrollArea`; content width binds to `visible-width`. A page, its panels and its aside take their height from their content, and the window's scroll alone owns the page's overflow. The bar owns a 12 px gutter, so it never covers a card |
 
 Rules:
@@ -267,6 +318,11 @@ Rules:
   `PilotText.case-language-name` (a `@tr` source in `desktop/ui/types.slint`), not through `LocalizedText.option`.
 - When a page changes its wording, change the source string and its translations together; when a text moves from
   one file to another, the language requirement moves with it.
+- The tray panel's static text lives in `ui/tray_panel.slint`: its new sources — “Quick controls”, “Reconnecting…”,
+  “Unknown”, “Waiting for confirmation” and “The command could not be applied. Try again.” — are translated in all 15
+  documents. Its model-supplied `device-name`, `mode.label` and `preset.name` arrive already localized from the
+  shared rules; battery captions reuse `Strings`, and the state words reuse the existing “Applied” / “Matches
+  current settings” sources.
 
 ## 7. Screens
 
@@ -296,6 +352,17 @@ move and visibility controls and the Minimal/Standard/Full sets), Quick toggles,
 Import profiles, Create preset, Preset editor, Load current settings into a preset, Delete preset. Toasts report
 short results (copied, saved, imported, applied); the error banner above the page carries the failed-change message
 with Retry and Close, and the recovering-link banner quotes the typed reason.
+
+### Windows tray panel (#441)
+
+`TrayPanel` (`ui/tray_panel.slint`) is the compact panel for the Windows notification area and is not an `AppWindow`
+page. It appears when #445 places it in its window; until then `ui/tray.slint` remains the existing notification-area
+icon and menu. The panel shows the app icon and name; the device card (art, model, connection word, available
+batteries and Connect/Retry as offered); up to three sound-mode tiles and quick-preset pills per row, wrapped for
+more entries or long labels; the command notice; and the “Open OpenSCL4” / “Quit” footer. It is compiled as its own
+Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translation documents as the window. The
+screenshots of the component are `docs/images/441-*.png`; its headless tests are `desktop/tests/tray_panel.rs` and
+`desktop/tests/tray_panel_visual.rs`.
 
 ### Release window and closed pilot
 

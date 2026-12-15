@@ -1474,3 +1474,20 @@ msgstr "アーカイブを保存できませんでした。"
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "アーカイブにはマニフェストと、このページを開いている間にキャプチャしたフレームが含まれます。フレームが含まれない場合もあります。"
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "クイック操作"
+
+msgid "Reconnecting…"
+msgstr "再接続中…"
+
+msgid "Unknown"
+msgstr "不明"
+
+msgid "Waiting for confirmation"
+msgstr "確認を待っています"
+
+msgid "The command could not be applied. Try again."
+msgstr "コマンドを適用できませんでした。もう一度お試しください。"

@@ -1489,3 +1489,20 @@ msgstr "تعذّر حفظ الأرشيف."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "يحتوي الأرشيف على البيان وأي إطارات تم التقاطها أثناء فتح هذه الصفحة. قد لا يحتوي على أي إطارات."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "عناصر التحكم السريعة"
+
+msgid "Reconnecting…"
+msgstr "جارٍ إعادة الاتصال…"
+
+msgid "Unknown"
+msgstr "غير معروف"
+
+msgid "Waiting for confirmation"
+msgstr "في انتظار التأكيد"
+
+msgid "The command could not be applied. Try again."
+msgstr "تعذر تنفيذ الأمر. حاول مرة أخرى."

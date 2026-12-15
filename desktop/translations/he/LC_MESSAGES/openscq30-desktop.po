@@ -1477,3 +1477,20 @@ msgstr "לא ניתן היה לשמור את הארכיון."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "הארכיון מכיל את המניפסט וכל פריימים שנלכדו בזמן שהדף הזה היה פתוח. ייתכן שלא יכיל פריימים."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "בקרה מהירה"
+
+msgid "Reconnecting…"
+msgstr "מתחבר מחדש…"
+
+msgid "Unknown"
+msgstr "לא ידוע"
+
+msgid "Waiting for confirmation"
+msgstr "ממתין לאישור"
+
+msgid "The command could not be applied. Try again."
+msgstr "לא ניתן להחיל את הפקודה. נסו שוב."

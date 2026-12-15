@@ -122,6 +122,33 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 cargo test --locked -p openscq30-desktop --test translations
 ```
 
+### The compact Windows tray panel (#441)
+
+`desktop/ui/tray_panel.slint` is a root component, not a page: it imports `Theme`, `Icons`, `Strings` and the shared
+controls, reads no `AppState`/`Actions`, and exposes the tray view contract (`TrayPanelConnection`,
+`TrayPanelBattery`, `TrayPanelMode`, `TrayPanelPreset` and the `TrayPanel` properties and callbacks listed in
+`UI_KIT.md`). `build.rs` compiles it as its own Slint unit with the same bundled translations; `tray_panel_ui` in
+`desktop/src/lib.rs` re-exports `TrayPanel`, its types, `Theme` and `PaletteChoice`. The root file also exports
+`Theme`/`PaletteChoice`, so a host window can set the unit's `Theme.dark`, `Theme.palette` and
+`Theme.content-scale`. When the component is placed in a `Window` (as #445 does), that window keeps the application's
+`default-font-family: "Onest"` and `default-font-size: Theme.font-body`, so the shared `Button`, `Banner` and
+`StatusIcon` text uses the same family as the panel's own text.
+
+The panel's actions are only callbacks — `choose-mode(string key)`, `apply-preset(string key)`, `connect()`,
+`retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled
+component:
+
+- `cargo test --locked -p openscq30-desktop --test tray_panel` — the headless accessibility suite through
+  `i-slint-backend-testing`: identity, art, battery states, connection states, enabled/disabled and pending states,
+  keys passed to callbacks, long lists, empty-space rules, notices, language/theme/content scale, the 15-locale
+  translation checks and Tab order with the visible focus ring.
+- `cargo test --locked -p openscq30-desktop --test tray_panel_visual` — a software-rendered probe
+  (`MinimalSoftwareWindow`) that counts the light, dark, sage and 125 % token colours the panel actually draws.
+
+Its five new static sources (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
+command could not be applied. Try again.”) are translated in every language document like the window's text. The
+panel's screenshots are `docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
+
 ## 6. Verify
 
 From the repository root, on the changed tree:
