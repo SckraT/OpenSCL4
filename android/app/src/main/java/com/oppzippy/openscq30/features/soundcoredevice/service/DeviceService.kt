@@ -25,9 +25,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
-import com.oppzippy.openscq30.features.soundcoredevice.ConnectionBackend
 import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
-import com.oppzippy.openscq30.features.soundcoredevice.selectConnectionBackend
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
@@ -36,14 +34,12 @@ import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.SettingIdValuePair
 import com.oppzippy.openscq30.lib.bindings.WriteOutcome
 import com.oppzippy.openscq30.lib.bindings.clientSettingAvailability
-import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.widget.SettingWidget
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -142,19 +138,14 @@ class DeviceService : LifecycleService() {
     val modularPilotState: StateFlow<ModularPilotState>
         get() = modularCoordinator.pilotState
 
-    /** Set once this service instance has driven the modular session of the closed mode. */
-    private var modularSessionUsed = false
-
-    /** The in-flight explicit release of the modular session, if any. */
-    private var modularRelease: Job? = null
-
-    /** Generation of the latest connection selection, so a late saved-device lookup cannot win. */
-    private var connectSelection = 0L
-
     /** Whether this service still holds the legacy shared surfaces for its widget cleanup. */
     private var legacySurfacesOwned = false
 
-    private val releaseScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * Outlives `lifecycleScope`: the connection handover and the release of a destroyed service finish
+     * even after the service lifecycle is cancelled.
+     */
+    private val connectionsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val connectionController = DeviceConnectionController(
         scope = lifecycleScope,
@@ -177,6 +168,18 @@ class DeviceService : LifecycleService() {
     )
     val connectionStatusFlow: MutableStateFlow<ConnectionStatus> = connectionController.connectionStatusFlow
     private var lostRetentionJob: Job? = null
+
+    /** The single owner of the legacy/modular handover; injected fields are read lazily. */
+    private val connections: DeviceServiceConnections by lazy {
+        DeviceServiceConnections(
+            legacy = connectionController,
+            modular = modularCoordinator,
+            isClosedMode = { preferences.modularSession },
+            scope = connectionsScope,
+            onLegacySurfacesReleased = { releaseLegacySurfaces() },
+            onLegacySurfacesAcquired = { acquireLegacySurfaces() },
+        )
+    }
 
     private var quickPresetNames = connectionStatusFlow.flatMapLatest { connectionStatus ->
         if (connectionStatus is ConnectionStatus.Connected) {
@@ -203,11 +206,7 @@ class DeviceService : LifecycleService() {
             when (intent?.action) {
                 ACTION_DISCONNECT -> {
                     Log.i(TAG, "got disconnect request, initiating stop service")
-                    connectSelection += 1
-                    if (modularSessionUsed) {
-                        disconnectModular()
-                    }
-                    connectionController.close()
+                    connectionsScope.launch { connections.disconnect() }
                     stopSelf()
                 }
 
@@ -396,7 +395,7 @@ class DeviceService : LifecycleService() {
 
                     ConnectionStatus.Disconnected -> {
                         lostRetentionJob?.cancel()
-                        if (modularSessionUsed) return@collectLatest
+                        if (connections.modularUsed) return@collectLatest
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -460,7 +459,7 @@ class DeviceService : LifecycleService() {
         }
         lifecycleScope.launch {
             modularCoordinator.pilotState.collect { state ->
-                if (preferences.modularSession || modularSessionUsed) {
+                if (preferences.modularSession) {
                     _isConnected.value = state.view.connection is ModularPilotConnection.Ready
                 }
             }
@@ -476,7 +475,7 @@ class DeviceService : LifecycleService() {
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
-            connectSelectedDevice(macAddress)
+            connections.select(macAddress)
             sendNotification()
         } else if (connectionStatusFlow.value is ConnectionStatus.Lost) {
             // Bringing the app or service back to the foreground starts a fresh recovery budget.
@@ -487,91 +486,18 @@ class DeviceService : LifecycleService() {
         return START_REDELIVER_INTENT
     }
 
-    /**
-     * Connects the saved device the caller selected.
-     *
-     * The backend is chosen before any socket opens: without the explicit closed mode the legacy path is
-     * used exactly as before (#278 switches the default). In closed mode the saved record decides between
-     * the real modular target and its explicit virtual demo; a real failure never starts the simulator or
-     * the legacy path instead.
-     */
-    private fun connectSelectedDevice(macAddress: String) {
-        val request = ++connectSelection
-        val closedMode = preferences.modularSession
-        if (!closedMode) {
-            connectLegacy(macAddress)
-            return
-        }
-        lifecycleScope.launch {
-            val saved = savedDeviceOrNull(macAddress)
-            if (request != connectSelection) return@launch
-            when (selectConnectionBackend(closedMode, saved)) {
-                ConnectionBackend.LEGACY -> connectLegacy(macAddress)
-                ConnectionBackend.MODULAR_REAL, ConnectionBackend.MODULAR_DEMO -> connectModular(macAddress)
-            }
-        }
+    /** Releases the legacy shared surfaces before the modular session takes them over. */
+    private suspend fun releaseLegacySurfaces() {
+        if (!legacySurfacesOwned) return
+        legacySurfacesOwned = false
+        surfaceOwnership.releaseAfter { }
     }
 
-    private suspend fun savedDeviceOrNull(macAddress: String): PairedDevice? = try {
-        session.pairedDevices().firstOrNull { it.macAddress.equals(macAddress, ignoreCase = true) }
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (failure: Exception) {
-        Log.w(TAG, "could not read the saved devices of the closed mode", failure)
-        null
-    }
-
-    /**
-     * Opens the selected saved device through the coordinator, the single owner of the modular session.
-     *
-     * A legacy connection of this service is released first, so the next socket never overlaps it.
-     */
-    private fun connectModular(macAddress: String) {
-        modularSessionUsed = true
-        if (legacySurfacesOwned) {
-            legacySurfacesOwned = false
-            lifecycleScope.launch { surfaceOwnership.releaseAfter { } }
-        }
-        if (connectionStatusFlow.value.holdsLegacySession()) {
-            connectionController.close()
-        }
-        modularCoordinator.requestSavedDeviceOpen(macAddress)
-    }
-
-    /** Runs the legacy path; a modular session of this service is released before the next socket opens. */
-    private fun connectLegacy(macAddress: String) {
-        if (!modularSessionUsed) {
-            connectionController.connect(macAddress)
-            return
-        }
-        val release = modularRelease?.takeIf { it.isActive } ?: disconnectModular()
-        lifecycleScope.launch {
-            release.join()
-            if (!legacySurfacesOwned) {
-                surfaceOwnership.acquire()
-                legacySurfacesOwned = true
-            }
-            connectionController.connect(macAddress)
-        }
-    }
-
-    /**
-     * Explicitly releases the modular session: the coordinator cancels every pending attempt and closes
-     * the subscription, the command queue and the socket.
-     */
-    private fun disconnectModular(): Job {
-        modularRelease?.takeIf { it.isActive }?.let { return it }
-        val release = releaseScope.launch {
-            try {
-                modularCoordinator.disconnectSession()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (failure: Exception) {
-                Log.w(TAG, "the modular session did not release cleanly", failure)
-            }
-        }
-        modularRelease = release
-        return release
+    /** Takes the legacy shared surfaces back when a selection returns to the legacy path. */
+    private fun acquireLegacySurfaces() {
+        if (legacySurfacesOwned) return
+        surfaceOwnership.acquire()
+        legacySurfacesOwned = true
     }
 
     override fun onDestroy() {
@@ -581,9 +507,7 @@ class DeviceService : LifecycleService() {
         unregisterReceiver(linkReceiver)
         cancelNotification()
         lostRetentionJob?.cancel()
-        connectSelection += 1
-        if (modularSessionUsed) disconnectModular()
-        connectionController.close()
+        connectionsScope.launch { connections.disconnect() }
         if (legacySurfacesOwned) {
             legacySurfacesOwned = false
             MainScope().launch {

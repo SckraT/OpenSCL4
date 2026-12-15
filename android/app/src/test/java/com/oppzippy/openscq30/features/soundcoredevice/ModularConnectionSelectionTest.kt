@@ -110,10 +110,41 @@ class ModularConnectionSelectionTest {
 
     @Test
     fun aDeviceWithoutAVendorUuidFallsBackToTheSerialPortProfile() = runTest {
-        val resolver = ModularTargetResolver({ emptyList() }, discoveryOf(OTHER_SERVICE_UUID))
+        val saved = { listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)) }
+        val resolver = ModularTargetResolver(saved, discoveryOf(OTHER_SERVICE_UUID))
 
         assertEquals(
             ModularTargetResolution.Selected(ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), SERIAL_PORT_UUID)),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun aMissingSavedRecordIsATypedRefusalBeforeAnySocketAndNeverARfcommTarget() = runTest {
+        val resolver = ModularTargetResolver(
+            { emptyList() },
+            { error("a missing saved record must not read Bluetooth or open a real target") },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.DEVICE_NOT_FOUND),
+            ),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun anUnreadableSavedSelectionIsATypedRefusalAndNeverSilentlyARfcommTarget() = runTest {
+        val resolver = ModularTargetResolver(
+            { throw IllegalStateException("the saved-device store could not be read") },
+            { error("an unreadable saved selection must not open a real target") },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.UNAVAILABLE),
+            ),
             resolver.resolve(ADDRESS),
         )
     }

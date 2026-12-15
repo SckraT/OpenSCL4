@@ -296,6 +296,9 @@ class AutoConnectCoordinator private constructor(
         private var windowJob: Job? = null
         private var campaignTarget: CampaignTarget = CampaignTarget.DemoA3954
 
+        /** The target resolved for [campaignTarget]; attempts of the campaign never reselect it. */
+        private var resolvedTarget: ModularSessionTarget? = null
+
         /** Set by an explicit disconnect and cleared by any manual or system attempt request. */
         @Volatile
         private var explicitlyDisconnected = false
@@ -336,25 +339,17 @@ class AutoConnectCoordinator private constructor(
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
-                    onManualOpen(campaignTarget, bindSavedPilotAddress = true)
+                    onPilotManualOpen()
                 }
 
                 is Event.SavedDeviceOpen -> {
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
-                    onManualOpen(CampaignTarget.SavedDevice(event.macAddress), bindSavedPilotAddress = false)
+                    onSavedDeviceOpen(event.macAddress)
                 }
 
-                is Event.SystemOpen -> {
-                    if (!canStart() || !isAutoConnectEnabled()) return
-                    val target = when {
-                        closedMode() -> CampaignTarget.SavedDevice(event.address)
-                        event.address == selectedAddress -> CampaignTarget.DemoA3954
-                        else -> return
-                    }
-                    beginCampaign(target)
-                }
+                is Event.SystemOpen -> onSystemOpen(event.address)
 
                 is Event.ProfileResolved -> {
                     if (event.lookupId == profileLookupId) {
@@ -388,35 +383,117 @@ class AutoConnectCoordinator private constructor(
 
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
-        private suspend fun onManualOpen(target: CampaignTarget, bindSavedPilotAddress: Boolean) {
-            if (target == campaignTarget &&
-                (phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active)
-            ) {
-                // The request coincides with the attempt that is already running for this target.
+        private fun isInProgress(): Boolean =
+            phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active
+
+        /**
+         * A manual request from the pilot screen reopens the target the coordinator owns (the virtual A3954
+         * demo until a saved device was selected). A request during an attempt joins it; Retry after the
+         * window or an explicit disconnect starts the same target again.
+         */
+        private suspend fun onPilotManualOpen() {
+            if (isInProgress()) return
+            val target = campaignTarget
+            val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
+                is ModularTargetResolution.Failed -> {
+                    failSelection(target, resolution.failure)
+                    return
+                }
+
+                is ModularTargetResolution.Selected -> resolution.target
+            }
+            clearProfileBinding()
+            if (!startResolvedCampaign(target, resolved)) return
+            val lookupId = profileLookupId
+            // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
+            profileLookup = scope.launch {
+                val address = try {
+                    savedPilotAddress()?.let(::canonicalMacAddress)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                events.send(Event.ProfileResolved(lookupId, address))
+            }
+        }
+
+        /**
+         * A saved device selected in the standard flow. The resolver is consulted once per request and its
+         * target is kept for the whole campaign, so its recovery attempts never pick the backend again: a
+         * record that disappears meanwhile cannot turn the selected demo into a real target.
+         */
+        private suspend fun onSavedDeviceOpen(macAddress: String) {
+            val target = CampaignTarget.SavedDevice(macAddress)
+            if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
+                // The request coincides with the attempt that is already running for this device.
                 return
             }
-            if (phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active) {
-                // Another target was selected: release the previous session and its socket first.
-                releaseForSwitch()
+            when (val resolution = resolveCampaignTarget(target)) {
+                is ModularTargetResolution.Failed -> failSelection(target, resolution.failure)
+                is ModularTargetResolution.Selected -> startResolvedCampaign(target, resolution.target)
             }
-            if (bindSavedPilotAddress) {
-                clearProfileBinding()
+        }
+
+        private suspend fun onSystemOpen(address: String) {
+            if (!canStart() || !isAutoConnectEnabled()) return
+            if (closedMode()) {
+                onSavedDeviceOpen(address)
+            } else if (address == selectedAddress) {
+                startResolvedCampaign(CampaignTarget.DemoA3954, ModularSessionTarget.DemoA3954)
             }
-            beginCampaign(target)
-            if (bindSavedPilotAddress) {
-                val lookupId = profileLookupId
-                // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
-                profileLookup = scope.launch {
-                    val address = try {
-                        savedPilotAddress()?.let(::canonicalMacAddress)
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (_: Exception) {
-                        null
-                    }
-                    events.send(Event.ProfileResolved(lookupId, address))
+        }
+
+        private suspend fun resolveCampaignTarget(target: CampaignTarget): ModularTargetResolution = when (target) {
+            CampaignTarget.DemoA3954 -> ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
+
+            is CampaignTarget.SavedDevice -> targetResolver?.resolve(target.macAddress)
+                ?: ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
+        }
+
+        /**
+         * Starts the campaign with an already resolved target, or joins the running one.
+         *
+         * Returns false when the request joined the running attempt. A different target always drops the
+         * confirmed snapshot and token of the previous device, including when its window already ended in
+         * [Phase.Lost]; a live session is released and its socket awaited first.
+         */
+        private suspend fun startResolvedCampaign(target: CampaignTarget, resolved: ModularSessionTarget): Boolean {
+            if (target == campaignTarget && resolved == resolvedTarget) {
+                if (isInProgress()) return false
+            } else {
+                if (isInProgress()) {
+                    releaseForSwitch()
+                } else {
+                    clearConfirmedTarget()
                 }
+                campaignTarget = target
+                resolvedTarget = resolved
             }
+            beginCampaign(target, resolved)
+            return true
+        }
+
+        /**
+         * A target could not be resolved before any socket opened: the old session and its snapshot go and
+         * the typed cause is published without touching the simulator or another backend.
+         */
+        private suspend fun failSelection(target: CampaignTarget, failure: ModularSessionFailure) {
+            if (isInProgress()) {
+                releaseForSwitch()
+            } else {
+                clearConfirmedTarget()
+            }
+            campaignTarget = target
+            resolvedTarget = null
+            lose(failure)
+        }
+
+        private fun clearConfirmedTarget() {
+            lastConfirmed = null
+            lastFailure = null
+            currentToken = null
+            explicitlyDisconnected = false
         }
 
         private fun clearProfileBinding() {
@@ -426,8 +503,9 @@ class AutoConnectCoordinator private constructor(
             selectedAddress = null
         }
 
-        private fun beginCampaign(target: CampaignTarget) {
+        private fun beginCampaign(target: CampaignTarget, resolved: ModularSessionTarget) {
             campaignTarget = target
+            resolvedTarget = resolved
             // A manual or system request is the explicit way out of the disconnected state.
             explicitlyDisconnected = false
             phase = Phase.Opening
@@ -655,6 +733,7 @@ class AutoConnectCoordinator private constructor(
                 explicitlyDisconnected = true
                 lastFailure = null
                 lastConfirmed = null
+                resolvedTarget = null
                 val remaining = service.publishedSession.value
                 if (remaining.token == null) {
                     currentToken = null
@@ -698,12 +777,8 @@ class AutoConnectCoordinator private constructor(
             var releaseFailure: ModularSessionFailure? = null
             return try {
                 releaseFailure = releasePreviousSession()
-                when (val resolved = resolveTarget()) {
-                    is ModularTargetResolution.Failed ->
-                        return AttemptOutcome.Failed(releaseFailure ?: resolved.failure)
-
-                    is ModularTargetResolution.Selected -> service.openSession(resolved.target)
-                }
+                val target = resolvedTarget ?: return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
+                service.openSession(target)
                 val settled = withTimeoutOrNull(attemptTimeout) {
                     // The published pair is atomic: the attempt never observes a settled view before the
                     // session token that owns it has been published.
@@ -724,20 +799,6 @@ class AutoConnectCoordinator private constructor(
                 // session this attempt released is more informative than the generic connect cause.
                 AttemptOutcome.Failed(releaseFailure ?: CONNECT_FAILURE)
             }
-        }
-
-        /**
-         * Resolves the campaign target before any socket opens.
-         *
-         * The virtual demo needs no lookup. A saved device is resolved to its real RFCOMM target (or the
-         * explicit demo record) from the device's saved record and discovered service UUIDs; a resolution
-         * failure is a typed cause and never opens the demo or the legacy path instead.
-         */
-        private suspend fun resolveTarget(): ModularTargetResolution = when (val target = campaignTarget) {
-            CampaignTarget.DemoA3954 -> ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
-
-            is CampaignTarget.SavedDevice -> targetResolver?.resolve(target.macAddress)
-                ?: ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
         }
 
         /**

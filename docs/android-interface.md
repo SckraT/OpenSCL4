@@ -199,12 +199,19 @@ the RFCOMM service UUID of `BluetoothDevice.uuids` — the Soundcore vendor serv
 present, otherwise the serial-port profile — so D1202 and D1202C are selected by the
 reported UUID, never by the saved model or the device name. A demonstration record of
 another model is refused instead of opening the A3954 simulator or the legacy path,
-and a denied permission or unavailable device is a typed cause before any socket
-opens. Manual selections from the device list, presence events and the session's
+and a missing or unreadable saved record, a denied permission or an unavailable
+device is a typed cause before any socket opens. The target is resolved once per
+selection and kept for every recovery attempt of that campaign, so a record that
+changes meanwhile cannot turn a demo selection into a real target. Manual
+selections from the device list, presence events and the session's
 typed RFCOMM loss all enter the one `AutoConnectCoordinator` queue: coinciding
 requests share one attempt, selecting another device releases the previous
 subscription, queue and socket before the next target opens, and a late revision or
-outcome of the replaced session is ignored. With `ReconnectPolicy::External` the
+outcome of the replaced session is ignored. Before a closed-mode selection opens
+anything it cancels a legacy connection attempt and waits for its native cleanup
+(including a `Connecting` attempt that has no manager yet); a selection superseded
+during that wait opens no socket, and switching back to legacy waits for the
+modular release first. With `ReconnectPolicy::External` the
 loss of an active session starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
@@ -212,7 +219,14 @@ the typed cause and Retry remains shown. `DeviceService` exposes the shared
 `ModularPilotState` flow for the standard screen (#424), keeps the session when the
 screen is left, and releases the subscription, the command queue and the socket when
 the service stops. No address, serial number or source name reaches a log, error or
-screen.
+screen: the autoconnect, receiver, battery and legacy RFCOMM log lines use the
+redacted address placeholder.
+
+The connection handover tests run over the real `DeviceConnectionController`, the
+coordinator, `ModularDeviceService` and the counting fake bridge: the legacy→modular
+wait, superseded selections, release of the subscription, queue and socket on
+disconnect/stop, and the absence of a legacy fallback. Discovery tests cover the
+permission, adapter, bonded-device and UUID causes of the Android target source.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

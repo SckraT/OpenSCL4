@@ -114,4 +114,28 @@ internal class DeviceConnectionController(
         connectionStatusFlow.value = ConnectionStatus.Disconnected
         current.deviceManager?.close()
     }
+
+    /**
+     * Cancels the legacy connection and waits until its native attempt released everything.
+     *
+     * A connect attempt can still be inside the blocking native call when it is cancelled. Joining its job
+     * waits for the attempt's `finally` that closes the manager it may still produce, so another backend
+     * opens its socket only after the legacy path released it. A controller without a legacy session
+     * (the closed mode never used it) keeps its status.
+     */
+    suspend fun release() = withContext(NonCancellable) {
+        val job = connectionJob
+        val statusJob = sessionStatusJob
+        connectionJob = null
+        sessionStatusJob = null
+        job?.cancel()
+        statusJob?.cancel()
+        val current = connectionStatusFlow.value
+        if (current.holdsLegacySession()) {
+            connectionStatusFlow.value = ConnectionStatus.Disconnected
+        }
+        current.deviceManager?.close()
+        job?.join()
+        statusJob?.join()
+    }
 }

@@ -37,9 +37,9 @@ internal enum class ConnectionBackend {
  * demo choice and opens only the virtual A3954; every other saved device is a real RFCOMM target. A
  * failed real connection is never retried through the simulator or the legacy path.
  */
-internal fun selectConnectionBackend(closedMode: Boolean, savedDevice: PairedDevice?): ConnectionBackend = when {
+internal fun selectConnectionBackend(closedMode: Boolean, savedDevice: PairedDevice): ConnectionBackend = when {
     !closedMode -> ConnectionBackend.LEGACY
-    savedDevice?.isDemo == true -> ConnectionBackend.MODULAR_DEMO
+    savedDevice.isDemo -> ConnectionBackend.MODULAR_DEMO
     else -> ConnectionBackend.MODULAR_REAL
 }
 
@@ -124,16 +124,22 @@ internal class ModularTargetResolver(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            null
-        }
-        if (saved?.isDemo == true) {
-            return if (isVirtualA3954Demo(saved.model)) {
+            // An unreadable saved selection is a typed failure, never a silent switch to a real target.
+            return failed(ModularTransportFailure.UNAVAILABLE)
+        } ?: return failed(ModularTransportFailure.DEVICE_NOT_FOUND)
+        // The closed-mode branch is the single place that picks MODULAR_DEMO or MODULAR_REAL; the
+        // resolved target is stored by the coordinator and never chosen a second time for its attempts.
+        return when (selectConnectionBackend(closedMode = true, savedDevice = saved)) {
+            ConnectionBackend.LEGACY -> failed(ModularTransportFailure.UNAVAILABLE)
+
+            ConnectionBackend.MODULAR_DEMO -> if (isVirtualA3954Demo(saved.model)) {
                 ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
             } else {
                 failed(ModularTransportFailure.UNAVAILABLE)
             }
+
+            ConnectionBackend.MODULAR_REAL -> resolveRfcomm(macAddress)
         }
-        return resolveRfcomm(macAddress)
     }
 
     private suspend fun resolveRfcomm(macAddress: String): ModularTargetResolution =
