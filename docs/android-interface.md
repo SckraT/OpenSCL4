@@ -213,11 +213,17 @@ outcome of the replaced session is ignored. Before a closed-mode selection opens
 anything it cancels a legacy connection attempt and waits for its native cleanup
 (including a `Connecting` attempt that has no manager yet); a selection superseded
 during that wait opens no socket, and switching back to legacy waits for the
-modular release first. The same release is awaited by a presence/SystemOpen request
-through the process-wide legacy-connection gate, so manual selections, presence
-events and their `AutoConnectService` wiring open the modular socket only after the
-old one was released; the shared surfaces move to the modular presenter only after
-that release too. With `ReconnectPolicy::External` the
+modular release first. The same handover is used by a presence/SystemOpen request: the coordinator hands
+it through the process-wide legacy-connection gate to the running service, which
+releases the legacy connection in the same selection generation and transition
+slot as a manual selection. Disconnect, a stop or another selection during that
+wait invalidates the pending presence request before it can take ownership or open
+anything; after the wait the closed mode and autoconnect switches are re-read, so
+turning either off prevents the open, and a failed legacy release is reported
+without opening the modular session. The shared surfaces move to the modular
+presenter only after the release succeeded. Without a running service there is no
+legacy connection and the coordinator opens the target itself. With
+`ReconnectPolicy::External` the
 loss of an active session starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with

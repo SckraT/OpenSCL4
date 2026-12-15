@@ -96,7 +96,7 @@ class AutoConnectCoordinator private constructor(
         attemptTimeout: Duration = ATTEMPT_TIMEOUT,
         targetResolver: ModularTargetResolver? = null,
         closedMode: () -> Boolean = { false },
-        releaseLegacyBeforeOpen: suspend () -> Unit = {},
+        submitPresenceOpen: (String) -> Boolean = { false },
     ) : this(
         isAutoConnectEnabled = isAutoConnectEnabled,
         associatedAddresses = { emptyList() },
@@ -112,7 +112,7 @@ class AutoConnectCoordinator private constructor(
             attemptTimeout = attemptTimeout,
             targetResolver = targetResolver,
             closedMode = closedMode,
-            releaseLegacyBeforeOpen = releaseLegacyBeforeOpen,
+            submitPresenceOpen = submitPresenceOpen,
         ),
     )
 
@@ -187,8 +187,8 @@ class AutoConnectCoordinator private constructor(
      * without a simulator or legacy fallback, and selecting another device releases the previous session
      * and its socket before the next one opens.
      */
-    fun requestSavedDeviceOpen(macAddress: String, expectedRevision: Long? = null) =
-        pilotSession().requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision)
+    fun requestSavedDeviceOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) =
+        pilotSession().requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision, fromSystemEvent)
 
     /**
      * An allowed OS Bluetooth or companion-presence event that asks for the pilot's session.
@@ -256,7 +256,7 @@ class AutoConnectCoordinator private constructor(
         private val attemptTimeout: Duration,
         private val targetResolver: ModularTargetResolver?,
         private val closedMode: () -> Boolean,
-        private val releaseLegacyBeforeOpen: suspend () -> Unit,
+        private val submitPresenceOpen: (String) -> Boolean,
     ) {
         private val events = Channel<Event>(Channel.UNLIMITED)
         private val _view = MutableStateFlow(service.sessionView.value)
@@ -321,8 +321,8 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.ManualOpen(expectedRevision))
         }
 
-        fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null) {
-            events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision))
+        fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) {
+            events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
         }
 
         fun requestSystemOpen(address: String) {
@@ -349,7 +349,7 @@ class AutoConnectCoordinator private constructor(
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
-                    onSavedDeviceOpen(event.macAddress)
+                    onSavedDeviceOpen(event.macAddress, event.fromSystemEvent)
                 }
 
                 is Event.SystemOpen -> onSystemOpen(event.address)
@@ -397,7 +397,6 @@ class AutoConnectCoordinator private constructor(
         private suspend fun onPilotManualOpen() {
             if (isInProgress()) return
             val target = campaignTarget
-            if (target is CampaignTarget.SavedDevice) releaseLegacyBeforeOpen()
             val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
                 is ModularTargetResolution.Failed -> {
                     failSelection(target, resolution.failure)
@@ -427,15 +426,16 @@ class AutoConnectCoordinator private constructor(
          * target is kept for the whole campaign, so its recovery attempts never pick the backend again: a
          * record that disappears meanwhile cannot turn the selected demo into a real target.
          */
-        private suspend fun onSavedDeviceOpen(macAddress: String) {
+        private suspend fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
+            // Re-read after the awaited handover: queued OS events and the closed-mode switch can change
+            // while the legacy connection is released, and the request must not open a session then.
+            if (!closedMode()) return
+            if (fromSystemEvent && (!isAutoConnectEnabled() || !canStart())) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
                 // The request coincides with the attempt that is already running for this device.
                 return
             }
-            // Presence/SystemOpen and manual selections both wait for the legacy connection to release before
-            // any modular socket opens; the manual path normally already released it in the handover.
-            releaseLegacyBeforeOpen()
             when (val resolution = resolveCampaignTarget(target)) {
                 is ModularTargetResolution.Failed -> failSelection(target, resolution.failure)
                 is ModularTargetResolution.Selected -> startResolvedCampaign(target, resolution.target)
@@ -445,7 +445,10 @@ class AutoConnectCoordinator private constructor(
         private suspend fun onSystemOpen(address: String) {
             if (!canStart() || !isAutoConnectEnabled()) return
             if (closedMode()) {
-                onSavedDeviceOpen(address)
+                // A running DeviceService owns the legacy connection this request may have to release: hand
+                // the request to its serialized handover, which re-checks the switches after the release and
+                // asks for the saved-device open itself. Without a service there is no legacy connection.
+                if (!submitPresenceOpen(address)) onSavedDeviceOpen(address, fromSystemEvent = true)
             } else if (address == selectedAddress) {
                 startResolvedCampaign(CampaignTarget.DemoA3954, ModularSessionTarget.DemoA3954)
             }
@@ -907,7 +910,11 @@ class AutoConnectCoordinator private constructor(
 
         private sealed interface Event {
             data class ManualOpen(val expectedRevision: Long?) : Event
-            data class SavedDeviceOpen(val macAddress: String, val expectedRevision: Long?) : Event
+            data class SavedDeviceOpen(
+                val macAddress: String,
+                val expectedRevision: Long?,
+                val fromSystemEvent: Boolean,
+            ) : Event
             data class SystemOpen(val address: String) : Event
             data class ProfileResolved(val lookupId: Long, val address: String?) : Event
             data object SessionChanged : Event

@@ -142,9 +142,17 @@ internal class DeviceConnectionController(
                 if (current.holdsLegacySession()) {
                     connectionStatusFlow.value = ConnectionStatus.Disconnected
                 }
-                current.deviceManager?.close()
+                var closeFailure: Exception? = null
+                try {
+                    current.deviceManager?.close()
+                } catch (failure: Exception) {
+                    // Keep waiting for the native attempt before reporting: a caller must not open a
+                    // modular socket over a legacy connection whose cleanup is still in flight.
+                    closeFailure = failure
+                }
                 job?.join()
                 statusJob?.join()
+                closeFailure?.let { throw it }
             }
         }
     }

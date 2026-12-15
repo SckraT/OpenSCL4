@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -12,15 +13,15 @@ import kotlinx.coroutines.sync.withLock
  *
  * A closed-mode selection first cancels the legacy connection and waits until its native attempt released
  * everything: a `Connecting` attempt has no manager yet, so `DeviceConnectionController.close()` alone
- * would let the old RFCOMM connect race the modular socket. A presence/SystemOpen request reaches the
- * same handover through [LegacyConnectionGate] and [prepareModularOpenForPresence]. Every awaited
- * continuation re-checks the selection generation, so a superseded selection never opens its socket.
- * A legacy selection waits for the modular session (subscription, command queue and socket) to be
- * released first. The shared surfaces move to the modular presenter only after the legacy release
- * finished.
+ * would let the old RFCOMM connect race the modular socket. A presence/SystemOpen request is handed to
+ * the same handover through [LegacyConnectionGate] and [submitPresenceOpen]. Every request gets a
+ * selection generation and a transition slot; disconnect, a stop or another selection bumps the
+ * generation, so a pending presence or manual request is invalidated while the legacy connection is
+ * still being released and can neither take ownership nor ask the coordinator to open. The shared
+ * surfaces move to the modular presenter only after the legacy release finished.
  *
  * [disconnect] supersedes every pending selection and returns only after both backends released what
- * they held; `DeviceService` calls it for ACTION_DISCONNECT and on destroy.
+ * they held; `DeviceService` calls it for ACTION_DISCONNECT and [stop] on destroy.
  */
 internal class DeviceServiceConnections(
     private val legacy: DeviceConnectionController,
@@ -29,12 +30,16 @@ internal class DeviceServiceConnections(
     private val scope: CoroutineScope,
     private val onLegacySurfacesReleased: suspend () -> Unit = {},
     private val onLegacySurfacesAcquired: () -> Unit = {},
+    private val onLegacyReleaseFailure: (Exception) -> Unit = {},
 ) {
     private val lock = Any()
     private val transitions = Mutex()
 
-    /** Bumped by every selection and disconnect; an awaited continuation compares it. */
+    /** Bumped by every selection, presence request, disconnect and stop; awaited work compares it. */
     private var selection = 0L
+
+    /** Set by [stop]: a destroyed service never starts another connection. */
+    private var stopped = false
 
     /** True once this service selected the closed mode; the legacy surfaces and disconnect cleanup follow it. */
     @Volatile
@@ -54,7 +59,10 @@ internal class DeviceServiceConnections(
     private var modularSessionOpen = false
 
     fun select(macAddress: String) {
-        val request = synchronized(lock) { ++selection }
+        val request = synchronized(lock) {
+            if (stopped) return
+            ++selection
+        }
         if (!isClosedMode()) {
             if (!modularUsed) {
                 // The default legacy path connects synchronously, exactly as before the closed mode.
@@ -66,17 +74,25 @@ internal class DeviceServiceConnections(
             return
         }
         modularUsed = true
-        scope.launch { switchToModular(macAddress, request) }
+        scope.launch { switchToModular(macAddress, request, fromSystemEvent = false) }
     }
 
     /**
-     * Awaits the legacy release and hands the shared surfaces over before a presence event opens a
-     * saved target. Reached through [LegacyConnectionGate] from the coordinator's event loop, so it runs
-     * on this handover's serialized scope without taking the transition mutex: the coordinator may be
-     * awaited by a transition (disconnect or switch back) that the gate must not block.
+     * A presence/SystemOpen request for a saved device, handed over by [LegacyConnectionGate].
+     *
+     * It runs in the same selection generation and transition mutex as a manual selection, so a
+     * disconnect, a stop or another selection while the legacy connection is released invalidates the
+     * request before it can take ownership or ask the coordinator to open anything. Returns true when
+     * this service took the request (a service that is stopping drops it as handled).
      */
-    suspend fun prepareModularOpenForPresence() {
-        scope.launch { prepareModularOpen() }.join()
+    fun submitPresenceOpen(macAddress: String): Boolean {
+        val request = synchronized(lock) {
+            if (stopped) return true
+            ++selection
+        }
+        modularUsed = true
+        scope.launch { switchToModular(macAddress, request, fromSystemEvent = true) }
+        return true
     }
 
     /**
@@ -87,31 +103,34 @@ internal class DeviceServiceConnections(
      */
     suspend fun disconnect() {
         synchronized(lock) { ++selection }
-        transitions.withLock {
-            legacy.release()
-            if (modularSessionOpen) {
-                modular.disconnectSession()
-                modularSessionOpen = false
-            }
-            modularActive = false
-        }
+        transitions.withLock { releaseAllLocked() }
     }
 
-    private suspend fun switchToModular(macAddress: String, request: Long) {
+    /** Ends the service's connections for good: like [disconnect], and later requests are dropped. */
+    suspend fun stop() {
+        synchronized(lock) {
+            stopped = true
+            ++selection
+        }
+        transitions.withLock { releaseAllLocked() }
+    }
+
+    private suspend fun switchToModular(macAddress: String, request: Long, fromSystemEvent: Boolean) {
         transitions.withLock {
             if (!isCurrent(request)) return
-            legacy.release()
+            if (!releaseLegacySafely()) return
             if (!isCurrent(request)) return
+            if (!isClosedMode()) return
             takeModularOwnership()
             if (!isCurrent(request)) return
-            modular.requestSavedDeviceOpen(macAddress)
+            modular.requestSavedDeviceOpen(macAddress, fromSystemEvent = fromSystemEvent)
         }
     }
 
     private suspend fun switchToLegacy(macAddress: String, request: Long) {
         transitions.withLock {
             if (!isCurrent(request)) return
-            legacy.release()
+            releaseLegacySafely()
             if (modularSessionOpen) {
                 modular.disconnectSession()
                 modularSessionOpen = false
@@ -123,13 +142,28 @@ internal class DeviceServiceConnections(
         }
     }
 
+    private suspend fun releaseAllLocked() {
+        releaseLegacySafely()
+        if (modularSessionOpen) {
+            modular.disconnectSession()
+            modularSessionOpen = false
+        }
+        modularActive = false
+    }
+
     /**
-     * The presence path has no selection generation; it releases the legacy connection and only then
-     * hands the shared surfaces and the connection ownership to the modular session.
+     * Releases the legacy connection and reports a failure instead of throwing it away. Returns false
+     * when the release failed: the modular session must not open over a legacy connection that may
+     * still hold its socket.
      */
-    private suspend fun prepareModularOpen() {
+    private suspend fun releaseLegacySafely(): Boolean = try {
         legacy.release()
-        takeModularOwnership()
+        true
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        onLegacyReleaseFailure(failure)
+        false
     }
 
     /**

@@ -58,7 +58,7 @@ object ModularDeviceServiceModule {
             discovery = AndroidRfcommServiceDiscovery(context.applicationContext),
         ),
         closedMode = { preferences.modularSession },
-        releaseLegacyBeforeOpen = { legacyGate.releaseLegacy() },
+        submitPresenceOpen = { macAddress -> legacyGate.submitPresenceOpen(macAddress) },
     )
 
     /** The Android sink of the one shared pilot surface projection. */

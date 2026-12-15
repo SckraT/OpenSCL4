@@ -186,6 +186,9 @@ class DeviceService : LifecycleService() {
             scope = connectionsScope,
             onLegacySurfacesReleased = { releaseLegacySurfaces() },
             onLegacySurfacesAcquired = { acquireLegacySurfaces() },
+            onLegacyReleaseFailure = { failure ->
+                Log.w(TAG, "the legacy connection did not release cleanly", failure)
+            },
         )
     }
 
@@ -359,7 +362,7 @@ class DeviceService : LifecycleService() {
             surfaceOwnership.acquire()
             legacySurfacesOwned = true
         }
-        legacyGate.install(legacyGateOwner) { connections.prepareModularOpenForPresence() }
+        legacyGate.install(legacyGateOwner) { macAddress -> connections.submitPresenceOpen(macAddress) }
         createNotificationChannel()
 
         lifecycleScope.launch { quickPresetNames.collectLatest { sendNotification() } }
@@ -516,7 +519,7 @@ class DeviceService : LifecycleService() {
         cancelNotification()
         lostRetentionJob?.cancel()
         connectionsScope.launch {
-            connections.disconnect()
+            connections.stop()
             legacyGate.remove(legacyGateOwner)
         }
         if (legacySurfacesOwned) {

@@ -4,26 +4,27 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The process-wide gate that lets any trigger wait for the release of the legacy connection before
- * the modular session opens its socket.
+ * The process-wide gate through which the app-scoped `AutoConnectCoordinator` hands a presence or
+ * SystemOpen request to the running `DeviceService`'s serialized connection handover.
  *
- * The legacy connection belongs to the running `DeviceService`, which registers its
- * [DeviceServiceConnections] here for its lifetime. The app-scoped `AutoConnectCoordinator` awaits
- * [releaseLegacy] before it opens a saved target for a presence/SystemOpen event; a manual selection
- * reaches the same handover through [DeviceServiceConnections.select]. Without a registered service
- * there is no legacy connection to release and the call is a no-op.
+ * The legacy connection belongs to the running service, so only its [DeviceServiceConnections] can
+ * release it and invalidate the pending request on disconnect, a new selection or a stop. The service
+ * registers the handover for its lifetime; the coordinator's SystemOpen does not open anything itself
+ * when a service took the request — the handover waits for the legacy release, re-checks the closed
+ * mode and selection, and then asks the coordinator for the saved-device open. Without a registered
+ * service there is no legacy connection to release and the coordinator opens the target directly.
  */
 @Singleton
 class LegacyConnectionGate @Inject constructor() {
     private val lock = Any()
     private var owner: Any? = null
-    private var release: (suspend () -> Unit)? = null
+    private var submit: ((String) -> Boolean)? = null
 
-    /** Registers the release of the legacy connection owned by [owner]; the newest service wins. */
-    fun install(owner: Any, release: suspend () -> Unit) {
+    /** Registers the handover of [owner]; the newest service wins. */
+    fun install(owner: Any, submitPresenceOpen: (String) -> Boolean) {
         synchronized(lock) {
             this.owner = owner
-            this.release = release
+            this.submit = submitPresenceOpen
         }
     }
 
@@ -32,14 +33,20 @@ class LegacyConnectionGate @Inject constructor() {
         synchronized(lock) {
             if (this.owner === owner) {
                 this.owner = null
-                this.release = null
+                this.submit = null
             }
         }
     }
 
-    /** Awaits the release of the legacy connection of the running service, if any. */
-    suspend fun releaseLegacy() {
-        val release = synchronized(lock) { this.release } ?: return
-        release()
+    /**
+     * Hands a presence request for a saved device to the registered service.
+     *
+     * Returns true when a service took the request (whether it opens the target is decided by its
+     * serialized handover); false when no service is registered and the coordinator should open the
+     * target itself.
+     */
+    fun submitPresenceOpen(macAddress: String): Boolean {
+        val submit = synchronized(lock) { this.submit } ?: return false
+        return submit(macAddress)
     }
 }
