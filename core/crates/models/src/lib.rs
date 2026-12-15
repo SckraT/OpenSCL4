@@ -21,6 +21,7 @@ mod a3931;
 mod a3933;
 mod a3936;
 mod a3944;
+mod a3944_family;
 mod a3945;
 mod a3947;
 mod a3948;
@@ -49,6 +50,7 @@ mod dual_with_peers;
 mod equalizer_button_values;
 mod equalizer_with_drc;
 mod family_button_values;
+mod hear_id;
 mod model_error;
 mod presets;
 pub mod registry;
@@ -281,6 +283,7 @@ pub use family_button_values::{
     DualButtonConfiguration, DualButtonStatus, DualButtonWrite, FAMILY_BUTTON_COUNT, FamilyButton,
     FamilyButtonConfiguration, FamilyButtonExpectation, FamilyButtonStatus, FamilyButtonWrite,
 };
+use hear_id::{hear_id_block, mapped_hear_id_type};
 pub use model_error::ModelError;
 pub use presets::{FactoryPreset, LEGACY_PRESET_NAMES, factory_presets};
 pub use separate_identity::{
@@ -297,6 +300,7 @@ pub use settings_values::{
 use settings_values::{
     ambient_sound_mode_controls, ambient_sound_mode_write_body, auto_power_off_fields,
     canonical_band_bytes, clamp_custom_noise_canceling, decode_flag, drc_band_bytes,
+    limit_high_volume_fields,
 };
 pub use sound_values::{
     AmbientNoiseCancelingMode, BatteryLevels, ExtendedSoundModeSetting, ExtendedSoundModes,

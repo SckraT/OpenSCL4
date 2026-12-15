@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
-    a3062, a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3954_constants, a3955, a3957,
-    a3959, d1202, d1301, dual, dual_with_peers,
+    a3062, a3116, a3933, a3944, a3944_family, a3945, a3947, a3948, a3949, a3953, a3954_constants,
+    a3955, a3957, a3959, d1202, d1301, dual, dual_with_peers,
 };
 
 /// Body offsets of the serial in a measured `01 05` identity response.
@@ -100,10 +100,8 @@ pub fn state_serial_range(model: ModelDriver) -> Option<Range<usize>> {
         }
         ModelDriver::A3933 | ModelDriver::A3939 => a3933::SERIAL,
         ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => dual::SERIAL,
-        ModelDriver::A3944 => a3944::SERIAL,
-        ModelDriver::A3945 => a3945::SERIAL,
+        ModelDriver::A3944 | ModelDriver::A3945 | ModelDriver::A3948 => a3944_family::SERIAL,
         ModelDriver::A3947 => a3947::SERIAL,
-        ModelDriver::A3948 => a3948::SERIAL,
         ModelDriver::A3949 => a3949::SERIAL,
         ModelDriver::A3953 => a3953::SERIAL,
         ModelDriver::A3954 => a3954_constants::A3954_STATE_SERIAL,

@@ -724,3 +724,30 @@ pub fn equalizer_write_body(
     debug_assert_eq!(body.len(), EQUALIZER_WRITE_LENGTH);
     Ok(body)
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_steps_refuse_an_undocumented_control_block_before_any_step() {
+        // `manual` is changed while the unknown noise-canceling parent is a
+        // prerequisite the plan would rewrite. The scheduler refuses instead of
+        // normalizing the parent byte into a documented value.
+        assert_eq!(
+            migration_steps(
+                A3959SoundModeSetting::ManualNoiseCanceling(2),
+                [0x00, 0x55, 0x00, 0x09, 0x01, 0xff, 0x01],
+            ),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
+        // The ambient root is validated the same way when the plan has to
+        // rewrite it to reach a sub-mode.
+        assert_eq!(
+            migration_steps(
+                A3959SoundModeSetting::ManualNoiseCanceling(2),
+                [0x03, 0x55, 0x00, 0x00, 0x01, 0xff, 0x01],
+            ),
+            Err(ModelError::UnknownSoundModeField("ambient sound mode"))
+        );
+    }
+}
