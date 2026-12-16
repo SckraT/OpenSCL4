@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -36,6 +37,8 @@ import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
 import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
 import com.oppzippy.openscq30.features.modular.ModularPilotState
@@ -149,6 +152,78 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertExists()
         composeRule.onNodeWithTag("sound_setting_manualNoiseCanceling").assertExists()
         assertEquals("the A3062 options are its own selected options", "Custom", subModeValue(current))
+    }
+
+    @Test
+    fun a3062SourcesShowRememberedAndActiveStatesAndSubmitOpaqueTokens() {
+        val active = ModularPilotPeer(id = 21L, connected = true)
+        val remembered = ModularPilotPeer(id = 22L, connected = false)
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(active, remembered))))
+        var pending by mutableStateOf<Map<String, PendingSettingWrite>>(emptyMap())
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = pending,
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_21"))
+        composeRule.onNodeWithTag("modular_source_state_21")
+            .assertTextEquals(getString(R.string.modular_source_connected))
+        composeRule.onNodeWithTag("modular_source_state_22")
+            .assertTextEquals(getString(R.string.modular_source_remembered))
+        composeRule.onNodeWithTag("modular_source_connect_21").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_disconnect_22").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        composeRule.onNodeWithTag("modular_source_connect_22").performClick()
+        composeRule.onNodeWithTag("modular_source_forget_22").performClick()
+        waitFor(hasTestTag("modular_source_confirm_forget_22"))
+        composeRule.onNodeWithTag("modular_source_confirm_forget_22").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(
+                active to ModularPilotPeerAction.DISCONNECT,
+                remembered to ModularPilotPeerAction.CONNECT,
+                remembered to ModularPilotPeerAction.FORGET,
+            ),
+            actions,
+        )
+
+        // A pending action and a read-only connection both disable the source controls.
+        composeRule.runOnIdle {
+            pending = mapOf("dualConnectionsDevices" to PendingSettingWrite(Value.BoolValue(true), 1))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modular_source_disconnect_21").assertIsNotEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsNotEnabled()
+        composeRule.runOnIdle {
+            pending = emptyMap()
+            val snapshot = requireReadySnapshot(current)
+            current = ModularPilotState(
+                sequence = current.sequence + 1,
+                view = ModularPilotView(
+                    revision = current.view.revision + 1,
+                    generation = current.view.generation,
+                    connection = ModularPilotConnection.Reconnecting(snapshot, disconnectedFailure()),
+                ),
+                sessionToken = current.sessionToken,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modular_source_disconnect_21").assertIsNotEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsNotEnabled()
     }
 
     @Test
@@ -503,6 +578,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         ambientMode: String,
         noiseCancelingSubmode: String = "Adaptive",
         windNoiseSuppression: Boolean = false,
+        peers: List<ModularPilotPeer>? = null,
     ): ModularPilotSnapshot = snapshot(
         model = "A3062",
         firmware = "01.20",
@@ -529,7 +605,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             range("manualTransparency", "soundModes", min = 1, max = 5, step = 1, value = 5),
             toggle("windNoiseSuppression", "soundModes", windNoiseSuppression),
             toggle("sideTone", "miscellaneous", true),
-        ),
+        ) + (
+            if (peers == null) {
+                emptyList()
+            } else {
+                listOf(toggle("dualConnections", "dualConnections", true))
+            }
+            ),
+        peers = peers,
     )
 
     private fun a3949Snapshot(): ModularPilotSnapshot {
@@ -624,6 +707,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         firmware: String?,
         battery: ModularPilotBattery,
         catalog: List<ModularPilotCatalogEntry>,
+        peers: List<ModularPilotPeer>? = null,
     ) = ModularPilotSnapshot(
         model = model,
         firmware = firmware,
@@ -636,6 +720,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         equalizer = null,
         ldac = null,
         catalog = catalog,
+        peers = peers,
     )
 
     private fun info(id: String, category: String, value: String) = ModularPilotCatalogEntry(

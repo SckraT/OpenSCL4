@@ -9,8 +9,11 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
+import com.oppzippy.openscq30.features.modular.toBinding
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
@@ -330,6 +333,21 @@ class OpenSCQ30RootViewModel @Inject constructor(
     fun setModularSettingValues(settingValues: List<Pair<String, Value>>) {
         val screen = modularScreenState.value ?: return
         modularWriter.submit(screen.pilotState, settingValues)
+    }
+
+    fun setModularPeerAction(displayed: ModularPilotState, peer: ModularPilotPeer, action: ModularPilotPeerAction) {
+        modularWriter.submitPeerAction(
+            displayed,
+            peer.id,
+            action,
+        ) { peerId, peerAction, revision, sessionToken ->
+            modularDeviceService.writePeer(
+                peerId = peerId,
+                action = peerAction.toBinding(),
+                expectedRevision = revision,
+                expectedSession = sessionToken,
+            ).toPilotWriteOutcome()
+        }
     }
 
     fun onDeviceUnpaired(macAddress: String) {

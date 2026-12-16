@@ -63,6 +63,8 @@ import com.oppzippy.openscq30.features.battery.systemBatteryTwsApplies
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
@@ -132,6 +134,7 @@ fun ModularDeviceSettingsScreen(
     onRetry: () -> Unit,
     onDisconnect: () -> Unit,
     setSettingValues: (List<Pair<String, Value>>) -> Unit,
+    onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
 ) {
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
@@ -412,7 +415,13 @@ fun ModularDeviceSettingsScreen(
                         SoundComfortPage(comfortSettings, writeIfWritable)
                     }
                     composable(MODULAR_CONNECTIONS) {
-                        SoundConnectionsPage(connectionSettings, writeIfWritable)
+                        SoundConnectionsPage(connectionSettings, writeIfWritable) {
+                            ModularPeerSources(
+                                peers = content.peers,
+                                enabled = !readOnly && pendingWrites.isEmpty(),
+                                onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
+                            )
+                        }
                     }
                     composable(MODULAR_CASE) {
                         SoundCasePage(caseSettings, writeIfWritable)

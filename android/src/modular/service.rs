@@ -19,7 +19,10 @@
 
 use std::{
     str::FromStr,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     thread::ThreadId,
     time::Duration,
 };
@@ -43,7 +46,7 @@ use tokio::{
 };
 use tracing::warn;
 
-use openscl4_models::DeviceState;
+use openscl4_models::{DeviceState, DualConnectionsPeer, PeerId};
 
 use super::{
     catalog::{ModularSettingKind, catalog_from_state},
@@ -51,10 +54,10 @@ use super::{
     rfcomm::{AndroidRfcommConnector, AndroidRfcommTransportProvider, ModularRfcommTarget},
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
-        ModularPostSleepAudio, ModularQuickPreset, ModularRejection, ModularServiceError,
-        ModularSessionView, ModularSleepAudio, ModularSoundModeSetting, ModularStoredPresetApply,
-        ModularWriteResult, quick_preset_values, session_failure, snapshot_from_state,
-        sound_mode_setting, view_from_session,
+        ModularPeer, ModularPeerAction, ModularPostSleepAudio, ModularQuickPreset,
+        ModularRejection, ModularServiceError, ModularSessionView, ModularSleepAudio,
+        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult, quick_preset_values,
+        session_failure, snapshot_from_state, sound_mode_setting, view_from_session,
     },
 };
 
@@ -135,6 +138,56 @@ struct Inner {
     /// strengths of a previous one. Access is serialized by `writes`, like the
     /// catalog command itself.
     strengths: Mutex<(u64, RememberedStrengths)>,
+    /// Stable opaque identities for the remembered multipoint sources seen by
+    /// this service. Tokens are process-unique and never reused by another
+    /// service instance.
+    ///
+    /// The session addresses a peer by its private [`PeerId`]; a client only
+    /// sees the token allocated here. The token stays with the same remembered
+    /// peer when the device reorders its list, and an unknown token is refused
+    /// before a frame instead of falling back to a position.
+    peer_tokens: Mutex<PeerTokens>,
+}
+
+#[derive(Default)]
+struct PeerTokens {
+    entries: Vec<(PeerId, u64)>,
+}
+
+/// Opaque source tokens are allocated for the whole process so a token from a
+/// replaced service instance can never name another remembered source.
+static NEXT_PEER_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+impl PeerTokens {
+    /// Projects the session's opaque peer ids onto the client tokens of this
+    /// service, allocating one token the first time a remembered peer is seen.
+    fn project(&mut self, peers: &[DualConnectionsPeer]) -> Vec<ModularPeer> {
+        peers
+            .iter()
+            .map(|peer| {
+                let id = if let Some((_, token)) =
+                    self.entries.iter().find(|(known, _)| *known == peer.id)
+                {
+                    *token
+                } else {
+                    let token = NEXT_PEER_TOKEN.fetch_add(1, Ordering::Relaxed);
+                    self.entries.push((peer.id, token));
+                    token
+                };
+                ModularPeer {
+                    id,
+                    connected: peer.connected,
+                }
+            })
+            .collect()
+    }
+
+    fn peer_id(&self, token: u64) -> Option<PeerId> {
+        self.entries
+            .iter()
+            .find(|(_, known)| *known == token)
+            .map(|(peer, _)| *peer)
+    }
 }
 
 struct ServiceState {
@@ -285,6 +338,7 @@ impl ModularSessionService {
                 lifecycle: Mutex::new(()),
                 writes: Mutex::new(()),
                 strengths: Mutex::new((0, RememberedStrengths::default())),
+                peer_tokens: Mutex::new(PeerTokens::default()),
             }),
         })
     }
@@ -507,6 +561,79 @@ impl ModularSessionService {
     /// Enables or disables LDAC and returns the session's typed result.
     pub fn set_ldac(&self, enabled: bool) -> Result<ModularWriteResult, ModularServiceError> {
         self.write(SessionCommand::SetLdac(enabled))
+    }
+
+    /// Applies one action to a remembered multipoint source of the displayed
+    /// snapshot.
+    ///
+    /// The peer is addressed by the opaque token in [`ModularSnapshot::peers`]
+    /// and the action is bound to the service session token and snapshot
+    /// revision, exactly like a catalog write. A stale token or revision is a
+    /// typed refusal before any frame. A current token resolves to the same
+    /// remembered peer through a reordered list; when that identity has been
+    /// replaced or removed the session refuses before addressing any position.
+    /// The result is the session's typed outcome (`Applied`, `AlreadyInState`,
+    /// `Rejected`, or a typed failure).
+    pub fn write_peer(
+        &self,
+        session_token: u64,
+        revision: u64,
+        peer_id: u64,
+        action: ModularPeerAction,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let runtime = self
+            .inner
+            .existing_runtime()
+            .ok_or(ModularServiceError::NotOpen)?;
+        let _write = lock(&self.inner.writes);
+        let (current_token, handle) = {
+            let state = lock(&self.inner.state);
+            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+        };
+        if session_token != current_token {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            });
+        }
+        {
+            let view = handle.subscribe();
+            let view = view.borrow();
+            if view.revision != revision {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::StaleRevision,
+                });
+            }
+            match &view.connection {
+                ConnectionState::Ready(_) => {}
+                ConnectionState::Unidentified(_) => {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::ReadOnly,
+                    });
+                }
+                connection if connection.is_terminal() => {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::Closed,
+                    });
+                }
+                _ => {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::NotReady,
+                    });
+                }
+            }
+        }
+        let Some(peer) = lock(&self.inner.peer_tokens).peer_id(peer_id) else {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::PeerNotFound,
+            });
+        };
+        let command = match action {
+            ModularPeerAction::Forget => SessionCommand::ForgetPeer { id: peer },
+            ModularPeerAction::Connect => SessionCommand::ConnectPeer { id: peer },
+            ModularPeerAction::Disconnect => SessionCommand::DisconnectPeer { id: peer },
+        };
+        Ok(dispatch_write(&runtime, &handle, command))
     }
 
     /// Writes one setting from the confirmed catalog against its snapshot.
@@ -732,7 +859,7 @@ impl ModularSessionService {
         let final_view = {
             let view = handle.subscribe();
             let view = view.borrow();
-            view_from_session(&view, session_token)
+            self.inner.mapped_view(&view, session_token)
         };
         {
             let mut state = lock(&self.inner.state);
@@ -862,6 +989,16 @@ impl Drop for ModularSessionService {
 }
 
 impl Inner {
+    /// Maps a session revision and projects its opaque peer identities onto
+    /// this service's stable client tokens.
+    fn mapped_view(&self, view: &SessionView, session_token: u64) -> ModularSessionView {
+        let peers = view
+            .peers
+            .as_deref()
+            .map(|peers| lock(&self.peer_tokens).project(peers));
+        view_from_session(view, session_token, peers)
+    }
+
     fn runtime(&self) -> Result<Arc<Runtime>, ModularServiceError> {
         let mut guard = lock(&self.runtime);
         if let Some(runtime) = guard.as_ref() {
@@ -918,7 +1055,7 @@ async fn mirror_views(
 /// strengths, so a strength changed outside a service write (on the device or
 /// by an adaptive mode) is remembered when the state is next published.
 fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
-    let mapped = view_from_session(view, epoch);
+    let mapped = inner.mapped_view(view, epoch);
     let _callbacks = inner.callbacks.enter();
     let listener = {
         let mut state = lock(&inner.state);

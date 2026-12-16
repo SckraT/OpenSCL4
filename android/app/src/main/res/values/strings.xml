@@ -302,4 +302,15 @@
     <string name="modular_write_not_confirmed">Not confirmed: %1$s</string>
     <string name="modular_write_partial">Partly confirmed; the rest failed: %1$s</string>
     <string name="modular_write_pending">Applying…</string>
+    <string name="modular_sources_title">Sources</string>
+    <string name="modular_sources_description">Remembered by the headphones. Connected sources are active now.</string>
+    <string name="modular_sources_empty">No sources are remembered.</string>
+    <string name="modular_source_label">Source %1$d</string>
+    <string name="modular_source_connected">Connected</string>
+    <string name="modular_source_remembered">Remembered</string>
+    <string name="modular_source_connect">Connect</string>
+    <string name="modular_source_disconnect">Disconnect</string>
+    <string name="modular_source_forget">Forget</string>
+    <string name="modular_source_forget_title">Forget this source?</string>
+    <string name="modular_source_forget_text">It will be removed from the headphones\' remembered sources.</string>
 </resources>

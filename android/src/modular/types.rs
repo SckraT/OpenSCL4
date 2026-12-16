@@ -137,6 +137,32 @@ pub struct ModularToggleSetting {
     pub availability: ModularAvailability,
 }
 
+/// One remembered multipoint source of the confirmed connection.
+///
+/// The identity is an opaque token allocated by this bridge for one remembered
+/// peer. It stays the same while the device reorders its list and is never the
+/// peer's address or name; the session resolves the token back to its private
+/// [`openscl4_models::PeerId`] and rejects a token the confirmed list no longer
+/// holds before sending a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularPeer {
+    /// Opaque service-local identity of the remembered peer.
+    pub id: u64,
+    /// Whether the device reports this source as currently connected.
+    pub connected: bool,
+}
+
+/// One user action on a remembered multipoint source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPeerAction {
+    /// Remove the source from the remembered list.
+    Forget,
+    /// Connect the remembered source.
+    Connect,
+    /// Disconnect the remembered source without forgetting it.
+    Disconnect,
+}
+
 /// One quick preset field submitted to the session.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularQuickPreset {
@@ -187,6 +213,16 @@ pub struct ModularSnapshot {
     pub equalizer: Option<ModularEqualizer>,
     /// Confirmed LDAC flag, when the model reports one.
     pub ldac: Option<ModularToggleSetting>,
+    /// Remembered multipoint sources and their active flags, when the model
+    /// reports the list for the current connection.
+    ///
+    /// `None` distinguishes an unavailable list (the model does not read
+    /// peers, multipoint is off, or a complete list is not confirmed) from a
+    /// confirmed empty list. Entries carry only an opaque service token and
+    /// the active flag; names and addresses never cross this boundary. A
+    /// snapshot carried only by a command outcome leaves this `None`; the
+    /// published session view of the confirmed revision carries the list.
+    pub peers: Option<Vec<ModularPeer>>,
     /// The state-backed rows of the shared settings catalog for this confirmed
     /// snapshot.
     ///
@@ -681,6 +717,14 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
+    snapshot_from_state_with_peers(state, None)
+}
+
+/// Maps a confirmed state and its projected remembered sources into a snapshot.
+fn snapshot_from_state_with_peers(
+    state: DeviceState,
+    peers: Option<Vec<ModularPeer>>,
+) -> ModularSnapshot {
     let catalog = catalog_from_state(&state);
     ModularSnapshot {
         model: state.model.code().to_owned(),
@@ -717,6 +761,7 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
             enabled,
             availability: ldac_availability(state),
         }),
+        peers,
         catalog,
     }
 }
@@ -874,7 +919,11 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
 }
 
 /// Maps one published session revision onto the boundary view.
-pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessionView {
+pub fn view_from_session(
+    view: &SessionView,
+    session_token: u64,
+    peers: Option<Vec<ModularPeer>>,
+) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
     };
@@ -886,26 +935,30 @@ pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessi
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => Connecting,
         ConnectionState::Ready(state) => Ready {
-            snapshot: snapshot_from_state(state),
+            snapshot: snapshot_from_state_with_peers(state, peers),
         },
         ConnectionState::Reconnecting {
             last_confirmed,
             reason,
         } => Reconnecting {
-            last_confirmed: snapshot_from_state(last_confirmed),
+            last_confirmed: snapshot_from_state_with_peers(last_confirmed, peers),
             failure: session_failure(reason),
         },
         ConnectionState::Unidentified(state) => ReadOnly {
             reason: read_only_reason(state.reason),
             model: state.model.map(|model| model.code().to_owned()),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view
+                .last_confirmed
+                .map(|state| snapshot_from_state_with_peers(state, peers.clone())),
         },
         ConnectionState::PoweringOff => PoweringOff,
         ConnectionState::PoweredOff => PoweredOff,
         ConnectionState::Closed => Closed,
         ConnectionState::Failed(failure) => Failed {
             failure: session_failure(failure),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view
+                .last_confirmed
+                .map(|state| snapshot_from_state_with_peers(state, peers)),
         },
     };
     ModularSessionView {

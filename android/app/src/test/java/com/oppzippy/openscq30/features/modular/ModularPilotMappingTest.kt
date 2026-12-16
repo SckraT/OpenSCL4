@@ -8,6 +8,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeer
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
@@ -198,6 +200,46 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun sourcesKeepOnlyTheirOpaqueTokenAndConnectedFlag() {
+        val ready = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 11uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(
+                snapshot(peers = listOf(ModularPeer(7uL, true), ModularPeer(9uL, false))),
+            ),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+
+        assertEquals(
+            listOf(ModularPilotPeer(id = 7L, connected = true), ModularPilotPeer(id = 9L, connected = false)),
+            ready.snapshot.peers,
+        )
+
+        val withoutList = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 12uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(peers = null)),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+        assertNull("an unavailable source list stays distinct from an empty list", withoutList.snapshot.peers)
+
+        val emptyList = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 13uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(peers = emptyList())),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+        assertEquals(listOf<ModularPilotPeer>(), emptyList.snapshot.peers)
+    }
+
+    @Test
+    fun sourceActionsMapToTheBoundaryVocabulary() {
+        assertEquals(ModularPeerAction.FORGET, ModularPilotPeerAction.FORGET.toBinding())
+        assertEquals(ModularPeerAction.CONNECT, ModularPilotPeerAction.CONNECT.toBinding())
+        assertEquals(ModularPeerAction.DISCONNECT, ModularPilotPeerAction.DISCONNECT.toBinding())
+    }
+
+    @Test
     fun aRejectedCommandFailureKeepsItsTypedReason() {
         val failure = ModularCommandFailure.Rejected(ModularRejection.INVALID_VALUE).toPilotCommandFailure()
         assertEquals(
@@ -210,6 +252,7 @@ class ModularPilotMappingTest {
         position: Int = 11,
         ldac: Boolean = false,
         equalizer: ModularEqualizer? = defaultEqualizer(),
+        peers: List<ModularPeer>? = null,
     ) = ModularSnapshot(
         model = "A3954",
         firmware = "04.29",
@@ -224,6 +267,7 @@ class ModularPilotMappingTest {
         ),
         equalizer = equalizer,
         ldac = ModularToggleSetting(enabled = ldac, availability = ModularAvailability.Available),
+        peers = peers,
         catalog = emptyList(),
     )
 

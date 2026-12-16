@@ -23,6 +23,8 @@ internal data class ModularDeviceSettingsContent(
     val settings: List<Pair<String, Setting>>,
     val availability: Map<String, ClientSettingAvailability>,
     val controls: Map<String, ClientSettingControl>,
+    /** Remembered sources of the displayed revision, when the device reports a complete list. */
+    val peers: List<ModularPilotPeer>?,
 )
 
 internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettingsContent {
@@ -48,6 +50,7 @@ internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettin
         settings = settings,
         availability = availability,
         controls = controls,
+        peers = peers,
     )
 }
 

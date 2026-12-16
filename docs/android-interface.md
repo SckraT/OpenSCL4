@@ -388,7 +388,25 @@ catalog. The Rust bridge tests are
 
 The child tasks connect the remaining families without a second command path: #425 uses the
 state-backed equalizer and factory-profile rows already published (`volumeAdjustments`,
-`presetEqualizerProfile`); #427 the button rows; #428 the state-backed extended modes and LDAC.
+`presetEqualizerProfile`); #427 the button rows; #428 the state-backed extended modes, spatial
+profiles, LDAC and remembered multipoint sources. On the standard screen the catalog's
+availability and shared control rules keep unavailable rows disabled or read-only with their
+reason; LDAC writes stay confirmed only by a fresh read (the A3951 confirms through the targeted
+`01 7F` read) and a link loss is never shown as applied. A3062's `dualConnectionsDevices`
+legacy row is not copied into the modular catalog: it carries names and MAC addresses, so
+`ModularSnapshot.peers` instead publishes only an opaque service-local token and the active flag
+for each remembered source, with `None` distinguishing an unavailable list from a confirmed empty
+list. `ModularSessionService.write_peer(session_token, revision, peer_id, action)` (Kotlin
+`ModularDeviceService.writePeer`) accepts `Forget`, `Connect` or `Disconnect` for that token,
+resolves it to the session's stable `PeerId` and returns the same `ModularWriteResult`; the
+bridge, session and model keep addresses, names and list indices internal. The standard
+Connections page renders `ModularPeerSources`, and `ModularSettingsWriter.submitPeerAction`
+binds each action to the displayed token and revision: a reordered list keeps the original
+target token, while a stale revision, unknown token or replaced identity is refused before any
+frame. The A3954 spatial profile change while spatial is disabled is the session's two-step
+enable/fresh-read/disable sequence, confirmed with the retained disabled profile. The Rust
+`catalog_tests` cover these paths, the real-binding JVM `ModularCatalogTest` covers source
+actions through UniFFI, and `docs/evidence/428-android-modes.md` records the checks.
 #426 adds the profile read-out (`Readout.profiles`) and the `Command::Local` profile operations;
 #429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list) and the typed
 `AutoStopTimer`/`Alarms` outcomes, while the sleep-audio choice is already a two-command catalog
@@ -405,3 +423,5 @@ closed-mode standard screen consumes the shared catalog and session, while the d
 uses the legacy backend. The matrix rows remain tracked gaps: the per-family evidence (#425–#429),
 the shared notification/widget/tile surfaces (#430) and the 40-model #431 gate are still pending.
 Updates to a row keep its real status and `--check --strict` stays red until #431 closes those gaps.
+The #428 evidence updates only the `read-settings` and `write-settings` gap narratives for A3954,
+A3062 and A3951; the strict count and the Desktop/CLI matrix are unchanged.

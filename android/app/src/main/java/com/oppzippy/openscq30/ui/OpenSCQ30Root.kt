@@ -286,6 +286,9 @@ private fun DeviceScreen(
                 onRetry = { viewModel.retryConnection() },
                 onDisconnect = disconnect,
                 setSettingValues = { viewModel.setModularSettingValues(it) },
+                onPeerAction = { displayed, peer, action ->
+                    viewModel.setModularPeerAction(displayed, peer, action)
+                },
             )
         }
         return

@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
@@ -42,6 +43,8 @@ internal interface ModularSessionBridge {
     fun setLdac(enabled: Boolean): ModularWriteResult
 
     fun writeSetting(sessionToken: ULong, revision: ULong, settingId: String, valueJson: String): ModularWriteResult
+
+    fun writePeer(sessionToken: ULong, revision: ULong, peerId: ULong, action: ModularPeerAction): ModularWriteResult
 
     fun closeSession()
 
@@ -84,6 +87,13 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         settingId: String,
         valueJson: String,
     ): ModularWriteResult = service.writeSetting(sessionToken, revision, settingId, valueJson)
+
+    override fun writePeer(
+        sessionToken: ULong,
+        revision: ULong,
+        peerId: ULong,
+        action: ModularPeerAction,
+    ): ModularWriteResult = service.writePeer(sessionToken, revision, peerId, action)
 
     override fun closeSession() = service.closeSession()
 
