@@ -1,103 +1,103 @@
 scenario: mode=pilot device=A3949 language=ru theme=dark contentScale=100 endWith=panel
 exe: openscl4.exe
 launch: openscl4.exe --desktop-pilot (modular window, virtual responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
-main window: hwnd=0x3610058 1618x1072 at 288,288
+main window: hwnd=0x60E2378 1618x1072 at 128,128
 main window tree after start:
-  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(312,348,577,415)
-  Image name='' enabled=True focusable=False rect=(323,359,365,401)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(377,362,470,382)
-  Text name='Подключено' enabled=True focusable=False rect=(390,386,470,402)
-  TabItem name='Обзор' enabled=True focusable=True rect=(312,433,577,475)
-  Image name='' enabled=True focusable=False rect=(325,442,348,465)
-  Text name='Обзор' enabled=True focusable=False rect=(362,433,412,475)
-  Text name='ЗВУК' enabled=True focusable=False rect=(312,479,577,514)
-  TabItem name='Режим звука' enabled=True focusable=True rect=(312,518,577,560)
-  Image name='' enabled=True focusable=False rect=(325,527,348,550)
-  Text name='Режим звука' enabled=True focusable=False rect=(362,518,463,560)
-  TabItem name='Эквалайзер' enabled=True focusable=True rect=(312,564,577,606)
-  Image name='' enabled=True focusable=False rect=(325,574,348,597)
-  Text name='Эквалайзер' enabled=True focusable=False rect=(362,564,455,606)
-  TabItem name='Звук и эффекты' enabled=True focusable=True rect=(312,611,577,653)
-  Image name='' enabled=True focusable=False rect=(325,620,348,643)
-  Text name='Звук и эффекты' enabled=True focusable=False rect=(362,611,485,653)
-  TabItem name='Быстрые пресеты' enabled=True focusable=True rect=(312,657,577,699)
-  Image name='' enabled=True focusable=False rect=(325,666,348,689)
-  Text name='Быстрые пресеты' enabled=True focusable=False rect=(362,657,500,699)
-  Text name='УСТРОЙСТВО' enabled=True focusable=False rect=(312,703,577,738)
-  TabItem name='Управление' enabled=True focusable=True rect=(312,742,577,784)
-  Image name='' enabled=True focusable=False rect=(325,751,348,774)
-  Text name='Управление' enabled=True focusable=False rect=(362,742,455,784)
-  TabItem name='Комфорт' enabled=True focusable=True rect=(312,788,577,830)
-  Image name='' enabled=True focusable=False rect=(325,797,348,820)
-  Text name='Комфорт' enabled=True focusable=False rect=(362,788,432,830)
-  TabItem name='Питание и подсказки' enabled=True focusable=True rect=(312,834,577,876)
-  Image name='' enabled=True focusable=False rect=(325,844,348,867)
-  Text name='Питание и подсказки' enabled=True focusable=False rect=(362,834,528,876)
-  TabItem name='Подключения' enabled=True focusable=True rect=(312,881,577,923)
-  Image name='' enabled=True focusable=False rect=(325,890,348,913)
-  Text name='Подключения' enabled=True focusable=False rect=(362,881,469,923)
-  TabItem name='Кейс' enabled=True focusable=True rect=(312,927,577,969)
-  Image name='' enabled=True focusable=False rect=(325,936,348,959)
-  Text name='Кейс' enabled=True focusable=False rect=(362,927,400,969)
-  TabItem name='Об устройстве' enabled=True focusable=True rect=(312,973,577,1015)
-  Image name='' enabled=True focusable=False rect=(325,982,348,1005)
-  Text name='Об устройстве' enabled=True focusable=False rect=(362,973,478,1015)
-  TabItem name='Мои устройства' enabled=True focusable=True rect=(312,1201,577,1243)
-  Image name='' enabled=True focusable=False rect=(325,1210,348,1233)
-  Text name='Мои устройства' enabled=True focusable=False rect=(362,1201,492,1243)
-  TabItem name='Диагностика' enabled=True focusable=True rect=(312,1247,577,1289)
-  Image name='' enabled=True focusable=False rect=(325,1256,348,1279)
-  Text name='Диагностика' enabled=True focusable=False rect=(362,1247,463,1289)
-  TabItem name='Настройки' enabled=True focusable=True rect=(312,1293,577,1335)
-  Image name='' enabled=True focusable=False rect=(325,1302,348,1325)
-  Text name='Настройки' enabled=True focusable=False rect=(362,1293,447,1335)
-  Text name='Мои устройства' enabled=True focusable=False rect=(634,356,1595,381)
-  Text name='Ваши устройства.' enabled=True focusable=False rect=(634,381,1595,429)
-  Text name='Все знакомые наушники в одном месте.' enabled=True focusable=False rect=(634,429,1595,450)
-  Button name='Добавить устройство' enabled=True focusable=True rect=(1618,404,1854,450)
-  Image name='' enabled=True focusable=False rect=(1635,417,1655,437)
-  Text name='Добавить устройство' enabled=True focusable=False rect=(1665,404,1836,450)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(634,476,1025,926)
-  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(659,501,1000,517)
-  Image name='' enabled=True focusable=False rect=(659,529,1000,704)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(659,717,1000,749)
-  Text name='04.29 / 04.29 / 01.58' enabled=True focusable=False rect=(659,762,1000,780)
-  Text name='Подключено' enabled=True focusable=False rect=(659,793,1000,811)
-  Button name='Открыть' enabled=True focusable=True rect=(659,854,1000,900)
-  Image name='' enabled=True focusable=False rect=(781,867,801,887)
-  Text name='Открыть' enabled=True focusable=False rect=(811,854,878,900)
-  Group name='Liberty 4 Pro · test' enabled=True focusable=False rect=(1048,476,1439,926)
-  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(1073,501,1374,541)
-  Button name='Забыть устройство' enabled=True focusable=True rect=(1375,501,1415,541)
-  Image name='' enabled=True focusable=False rect=(1384,509,1406,531)
-  Image name='' enabled=True focusable=False rect=(1073,553,1414,728)
-  Text name='Liberty 4 Pro · test' enabled=True focusable=False rect=(1073,741,1414,773)
-  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(1073,786,1414,804)
-  Button name='Подключить' enabled=True focusable=True rect=(1073,854,1414,900)
-  Image name='' enabled=True focusable=False rect=(1180,867,1200,887)
-  Text name='Подключить' enabled=True focusable=False rect=(1210,854,1307,900)
-  Group name='Space One Pro · test' enabled=True focusable=False rect=(1462,476,1853,926)
-  Text name='SOUNDCORE · A3062' enabled=True focusable=False rect=(1487,501,1788,541)
-  Button name='Забыть устройство' enabled=True focusable=True rect=(1789,501,1829,541)
-  Image name='' enabled=True focusable=False rect=(1798,509,1820,531)
-  Image name='' enabled=True focusable=False rect=(1487,553,1828,728)
-  Text name='Space One Pro · test' enabled=True focusable=False rect=(1487,741,1828,773)
-  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(1487,786,1828,804)
-  Button name='Подключить' enabled=True focusable=True rect=(1487,854,1828,900)
-  Image name='' enabled=True focusable=False rect=(1594,867,1614,887)
-  Text name='Подключить' enabled=True focusable=False rect=(1624,854,1721,900)
-  Group name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(634,948,1025,1398)
-  Text name='SOUNDCORE · A3949' enabled=True focusable=False rect=(659,973,960,1013)
-  Button name='Забыть устройство' enabled=True focusable=True rect=(961,973,1001,1013)
-  Image name='' enabled=True focusable=False rect=(969,982,991,1004)
-  Image name='' enabled=True focusable=False rect=(659,1026,1000,1201)
-  Text name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(659,1213,1000,1245)
-  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(659,1258,1000,1276)
-  Button name='Добавить устройство' enabled=True focusable=True rect=(1048,948,1439,1398)
-  Image name='' enabled=True focusable=False rect=(1225,1122,1262,1159)
-  Text name='Добавить устройство' enabled=True focusable=False rect=(1048,1172,1439,1193)
-  Text name='Модель и сопряжённое устройство' enabled=True focusable=False rect=(1048,1206,1439,1224)
-  Text name='Подключено к Liberty 4 Pro' enabled=True focusable=False rect=(629,1314,811,1350)
+  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(152,188,417,255)
+  Image name='' enabled=True focusable=False rect=(163,199,205,241)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(217,202,310,222)
+  Text name='Подключено' enabled=True focusable=False rect=(230,226,310,242)
+  TabItem name='Обзор' enabled=True focusable=True rect=(152,273,417,315)
+  Image name='' enabled=True focusable=False rect=(165,282,188,305)
+  Text name='Обзор' enabled=True focusable=False rect=(202,273,252,315)
+  Text name='ЗВУК' enabled=True focusable=False rect=(152,319,417,354)
+  TabItem name='Режим звука' enabled=True focusable=True rect=(152,358,417,400)
+  Image name='' enabled=True focusable=False rect=(165,367,188,390)
+  Text name='Режим звука' enabled=True focusable=False rect=(202,358,303,400)
+  TabItem name='Эквалайзер' enabled=True focusable=True rect=(152,404,417,446)
+  Image name='' enabled=True focusable=False rect=(165,414,188,437)
+  Text name='Эквалайзер' enabled=True focusable=False rect=(202,404,295,446)
+  TabItem name='Звук и эффекты' enabled=True focusable=True rect=(152,451,417,493)
+  Image name='' enabled=True focusable=False rect=(165,460,188,483)
+  Text name='Звук и эффекты' enabled=True focusable=False rect=(202,451,325,493)
+  TabItem name='Быстрые пресеты' enabled=True focusable=True rect=(152,497,417,539)
+  Image name='' enabled=True focusable=False rect=(165,506,188,529)
+  Text name='Быстрые пресеты' enabled=True focusable=False rect=(202,497,340,539)
+  Text name='УСТРОЙСТВО' enabled=True focusable=False rect=(152,543,417,578)
+  TabItem name='Управление' enabled=True focusable=True rect=(152,582,417,624)
+  Image name='' enabled=True focusable=False rect=(165,591,188,614)
+  Text name='Управление' enabled=True focusable=False rect=(202,582,295,624)
+  TabItem name='Комфорт' enabled=True focusable=True rect=(152,628,417,670)
+  Image name='' enabled=True focusable=False rect=(165,637,188,660)
+  Text name='Комфорт' enabled=True focusable=False rect=(202,628,272,670)
+  TabItem name='Питание и подсказки' enabled=True focusable=True rect=(152,674,417,716)
+  Image name='' enabled=True focusable=False rect=(165,684,188,707)
+  Text name='Питание и подсказки' enabled=True focusable=False rect=(202,674,368,716)
+  TabItem name='Подключения' enabled=True focusable=True rect=(152,721,417,763)
+  Image name='' enabled=True focusable=False rect=(165,730,188,753)
+  Text name='Подключения' enabled=True focusable=False rect=(202,721,309,763)
+  TabItem name='Кейс' enabled=True focusable=True rect=(152,767,417,809)
+  Image name='' enabled=True focusable=False rect=(165,776,188,799)
+  Text name='Кейс' enabled=True focusable=False rect=(202,767,240,809)
+  TabItem name='Об устройстве' enabled=True focusable=True rect=(152,813,417,855)
+  Image name='' enabled=True focusable=False rect=(165,822,188,845)
+  Text name='Об устройстве' enabled=True focusable=False rect=(202,813,318,855)
+  TabItem name='Мои устройства' enabled=True focusable=True rect=(152,1041,417,1083)
+  Image name='' enabled=True focusable=False rect=(165,1050,188,1073)
+  Text name='Мои устройства' enabled=True focusable=False rect=(202,1041,332,1083)
+  TabItem name='Диагностика' enabled=True focusable=True rect=(152,1087,417,1129)
+  Image name='' enabled=True focusable=False rect=(165,1096,188,1119)
+  Text name='Диагностика' enabled=True focusable=False rect=(202,1087,303,1129)
+  TabItem name='Настройки' enabled=True focusable=True rect=(152,1133,417,1175)
+  Image name='' enabled=True focusable=False rect=(165,1142,188,1165)
+  Text name='Настройки' enabled=True focusable=False rect=(202,1133,287,1175)
+  Text name='Мои устройства' enabled=True focusable=False rect=(474,196,1435,221)
+  Text name='Ваши устройства.' enabled=True focusable=False rect=(474,221,1435,269)
+  Text name='Все знакомые наушники в одном месте.' enabled=True focusable=False rect=(474,269,1435,290)
+  Button name='Добавить устройство' enabled=True focusable=True rect=(1458,244,1694,290)
+  Image name='' enabled=True focusable=False rect=(1475,257,1495,277)
+  Text name='Добавить устройство' enabled=True focusable=False rect=(1505,244,1676,290)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(474,316,865,766)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(499,341,840,357)
+  Image name='' enabled=True focusable=False rect=(499,369,840,544)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(499,557,840,589)
+  Text name='04.29 / 04.29 / 01.58' enabled=True focusable=False rect=(499,602,840,620)
+  Text name='Подключено' enabled=True focusable=False rect=(499,633,840,651)
+  Button name='Открыть' enabled=True focusable=True rect=(499,694,840,740)
+  Image name='' enabled=True focusable=False rect=(621,707,641,727)
+  Text name='Открыть' enabled=True focusable=False rect=(651,694,718,740)
+  Group name='Liberty 4 Pro · test' enabled=True focusable=False rect=(888,316,1279,766)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(913,341,1214,381)
+  Button name='Забыть устройство' enabled=True focusable=True rect=(1215,341,1255,381)
+  Image name='' enabled=True focusable=False rect=(1224,349,1246,371)
+  Image name='' enabled=True focusable=False rect=(913,393,1254,568)
+  Text name='Liberty 4 Pro · test' enabled=True focusable=False rect=(913,581,1254,613)
+  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(913,626,1254,644)
+  Button name='Подключить' enabled=True focusable=True rect=(913,694,1254,740)
+  Image name='' enabled=True focusable=False rect=(1020,707,1040,727)
+  Text name='Подключить' enabled=True focusable=False rect=(1050,694,1147,740)
+  Group name='Space One Pro · test' enabled=True focusable=False rect=(1302,316,1693,766)
+  Text name='SOUNDCORE · A3062' enabled=True focusable=False rect=(1327,341,1628,381)
+  Button name='Забыть устройство' enabled=True focusable=True rect=(1629,341,1669,381)
+  Image name='' enabled=True focusable=False rect=(1638,349,1660,371)
+  Image name='' enabled=True focusable=False rect=(1327,393,1668,568)
+  Text name='Space One Pro · test' enabled=True focusable=False rect=(1327,581,1668,613)
+  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(1327,626,1668,644)
+  Button name='Подключить' enabled=True focusable=True rect=(1327,694,1668,740)
+  Image name='' enabled=True focusable=False rect=(1434,707,1454,727)
+  Text name='Подключить' enabled=True focusable=False rect=(1464,694,1561,740)
+  Group name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(474,788,865,1238)
+  Text name='SOUNDCORE · A3949' enabled=True focusable=False rect=(499,813,800,853)
+  Button name='Забыть устройство' enabled=True focusable=True rect=(801,813,841,853)
+  Image name='' enabled=True focusable=False rect=(809,822,831,844)
+  Image name='' enabled=True focusable=False rect=(499,866,840,1041)
+  Text name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(499,1053,840,1085)
+  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(499,1098,840,1116)
+  Button name='Добавить устройство' enabled=True focusable=True rect=(888,788,1279,1238)
+  Image name='' enabled=True focusable=False rect=(1065,962,1102,999)
+  Text name='Добавить устройство' enabled=True focusable=False rect=(888,1012,1279,1033)
+  Text name='Модель и сопряжённое устройство' enabled=True focusable=False rect=(888,1046,1279,1064)
+  Text name='Подключено к Liberty 4 Pro' enabled=True focusable=False rect=(469,1154,651,1190)
 === hide main window into notification area ===
 === first real left click on the tray icon ===
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
@@ -117,32 +117,33 @@ panel accessibility tree on first show:
   Button name='Выйти' enabled=True focusable=True rect=(2110,1308,2223,1354)
   Image name='' enabled=True focusable=False rect=(2127,1321,2147,1341)
   Text name='Выйти' enabled=True focusable=False rect=(2157,1308,2205,1354)
+shell tooltip popups overlapping the panel before the panel-open capture: 0
 saved 446-tray-pilot-a3949-ru-dark-panel-open.png (470x285 physical crop of the app's own window)
 panel content fit on first show: fits=True window=470x285
 panel tree evaluation:
-  HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasIdentifier=False
+  HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasMacOrDrivePath=False
 === Escape closes only the panel ===
 === repeated left click on the tray icon hides the panel ===
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1759,1080,2229,1365) size=470x285 foreground=68683154
+  rect=(1759,1080,2229,1365) size=470x285 foreground=13376002
 saved 446-tray-pilot-a3949-ru-dark-panel-reopened.png (470x285 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Открыть OpenSCL4, Выйти
-tab 1 focus: Button 'Открыть OpenSCL4' pid=2820
+tab 1 focus: Button 'Открыть OpenSCL4' pid=29704
 saved 446-tray-pilot-a3949-ru-dark-panel-focus.png (470x285 physical crop of the app's own window)
-tab 2 focus: Button 'Выйти' pid=2820
-tab 3 focus: Button 'Открыть OpenSCL4' pid=2820
-tab 4 focus: Button 'Выйти' pid=2820
+tab 2 focus: Button 'Выйти' pid=29704
+tab 3 focus: Button 'Открыть OpenSCL4' pid=29704
+tab 4 focus: Button 'Выйти' pid=29704
 === panel Open button restores the main window ===
 saved 446-tray-pilot-a3949-ru-dark-main-after-open.png (1618x1072 PrintWindow capture of the app's own window)
 === outside click closes only the panel ===
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
-outside click target: main window title bar at 827,306 (away from the window buttons)
+outside click target: main window title bar at 667,146 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x91E04A6 rect=(2229,1263,2555,1410) foreground=69337454
+native menu window: hwnd=0xA2C7E rect=(2229,1263,2555,1410) foreground=131666656
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='P20i / P25i / R50i · Подключено' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Левый 100% · Правый 80%' rect=True
@@ -151,7 +152,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=3 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=4 depth=0 enabled=True submenu=False id=0x103 title='Открыть OpenSCL4' rect=True
   i=5 depth=0 enabled=True submenu=False id=0x104 title='Выйти' rect=True
-UIA view of native menu popup: process=2820 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=29704 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=7 DeviceStatus=True BatteryLine=True ModesMenu=False ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-pilot-a3949-ru-dark-menu.png (326x147 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -161,10 +162,10 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 === application log ===
 log file: logs/openscl4.log (6 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T11:46:32.148565Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
-  2026-12-16T11:46:33.210546Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
-  2026-12-16T11:46:33.210820Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-16T13:33:25.852187Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-16T13:33:27.048090Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-16T13:33:27.048486Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T11:46:49.441262Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-16T13:33:45.835265Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
 session events: opened,closed,opened,closed
 recovered from clipped first show: False

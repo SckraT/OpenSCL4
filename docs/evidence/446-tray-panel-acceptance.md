@@ -2,9 +2,9 @@
 
 End-to-end acceptance of the Windows tray panel (#439–#445) on one integrated revision, plus the explicit record
 of what could not be observed on this machine (Linux shell, other display scales/monitors, physical Bluetooth,
-transient link states). The only product changes in this branch are none: the acceptance scripts, their tests and
-this evidence are the #446 change set. One functional defect found by this acceptance was fixed in its owner branch
-#445 and is part of the tested base revision; see [Defects and fixes](#defects-and-fixes).
+transient link states). The only product changes in this branch are none: the acceptance scripts, their tests,
+GUIDE wording and this evidence are the #446 change set. One functional defect found by this acceptance was fixed in
+its owner branch #445 and is part of the tested base revision; see [Defects and fixes](#defects-and-fixes).
 
 ## Revisions and build
 
@@ -12,17 +12,19 @@ this evidence are the #446 change set. One functional defect found by this accep
   `cf9d853c93c413931d9f6b0c6e5e0da0d27f357f` (`fix(tray): resize the first shown panel to its laid-out height
 (#445)`). Before that fix the same branch head was `0d622256c4917ee346c2c27e4c24e6e1fb2b94a4`; the defect found
   there is described below.
-- Acceptance branch: `codex/tray-446-acceptance`; code revision tested (this branch, rebased on the W7 fix):
-  `fe162d83825b69eae84953b46c84a459c80b140e` (scripts/tests/GUIDE only; later commits add only evidence/report).
-  The final HEAD SHA is recorded in the PR body; a report-only commit does not change the tested code. The branch
-  has three code commits: `12a0d59aa` (scenario/helpers/tests), `1b07fc62d` (pilot scenario assertion + disabled
-  sections) and `fe162d838` (clean panel screenshot capture); the underlying product code is `cf9d853c9`.
+- Acceptance branch: `codex/tray-446-acceptance`. The first acceptance revision was `fe162d838`; after the round-1
+  review of PR #463 the scripts/tests/GUIDE were strengthened in
+  `41ec7d6b49042a5ef12945cb35d0be614cc75dce` (product Rust code still `cf9d853c9`, unchanged). The following
+  evidence/report commits change only `docs/`. The PR body records the exact checked code SHA and report-only HEAD.
 - Build (from the worktree root, on the tested revision): `CARGO_TARGET_DIR` set to an isolated target directory
   outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
   `cargo build --locked -p openscq30-desktop --bin openscl4`.
-- Binary: `openscl4.exe`, 121,550,848 bytes, SHA-256
-  `2524F3BA236E1454E55B909F9BE5F602ACD2E4FA3026E53CA5EE94DE8D9A7C4A` (debug build, 2026-12-16 12:57:51 local).
-  Product version 2.14.0 (windows, x86_64).
+- Binary: `openscl4.exe`, 121,550,848 bytes. The six regenerated tray runs used SHA-256
+  `FEF77D4A7744F5F81B5507D5BFB753019F53254BF711E942F6293934C484FBBF` (final rebuild, 2026-12-16 15:00:50, 2.14.0
+  windows x86_64). The four existing UIA regression runs were made earlier on the same source revision with a
+  previous build (121,550,848 bytes, SHA-256
+  `2524F3BA236E1454E55B909F9BE5F602ACD2E4FA3026E53CA5EE94DE8D9A7C4A`); debug build metadata differs, no source
+  line differs. No Rust source was changed for the review fixes.
 - Host: Windows 11 Pro 10.0.26300, interactive desktop, one 2560×1440 display at 125 % (120 DPI), taskbar 60 px,
   work area 2560×1380. Application content scale 100 % for the tray runs. No physical Bluetooth device was used.
 - Device paths: release path uses the legacy debug demo seam `OPENSCQ30_DEMO=A3954`; modular path uses
@@ -33,20 +35,21 @@ this evidence are the #446 change set. One functional defect found by this accep
 ## What was added
 
 - `scripts/tray-panel-check.ps1` — reproducible real Windows tray acceptance scenario. It launches the real built
-  binary in either path, creates a quick preset through the main window (library path), hides the main window into
+  binary in either path, creates a quick preset through the main window (A3954 runs), hides the main window into
   the notification area (`closeToTray=true`), finds the notification-area icon with UI Automation (visible taskbar
   area or overflow flyout opened with a real chevron click), and clicks it with Win32 mouse input
   (`SetCursorPos`/`mouse_event`). It reads the panel's own window and UIA tree, the native `#32768` popup and its
   Win32 menu, uses real keyboard input (`keybd_event`) for Escape, Tab, Space and Enter, real mouse clicks for
   Open, Quit, modes and outside clicks, and real second launches. No app callback, direct process kill or fabricated
   state is accepted as an action or exit. It runs `-Mode release|pilot`, `-Language en|ru`, `-Theme light|dark`,
-  `-Device A3954|A3062|A3949` (A3062/A3949 on the pilot virtual records), `-EndWith panel|menu`, `-ContentScale`.
+  `-Device A3954` (either mode) or `-Device A3062|A3949` only with `-Mode pilot` (their saved virtual records),
+  `-EndWith panel|menu` and `-ContentScale 100|110|125`.
 - `scripts/tray-check-helpers.ps1` — pure, isolated rules for placement/work-area/taskbar overlap, content-fit
-  against the native window, tool-window style bits, pilot session log events, text scrubbing, native menu
-  evaluation and panel-tree evaluation.
-- `scripts/tests/test_tray_panel_check.py` — 13 Python `unittest` tests exercising the helpers in isolated `pwsh`
-  cases and asserting that the scenario parses and uses real OS input, UIA, the content-fit check and the native
-  menu reader.
+  against the native window, rectangle overlap for shell tooltip detection, tool-window style bits, pilot session
+  log events, natural Quit outcome, text scrubbing, native menu evaluation and panel-tree evaluation.
+- `scripts/tests/test_tray_panel_check.py` — 17 Python `unittest` tests exercising the helpers in isolated `pwsh`
+  cases and asserting that the scenario parses and uses real OS input, UIA, the content-fit check, the native menu
+  reader, strict empty-preset handling, rectangle overlap, natural-quit outcome and scrubbing.
 - `desktop/ui/GUIDE.md` — documents the tray acceptance scenario, its options, evidence names and boundaries.
 - `scripts/pilot-app-check.ps1` — updated the stale pilot Settings assertion for the now-wired native tray menu
   (see Defects and fixes); no checks were removed or weakened.
@@ -60,12 +63,12 @@ they were never force-closed to stand in for Quit.
 
 | Run                                                                                                                                                       | Scope                                    | Result               |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------- |
-| `pwsh scripts/tray-panel-check.ps1 -Mode release -Language en -Theme light -OutDir .local/tray-446/final/release-en-light`                                | release demo A3954, EN light, panel Quit | **71 PASS / 0 FAIL** |
-| `pwsh scripts/tray-panel-check.ps1 -Mode release -Language ru -Theme dark -OutDir .local/tray-446/final/release-ru-dark`                                  | release demo A3954, RU dark, panel Quit  | **71 PASS / 0 FAIL** |
-| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language en -Theme light -OutDir .local/tray-446/final/pilot-en-light`                                    | pilot virtual A3954, EN light, menu Quit | **73 PASS / 0 FAIL** |
-| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -OutDir .local/tray-446/final/pilot-ru-dark`                                      | pilot virtual A3954, RU dark, menu Quit  | **73 PASS / 0 FAIL** |
-| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3062 -Language en -Theme light -EndWith panel -OutDir .local/tray-446/final/pilot-a3062-en-light` | pilot saved A3062, EN light, panel Quit  | **57 PASS / 0 FAIL** |
-| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel -OutDir .local/tray-446/final/pilot-a3949-ru-dark`   | pilot saved A3949, RU dark, panel Quit   | **53 PASS / 0 FAIL** |
+| `pwsh scripts/tray-panel-check.ps1 -Mode release -Language en -Theme light -OutDir .local/tray-446/final/release-en-light`                                | release demo A3954, EN light, panel Quit | **77 PASS / 0 FAIL** |
+| `pwsh scripts/tray-panel-check.ps1 -Mode release -Language ru -Theme dark -OutDir .local/tray-446/final/release-ru-dark`                                  | release demo A3954, RU dark, panel Quit  | **77 PASS / 0 FAIL** |
+| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language en -Theme light -OutDir .local/tray-446/final/pilot-en-light`                                    | pilot virtual A3954, EN light, menu Quit | **78 PASS / 0 FAIL** |
+| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -OutDir .local/tray-446/final/pilot-ru-dark`                                      | pilot virtual A3954, RU dark, menu Quit  | **78 PASS / 0 FAIL** |
+| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3062 -Language en -Theme light -EndWith panel -OutDir .local/tray-446/final/pilot-a3062-en-light` | pilot saved A3062, EN light, panel Quit  | **58 PASS / 0 FAIL** |
+| `pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel -OutDir .local/tray-446/final/pilot-a3949-ru-dark`   | pilot saved A3949, RU dark, panel Quit   | **54 PASS / 0 FAIL** |
 
 Every command above used `-ExePath <isolated target>/debug/openscl4.exe` and the default `-EvidenceSet 446`. Each
 run exits 0 and writes its own scrubbed `checks` and `uia` log and screenshots; the evidence files are in
@@ -80,32 +83,50 @@ Observed on the final revision (all six runs, first click, no recovery path take
 | pilot A3062   | 470×403 at (1759,962)-(2229,1365)  | 376×322      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)         | none     |
 | pilot A3949   | 470×285 at (1759,1080)-(2229,1365) | 376×228      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                            | none     |
 
-All six runs verify: foreground panel, `WS_EX_TOOLWINDOW` set and `WS_EX_APPWINDOW` clear (exstyle 0x190), inside
-the monitor work area and above the taskbar, expected logical width after 125 % display DPI, UIA root and texts,
-battery lines, mode toggles, preset state, no LDAC in the panel, no MAC/serial/path in the tree, Escape hides only
-the panel, repeated real icon click hides the panel, Tab reaches every enabled panel control with focus never
-leaving the app, Space switches a mode tile and confirms it, a real child-tile click switches back without closing
-the panel, Enter on the focused quick preset restores the preset's confirmed mode and marks it, Open restores the
-hidden main window, outside click on the main window title bar hides only the panel, second launch restores the
-main window, right-click opens the native menu, Escape closes the menu, the native menu's Open item restores the
-hidden main window, and the explicit Quit (panel button in four runs, native menu Quit in the two pilot A3954 runs)
-ends the process with exit code 0 on its own.
+All six runs verify the common panel contract: foreground panel after the real click, `WS_EX_TOOLWINDOW` set and
+`WS_EX_APPWINDOW` clear (exstyle 0x190), inside the monitor work area and above the taskbar, expected logical width
+after the host's 125 % display DPI, UIA root/device/battery lines, the model's supported mode tiles (and no
+unsupported modes or no mode section for A3949), no empty Quick presets group on models without saved presets, no
+LDAC entry in the panel, no MAC-like address or drive path in the tree, Escape hides only the panel, repeated real
+icon click hides the panel, Tab reaches every enabled panel control with focus never leaving the app, Open restores
+the hidden main window, outside click on the main window title bar hides only the panel, second launch restores the
+main window, right-click opens the native menu with the expected device/battery/mode/preset entries and Open/Quit,
+Escape closes the menu, the native menu's Open item restores the hidden main window, and the explicit Quit (panel
+button in four runs, native menu Quit in the two pilot A3954 runs) ends the process naturally with exit code 0.
+Each run also checks the enabled plan for its model: A3954 runs exercise Space on a mode tile, a real child-tile
+click back, Enter on the quick preset, the fresh main-window state, the supported device LDAC control on Overview
+and Sound and effects, and disabled tray-item sections; A3062 exercises the mode tiles only (no preset exists);
+A3949 has no mode or preset controls and therefore only the common checks apply.
 
 Model/state specifics observed in the real UIA trees:
 
 - **A3954 release** shows the four-mode demo state with known 0 % / 0 % / 10 % batteries (a real 0 %, distinct from
-  the unknown label) and the 1–11 legacy Overview slider confirms the mode: the captured initial/final position is
-  7 (Noise canceling, strength 1) and the preset mode switch returns to Noise Canceling; the fresh main window
-  equals the panel-confirmed mode. **A3954 pilot** uses the virtual responder state (96/98/100 %, three modes).
-- **A3062** shows its single device battery `Battery: 30 %`, three modes (no Airplane Mode), and the mode switch
-  Normal → Noise Canceling → Normal is confirmed through the same mode tiles.
+  the unknown label) and the 1–11 legacy Overview slider confirms the mode. Initial pre-hide slider is 7 (Noise
+  canceling, strength 1). After the preset is applied while the main window is hidden (Noise Canceling restored),
+  the panel is deliberately switched to **Normal** and left there before Open; the fresh main window then reads
+  slider **6** (Normal), different from the pre-hide 7 — a real state change in the main window, not a 7=7
+  comparison. **A3954 pilot** uses the virtual responder state (96/98/100 %, three modes), initial slider **11**,
+  and after applying the preset and switching to Normal the fresh main window reads **6** (not the initial 11).
+- **A3954 LDAC on the supported device page (both release and pilot runs):** on Overview the UIA tree contains an
+  enabled `Button name='LDAC'` quick toggle (release `toggle=Off`, pilot `toggle=On`); after opening **Sound and
+  effects** from the sidebar the page shows the localized LDAC explanation note, a `Text name='LDAC'` and an
+  enabled `Button name='LDAC'` toggle (release Off, pilot On). Positive checks and screenshots `*-ldac-page.png`
+  are in every A3954 run. The panel, the native tray menu and the Windows tray-item settings contain no LDAC entry
+  at all (including after disabling tray sections, where the Settings page still has no `CheckBox name='LDAC'`).
+- **A3062** shows its single device battery `Battery: 30 %`, three modes (no Airplane Mode). A3062 runs have no
+  quick preset: Space on the focused Noise Canceling tile switches from Normal, a real child-tile click on Normal
+  returns, and the panel stays open; Open restores the main window and it still shows the confirmed device. No
+  preset/Enter/LDAC-page/disabled-sections checks run for A3062.
 - **A3949** shows two battery readings and no Sound mode section at all (no ANC, no modes), no LDAC anywhere; the
-  panel remains fully usable with Open and Quit. The virtual responder default reports two earbuds (Left 100 %,
-  Right 80 %); the one-earbud state is not selectable through the shipped virtual opener and is covered by headless
-  tests (`an_a3949_with_one_earbud_keeps_the_missing_side_unknown`, `a_one_earbud_a3949_keeps_the_confirmed_preset_but_closes_the_equalizer`
-  and the tray panel battery tests).
-- **Disabled tray sections** (release and pilot A3954 runs): on the Settings page the battery, sound mode and
-  quick-preset tray-item checkboxes are present and LDAC is absent; turning all three off saves
+  panel remains fully usable with Open and Quit, and Tab walks its Open and Quit controls. The virtual responder
+  default reports two earbuds (Left 100 %, Right 80 %). The **one-earbud A3949 case is not reproducible through the
+  shipped virtual opener/UIA**: the opener starts the static captured `VirtualA3949` responder and there is no env
+  or UI seam to report one earbud; it remains covered only by headless tests
+  (`an_a3949_with_one_earbud_keeps_the_missing_side_unknown`,
+  `a_one_earbud_a3949_keeps_the_confirmed_preset_but_closes_the_equalizer` and the tray panel battery tests), so
+  that part of the #446 criterion is **not closed end-to-end** here.
+- **Disabled tray sections** (release and pilot A3954 runs only): on the Settings page the battery, sound mode
+  and quick-preset tray-item checkboxes are present and LDAC is absent; turning all three off saves
   `battery = false`, `modes = false`, `presets = false` in the config without restart. Reopening the panel shows no
   battery, sound-mode or preset blocks, while the root, device card, Open and Quit remain; the reopened native menu
   loses the battery line, Sound mode and Quick presets submenus while keeping the device line, Open and Quit and
@@ -114,11 +135,22 @@ Model/state specifics observed in the real UIA trees:
   one opened session and one closed before exit. For A3062/A3949 (where the scenario first connects the initial
   virtual A3954 entry and then switches to the saved model card) the events are
   `opened,closed,opened,closed`: sessions never overlap and the last closes before exit. The logs checked contain
-  no MAC-like address or serial. The legacy release controller emits no session lifecycle lines at the default log
-  filter (its log contains only the version line); its uninterrupted connected UI state and its own process exit
-  code 0 are recorded instead, and the release transport is the in-process demo device.
+  no MAC-like address. **Release log**: with `RUST_LOG=openscq30_lib::api::connection::session=debug` (an existing
+  env filter, no product change) the release log records exactly one
+  `DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1` line for the uninterrupted
+  demo session. The legacy controller emits no session opened/closed or transport-release line; its own natural
+  exit with code 0 is the additional release evidence, and "transport released after exit" remains not directly
+  logged on the release path (see limitations).
 
-### Existing UIA regressions (real Windows UIA, main window)
+- **Clean panel screenshots:** the tray hover tooltip is a separate `Xaml_WindowedPopupClass` window titled
+  `PopupHost` (rect 2114,1304–2346,1375 on this host) that can appear about a second after hovering the icon even
+  after the pointer leaves. `Park-PanelCursor` now moves the pointer into the panel margin, waits past that delay,
+  polls the visible shell popup windows overlapping the panel and retries; every run records
+  `shell tooltip popups overlapping the panel before the panel-open capture: 0` and asserts it. All six regenerated
+  `*-panel-open.png` images were also inspected: the full footer with Open and Quit is visible and no tooltip
+  overlaps any of them.
+
+### Existing UIA regressions (real Windows UIA, main window) — unchanged logs from the base acceptance
 
 Commands (from the worktree root, with the same `-ExePath`):
 
@@ -136,60 +168,59 @@ pwsh scripts/pilot-app-check.ps1 -Language ru -ReleaseWindow -EvidenceSet 446 -E
 | release EN | **331 PASS / 0 FAIL**, 589 s                                            |
 | release RU | **766 PASS / 0 FAIL**, 1062 s                                           |
 
+These four logs and screenshots are from the unchanged `scripts/pilot-app-check.ps1` (the only scenario change was
+made before they were generated). Their relation to LDAC is limited: the pilot log contains `Button name='LDAC'`
+only in device quick toggles on Overview, and the release regression log contains no LDAC control; neither log
+navigates to the Sound and effects LDAC page. The positive Sound-and-effects LDAC evidence is therefore the explicit
+check and `ldac-page` screenshot in all four A3954 tray runs above, not these regression logs.
+
 ### Local gates on the tested revision
 
-- `cargo fmt --all --check` — exit 0.
+- `cargo fmt --all --check` — exit 0. No Rust source changed in the review fixes; this and the Rust gates below
+  were run on the same product source `cf9d853c9` and remain valid.
 - `cargo test --locked -p openscq30-lib -p openscq30-desktop` — exit 0; 14 test binaries, **1059 passed, 0
   failed, 2 ignored** (the two ignored lib doctests; per-suite lines in `.local/tray-446/final/cargo-test.log`).
 - `cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings` — exit 0.
-- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0. The binary used for all UIA/regression runs
-  is 121,550,848 bytes, SHA-256
-  `2524F3BA236E1454E55B909F9BE5F602ACD2E4FA3026E53CA5EE94DE8D9A7C4A` (built 2026-12-16 12:57:51 from the same
-  source revision). A final rebuild after the gates, same source revision, produced 121,550,848 bytes, SHA-256
-  `FEF77D4A7744F5F81B5507D5BFB753019F53254BF711E942F6293934C484FBBF` (debug build metadata changes with the
-  rebuild); no source line differs between the two builds.
-- `python -B -m unittest discover -s scripts/tests` — **Ran 141 tests, OK** (128 before + 13 new
-  `test_tray_panel_check.py`; includes the updated `test_uia_delete_confirmation.py`, 15 tests OK).
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (binary hashes above).
+- `python -B -m unittest discover -s scripts/tests` — **145 tests, OK** after adding 4 helper tests (the previous
+  141 run plus 4 new `test_tray_panel_check.py` cases; the file now has 17 tests). Includes the updated
+  `test_uia_delete_confirmation.py` (15 tests OK).
 - `python -B scripts/model_parity_surfaces.py --check` — `model parity surface gate: green`.
 - `git diff --check` — exit 0.
 - PowerShell parser (`System.Management.Automation.Language.Parser::ParseFile`) on
   `scripts/tray-panel-check.ps1`, `scripts/tray-check-helpers.ps1`, `scripts/pilot-app-check.ps1`,
   `scripts/uia-postconditions.ps1` — 0 errors.
-- Prettier 3.9.10 (`prettier --check desktop/ui/GUIDE.md docs/evidence/446-tray-panel-acceptance.md`) — _checked
-  before commit_.
+- Prettier 3.9.10 (`prettier --check desktop/ui/GUIDE.md docs/evidence/446-tray-panel-acceptance.md`) — OK.
 
-### CI on the final branch SHA
+### CI
 
-On `14f6a1ba0e0012109ac499b0bef86632d03292f8` (the pushed code+evidence revision; product source unchanged from
-`fe162d838`), GitHub Actions `pull_request` runs all succeeded:
-
-- lint `49792249450` — success (clippy, documentation, format-check, shellcheck):
-  <https://github.com/SckraT/OpenSCL4/actions/runs/49792249450>
-- test `49792249525` — success (Linux Rust tests under `dbus-run-session`):
-  <https://github.com/SckraT/OpenSCL4/actions/runs/49792249525>
-- test windows `49792249455` — success:
-  <https://github.com/SckraT/OpenSCL4/actions/runs/49792249455>
-
-The Linux CI run is the available check of the preserved Linux code paths; it is not presented as a live Linux
-desktop/StatusNotifier observation (see the limitations).
+- On `868fef3c6200eee62a14362f1cab5bfad2f468c0` (the previous report-only revision of PR #463): lint
+  `49797913898` — success (<https://github.com/SckraT/OpenSCL4/actions/runs/49797913898>); test `49797913912` —
+  success (<https://github.com/SckraT/OpenSCL4/actions/runs/49797913912>); test windows `49797913880` — success
+  (<https://github.com/SckraT/OpenSCL4/actions/runs/49797913880>).
+- On the preceding code+evidence revision `14f6a1ba0e0012109ac499b0bef86632d03292f8`: lint `49792249450`, test
+  `49792249525`, test windows `49792249455` — all success.
+- New revision `41ec7d6b49042a5ef12945cb35d0be614cc75dce` + regenerated evidence/report: CI run statuses are
+  recorded in the follow-up report-only commit and in PR #463; the Linux CI job is the available check of the
+  preserved Linux code paths, not a live Linux shell observation.
 
 ## Requirement map (#446)
 
-| #446 requirement                                                                                                                                            | Where/how verified                                                                                                                                                                                                                                                                                                                                                                                       | Result                                                                         | Evidence kind                                                                                 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Extend `pilot-app-check.ps1` or add an isolated scenario per `desktop/ui/GUIDE.md`; real release demo path and modular `--desktop-pilot` with virtual A3954 | `scripts/tray-panel-check.ps1` added and documented in `desktop/ui/GUIDE.md`; six runs above                                                                                                                                                                                                                                                                                                             | PASS                                                                           | Real Windows UIA + OS input; release demo / pilot virtual transport                           |
-| Real left click on tray icon, panel appears; repeated click hides; Esc and outside click hide only the panel; child click does not close                    | All six runs: `Get-TrayIcon` (taskbar/overflow), real `Click`, panel windows/UIA, SendInput-equivalent Win32 `mouse_event`; Escape/ outside/titlebar click checks                                                                                                                                                                                                                                        | PASS                                                                           | Real Windows shell/UIA; real mouse/keyboard input                                             |
-| Right click gives native Windows menu; items present (device/status/battery, modes/presets when available); no LDAC in Windows menu; close menu             | All six runs: real right click, `#32768` popup of app pid, `MN_GETHMENU`/`GetMenuStringW` tree, screenshots `*-menu.png`, Escape close; negative LDAC check                                                                                                                                                                                                                                              | PASS                                                                           | Real Windows native menu via Win32 API (+UIA popup identity); UIA exposes popup as empty Pane |
-| Tab and keyboard activation (Space/Enter), visible focus, accessible names/roles/states                                                                     | Tab walk over all enabled controls in each run, focus screenshots `*-panel-focus.png`; mode Space and preset Enter checks; panel UIA trees with TogglePattern                                                                                                                                                                                                                                            | PASS                                                                           | Real Windows UIA + real keyboard; focused states observed live                                |
-| “Open OpenSCL4” button and menu item restore/show main window; second app launch restores it; explicit Quit terminates app normally                         | Panel Open and native menu Open checks in every run; second launch check in every run; explicit panel/menu Quit exit code 0 in every run (not force-killed)                                                                                                                                                                                                                                              | PASS                                                                           | Real Windows UI/mouse/keyboard + process exit code                                            |
-| Logs confirm one session until exit and transport release after exit                                                                                        | Pilot runs: exact `opened,closed` (A3954) or alternating sequential pairs (A3062/A3949), final closed before exit; release log has no lifecycle lines (noted limitation)                                                                                                                                                                                                                                 | PASS (pilot), limitation (release log)                                         | Pilot app log; real process exit                                                              |
-| Battery, mode switch with return, preset applied while main window hidden; fresh main window agrees                                                         | All A3954 runs: initial slider vs fresh Overview slider after Open; mode switch Normal/Noise Canceling and back; preset Enter while hidden restores Noise Canceling and marks preset; A3062 single battery; A3949 two batteries                                                                                                                                                                          | PASS                                                                           | Real UIA over states; virtual/demo transport; virtual controls are device confirmations       |
-| No LDAC in panel/tray menu while LDAC stays on supported device page; disabled sections apply without restart                                               | Panel/menu trees and selected-settings scans have no LDAC; pilot/release main UIA regressions include Sound and effects LDAC page; disabled battery/modes/presets toggles saved off and panel/menu lose only those sections live                                                                                                                                                                         | PASS                                                                           | Real Windows UIA; native menu API; live Settings interaction                                  |
-| A3062, A3954, A3949 virtual scenarios: one earbud / unsupported modes / no ANC on A3949 / EQ preservation A3062                                             | A3954/A3062/A3949 tray runs above; A3949 has no modes/ANC; A3062 single battery/3 modes; existing pilot 10d model phase drives A3062 Sound mode page and A3949 factory profiles; session tests (`live_eq_presets`, `a3062_equalizer_capture`, `a3027_family_replay` etc.) cover A3062 EQ preservation. One-earbud state covered headlessly (virtual responder always reports both earbuds)               | PASS (observed); headless-only for one-earbud and EQ-preservation assertion    | Real UIA for panel states; virtual transport; headless/session tests                          |
-| EN/RU, light/dark themes                                                                                                                                    | Tray runs matrix above (release EN light, RU dark; pilot EN light, RU dark; model runs EN light / RU dark); UIA labels asserted in both languages, screenshots in both themes                                                                                                                                                                                                                            | PASS                                                                           | Real Windows UIA + screenshots                                                                |
-| 100/125/150/200 % scaling, long strings/navigation, work-area boundaries, multiple monitors                                                                 | Real host only 125 % Windows DPI (120 DPI) and app content scale 100 % in tray runs; long strings/navigation and 125 % content scale in headless/visual suite; 100/110/125 app scales in existing UIA regressions; 100/150/200 %, 200 % smaller display, negative second-monitor coordinates, anchor edge flips, clamping and reflow covered by W2 `tray_window::placement` tests and W3 component tests | PASS for observed 125 %; other scales/multi-monitor headless-only (limitation) | Real Windows at 125 %; headless/table geometry                                                |
-| Linux: registration, close-to-tray, restore, quit, no-host contract #268 preserved; no compile-as-proof                                                     | No Linux shell runtime available locally (no WSL distro beyond dormant docker-desktop, Docker daemon pipe absent, no `dbus-daemon`/Xvfb). Verified by Linux CI `test` workflow (`dbus-run-session` full workspace tests) and untouched Linux code (`linux_tray.rs`, `tray_window` cfg); branch diff changes no product Rust/Linux behavior. Shell behavior itself not observed locally                   | CI only; shell behavior not observed locally                                   | CI Linux tests; static cross-platform/headless only                                           |
-| Evidence: reproducible commands, source SHA, binary hash, clean logs/screenshots, scripts tests; multi-platform/CI results                                  | This report, `docs/evidence/446-tray-*`, `docs/images/446-tray-*`, `scripts/tests/test_tray_panel_check.py` (13 tests), local gates and CI links; logs scrubbed, screenshots are exact app-window crops                                                                                                                                                                                                  | PASS                                                                           | Evidence/report                                                                               |
+| #446 requirement                                                                                                                                            | Where/how verified                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Result                                                                                                                                                 | Evidence kind                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Extend `pilot-app-check.ps1` or add an isolated scenario per `desktop/ui/GUIDE.md`; real release demo path and modular `--desktop-pilot` with virtual A3954 | `scripts/tray-panel-check.ps1` added and documented in `desktop/ui/GUIDE.md`; six runs above                                                                                                                                                                                                                                                                                                                                                                                                                                      | PASS                                                                                                                                                   | Real Windows UIA + OS input; release demo / pilot virtual transport                           |
+| Real left click on tray icon, panel appears; repeated click hides; Esc and outside click hide only the panel; child click does not close                    | All six runs: `Get-TrayIcon` (taskbar/overflow), real `Click`, panel windows/UIA, Win32 `mouse_event`; Escape/outside/titlebar click checks; child-tile click in the mode-capable runs (A3954, A3062; A3949 has no tiles)                                                                                                                                                                                                                                                                                                         | PASS                                                                                                                                                   | Real Windows shell/UIA; real mouse/keyboard input                                             |
+| Right click gives native Windows menu; items present (device/status/battery, modes/presets when available); no LDAC in Windows menu; close menu             | All six runs: real right click, `#32768` popup of app pid, `MN_GETHMENU`/`GetMenuStringW` tree, screenshots `*-menu.png`, Escape close; negative LDAC check                                                                                                                                                                                                                                                                                                                                                                       | PASS                                                                                                                                                   | Real Windows native menu via Win32 API (+UIA popup identity); UIA exposes popup as empty Pane |
+| Tab and keyboard activation (Space/Enter), visible focus, accessible names/roles/states                                                                     | Tab walk over all enabled controls in every run, focus screenshots `*-panel-focus.png`; Space mode switch + real child-tile return + Enter preset only in the A3954 runs; Space mode switch + return in A3062; A3949 has only Open/Quit in the Tab walk; panel UIA trees with TogglePattern                                                                                                                                                                                                                                       | PASS for available controls                                                                                                                            | Real Windows UIA + real keyboard; focused states observed live                                |
+| “Open OpenSCL4” button and menu item restore/show main window; second app launch restores it; explicit Quit terminates app normally                         | Panel Open and native menu Open checks in every run; second launch check in every run; explicit panel/menu Quit checks with `Test-TrayQuitOutcome` (running before quit, invoked, exited while waited, exit code 0; forced kill/non-exit/non-zero fail) in every run                                                                                                                                                                                                                                                              | PASS                                                                                                                                                   | Real Windows UI/mouse/keyboard + process exit outcome                                         |
+| Logs confirm one session until exit and transport release after exit                                                                                        | Pilot runs: exact `opened,closed` (A3954) or alternating sequential pairs (A3062/A3949), final closed before exit. Release runs with existing `RUST_LOG=openscq30_lib::api::connection::session=debug`: exactly one `installed a new transport generation=1` line; legacy controller emits no opened/closed/release line, so transport release is not directly logged                                                                                                                                                             | PASS (pilot); PARTIAL (release: one transport install logged, no release line)                                                                         | Pilot app log; release lib debug log; real process exit                                       |
+| Battery, mode switch with return, preset applied while main window hidden; fresh main window agrees                                                         | A3954 EN/RU release/pilot: preset Enter while hidden restores Noise Canceling and marks preset; panel then switches to Normal and main Overview slider after Open reads 6, different from pre-hide 7 (release) / 11 (pilot). A3062 single battery, mode switch/return in panel; main-window fresh-state comparison is A3954 only; A3949 two batteries, no modes                                                                                                                                                                   | PASS for A3954 fresh-state; A3062 panel modes only                                                                                                     | Real UIA over states; virtual/demo transport; virtual controls are device confirmations       |
+| No LDAC in panel/tray menu/settings while LDAC stays on supported device page; disabled sections apply without restart                                      | Panel, native menu and Settings tray-item controls have no LDAC in every run. A3954 release/pilot: Overview quick toggle and Sound and effects page offer an enabled `Button name='LDAC'` with localized note; `*-ldac-page.png` screenshot. Disabled battery/modes/presets saved off without restart and vanish from panel/menu while Open/Quit remain                                                                                                                                                                           | PASS (A3954 positive LDAC page checks; A3062/A3949 have no LDAC feature)                                                                               | Real Windows UIA; native menu API; live Settings interaction                                  |
+| A3062, A3954, A3949 virtual scenarios: one earbud / unsupported modes / no ANC on A3949 / EQ preservation A3062                                             | A3954/A3062/A3949 tray runs above: A3949 no modes/ANC, A3062 single battery/3 modes/no Airplane, A3954 full modes. Existing pilot 10d model phase drives A3062 Sound mode page and A3949 factory profiles. A3062 EQ preservation is covered by session tests (`live_eq_presets`, `a3062_equalizer_capture`, `a3027_family_replay` etc.), not re-measured in the tray UIA run. **One-earbud A3949 is NOT reproducible via the shipped virtual opener/UIA** (static two-earbud responder, no env/UI seam) and remains headless-only | PARTIAL: observed/closed for panel modes, battery, no-ANC; **one-earbud A3949 not closed on virtual/UIA**; A3062 EQ preservation headless/session only | Real UIA for panel states; virtual transport; headless/session tests                          |
+| EN/RU, light/dark themes                                                                                                                                    | Tray runs matrix above (release EN light, RU dark; pilot EN light, RU dark; model runs EN light / RU dark); UIA labels asserted in both languages, screenshots in both themes                                                                                                                                                                                                                                                                                                                                                     | PASS                                                                                                                                                   | Real Windows UIA + screenshots                                                                |
+| 100/125/150/200 % scaling, long strings/navigation, work-area boundaries, multiple monitors                                                                 | Real host only 125 % Windows DPI (120 DPI) and app content scale 100 % in tray runs; long strings/navigation and 125 % content scale in headless/visual suite; 100/110/125 app scales in existing UIA regressions; 100/150/200 %, 200 % smaller display, negative second-monitor coordinates, anchor edge flips, clamping and reflow covered by W2 `tray_window::placement` tests and W3 component tests                                                                                                                          | PASS for observed 125 %; other scales/multi-monitor headless-only (limitation)                                                                         | Real Windows at 125 %; headless/table geometry                                                |
+| Linux: registration, close-to-tray, restore, quit, no-host contract #268 preserved; no compile-as-proof                                                     | No Linux shell runtime available locally (no WSL distro beyond dormant docker-desktop, Docker daemon pipe absent, no `dbus-daemon`/Xvfb). Verified by Linux CI `test` workflow (`dbus-run-session` full workspace tests) and untouched Linux code (`linux_tray.rs`, `tray_window` cfg); branch diff changes no product Rust/Linux behavior. Shell behavior itself not observed locally                                                                                                                                            | CI only; shell behavior not observed locally                                                                                                           | CI Linux tests; static cross-platform/headless only                                           |
+| Evidence: reproducible commands, source SHA, binary hash, clean logs/screenshots, scripts tests; multi-platform/CI results                                  | This report, `docs/evidence/446-tray-*`, `docs/images/446-tray-*`, `scripts/tests/test_tray_panel_check.py` (17 tests; full scripts suite 145 tests), local gates and CI links; logs scrubbed, screenshots are exact app-window captures, panel screenshots verified tooltip-free                                                                                                                                                                                                                                                 | PASS                                                                                                                                                   | Evidence/report                                                                               |
 
 ## Defects and fixes
 
@@ -203,21 +234,50 @@ desktop/StatusNotifier observation (see the limitations).
    stale size for W2 placement. W7 fixed it in
    `cf9d853c93c413931d9f6b0c6e5e0da0d27f357f` (`fix(tray): resize the first shown panel to its laid-out height
 (#445)`) with regression tests `the_first_show_resizes_a_stale_hidden_layout_height_to_the_laid_out_panel` and
-   `the_laid_out_first_show_still_caps_to_the_confirmed_work_area_height`. Rebuilt and repeated on this branch:
-   every first click now reports `fits=True` with the full heights in the table above and all six tray runs pass
-   71/71, 71/71, 73/73, 73/73, 57/57, 53/53. The failure is recorded in the script's own check name
+   `the_laid_out_first_show_still_caps_to_the_confirmed_work_area_height`. On the final revision every first click
+   reports `fits=True` with the full heights in the table above and the six regenerated runs pass 77/77, 77/77,
+   78/78, 78/78, 58/58, 54/54. The failure is recorded in the script's own check name
    `the first left click opens the panel at the height its content needs` (which failed on the old SHA and passes
    on the fixed one).
 2. **Stale pilot Settings assertion after W7 wiring (test maintenance in this branch).** `pilot-app-check.ps1`
    still asserted that the pilot with the icon on offers no tray-item choices (“it has no menu for”), reflecting
    the pre-W7 W4 state. With #445 the pilot native menu and tray-item settings are wired, so the check failed on the
-   fixed revision (`FAIL the pilot with the icon on offers no tray-menu choices it has no menu for`). The scenario
-   now scrolls the Settings page to the tray-item rows and positively asserts the battery, sound mode and quick
-   preset checkboxes are present while LDAC remains absent; it refocuses the notification-area Toggle before
-   turning the icon off. No assertion was removed or loosened. Python source test `test_uia_delete_confirmation.py`
-   remains green.
-3. **Previously reported local 9-FAIL breadcrumb geometry run** did not reproduce in the final pilot EN run: the
-   only failure before the stale-assertion fix above was that assertion; all content/geometry checks passed.
+   fixed revision. The scenario now scrolls the Settings page to the tray-item rows and positively asserts the
+   battery, sound mode and quick preset checkboxes are present while LDAC remains absent; it refocuses the
+   notification-area Toggle before turning the icon off. No assertion was removed or loosened. Python source test
+   `test_uia_delete_confirmation.py` remains green.
+3. **Previously reported local 9-FAIL breadcrumb geometry run** did not reproduce in the final pilot EN run.
+4. **Round-1 review of PR #463 (all addressed in `41ec7d6b4` + regenerated evidence):**
+    - Fresh main-window state was tautological (initial == final). A3954 runs now leave the panel in confirmed
+      Normal (6) after applying the preset and verify main Overview reads 6, distinct from pre-hide 7/11; check
+      logs `pre-hide initial=7/11; after Open=6`.
+    - LDAC page was falsely claimed in regression logs. Added positive UIA checks in all four A3954 tray runs on
+      Overview quick toggle and Sound and effects page (`Button name='LDAC'`, enabled, toggle state, localized note)
+      with `*-ldac-page.png` screenshots; report/PR now state regression logs only cover quick-toggle LDAC (pilot)
+      and not the page.
+    - Dirty `panel-open` screenshots: root cause was the shell `Xaml_WindowedPopupClass` `PopupHost` tooltip appearing
+      ~1 s after hover; `Park-PanelCursor` now polls/waits until no shell popup overlaps the panel, and each run
+      asserts zero overlap. All six `panel-open` images regenerated and visually checked (Open and Quit visible, no
+      tooltip).
+    - Empty preset group was tautological: `Test-TrayPanelTree` now requires no Quick presets group and no stray
+      preset button when `PresetNames` is empty; A3062/A3949 `Presets` checks regenerated; unit tests cover clean
+      absence and extra group/button rejection.
+    - Report summary scoped per model: Space/child-tile/Enter/preset/LDAC-page/disabled sections only in the relevant
+      A3954 (or A3062 mode-only) runs; A3949 common checks only. Screenshot counts corrected below.
+    - Identifier checks renamed honestly to “no MAC-like address or drive path” / “no MAC-like device address” with
+      positive/negative unit tests; no claim about serials or source names remains.
+    - Dead `SliderInitial` profile field removed; only runtime `$script:initialSlider` and actual observed values are
+      used.
+    - GUIDE documents `-Device A3062|A3949` as `-Mode pilot` only, `-ContentScale 100|110|125`, and that 125 % is
+      the reference host's display property.
+    - Script example paths use `<build>/debug/openscl4.exe`; machine paths removed from changed source files.
+    - Quit check no longer depends on a flag set only in cleanup: `Test-TrayQuitOutcome` requires alive-before,
+      invoked, exited while awaited and exit code 0; unit tests reject non-exit, forced kill, non-zero and dead-before
+      cases.
+    - Optional probes: one-earbud A3949 is not reachable through the existing virtual opener/fixtures; recorded as
+      not closed end-to-end (headless-only). Release lifecycle logging was probed with existing `RUST_LOG`; the lib
+      session debug line records one installed transport, but the legacy controller emits no close/release line;
+      reported honestly with the command/filter and partial evidence.
 
 ## What is not verified / unavailable
 
@@ -230,6 +290,9 @@ desktop/StatusNotifier observation (see the limitations).
 - **Physical Bluetooth, real devices, packaging (#275/#277).** All device states come from the debug demo device
   or virtual responders; no real hardware write/read, link-loss recovery on a radio, or package/release artifact
   was exercised.
+- **One-earbud A3949 on virtual/UIA.** Not reproducible without a product change: the existing virtual opener
+  serves the static captured two-earbud `VirtualA3949` state and has no env/UI control for one earbud. The #446
+  one-earbud part is therefore covered only by headless Rust/component tests and is not claimed fully closed.
 - **Other display scales and monitors.** The real host has one 2560×1440 display at 125 % (120 DPI). Windows
   display scales 100/150/200 %, mixed-DPI transitions, negative coordinates on a second monitor and multiple
   monitors are covered by W2 table/headless geometry tests and W3 component tests, not by real desktop placement.
@@ -241,17 +304,19 @@ desktop/StatusNotifier observation (see the limitations).
   example `the_view_and_appearance_reach_the_panel_and_its_own_theme_globals`,
   `a_fieldless_interrupted_reason_is_drawn_in_en_and_ru_at_100_and_125_percent`, the `tray_panel` state tests and
   the `app::tray_panel` tests) and by `docs/images/441-*` component screenshots, not by live desktop screenshots.
-  Real UIA in this acceptance verifies the confirmed states and live transitions that the virtual responders can
-  produce (mode switch and return, preset apply, disabled sections, model state, Open/Quit).
+- **A3062 EQ preservation** is covered by the session/headless suites and the existing pilot model-page UIA
+  (`Sound mode` tiles, factory presets) rather than a fresh Equalizer read-back in the tray scenario.
 - **Native menu accessibility representation.** On this Windows build the `#32768` native popup is exposed to UIA
   as a Pane with zero descendants; the scenario confirms its ownership/foreground window through UIA and reads the
   actual menu items with the documented Win32 menu API, clicks top-level Open/Quit with real mouse coordinates and
   screenshots the popup. Submenu items (`Sound mode`, `Quick presets` modes/presets) are read from the real HMENU
-  and their panel actions are exercised live; the submenu items themselves were not clicked via the native menu in
-  this run (covered by W7 headless menu routing tests).
-- **Release log lifecycle lines.** The legacy release controller does not emit session-open/closed lines at the
-  default info filter, so the single-session/transport-release log assertion applies to the modular pilot runs;
-  release behavior is evidenced by uninterrupted connected UI state and its own clean process exit.
+  and their panel actions are exercised live; submenu items themselves were not clicked via the native menu (covered
+  by W7 headless menu routing tests).
+- **Release lifecycle logs.** With `RUST_LOG=openscq30_lib::api::connection::session=debug` the release path logs
+  exactly one `installed a new transport generation=1` line; the legacy controller emits no session opened/closed
+  or transport-release lines, so “one session and transport released after exit by logs” remains fully proven only
+  for the modular pilot runs. Release evidence is the single installed transport line, uninterrupted connected UI
+  state and its own natural exit code 0.
 
 ## Evidence files
 
@@ -262,13 +327,16 @@ desktop/StatusNotifier observation (see the limitations).
   `docs/evidence/446-tray-pilot-ru-dark-{checks,uia}.txt`,
   `docs/evidence/446-tray-pilot-a3062-en-light-{checks,uia}.txt`,
   `docs/evidence/446-tray-pilot-a3949-ru-dark-{checks,uia}.txt`.
-- Tray screenshots (`docs/images/446-tray-*.png`): per run `panel-open` (full first-click panel),
-  `panel-focus` (keyboard focus ring), `panel-mode-switched`, `panel-preset-applied`, `panel-reopened`,
-  `panel-sections-disabled`, `menu` and `menu-sections-disabled`, `main-after-open` and
-  `main-after-menu-open`, `preset-created` (A3954). Names follow the log's `saved ...` lines.
+- Tray screenshots (`docs/images/446-tray-*.png`): 61 PNGs generated by this scenario across the six runs
+  (A3954 release/pilot: 12 each — `panel-open`, `panel-focus`, `panel-mode-switched`, `panel-preset-applied`,
+  `panel-reopened`, `panel-sections-disabled`, `menu`, `menu-sections-disabled`, `main-after-open`,
+  `main-after-menu-open`, `preset-created`, `ldac-page`; A3062: 7; A3949: 6), plus two files named
+  `446-tray-restored-{en,ru}.png` produced by the existing `pilot-app-check.ps1` tray phase inside the unchanged
+  regressions — 63 files matching `446-tray-*.png` in total. Names follow the logs' `saved ...` lines. All six
+  `panel-open` captures are tooltip-free (checked by UIA/overlap assertion and visually).
 - Existing UIA regression evidence: `docs/evidence/446-app-check-{en,ru}-{checks,uia}.txt` (pilot) and
   `docs/evidence/446-release-app-check-{en,ru}-{checks,uia}.txt` (release) with the corresponding
-  `docs/images/446-*.png` screenshots (326 PNGs in total for tray and regression runs, about 41 MB).
+  `docs/images/446-*.png` screenshots; 330 PNGs total for tray and regression runs (about 41 MB).
 - Pre-fix defect reproduction log (scrubbed, old revision `0d622256c`):
   `docs/evidence/446-pre-fix-first-show-0d622256c.txt` (release EN light) and the matching pilot run detail in
   this report; kept separately from the final evidence set.

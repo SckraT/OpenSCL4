@@ -7,6 +7,7 @@ PASS the panel is the foreground window after the tray click
 PASS the panel is a WS_EX_TOOLWINDOW window without WS_EX_APPWINDOW (no taskbar button or Alt+Tab entry)
 PASS the panel stays inside the monitor work area and does not overlap the taskbar
 PASS the panel width is 376 logical px at content scale 100 %
+PASS no shell tooltip popup overlaps the panel before its first-show screenshot
 PASS the first left click opens the panel at the height its content needs
 PASS the panel accessibility tree names its root and the confirmed device and connection state
 PASS the panel accessibility tree names every confirmed battery reading
@@ -14,7 +15,7 @@ PASS the panel accessibility tree offers exactly the supported sound modes and m
 PASS the connected model without saved presets offers no empty preset group in the panel
 PASS the panel accessibility tree offers the Open OpenSCL4 and Quit actions
 PASS the panel has no LDAC entry on Windows
-PASS the panel accessibility tree carries no device identifier or machine path
+PASS the panel accessibility tree carries no MAC-like address or drive path
 PASS Escape hides the panel while the app stays alive and the main window stays hidden in the tray
 PASS the next real tray click reopens the panel
 PASS a repeated real left click on the tray icon hides the panel only
@@ -50,8 +51,8 @@ PASS the main window is hidden into the tray before the menu Open item
 PASS the native tray menu opens again for its Open item
 PASS a real click on the native menu Open OpenSCL4 item restores the hidden main window
 PASS the menu-closed main window is foreground and no panel stays open
-PASS the explicit Quit via panel ends the app process on its own
-PASS the app exits with code 0 after the explicit panel Quit
+PASS the explicit Quit via panel was applied to a running process
+PASS the explicit Quit via panel ends the app naturally with exit code 0 (no forced termination)
 PASS the pilot log records one session at a time, each opened session closed before the explicit exit
 PASS the pilot log shows the transport session was closed after the last user action
-PASS the pilot log carries no device address or serial-like identifier
+PASS the pilot log carries no MAC-like device address
