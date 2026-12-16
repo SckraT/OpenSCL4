@@ -93,6 +93,34 @@ quick presets with stored slots remain the existing storage path and the 1.x
 migration (#274). The notification is built by the pilot itself because the legacy builder belongs to the legacy foreground service and its connection model, and the modular pilot has no foreground service before #276/#278; it reuses the same channel and id. At process start the presenter publishes the inactive surface, so a Ready widget state cached by the previous process cannot survive without a live session. A notification or widget action carries the surface revision and the process identity it was built for; an action of a replaced session or of a previous process is ignored, and a slow action ends at the broadcast budget. Reopening the pilot screen after a typed loss does not start another attempt; Retry remains the explicit action. The settings projection keeps the model's measured band count in the quick preset while the session's shared equalizer setting is padded to ten bands by the core rule. Each action carries the session token and surface revision of the snapshot it was built from: a write decided from snapshot A is refused when session B replaced it, a disconnect or retry of a replaced revision is ignored even when it was already queued, and a displayed snapshot without a session is a typed refusal. The legacy service retains the shared surfaces until its final widget write completes, including when a replacement service starts during cleanup. A failed or skipped publication keeps the latest pending revision and retries it; the selection of the pending pair, its owner and the delivery share one lock, so a late retry cannot publish over a newer revision. Cancelling a recovery attempt releases the socket the attempt opened, and an explicit Disconnect is preserved when the screen is re-entered, with Connect remaining the explicit way out. A process start clears only a stale modular widget state so the legacy widget keeps its paired-device list. The LDAC tile submits the typed setting write through the
 service while a modular session is open and keeps the legacy path otherwise.
 
+### Closed mode: one service state for Compose, notification, widget and tile (#430)
+
+In the closed mode the standard screen, the device notification, the settings widget and the LDAC
+tile all read the one `AutoConnectCoordinator.pilotState` that the service's single UniFFI
+subscription publishes. `ModularPilotSurfacePresenter` maps each monotonic surface revision once and
+hands it to `AndroidModularPilotSurfaceSink`: the notification is built by `ModularDeviceNotification`
+from the confirmed snapshot (mode, LDAC and the configured featured settings of
+`ModularSnapshot.catalog`, plus quick-preset buttons from the stored slots of the model); the widget
+state gains the session revision and, per placed widget, the configured rows `modularWidgetRows`
+from the same catalog; the LDAC tile state carries the session revision. A notification or widget
+action carries the surface sequence, session generation and session revision
+(`ModularPilotActionRequest`): a disconnect, retry, quick preset or setting write is ignored when its
+sequence or revision is no longer the displayed one, and `writeSetting`/`applyStoredQuickPreset`
+re-check the token and revision before any frame. Quick presets are offered only on a fresh writable
+Ready revision and only for existing stored presets; a recovering or read-only snapshot keeps the
+last confirmed values without write controls.
+
+In the closed mode the `DeviceService` foreground notification is built from the same projection and
+the legacy `NotificationBuilder`/`sendNotification` path is suppressed, so the two publishers no
+longer race for the same notification id; starting the service reconstructs the notification and
+re-delivers the current revision via `ModularPilotSurfacePresenter.refresh()` without a new
+subscription. The widget configuration screen reads the same `ModularSnapshot.catalog` while the
+modular surfaces own the session (and keeps the legacy device when the legacy service owns them);
+the stored `settingIdsKey(model)` and notification slots are unchanged. An explicit Disconnect from
+the notification or widget closes the session through the coordinator and stops the closed-mode
+service; the screen observes the explicit Closed state and releases its binding. The channel label
+is the shared `modular_pilot_notification_channel` resource.
+
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
 is retained, the versioned store is published atomically, and the 1.x profiles and
@@ -279,8 +307,9 @@ absent from the screen. Shared presentation controls still hide or disable depen
 as spatial-audio details. A3062 sub-modes and the A3949 read-only custom equalizer come from their
 own catalogs; the A3949 screen has no sound-mode, LDAC or other model's rows. Local equalizer-profile
 import/export actions are hidden until #426 connects the local command path. Quick presets and
-notification-slot configuration are not offered here yet (#426 and #430), and the equalizer group
-uses the generic catalog editors until #425. The default backend remains legacy until #278.
+notification-slot configuration are not offered by this screen yet (#426); the notification renders
+the stored slots from the shared snapshot (#430), and the equalizer group uses the generic catalog
+editors until #425. The default backend remains legacy until #278.
 
 A setting action is sent only through the service's `writeSetting`, with the session token and
 revision of the displayed snapshot. While the request is outstanding, the row shows a disabled

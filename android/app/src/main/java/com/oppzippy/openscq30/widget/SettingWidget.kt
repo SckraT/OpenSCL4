@@ -42,6 +42,7 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
@@ -68,7 +69,9 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.deviceLabel
 import com.oppzippy.openscq30.features.modular.formatGainTenths
+import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.modularModeSummaryRes
+import com.oppzippy.openscq30.features.modular.toClientSettingAvailability
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
@@ -148,6 +151,10 @@ internal sealed class SettingWidgetState {
         val sessionTokenGeneration: Long? = null,
         /** The typed loss cause code, when the session is lost. */
         val failureCode: String? = null,
+        /** The session revision of the snapshot, checked again by the service before a widget write. */
+        val viewRevision: Long = 0L,
+        /** The settings configured for this widget, read from the catalog of the same revision. */
+        val rows: List<WidgetSetting> = emptyList(),
     ) : SettingWidgetState()
 }
 
@@ -237,20 +244,47 @@ class SettingWidget : GlanceAppWidget() {
     }
 
     /**
-     * Publishes one modular pilot surface state to every placed widget.
+     * Publishes one modular surface revision to every placed widget.
      *
-     * The state carries only the public model code and confirmed setting values, never a Bluetooth address
-     * or serial number, so the cached widget state cannot reveal one. A missing model name keeps the state's
-     * device name null and the widget renders its localized fallback name. The widget offers the explicit
-     * Disconnect and Retry actions through the modular action receiver, the same owner the notification uses.
+     * Each widget keeps its own configured setting ids (`settingIdsKey` of the legacy model key, the same
+     * key the configuration screen has always written). The rows are derived from the shared catalog of
+     * this revision and only for the ids this widget selected; a configured id that is absent from the
+     * catalog is simply not shown, as on the legacy path. The shared state is otherwise identical for all
+     * widgets of the model.
      */
-    internal suspend fun updateState(context: Context, state: SettingWidgetState): Boolean {
-        val json = Json.encodeToString<SettingWidgetState>(state)
-        return updateModularWidgetState(context) { json }
+    internal suspend fun updateState(
+        context: Context,
+        surface: ModularPilotSurface,
+        revision: ModularPilotSurfaceRevision,
+    ): Boolean {
+        val manager = GlanceAppWidgetManager(context)
+        for (glanceId in manager.getGlanceIds(javaClass)) {
+            if (!updateState(context, glanceId, surface, revision)) return false
+        }
+        return true
     }
 
-    internal suspend fun updateState(context: Context, glanceId: GlanceId, state: SettingWidgetState): Boolean =
-        updateModularWidgetState(context, glanceId) { Json.encodeToString<SettingWidgetState>(state) }
+    internal suspend fun updateState(
+        context: Context,
+        glanceId: GlanceId,
+        surface: ModularPilotSurface,
+        revision: ModularPilotSurfaceRevision,
+    ): Boolean {
+        val model = surface.deviceLabel
+        val selectedIds = if (model != null) {
+            getAppWidgetState<Preferences>(context, glanceId)[settingIdsKey(legacyDeviceModelKey(model))].orEmpty()
+        } else {
+            emptySet()
+        }
+        val rows = if (surface is ModularPilotSurface.Ready) {
+            modularWidgetRows(selectedIds, surface)
+        } else {
+            emptyList()
+        }
+        return updateModularWidgetState(context, glanceId) {
+            Json.encodeToString<SettingWidgetState>(surface.toWidgetState(revision, rows))
+        }
+    }
 
     /**
      * Clears a modular widget state cached by a previous process.
@@ -574,6 +608,18 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
                 style = defaultTextStyle(),
             )
         }
+        if (state.rows.isNotEmpty()) {
+            Spacer(GlanceModifier.height(4.dp))
+            LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                items(state.rows) { row ->
+                    Box(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                        WidgetSettingRow(context, row, isCompactLayout = false) { settingId, value ->
+                            modularSetSettingAction(context, state, settingId, value)
+                        }
+                    }
+                }
+            }
+        }
         Spacer(GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             if (state.connection == MODULAR_CONNECTION_LOST) {
@@ -584,6 +630,7 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
                             context,
                             state.sequence,
                             state.sessionTokenGeneration,
+                            state.viewRevision,
                         ),
                     ),
                     modifier = GlanceModifier.defaultWeight(),
@@ -596,6 +643,7 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
                         context,
                         state.sequence,
                         state.sessionTokenGeneration,
+                        state.viewRevision,
                     ),
                 ),
                 modifier = GlanceModifier.defaultWeight(),
@@ -603,6 +651,23 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
         }
     }
 }
+
+/** A widget write action bound to the displayed widget snapshot's session, sequence and revision. */
+private fun modularSetSettingAction(
+    context: Context,
+    state: SettingWidgetState.Modular,
+    settingId: String,
+    value: Value,
+): Action = actionSendBroadcast(
+    ModularPilotActionReceiver.settingIntent(
+        context,
+        state.sequence,
+        state.sessionTokenGeneration,
+        state.viewRevision,
+        settingId,
+        value,
+    ),
+)
 
 private val modularRenderPendingKey = booleanPreferencesKey("modularRenderPending")
 
@@ -647,52 +712,59 @@ internal fun staleModularReset(state: SettingWidgetState?): SettingWidgetState? 
     }
 
 /** The persisted widget state of one modular surface revision. */
-internal fun ModularPilotSurface.toWidgetState(revision: ModularPilotSurfaceRevision): SettingWidgetState =
-    when (this) {
-        is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
-            deviceName = deviceLabel,
-            connection = MODULAR_CONNECTION_CONNECTING,
-            sequence = revision.sequence,
-            sessionTokenGeneration = revision.sessionToken?.generation,
-        )
+internal fun ModularPilotSurface.toWidgetState(
+    revision: ModularPilotSurfaceRevision,
+    rows: List<WidgetSetting> = emptyList(),
+): SettingWidgetState = when (this) {
+    is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
+        deviceName = deviceLabel,
+        connection = MODULAR_CONNECTION_CONNECTING,
+        sequence = revision.sequence,
+        sessionTokenGeneration = revision.sessionToken?.generation,
+        viewRevision = revision.viewRevision,
+    )
 
-        is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
-            deviceName = deviceLabel,
-            firmware = firmware,
-            mode = mode?.name,
-            equalizerGains = equalizerGains,
-            ldac = ldac,
-            connection = MODULAR_CONNECTION_READY,
-            sequence = revision.sequence,
-            sessionTokenGeneration = revision.sessionToken?.generation,
-        )
+    is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
+        deviceName = deviceLabel,
+        firmware = firmware,
+        mode = mode?.name,
+        equalizerGains = equalizerGains,
+        ldac = ldac,
+        connection = MODULAR_CONNECTION_READY,
+        sequence = revision.sequence,
+        sessionTokenGeneration = revision.sessionToken?.generation,
+        viewRevision = revision.viewRevision,
+        rows = rows,
+    )
 
-        is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
-            deviceName = deviceLabel,
-            firmware = firmware,
-            mode = mode?.name,
-            equalizerGains = equalizerGains,
-            ldac = ldac,
-            connection = MODULAR_CONNECTION_RECONNECTING,
-            sequence = revision.sequence,
-            sessionTokenGeneration = revision.sessionToken?.generation,
-            failureCode = failure.failureCode(),
-        )
+    is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
+        deviceName = deviceLabel,
+        firmware = firmware,
+        mode = mode?.name,
+        equalizerGains = equalizerGains,
+        ldac = ldac,
+        connection = MODULAR_CONNECTION_RECONNECTING,
+        sequence = revision.sequence,
+        sessionTokenGeneration = revision.sessionToken?.generation,
+        failureCode = failure.failureCode(),
+        viewRevision = revision.viewRevision,
+    )
 
-        is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
-            deviceName = deviceLabel,
-            connection = MODULAR_CONNECTION_LOST,
-            sequence = revision.sequence,
-            sessionTokenGeneration = revision.sessionToken?.generation,
-            failureCode = failure.failureCode(),
-        )
+    is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
+        deviceName = deviceLabel,
+        connection = MODULAR_CONNECTION_LOST,
+        sequence = revision.sequence,
+        sessionTokenGeneration = revision.sessionToken?.generation,
+        failureCode = failure.failureCode(),
+        viewRevision = revision.viewRevision,
+    )
 
-        is ModularPilotSurface.Inactive,
-        is ModularPilotSurface.Suppressed,
-        // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
-        // addresses, which the masked modular surfaces never expose.
-        -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
-    }
+    is ModularPilotSurface.Inactive,
+    is ModularPilotSurface.Suppressed,
+    // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
+    // addresses, which the masked modular surfaces never expose.
+    -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
+}
 
 /** The stable code of a typed pilot failure, persisted instead of a localized string. */
 internal fun ModularPilotFailure.failureCode(): String = when (this) {
@@ -783,8 +855,52 @@ internal fun widgetSettings(selectedIds: Collection<String>, snapshot: Map<Strin
     }
 }
 
+/**
+ * The configured rows of one widget, derived from the shared catalog of the displayed modular snapshot.
+ *
+ * The catalog's availability is the shared rule for this revision; the shared presentation rules hide
+ * dependent controls and keep unavailable ones with their reason. A configured id absent from the
+ * catalog stays absent. A snapshot that is not writable (a read-only identity or a recovering session
+ * that retained its values) shows values without controls, so a tap can never issue a write before the
+ * session admits one again.
+ */
+internal fun modularWidgetRows(
+    selectedIds: Collection<String>,
+    surface: ModularPilotSurface.Ready,
+): List<WidgetSetting> {
+    val catalogById = surface.catalog.associateBy { it.settingId }
+    val settings = surface.catalog.associate { it.settingId to it.setting }
+    val presentation = settingsPresentation(settings)
+    val availability = surface.catalog.associate {
+        it.settingId to it.availability.toClientSettingAvailability()
+    }
+    return selectedIds.mapNotNull { settingId ->
+        val entry = catalogById[settingId] ?: return@mapNotNull null
+        val control = presentation.controls[settingId]
+        if (control == ClientSettingControl.HIDDEN || control == ClientSettingControl.DISABLED) {
+            return@mapNotNull null
+        }
+        when (val state = settingAvailability(availability, settingId)) {
+            is ClientSettingAvailability.Available ->
+                if (surface.writable) {
+                    WidgetSetting.Editable(settingId, entry.setting)
+                } else {
+                    WidgetSetting.ReadOnly(settingId, entry.setting, AvailabilityReason.NO_DEVICE_STATE)
+                }
+
+            is ClientSettingAvailability.ReadOnly ->
+                WidgetSetting.ReadOnly(settingId, entry.setting, state.reason)
+
+            is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, state.reason)
+        }
+    }
+}
+
 @Composable
 private fun Connected(context: Context, rows: List<WidgetSetting>, isCompactLayout: Boolean) {
+    val setValue: (String, Value) -> Action = { settingId, value ->
+        actionSetSettingValue(context, settingId, value)
+    }
     LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
         items(rows) { row ->
             Box(
@@ -792,41 +908,57 @@ private fun Connected(context: Context, rows: List<WidgetSetting>, isCompactLayo
                     if (!isCompactLayout) it.padding(bottom = 6.dp) else it
                 },
             ) {
-                when (row) {
-                    is WidgetSetting.Editable -> ShowSetting(context, row.settingId, row.setting, isCompactLayout)
-
-                    is WidgetSetting.ReadOnly -> Column(GlanceModifier.fillMaxWidth()) {
-                        val value = when (val setting = row.setting) {
-                            is Setting.ToggleSetting -> context.getString(
-                                if (setting.value) R.string.sound_overview_on else R.string.sound_overview_off,
-                            )
-
-                            else -> translateValue(setting, setting.toValue())
-                        }
-                        ReadOnlySettingValue(row.settingId, value)
-                        Text(
-                            context.getString(availabilityReasonText(row.reason)),
-                            style = defaultTextStyle(),
-                        )
-                    }
-
-                    is WidgetSetting.Blocked -> ReadOnlySettingValue(
-                        row.settingId,
-                        context.getString(availabilityReasonText(row.reason)),
-                    )
-                }
+                WidgetSettingRow(context, row, isCompactLayout, setValue)
             }
         }
     }
 }
 
 @Composable
-private fun ShowSetting(context: Context, settingId: String, setting: Setting, isCompactLayout: Boolean) {
+private fun WidgetSettingRow(
+    context: Context,
+    row: WidgetSetting,
+    isCompactLayout: Boolean,
+    setValue: (String, Value) -> Action,
+) {
+    when (row) {
+        is WidgetSetting.Editable -> ShowSetting(context, row.settingId, row.setting, isCompactLayout, setValue)
+
+        is WidgetSetting.ReadOnly -> Column(GlanceModifier.fillMaxWidth()) {
+            val value = when (val setting = row.setting) {
+                is Setting.ToggleSetting -> context.getString(
+                    if (setting.value) R.string.sound_overview_on else R.string.sound_overview_off,
+                )
+
+                else -> translateValue(setting, setting.toValue())
+            }
+            ReadOnlySettingValue(row.settingId, value)
+            Text(
+                context.getString(availabilityReasonText(row.reason)),
+                style = defaultTextStyle(),
+            )
+        }
+
+        is WidgetSetting.Blocked -> ReadOnlySettingValue(
+            row.settingId,
+            context.getString(availabilityReasonText(row.reason)),
+        )
+    }
+}
+
+@Composable
+private fun ShowSetting(
+    context: Context,
+    settingId: String,
+    setting: Setting,
+    isCompactLayout: Boolean,
+    setValue: (String, Value) -> Action,
+) {
     when (setting) {
         is Setting.Action -> {
             Button(
                 translateSettingId(settingId),
-                onClick = actionSetSettingValue(context, settingId, true.toValue()),
+                onClick = setValue(settingId, true.toValue()),
             )
         }
 
@@ -854,6 +986,7 @@ private fun ShowSetting(context: Context, settingId: String, setting: Setting, i
             setting.value,
             isOptional = false,
             isCompactLayout = isCompactLayout,
+            setValue = setValue,
         )
 
         is Setting.OptionalSelectSetting -> Select(
@@ -863,6 +996,7 @@ private fun ShowSetting(context: Context, settingId: String, setting: Setting, i
             setting.value,
             isOptional = true,
             isCompactLayout = isCompactLayout,
+            setValue = setValue,
         )
 
         is Setting.PresetEqualizerProfileSelect -> Select(
@@ -872,6 +1006,7 @@ private fun ShowSetting(context: Context, settingId: String, setting: Setting, i
             setting.value,
             isOptional = true,
             isCompactLayout = isCompactLayout,
+            setValue = setValue,
         )
 
         is Setting.ModifiableSelectSetting -> Select(
@@ -881,6 +1016,7 @@ private fun ShowSetting(context: Context, settingId: String, setting: Setting, i
             setting.value,
             isOptional = true,
             isCompactLayout = isCompactLayout,
+            setValue = setValue,
         )
 
         is Setting.MultiSelectSetting -> {
@@ -914,7 +1050,7 @@ private fun ShowSetting(context: Context, settingId: String, setting: Setting, i
                 Spacer(GlanceModifier.defaultWeight())
                 Switch(
                     checked = setting.value,
-                    onCheckedChange = actionSetSettingValue(context, settingId, (!setting.value).toValue()),
+                    onCheckedChange = setValue(settingId, (!setting.value).toValue()),
                 )
                 // The scroll bar can get in the way of the switch, so the spacer moves it out of the way
                 if (!isCompactLayout) {
@@ -950,6 +1086,7 @@ private fun Select(
     value: String?,
     isOptional: Boolean,
     isCompactLayout: Boolean,
+    setValue: (String, Value) -> Action,
 ) {
     val size = LocalSize.current
 
@@ -961,7 +1098,7 @@ private fun Select(
                 if (isOptional) {
                     SelectableButton(
                         modifier = buttonModifier.clickable(
-                            actionSetSettingValue(context, settingId, Value.OptionalStringValue(null)),
+                            setValue(settingId, Value.OptionalStringValue(null)),
                         ),
                         text = context.getString(R.string.none),
                         isSelected = value == null,
@@ -977,7 +1114,7 @@ private fun Select(
                     }
                     SelectableButton(
                         modifier = buttonModifier
-                            .clickable(actionSetSettingValue(context, settingId, option.toValue())),
+                            .clickable(setValue(settingId, option.toValue())),
                         text = localizedOption,
                         isSelected = value == option,
                         isCompactLayout = isCompactLayout,
@@ -990,7 +1127,7 @@ private fun Select(
                     RadioButton(
                         text = context.getString(R.string.none),
                         style = defaultTextStyle(),
-                        onClick = actionSetSettingValue(context, settingId, Value.OptionalStringValue(null)),
+                        onClick = setValue(settingId, Value.OptionalStringValue(null)),
                         checked = value == null,
                     )
                 }
@@ -1004,7 +1141,7 @@ private fun Select(
                             RadioButton(
                                 text = localizedOption,
                                 style = defaultTextStyle(),
-                                onClick = actionSetSettingValue(context, settingId, option.toValue()),
+                                onClick = setValue(settingId, option.toValue()),
                                 checked = value == option,
                             )
                         }

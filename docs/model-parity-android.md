@@ -389,3 +389,19 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 добавлялись, открытых `capabilityGaps`/`gap` не уменьшалось, A0 по-прежнему зелёный, а A6 strict
 остаётся ожидаемо красным с 281 блокирующим элементом. Строки Desktop/CLI и
 `model-parity-surfaces.json` не менялись; #424 не наследует их исключения.
+
+## Состояние после #430
+
+#430 согласовал системные поверхности закрытого режима с одной сессией: уведомление, виджет и
+плитка LDAC читают тот же `AutoConnectCoordinator.pilotState`, что и штатный экран, а
+`DeviceService` в closed mode больше не публикует legacy-уведомление. Обновлены причины `gap` у
+всех 80 модельных строк `read-settings-notification`/`read-settings-widget` (общий механизм по
+`ModularSnapshot.catalog`; доказательства — `ModularSystemSurfacesTest`, `ModularPilotActionTest`)
+и 11 прикладных строк `quick-preset.activate`/`notification-action`, `featured-setting.*`,
+`widget.*`, `ldac-tile.*`, `storage.preferences`, `storage.widget-state`,
+`storage.whats-new`. Тикет `gap` этих строк — `#431`: построчное подтверждение на границе
+клиента для всех 40 кодов остаётся обязательной приёмкой A6. Статусы строк, `verified`,
+`capabilityGaps`, исключения и Desktop/CLI-матрица не менялись; A0 по-прежнему зелёный
+(194 row gap + 87 open capabilityGap), A6 strict остаётся ожидаемо красным с 281 блокирующим
+элементом. Для `ldac-tile.write` обновлена ссылка на `modularService.writeSetting` вместо
+прежнего `setLdac`: клик плитки теперь передаёт ревизию снимка вместе с токеном сессии.

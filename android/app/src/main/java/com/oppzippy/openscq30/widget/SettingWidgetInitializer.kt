@@ -24,7 +24,7 @@ class SettingWidgetInitializer @Inject constructor(
         val widget = SettingWidget()
         return pilotSurfaces.initializeWidget(
             publish = { surface, revision ->
-                widget.updateState(context, glanceId, surface.toWidgetState(revision))
+                widget.updateState(context, glanceId, surface, revision)
             },
             publishLegacy = {
                 widget.updateConnectionStatus(context, session, legacyStatus(), glanceId, refreshUnchanged = true)

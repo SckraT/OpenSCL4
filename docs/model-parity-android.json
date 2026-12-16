@@ -475,8 +475,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3004 (singleState): общий каталог #423 и SessionHandle, 11 возможностей (5/6/0); shared-поверхности подтверждают 10/11 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 4 операций: identify, readState, writeAmbientSoundMode, writeEqualizer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3004 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -510,8 +510,8 @@
           "newPath": "Целевой путь (виджета #430) для A3004 (singleState): общий каталог #423 и SessionHandle, 11 возможностей (5/6/0); shared-поверхности подтверждают 10/11 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 4 операций: identify, readState, writeAmbientSoundMode, writeEqualizer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3004; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -639,8 +639,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3005 (singleWithPeers): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 9 операций: identify, readState, readDualConnectionsPeers, writeEqualizer, writeAutoPowerOff, writeDualConnections, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3005 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -676,8 +676,8 @@
           "newPath": "Целевой путь (виджета #430) для A3005 (singleWithPeers): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 9 операций: identify, readState, readDualConnectionsPeers, writeEqualizer, writeAutoPowerOff, writeDualConnections, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3005; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -814,8 +814,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3027 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 12/13 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeWearingDetection, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3027 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -851,8 +851,8 @@
           "newPath": "Целевой путь (виджета #430) для A3027 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 12/13 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeWearingDetection, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3027; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -980,8 +980,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3028 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3028 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -1017,8 +1017,8 @@
           "newPath": "Целевой путь (виджета #430) для A3028 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3028; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -1155,8 +1155,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3029 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3029 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -1192,8 +1192,8 @@
           "newPath": "Целевой путь (виджета #430) для A3029 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3029; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -1330,8 +1330,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3030 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 12/13 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeWearingDetection, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3030 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -1367,8 +1367,8 @@
           "newPath": "Целевой путь (виджета #430) для A3030 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 12/13 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeWearingDetection, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3030; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -1509,8 +1509,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3031 (separateIdentity): общий каталог #423 и SessionHandle, 19 возможностей (10/9/0); shared-поверхности подтверждают 18/19 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 11 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, readHostDevice, writeTouchTone, writeButtonAction, resetButtons, readSideTone, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3031 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -1552,8 +1552,8 @@
           "newPath": "Целевой путь (виджета #430) для A3031 (separateIdentity): общий каталог #423 и SessionHandle, 19 возможностей (10/9/0); shared-поверхности подтверждают 18/19 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 11 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, readHostDevice, writeTouchTone, writeButtonAction, resetButtons, readSideTone, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3031; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -1675,8 +1675,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3033 (singleState): общий каталог #423 и SessionHandle, 11 возможностей (5/6/0); shared-поверхности подтверждают 10/11 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 4 операций: identify, readState, writeEqualizer, writeWearingDetection. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3033 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -1710,8 +1710,8 @@
           "newPath": "Целевой путь (виджета #430) для A3033 (singleState): общий каталог #423 и SessionHandle, 11 возможностей (5/6/0); shared-поверхности подтверждают 10/11 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 4 операций: identify, readState, writeEqualizer, writeWearingDetection. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3033; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -1889,8 +1889,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3035 (singleWithPeers): общий каталог #423 и SessionHandle, 30 возможностей (6/24/0); shared-поверхности подтверждают 28/30 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 15 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeButtonConfiguration, writeAmbientSoundModeCycle, writeLimitHighVolume, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, writeLdac, writePromptFlags, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3035 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -1943,8 +1943,8 @@
           "newPath": "Целевой путь (виджета #430) для A3035 (singleWithPeers): общий каталог #423 и SessionHandle, 30 возможностей (6/24/0); shared-поверхности подтверждают 28/30 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 15 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeButtonConfiguration, writeAmbientSoundModeCycle, writeLimitHighVolume, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, writeLdac, writePromptFlags, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3035; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -2129,8 +2129,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3040 (singleWithPeers): общий каталог #423 и SessionHandle, 29 возможностей (5/24/0); shared-поверхности подтверждают 27/29 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 15 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeButtonConfiguration, writeAmbientSoundModeCycle, writeLimitHighVolume, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, writeLdac, writePromptFlags, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3040 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -2182,8 +2182,8 @@
           "newPath": "Целевой путь (виджета #430) для A3040 (singleWithPeers): общий каталог #423 и SessionHandle, 29 возможностей (5/24/0); shared-поверхности подтверждают 27/29 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 15 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeButtonConfiguration, writeAmbientSoundModeCycle, writeLimitHighVolume, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, writeLdac, writePromptFlags, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3040; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -2375,8 +2375,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3062 (singleWithPeers): общий каталог #423 и SessionHandle, 32 возможностей (7/25/0); shared-поверхности подтверждают 30/32 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 19 операций: identifyFromState, readState, writeAmbientSoundMode, writeEqualizer, readPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeButtonConfiguration, writeAmbientSoundModeCycle, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeAutoPowerOff, writeDualConnections, writeLdac, writeLowBatteryPrompt, writeDolbyAudio, writeSideTone, writeVoicePrompt. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3062 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -2431,8 +2431,8 @@
           "newPath": "Целевой путь (виджета #430) для A3062 (singleWithPeers): общий каталог #423 и SessionHandle, 32 возможностей (7/25/0); shared-поверхности подтверждают 30/32 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 19 операций: identifyFromState, readState, writeAmbientSoundMode, writeEqualizer, readPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeButtonConfiguration, writeAmbientSoundModeCycle, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeAutoPowerOff, writeDualConnections, writeLdac, writeLowBatteryPrompt, writeDolbyAudio, writeSideTone, writeVoicePrompt. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3062; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -2577,8 +2577,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3116 (specialized): общий каталог #423 и SessionHandle, 13 возможностей (5/7/1); shared-поверхности подтверждают 10/13 (shared-поверхности не подтверждают: customEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 8 операций: identify, readState, readTargetedVoicePrompt, writeVolume, writeEqualizer, writeVoicePrompt, writeAutoPowerOff, powerOff. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3116 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -2615,8 +2615,8 @@
           "newPath": "Целевой путь (виджета #430) для A3116 (specialized): общий каталог #423 и SessionHandle, 13 возможностей (5/7/1); shared-поверхности подтверждают 10/13 (shared-поверхности не подтверждают: customEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 8 операций: identify, readState, readTargetedVoicePrompt, writeVolume, writeEqualizer, writeVoicePrompt, writeAutoPowerOff, powerOff. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3116; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -2812,8 +2812,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3330 (dualWithPeers): общий каталог #423 и SessionHandle, 30 возможностей (9/20/1); shared-поверхности подтверждают 28/30 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 16 операций: identify, readState, readCaseBattery, writeEqualizer, writeButtonsEnabled, readButtonConfiguration, writeButtonAction, resetButtons, writeCallButtonAction, writeTouchTone, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3330 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -2867,8 +2867,8 @@
           "newPath": "Целевой путь (виджета #430) для A3330 (dualWithPeers): общий каталог #423 и SessionHandle, 30 возможностей (9/20/1); shared-поверхности подтверждают 28/30 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 16 операций: identify, readState, readCaseBattery, writeEqualizer, writeButtonsEnabled, readButtonConfiguration, writeButtonAction, resetButtons, writeCallButtonAction, writeTouchTone, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3330; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -3037,8 +3037,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3388 (dualWithPeers): общий каталог #423 и SessionHandle, 24 возможностей (9/14/1); shared-поверхности подтверждают 22/24 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 15 операций: identify, readState, readCaseBattery, writeEqualizer, writeButtonsEnabled, readButtonConfiguration, writeButtonAction, resetButtons, writeTouchTone, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3388 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -3086,8 +3086,8 @@
           "newPath": "Целевой путь (виджета #430) для A3388 (dualWithPeers): общий каталог #423 и SessionHandle, 24 возможностей (9/14/1); shared-поверхности подтверждают 22/24 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 15 операций: identify, readState, readCaseBattery, writeEqualizer, writeButtonsEnabled, readButtonConfiguration, writeButtonAction, resetButtons, writeTouchTone, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3388; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -3284,8 +3284,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3876 (dualWithPeers): общий каталог #423 и SessionHandle, 33 возможностей (8/24/1); shared-поверхности подтверждают 31/33 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 18 операций: identify, readState, readColorfulLights, readVolumeBalance, writeEqualizer, writeGamingMode, writeAutoPowerOff, readButtonConfiguration, writeButtonAction, resetButtons, writeColorfulLights, writeVolumeBalance, writeVoicePrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3876 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -3342,8 +3342,8 @@
           "newPath": "Целевой путь (виджета #430) для A3876 (dualWithPeers): общий каталог #423 и SessionHandle, 33 возможностей (8/24/1); shared-поверхности подтверждают 31/33 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 18 операций: identify, readState, readColorfulLights, readVolumeBalance, writeEqualizer, writeGamingMode, writeAutoPowerOff, readButtonConfiguration, writeButtonAction, resetButtons, writeColorfulLights, writeVolumeBalance, writeVoicePrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3876; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -3489,8 +3489,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3909 (separateIdentity): общий каталог #423 и SessionHandle, 17 возможностей (8/9/0); shared-поверхности подтверждают 13/17 (shared-поверхности не подтверждают: batteryLevelLeft, presetEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeCustomEqualizer, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3909 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -3530,8 +3530,8 @@
           "newPath": "Целевой путь (виджета #430) для A3909 (separateIdentity): общий каталог #423 и SessionHandle, 17 возможностей (8/9/0); shared-поверхности подтверждают 13/17 (shared-поверхности не подтверждают: batteryLevelLeft, presetEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeCustomEqualizer, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3909; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -3711,8 +3711,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3926 (separateIdentity): общий каталог #423 и SessionHandle, 22 возможностей (10/11/1); shared-поверхности подтверждают 21/22 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3926 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -3758,8 +3758,8 @@
           "newPath": "Целевой путь (виджета #430) для A3926 (separateIdentity): общий каталог #423 и SessionHandle, 22 возможностей (10/11/1); shared-поверхности подтверждают 21/22 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3926; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -3915,8 +3915,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3930 (separateIdentity): общий каталог #423 и SessionHandle, 23 возможностей (10/12/1); shared-поверхности подтверждают 22/23 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 7 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3930 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -3963,8 +3963,8 @@
           "newPath": "Целевой путь (виджета #430) для A3930 (separateIdentity): общий каталог #423 и SessionHandle, 23 возможностей (10/12/1); shared-поверхности подтверждают 22/23 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 7 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3930; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -4132,8 +4132,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3931 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3931 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -4184,8 +4184,8 @@
           "newPath": "Целевой путь (виджета #430) для A3931 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3931; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -4421,8 +4421,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3933 (dualState): общий каталог #423 и SessionHandle, 32 возможностей (11/20/1); shared-поверхности подтверждают 31/32 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 5 операций: writeButtonAction, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3933 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -4478,8 +4478,8 @@
           "newPath": "Целевой путь (виджета #430) для A3933 (dualState): общий каталог #423 и SessionHandle, 32 возможностей (11/20/1); shared-поверхности подтверждают 31/32 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 5 операций: writeButtonAction, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3933; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -4647,8 +4647,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3935 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3935 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -4699,8 +4699,8 @@
           "newPath": "Целевой путь (виджета #430) для A3935 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3935; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -4955,8 +4955,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3936 (dualWithPeers): общий каталог #423 и SessionHandle, 39 возможностей (13/25/1); shared-поверхности подтверждают 37/39 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAutoPowerOff, writeGamingMode, writeButtonAction, writeAmbientSoundModeCycle, writeButtonEnabled, writeEqualizer, writeLdac, writeTouchTone, resetButtons, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeLowBatteryPrompt, writeWearingDetection, writeWearingTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3936 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -5019,8 +5019,8 @@
           "newPath": "Целевой путь (виджета #430) для A3936 (dualWithPeers): общий каталог #423 и SessionHandle, 39 возможностей (13/25/1); shared-поверхности подтверждают 37/39 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAutoPowerOff, writeGamingMode, writeButtonAction, writeAmbientSoundModeCycle, writeButtonEnabled, writeEqualizer, writeLdac, writeTouchTone, resetButtons, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeLowBatteryPrompt, writeWearingDetection, writeWearingTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3936; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -5211,8 +5211,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3939 (dualState): общий каталог #423 и SessionHandle, 32 возможностей (11/20/1); shared-поверхности подтверждают 31/32 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 5 операций: writeButtonAction, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3939 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -5268,8 +5268,8 @@
           "newPath": "Целевой путь (виджета #430) для A3939 (dualState): общий каталог #423 и SessionHandle, 32 возможностей (11/20/1); shared-поверхности подтверждают 31/32 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 5 операций: writeButtonAction, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3939; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -5412,8 +5412,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3944 (dualState): общий каталог #423 и SessionHandle, 19 возможностей (8/11/0); shared-поверхности подтверждают 18/19 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeEqualizer, writeGamingMode, writeButton, writeTouchTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3944 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -5455,8 +5455,8 @@
           "newPath": "Целевой путь (виджета #430) для A3944 (dualState): общий каталог #423 и SessionHandle, 19 возможностей (8/11/0); shared-поверхности подтверждают 18/19 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeEqualizer, writeGamingMode, writeButton, writeTouchTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3944; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -5620,8 +5620,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3945 (dualState): общий каталог #423 и SessionHandle, 26 возможностей (11/14/1); shared-поверхности подтверждают 25/26 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 8 операций: identify, readState, writeEqualizer, writeGamingMode, writeTouchTone, writeWearingDetection, resetButtons, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3945 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -5671,8 +5671,8 @@
           "newPath": "Целевой путь (виджета #430) для A3945 (dualState): общий каталог #423 и SessionHandle, 26 возможностей (11/14/1); shared-поверхности подтверждают 25/26 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 8 операций: identify, readState, writeEqualizer, writeGamingMode, writeTouchTone, writeWearingDetection, resetButtons, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3945; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -5892,8 +5892,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3947 (dualState): общий каталог #423 и SessionHandle, 45 возможностей (12/32/1); shared-поверхности подтверждают 44/45 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 16 операций: identify, readState, writeAmbientSoundMode, writeGamingMode, writeEqualizer, writeTouchTone, writeAutoPlayPause, writeWearingTone, writeSoundLeakCompensation, writeTouchLock, writeLowBatteryPrompt, writeSurroundSound, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, resetButtons, writeAutoPowerOff. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3947 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -5962,8 +5962,8 @@
           "newPath": "Целевой путь (виджета #430) для A3947 (dualState): общий каталог #423 и SessionHandle, 45 возможностей (12/32/1); shared-поверхности подтверждают 44/45 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 16 операций: identify, readState, writeAmbientSoundMode, writeGamingMode, writeEqualizer, writeTouchTone, writeAutoPlayPause, writeWearingTone, writeSoundLeakCompensation, writeTouchLock, writeLowBatteryPrompt, writeSurroundSound, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, resetButtons, writeAutoPowerOff. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3947; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -6119,8 +6119,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3948 (dualState): общий каталог #423 и SessionHandle, 23 возможностей (10/12/1); shared-поверхности подтверждают 22/23 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeEqualizer, writeButton, writeTouchTone, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3948 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -6167,8 +6167,8 @@
           "newPath": "Целевой путь (виджета #430) для A3948 (dualState): общий каталог #423 и SessionHandle, 23 возможностей (10/12/1); shared-поверхности подтверждают 22/23 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 6 операций: identify, readState, writeEqualizer, writeButton, writeTouchTone, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3948; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -6324,8 +6324,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3949 (dualState): общий каталог #423 и SessionHandle, 23 возможностей (10/12/1); shared-поверхности подтверждают 22/23 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 9 операций: identifyFromState, readState, writeGamingMode, readStateExtensions, writeEqualizerWithDrc, rejectCustomEqualizer, writeTouchTone, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3949 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -6372,8 +6372,8 @@
           "newPath": "Целевой путь (виджета #430) для A3949 (dualState): общий каталог #423 и SessionHandle, 23 возможностей (10/12/1); shared-поверхности подтверждают 22/23 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 9 операций: identifyFromState, readState, writeGamingMode, readStateExtensions, writeEqualizerWithDrc, rejectCustomEqualizer, writeTouchTone, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3949; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -6552,8 +6552,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3951 (separateIdentity): общий каталог #423 и SessionHandle, 29 возможностей (10/18/1); shared-поверхности подтверждают 25/29 (shared-поверхности не подтверждают: customNoiseCanceling, noiseCancelingMode, serialNumber, transparencyMode); coreCoverage: 11 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons, writeTouchTone, writeWearingDetection, writeLdac, readSideTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3951 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -6606,8 +6606,8 @@
           "newPath": "Целевой путь (виджета #430) для A3951 (separateIdentity): общий каталог #423 и SessionHandle, 29 возможностей (10/18/1); shared-поверхности подтверждают 25/29 (shared-поверхности не подтверждают: customNoiseCanceling, noiseCancelingMode, serialNumber, transparencyMode); coreCoverage: 11 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons, writeTouchTone, writeWearingDetection, writeLdac, readSideTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3951; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -6830,8 +6830,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3952 (dualState): общий каталог #423 и SessionHandle, 37 возможностей (12/24/1); shared-поверхности подтверждают 36/37 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 16 операций: identify, readState, writeAmbientSoundMode, writeAutoPowerOff, writeButtonAction, writeAmbientSoundModeCycle, writeButtonEnabled, writeEqualizer, writeLdac, writeTouchTone, writeWearingDetection, writeWearingTone, resetButtons, writeEqualizerWithoutHearId, writeDualConnections, writeLowBatteryPrompt. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3952 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -6892,8 +6892,8 @@
           "newPath": "Целевой путь (виджета #430) для A3952 (dualState): общий каталог #423 и SessionHandle, 37 возможностей (12/24/1); shared-поверхности подтверждают 36/37 (shared-поверхности не подтверждают: serialNumber); coreCoverage: 16 операций: identify, readState, writeAmbientSoundMode, writeAutoPowerOff, writeButtonAction, writeAmbientSoundModeCycle, writeButtonEnabled, writeEqualizer, writeLdac, writeTouchTone, writeWearingDetection, writeWearingTone, resetButtons, writeEqualizerWithoutHearId, writeDualConnections, writeLowBatteryPrompt. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3952; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -7099,8 +7099,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3953 (dualWithPeers): общий каталог #423 и SessionHandle, 40 возможностей (11/28/1); shared-поверхности подтверждают 38/40 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 8 операций: identify, readState, writeAmbientSoundMode, writeWindNoiseSuppression, writeSpatialAudio, writeSpatialAudioContent, writePressSensitivity, writeEqualizer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3953 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -7164,8 +7164,8 @@
           "newPath": "Целевой путь (виджета #430) для A3953 (dualWithPeers): общий каталог #423 и SessionHandle, 40 возможностей (11/28/1); shared-поверхности подтверждают 38/40 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 8 операций: identify, readState, writeAmbientSoundMode, writeWindNoiseSuppression, writeSpatialAudio, writeSpatialAudioContent, writePressSensitivity, writeEqualizer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3953; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -7433,8 +7433,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3954 (dualWithPeers): общий каталог #423 и SessionHandle, 59 возможностей (15/43/1); shared-поверхности подтверждают 53/59 (shared-поверхности не подтверждают: airplaneMode, caseSerialNumber, dualConnectionsDevices, serialNumber, windNoiseDetected, windNoiseSuppression); coreCoverage: 33 операций: identify, readState, writePositionedSoundMode, writeEqualizer, writeCaseFeatures, writeSpatialAudio, writeSpatialAudioDisable, writeSpatialAudioDisableWithModeChange, writeSpatialAudioContent, writeSoundLeakCompensation, writeCaseLanguage, writeAutoPowerOff, writeAmbientSoundModeCycle, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeLdac, writeLowBatteryPrompt, writeWearingDetection, writeSpatialAudioTracking, writeSpatialAudioTrackingDisable, writeButtonAction, resetButtons, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, readAirPressure, readEasyChat, writeEasyChatEnable, writeEasyChatWaitTime, rejectEasyChatWithoutReportedValues, readCaseFirmware. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3954 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -7517,8 +7517,8 @@
           "newPath": "Целевой путь (виджета #430) для A3954 (dualWithPeers): общий каталог #423 и SessionHandle, 59 возможностей (15/43/1); shared-поверхности подтверждают 53/59 (shared-поверхности не подтверждают: airplaneMode, caseSerialNumber, dualConnectionsDevices, serialNumber, windNoiseDetected, windNoiseSuppression); coreCoverage: 33 операций: identify, readState, writePositionedSoundMode, writeEqualizer, writeCaseFeatures, writeSpatialAudio, writeSpatialAudioDisable, writeSpatialAudioDisableWithModeChange, writeSpatialAudioContent, writeSoundLeakCompensation, writeCaseLanguage, writeAutoPowerOff, writeAmbientSoundModeCycle, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeLdac, writeLowBatteryPrompt, writeWearingDetection, writeSpatialAudioTracking, writeSpatialAudioTrackingDisable, writeButtonAction, resetButtons, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, readAirPressure, readEasyChat, writeEasyChatEnable, writeEasyChatWaitTime, rejectEasyChatWithoutReportedValues, readCaseFirmware. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3954; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -7790,8 +7790,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3955 (dualWithPeers): общий каталог #423 и SessionHandle, 46 возможностей (13/32/1); shared-поверхности подтверждают 43/46 (shared-поверхности не подтверждают: dualConnectionsDevices, immersiveExperience, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeImmersiveExperience, writeTouchTone, writeLowBatteryPrompt, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode, writeSurroundSound, writeTouchLock, writeAutoPowerOff, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3955 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -7861,8 +7861,8 @@
           "newPath": "Целевой путь (виджета #430) для A3955 (dualWithPeers): общий каталог #423 и SessionHandle, 46 возможностей (13/32/1); shared-поверхности подтверждают 43/46 (shared-поверхности не подтверждают: dualConnectionsDevices, immersiveExperience, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeImmersiveExperience, writeTouchTone, writeLowBatteryPrompt, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode, writeSurroundSound, writeTouchLock, writeAutoPowerOff, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3955; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -8109,8 +8109,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3957 (dualWithPeers): общий каталог #423 и SessionHandle, 48 возможностей (12/35/1); shared-поверхности подтверждают 46/48 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 6 операций: identify, readState, readSoundSettings, writeSoundMode, writeGamingMode, writeEqualizer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3957 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -8182,8 +8182,8 @@
           "newPath": "Целевой путь (виджета #430) для A3957 (dualWithPeers): общий каталог #423 и SessionHandle, 48 возможностей (12/35/1); shared-поверхности подтверждают 46/48 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 6 операций: identify, readState, readSoundSettings, writeSoundMode, writeGamingMode, writeEqualizer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3957; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -8400,8 +8400,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3959 (dualWithPeers): общий каталог #423 и SessionHandle, 41 возможностей (12/28/1); shared-поверхности подтверждают 39/41 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 23 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeGamingMode, writeAutoPowerOff, writeButton, writeTouchTone, resetButtons, writeNoiseCancelingMode, writeManualNoiseCanceling, writeAdaptiveSensitivity, writeWindNoiseSuppression, writeMultiSceneNoiseCanceling, writeSurroundSound, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3959 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -8466,8 +8466,8 @@
           "newPath": "Целевой путь (виджета #430) для A3959 (dualWithPeers): общий каталог #423 и SessionHandle, 41 возможностей (12/28/1); shared-поверхности подтверждают 39/41 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 23 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeGamingMode, writeAutoPowerOff, writeButton, writeTouchTone, resetButtons, writeNoiseCancelingMode, writeManualNoiseCanceling, writeAdaptiveSensitivity, writeWindNoiseSuppression, writeMultiSceneNoiseCanceling, writeSurroundSound, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3959; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -8668,8 +8668,8 @@
           "newPath": "Целевой путь (уведомления #430) для A3968 (dualWithPeers): общий каталог #423 и SessionHandle, 37 возможностей (13/24/0); shared-поверхности подтверждают 35/37 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 19 операций: identify, readState, writeAmbientSoundMode, writeAutoPowerOff, writeButtonAction, writeAmbientSoundModeCycle, writeEqualizer, writeTouchTone, writeSurroundSound, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeLdac, writeWearingDetection, writeWearingTone, resetButtons, writeLowBatteryPrompt. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для A3968 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -8729,8 +8729,8 @@
           "newPath": "Целевой путь (виджета #430) для A3968 (dualWithPeers): общий каталог #423 и SessionHandle, 37 возможностей (13/24/0); shared-поверхности подтверждают 35/37 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 19 операций: identify, readState, writeAmbientSoundMode, writeAutoPowerOff, writeButtonAction, writeAmbientSoundModeCycle, writeEqualizer, writeTouchTone, writeSurroundSound, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeLdac, writeWearingDetection, writeWearingTone, resetButtons, writeLowBatteryPrompt. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели A3968; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -8906,8 +8906,8 @@
           "newPath": "Целевой путь (уведомления #430) для D1101 (dualWithPeers): общий каталог #423 и SessionHandle, 27 возможностей (8/19/0); shared-поверхности подтверждают 25/27 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 16 операций: identify, readState, readLdac, writeEqualizer, writeAutoPowerOff, writeLdac, writeButtonsEnabled, readButtonConfiguration, writeButtonAction, resetButtons, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для D1101 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -8957,8 +8957,8 @@
           "newPath": "Целевой путь (виджета #430) для D1101 (dualWithPeers): общий каталог #423 и SessionHandle, 27 возможностей (8/19/0); shared-поверхности подтверждают 25/27 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber); coreCoverage: 16 операций: identify, readState, readLdac, writeEqualizer, writeAutoPowerOff, writeLdac, writeButtonsEnabled, readButtonConfiguration, writeButtonAction, resetButtons, writeLowBatteryPrompt, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели D1101; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -9186,8 +9186,8 @@
           "newPath": "Целевой путь (уведомления #430) для D1202 (dualWithPeers): общий каталог #423 и SessionHandle, 45 возможностей (13/31/1); shared-поверхности подтверждают 42/45 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber, windNoiseDetected); coreCoverage: 21 операций: identify, identifyWithoutMetadata, readState, writeAmbientSoundMode, writeEqualizer, writeEqualizerSingleChannel, writeEqualizerDisconnected, writeSpatialAudio, writeSpatialAudioDisable, writeDualConnections, writeAutoPowerOff, writeLdac, writeTouchToneAndLowBatteryPrompt, writeLimitHighVolume, readDualConnectionsPeers, forgetDualConnectionsPeer, writeButtonAction, resetButtons, writeSpatialAudioComposite, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для D1202 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -9256,8 +9256,8 @@
           "newPath": "Целевой путь (виджета #430) для D1202 (dualWithPeers): общий каталог #423 и SessionHandle, 45 возможностей (13/31/1); shared-поверхности подтверждают 42/45 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber, windNoiseDetected); coreCoverage: 21 операций: identify, identifyWithoutMetadata, readState, writeAmbientSoundMode, writeEqualizer, writeEqualizerSingleChannel, writeEqualizerDisconnected, writeSpatialAudio, writeSpatialAudioDisable, writeDualConnections, writeAutoPowerOff, writeLdac, writeTouchToneAndLowBatteryPrompt, writeLimitHighVolume, readDualConnectionsPeers, forgetDualConnectionsPeer, writeButtonAction, resetButtons, writeSpatialAudioComposite, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели D1202; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -9499,8 +9499,8 @@
           "newPath": "Целевой путь (уведомления #430) для D1202C (dualWithPeers): общий каталог #423 и SessionHandle, 45 возможностей (13/31/1); shared-поверхности подтверждают 42/45 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber, windNoiseDetected); coreCoverage: 21 операций: identify, identifyWithoutMetadata, readState, writeAmbientSoundMode, writeEqualizer, writeEqualizerSingleChannel, writeEqualizerDisconnected, writeSpatialAudio, writeSpatialAudioDisable, writeDualConnections, writeAutoPowerOff, writeLdac, writeTouchToneAndLowBatteryPrompt, writeLimitHighVolume, readDualConnectionsPeers, forgetDualConnectionsPeer, writeButtonAction, resetButtons, writeSpatialAudioComposite, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для D1202C не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -9569,8 +9569,8 @@
           "newPath": "Целевой путь (виджета #430) для D1202C (dualWithPeers): общий каталог #423 и SessionHandle, 45 возможностей (13/31/1); shared-поверхности подтверждают 42/45 (shared-поверхности не подтверждают: dualConnectionsDevices, serialNumber, windNoiseDetected); coreCoverage: 21 операций: identify, identifyWithoutMetadata, readState, writeAmbientSoundMode, writeEqualizer, writeEqualizerSingleChannel, writeEqualizerDisconnected, writeSpatialAudio, writeSpatialAudioDisable, writeDualConnections, writeAutoPowerOff, writeLdac, writeTouchToneAndLowBatteryPrompt, writeLimitHighVolume, readDualConnectionsPeers, forgetDualConnectionsPeer, writeButtonAction, resetButtons, writeSpatialAudioComposite, connectDualConnectionsPeer, disconnectDualConnectionsPeer. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели D1202C; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -9758,8 +9758,8 @@
           "newPath": "Целевой путь (уведомления #430) для D1301 (specialized): общий каталог #423 и SessionHandle, 25 возможностей (7/16/2); shared-поверхности подтверждают 23/25 (shared-поверхности не подтверждают: noiseCanceling, serialNumber); coreCoverage: 21 операций: identifyFromState, readState, readAutoStopTimer, readAlarms, writePostSleepAudio, writeAutoSwitchOnceAsleep, writeListeningMode, writeDefaultListeningMode, writeNoiseCanceling, writeAutoStopTimer, writeAlarms, deleteAlarm, readTwsStatus, writeButtonsEnabled, writeLowBatteryPrompt, writeAutoPowerOffPrompt, writeListeningModePrompt, writeIncomingCallsDuringBluetoothMode, writeNoiseCancelingPrompt, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Уведомление на ROOT_SHA читает legacy OpenScq30Device этой модели; общий снимок службы и уведомление #430 для D1301 не подключены и не проверены."
+            "ticket": "#431",
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
           }
         },
         {
@@ -9808,8 +9808,8 @@
           "newPath": "Целевой путь (виджета #430) для D1301 (specialized): общий каталог #423 и SessionHandle, 25 возможностей (7/16/2); shared-поверхности подтверждают 23/25 (shared-поверхности не подтверждают: noiseCanceling, serialNumber); coreCoverage: 21 операций: identifyFromState, readState, readAutoStopTimer, readAlarms, writePostSleepAudio, writeAutoSwitchOnceAsleep, writeListeningMode, writeDefaultListeningMode, writeNoiseCanceling, writeAutoStopTimer, writeAlarms, deleteAlarm, readTwsStatus, writeButtonsEnabled, writeLowBatteryPrompt, writeAutoPowerOffPrompt, writeListeningModePrompt, writeIncomingCallsDuringBluetoothMode, writeNoiseCancelingPrompt, writeButtonAction, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; строка остаётся gap, пока #431 не даст test:/run: на границе Android.",
           "status": "gap",
           "gap": {
-            "ticket": "#430",
-            "reason": "Виджет на ROOT_SHA получает снимок legacy OpenScq30Device модели D1301; общий снимок службы #430 не подключён и не проверен на этой модели."
+            "ticket": "#431",
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
           }
         }
       ],
@@ -9867,8 +9867,8 @@
       "newPath": "Действие уведомления #430 с токеном и ревизией общего снимка службы.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Действие уведомления на ROOT_SHA активирует пресет через legacy-службу без ревизии/токена; #430 не реализован."
+        "ticket": "#431",
+        "reason": "На #430 кнопка быстрого пресета уведомления строится из слота модели только для свежей записываемой ревизии и существующего пресета; интент несёт sequence, поколение сессии и ревизию, receiver проверяет их и применяет пресет через StoredQuickPresetLibrary → ModularDeviceService.applyStoredQuickPreset; устаревшая кнопка отклоняется (ModularPilotActionTest, ModularSystemSurfacesTest). Проверка на устройстве и итоговых профилях — #426/#431."
       }
     },
     {
@@ -9969,8 +9969,8 @@
       "newPath": "Избранные настройки уведомления #430 из общего снимка службы.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Избранные настройки на ROOT_SHA хранятся в Room и читаются из legacy-устройства; #430 не реализован."
+        "ticket": "#431",
+        "reason": "На #430 избранные настройки уведомления читаются из Room-слотов модели (FeaturedSettingSlotDao) и отображаются из общего каталога той же ревизии; слоты и их привязка к модели не менялись. UI настройки слотов в закрытом экране и общий путь профилей остаются #426/#431."
       }
     },
     {
@@ -9986,8 +9986,8 @@
       "newPath": "Уведомление #430 из подтверждённой ревизии общего снимка службы.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Чтение избранных настроек на ROOT_SHA идёт из legacy OpenScq30Device; общий снимок #430 не подключён."
+        "ticket": "#431",
+        "reason": "На #430 избранные настройки читаются из каталога подтверждённой ревизии (ModularDeviceNotification), а не из legacy-устройства; значения обновляются с каждой ревизией общей сессии. Проверено ModularSystemSurfacesTest; полная приёмка на границе клиента — #431."
       }
     },
     {
@@ -10003,8 +10003,8 @@
       "newPath": "Виджет #430 читает общий снимок службы и не держит собственного представления настроек.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Снимок виджета на ROOT_SHA строится из legacy-устройства; общий снимок #430 не подключён."
+        "ticket": "#431",
+        "reason": "На #430 виджет читает общий снимок службы (ModularPilotState → SettingWidgetState.Modular с viewRevision и строками modularWidgetRows из того же каталога); собственного представления настроек из legacy-устройства больше нет. ModularSystemSurfacesTest; полная приёмка — #431."
       }
     },
     {
@@ -10021,8 +10021,8 @@
       "newPath": "Запись #430 через общий снимок службы с токеном сессии и ревизией.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Запись виджета на ROOT_SHA передаётся broadcast'ом без токена/ревизии и попадает в legacy-устройство; #430 не реализован."
+        "ticket": "#431",
+        "reason": "На #430 запись виджета идёт через ModularPilotActionReceiver.settingIntent → ModularDeviceService.writeSetting с токеном сессии, ревизией снимка и sequence; устаревшая кнопка/ревизия отклоняется до кадра (ModularPilotActionTest, ModularSystemSurfacesTest). Общая приёмка — #431."
       }
     },
     {
@@ -10038,8 +10038,8 @@
       "newPath": "Сохранение конфигурации виджета #430 без изменения дизайна и настроек пользователя.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Конфигурация виджета на ROOT_SHA читает список настроек из legacy-устройства; #430 не реализован."
+        "ticket": "#431",
+        "reason": "На #430 конфигурация виджета берёт список настроек из общего ModularSnapshot.catalog, пока modular-поверхности владеют сессией (widgetConfigurationSource), и сохраняет прежний ключ слотов settingIdsKey модели; legacy-путь сохранён, когда legacy владеет поверхностями (ModularSystemSurfacesTest; приёмка — #431)."
       }
     },
     {
@@ -10055,8 +10055,8 @@
       "newPath": "Плитка #430 читает общий снимок службы; модульная ветка пилота уже использует ModularPilotTile.state.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Legacy-состояние LDAC на ROOT_SHA считается из legacy-снимка; общий снимок службы #430 не подключён."
+        "ticket": "#431",
+        "reason": "На #430 плитка читает ModularPilotTile.state из общего снимка (enabled/writable/reason/viewRevision) и обновляется на каждой ревизии; при legacy-владении — прежний путь (ModularPilotSurfaceTest, ModularSystemSurfacesTest; полная приёмка — #431)."
       }
     },
     {
@@ -10065,16 +10065,16 @@
       "legacy": [
         "source:android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt::override fun onClick()",
         "source:android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt::ACTION_SET_SETTING_VALUE",
-        "source:android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt::modularService.setLdac"
+        "source:android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt::modularService.writeSetting"
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
-      "availability": "Клик только при availability.isAvailable(); legacy-ветка шлёт ACTION_SET_SETTING_VALUE(\"ldac\", !enabled) в DeviceService; модульная ветка — setLdac при ModularPilotTile.state. LDAC есть только у 12 моделей: A3035, A3040, A3062, A3936, A3951, A3952, A3953, A3954, A3957, D1101, D1202, D1202C.",
-      "values": "Legacy: broadcast ACTION_SET_SETTING_VALUE, результат проверяется по WriteOutcome.Applied; модульная ветка — ModularDeviceService.setLdac с ожидаемым токеном сессии.",
+      "availability": "Клик только при availability.isAvailable(); legacy-ветка шлёт ACTION_SET_SETTING_VALUE(\"ldac\", !enabled) в DeviceService; модульная ветка — writeSetting с токеном и ревизией снимка при ModularPilotTile.state. LDAC есть только у 12 моделей: A3035, A3040, A3062, A3936, A3951, A3952, A3953, A3954, A3957, D1101, D1202, D1202C.",
+      "values": "Legacy: broadcast ACTION_SET_SETTING_VALUE, результат проверяется по WriteOutcome.Applied; модульная ветка — ModularDeviceService.writeSetting(\"ldac\", value, revision, token).",
       "newPath": "Плитка #430 пишет LDAC через общий снимок службы с токеном и ревизией; модульная ветка сохраняется.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Запись плитки LDAC на ROOT_SHA в штатной службе идёт broadcast'ом в legacy-устройство; #430 не реализован."
+        "ticket": "#431",
+        "reason": "На #430 клик плитки пишет ldac через ModularDeviceService.writeSetting с токеном и ревизией снимка; при Reconnecting/read-only плитка не записывает (ModularSystemSurfacesTest, ModularPilotSurfaceTest; приёмка — #431)."
       }
     },
     {
@@ -10352,8 +10352,8 @@
       "newPath": "Настройки приложения сохраняются при переходе #430/#278; пользовательские предпочтения не теряются.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Настройки приложения на ROOT_SHA остаются в SharedPreferences и не согласованы с общим снимком/новым UI #430."
+        "ticket": "#431",
+        "reason": "На #430 Preferences не менялись: ключи autoConnect/modularSession и пользовательские настройки сохраняются как прежде; общий снимок их не перезаписывает. Сохранность при миграции/переключении — #426/#278/#431."
       }
     },
     {
@@ -10369,8 +10369,8 @@
       "newPath": "Общий снимок службы #430 без идентификаторов в поверхностях; stale-состояние сбрасывается при старте процесса.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "Состояние виджета на ROOT_SHA хранит legacy-снимок и MAC во внутреннем состоянии; переход на общий снимок #430 не выполнен."
+        "ticket": "#431",
+        "reason": "На #430 виджет хранит SettingWidgetState.Modular без MAC/SN (только код модели, подтверждённые значения, token/revision и выбранные строки); stale modular state сбрасывается при старте процесса, legacy-состояние и настройки не трогаются (ModularSystemSurfacesTest, SettingWidgetStateTest; приёмка — #431)."
       }
     },
     {
@@ -10403,8 +10403,8 @@
       "newPath": "Сохранить флаг при переходе #430/#278; не сбрасывать пользовательские данные.",
       "status": "gap",
       "gap": {
-        "ticket": "#430",
-        "reason": "SharedPreferences(\"whats-new\") не учтён в общем снимке/настройках #430; отдельной проверки сохранения флага нет."
+        "ticket": "#431",
+        "reason": "На #430 хранилище whats-new не менялось и не входит в общий снимок; флаг сохраняется как прежде (миграция и общий закрытый комплект — #426/#278/#431)."
       }
     },
     {

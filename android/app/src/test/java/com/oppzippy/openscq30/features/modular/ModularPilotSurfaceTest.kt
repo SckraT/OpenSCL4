@@ -87,7 +87,10 @@ class ModularPilotSurfaceTest {
         )
 
         ModularPilotTile.update(surface, sessionToken = null)
-        assertEquals(ModularLdacTileState(enabled = true, writable = true, reason = null), ModularPilotTile.state.value)
+        assertEquals(
+            ModularLdacTileState(enabled = true, writable = true, reason = null, viewRevision = 4L),
+            ModularPilotTile.state.value,
+        )
     }
 
     @Test
@@ -191,6 +194,7 @@ class ModularPilotSurfaceTest {
                 enabled = false,
                 writable = false,
                 reason = ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED,
+                viewRevision = 2L,
             ),
             ModularPilotTile.state.value,
         )

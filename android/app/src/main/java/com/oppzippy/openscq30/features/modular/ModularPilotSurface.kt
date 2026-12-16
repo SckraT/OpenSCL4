@@ -35,6 +35,10 @@ sealed interface ModularPilotSurface {
         val ldac: Boolean?,
         val ldacAvailability: ModularPilotAvailability?,
         val writable: Boolean,
+        /** The session revision that confirmed these values; actions write against exactly it. */
+        val revision: Long = 0L,
+        /** The shared catalog of the same confirmed revision; surfaces derive configured values from it. */
+        val catalog: List<ModularPilotCatalogEntry> = emptyList(),
     ) : ModularPilotSurface
 
     /** The session is recovering inside the coordinator's window; the last confirmed values are retained. */
@@ -45,6 +49,10 @@ sealed interface ModularPilotSurface {
         val equalizerGains: List<Int>?,
         val ldac: Boolean?,
         val failure: ModularPilotFailure,
+        /** The revision of the last confirmed snapshot; writes stay closed until a fresh Ready revision. */
+        val revision: Long = 0L,
+        /** The shared catalog of the last confirmed snapshot, shown read-only through recovery. */
+        val catalog: List<ModularPilotCatalogEntry> = emptyList(),
     ) : ModularPilotSurface
 
     /** The session ended with a typed cause; the surfaces offer the existing retry action. */
@@ -74,6 +82,8 @@ data class ModularLdacTileState(
     val reason: ModularPilotAvailabilityReason?,
     /** The session that published the value; a toggle is bound to it. */
     val sessionToken: ModularSessionToken? = null,
+    /** The session revision of the displayed snapshot; the tile writes against exactly it. */
+    val viewRevision: Long = 0L,
 )
 
 /**
@@ -96,6 +106,7 @@ object ModularPilotTile {
                     writable = false,
                     reason = null,
                     sessionToken = sessionToken,
+                    viewRevision = surface.revision,
                 )
             }
 
@@ -114,11 +125,11 @@ internal fun ModularPilotView.toSurface(): ModularPilotSurface = when (val conne
     is ModularPilotConnection.PoweringOff,
     -> ModularPilotSurface.Connecting(null)
 
-    is ModularPilotConnection.Ready -> connection.snapshot.toReadySurface(writable = true)
+    is ModularPilotConnection.Ready -> connection.snapshot.toReadySurface(writable = true, revision = revision)
 
     is ModularPilotConnection.ReadOnly ->
         connection.lastConfirmed
-            ?.toReadySurface(writable = false)
+            ?.toReadySurface(writable = false, revision = revision)
             ?: ModularPilotSurface.Connecting(connection.model)
 
     is ModularPilotConnection.Reconnecting -> ModularPilotSurface.Reconnecting(
@@ -128,6 +139,8 @@ internal fun ModularPilotView.toSurface(): ModularPilotSurface = when (val conne
         equalizerGains = connection.lastConfirmed.equalizer?.gainsTenths,
         ldac = connection.lastConfirmed.ldac?.enabled,
         failure = connection.failure,
+        revision = revision,
+        catalog = connection.lastConfirmed.catalog,
     )
 
     is ModularPilotConnection.Failed ->
@@ -138,7 +151,7 @@ internal fun ModularPilotView.toSurface(): ModularPilotSurface = when (val conne
     -> ModularPilotSurface.Inactive
 }
 
-private fun ModularPilotSnapshot.toReadySurface(writable: Boolean): ModularPilotSurface.Ready =
+private fun ModularPilotSnapshot.toReadySurface(writable: Boolean, revision: Long): ModularPilotSurface.Ready =
     ModularPilotSurface.Ready(
         deviceLabel = model,
         firmware = firmware,
@@ -147,6 +160,8 @@ private fun ModularPilotSnapshot.toReadySurface(writable: Boolean): ModularPilot
         ldac = ldac?.enabled,
         ldacAvailability = ldac?.availability,
         writable = writable,
+        revision = revision,
+        catalog = catalog,
     )
 
 /** The LDAC value, its write admission and a read-only reason, or null when the setting is absent. */
@@ -154,7 +169,13 @@ private fun ModularPilotSurface.Ready.ldacTileState(sessionToken: ModularSession
     val enabled = ldac ?: return null
     return when (val availability = ldacAvailability ?: return null) {
         is ModularPilotAvailability.Available ->
-            ModularLdacTileState(enabled = enabled, writable = writable, reason = null, sessionToken = sessionToken)
+            ModularLdacTileState(
+                enabled = enabled,
+                writable = writable,
+                reason = null,
+                sessionToken = sessionToken,
+                viewRevision = revision,
+            )
 
         is ModularPilotAvailability.ReadOnly ->
             ModularLdacTileState(
@@ -162,6 +183,7 @@ private fun ModularPilotSurface.Ready.ldacTileState(sessionToken: ModularSession
                 writable = false,
                 reason = availability.reason,
                 sessionToken = sessionToken,
+                viewRevision = revision,
             )
 
         is ModularPilotAvailability.Unavailable -> null
