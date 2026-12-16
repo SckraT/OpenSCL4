@@ -225,6 +225,18 @@ it also catches a missing `accessible-*` binding. Both entries share one sidebar
 SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
 with `-ReleaseWindow`, in the release window, and the two runs must agree.
 
+5. **Windows tray panel acceptance** (`scripts/tray-panel-check.ps1`): drives the real notification-area icon with
+   Win32 mouse input, reads the panel through UI Automation and its native right-click menu through the `#32768`
+   popup's Win32 menu (the popup exposes no UIA menu items on Windows), and checks the first-show size, modes,
+   presets, Open, Quit, repeated click, Escape, outside click, second launch and pilot session log. It starts either
+   the release path with `OPENSCQ30_DEMO=A3954` (`-Mode release`) or `--desktop-pilot` with the virtual responder
+   (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954|A3062|A3949` and
+   `-EndWith panel|menu`. Evidence is named
+   `docs/evidence/<issue>-tray-<mode>[-<device>]-<language>-<theme>-{checks,uia}.txt` and
+   `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
+   accessibility-tree, log and scrub helpers. The Windows desktop supplies the real 125 % display scale; other
+   display scales and multi-monitor geometry stay with the W2 table tests unless a host provides them.
+
 **Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
 `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same
 `-EvidenceSet`. The UIA log names the screenshots and substitutes the worktree, configuration, output and

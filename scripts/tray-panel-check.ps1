@@ -616,6 +616,7 @@ $labels = if ($Language -eq 'ru') {
         NoPresets = 'Пресетов пока нет'; Overview = 'Обзор'; MyDevices = 'Мои устройства'; CreatePreset = 'Создать пресет'
         Create = 'Создать'; Name = 'Название'; Apply = 'Применить'; SidebarQuickPresets = 'Быстрые пресеты'
         Edit = 'Изменить'; Close = 'Закрыть'; AmbientModeField = 'Режим окружающего звука'
+        Settings = 'Настройки'; Appearance = 'Внешний вид'
     }
 } else {
     [pscustomobject]@{
@@ -625,6 +626,7 @@ $labels = if ($Language -eq 'ru') {
         NoPresets = 'No presets yet'; Overview = 'Overview'; MyDevices = 'My devices'; CreatePreset = 'Create preset'
         Create = 'Create'; Name = 'Name'; Apply = 'Apply'; SidebarQuickPresets = 'Quick presets'
         Edit = 'Edit'; Close = 'Close'; AmbientModeField = 'Ambient Sound Mode'
+        Settings = 'Settings'; Appearance = 'Appearance'
     }
 }
 
@@ -1175,6 +1177,101 @@ try {
         } else {
             Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' $false
             [TrayNative]::Key(0x1B)
+        }
+    }
+
+    if ($Device -eq 'A3954') {
+        # Tray-item settings live in the shared Settings page. Turning battery, sound mode and quick presets off
+        # must take effect without restarting the app: the same panel and native menu lose exactly those sections
+        # and keep Open and Quit reachable.
+        Step 'tray-item settings hide sections without restarting the app'
+        $mainWindow = Get-MainWindow $script:appPid $true
+        if ($null -ne $mainWindow) {
+            $mainHwnd = [long]$mainWindow.Hwnd
+            [TrayNative]::Activate($mainHwnd) | Out-Null
+            $settingsClicked = Invoke-NamedPattern $mainHwnd $labels.Settings ([System.Windows.Automation.InvokePattern]::Pattern)
+            if (-not $settingsClicked) { $settingsClicked = Click-NamedElement $mainHwnd $labels.Settings }
+            $settingsLoaded = Wait-TreeMatch $mainHwnd ("name='" + [regex]::Escape($labels.Appearance) + "'|CheckBox name='" + [regex]::Escape($labels.Battery) + "'") 12
+            $foundCheckboxes = $false
+            for ($settingsScroll = 0; $settingsScroll -lt 14; $settingsScroll++) {
+                $settingsTree = Get-UiaTree $mainHwnd
+                if (($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.Battery) + "'")) -and
+                    ($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.SoundMode) + "'")) -and
+                    ($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.QuickPresets) + "'"))) {
+                    $foundCheckboxes = $true
+                    break
+                }
+                Scroll-MainWindow $mainHwnd 1
+            }
+            Check 'the Settings page offers the tray-item choices for battery, sound mode and quick presets' ($settingsClicked -and $foundCheckboxes)
+            if ($foundCheckboxes) {
+                $settingsTree = Get-UiaTree $mainHwnd
+                Check 'the Settings page tray-item choices omit LDAC on Windows' (-not ($settingsTree -match "CheckBox name='LDAC'"))
+                $allDisabledSaved = $true
+                foreach ($item in @(@{ Label = $labels.Battery; Key = 'battery' }, @{ Label = $labels.SoundMode; Key = 'modes' }, @{ Label = $labels.QuickPresets; Key = 'presets' })) {
+                    $checkBox = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $item.Label }
+                    $toggle = $null
+                    if ($null -ne $checkBox -and $checkBox.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle) -and $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
+                        $toggle.Toggle()
+                    }
+                    $savedOff = Wait-Condition { (Get-Content -LiteralPath $configFile -Raw) -match ("(?m)^" + $item.Key + " = false\s*$") } 5 150
+                    if (-not $savedOff) { $allDisabledSaved = $false }
+                    Add-Log "tray item $($item.Label) saved off=$savedOff"
+                }
+                Check 'the tray-item choices save off without a restart' $allDisabledSaved
+                Start-Sleep -Milliseconds 500
+                [TrayNative]::PostClose($mainHwnd)
+                $hiddenForDisabled = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
+                $openedDisabled = Show-PanelByTrayClick
+                Start-Sleep -Milliseconds 900
+                $disabledPanel = Get-PanelWindow $script:appPid $true
+                Check 'the panel opens after the sections were turned off' ($hiddenForDisabled -and $openedDisabled -and ($null -ne $disabledPanel))
+                if ($null -ne $disabledPanel) {
+                    $disabledPanelHwnd = [long]$disabledPanel.Hwnd
+                    $disabledTree = Get-UiaTree $disabledPanelHwnd
+                    Add-Log 'panel tree with every tray section disabled:'
+                    foreach ($line in ($disabledTree -split "`n")) { Add-Log "  $line" }
+                    $disabledPanelShot = Save-ScreenCrop 'panel-sections-disabled' ([TrayNative]::Rect($disabledPanelHwnd))
+                    $batteryTextPattern = [regex]::Escape($profile.Batteries[0])
+                    Check 'turning the tray-item choices off removes the battery, sound mode and preset sections from the panel' (
+                        ($disabledTree -match ("Group name='" + [regex]::Escape($labels.Root) + "'")) -and
+                        ($disabledTree -match ("Button name='" + [regex]::Escape($labels.Open) + "'")) -and
+                        ($disabledTree -match ("Button name='" + [regex]::Escape($labels.Quit) + "'")) -and
+                        -not ($disabledTree -match ("Group name='" + [regex]::Escape($labels.SoundMode) + "'")) -and
+                        -not ($disabledTree -match ("Group name='" + [regex]::Escape($labels.QuickPresets) + "'")) -and
+                        -not ($disabledTree -match ("Text name='" + $batteryTextPattern + "'")) -and
+                        -not ($disabledTree -match '%'))
+                    [TrayNative]::Key(0x1B)
+                    $null = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
+                }
+                $menuHwndDisabled = [long]0
+                for ($attempt = 0; $attempt -lt 3 -and $menuHwndDisabled -eq 0; $attempt++) {
+                    $icon = Get-TrayIcon
+                    [TrayNative]::Click([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2), $true)
+                    Start-Sleep -Milliseconds 900
+                    $menuHwndDisabled = [long][TrayNative]::MenuWindow($script:appPid)
+                }
+                Check 'the native tray menu opens with the sections disabled' ($menuHwndDisabled -ne 0)
+                if ($menuHwndDisabled -ne 0) {
+                    $entriesDisabled = [TrayNative]::ReadMenu($menuHwndDisabled)
+                    Add-Log 'native menu entries with sections disabled:'
+                    foreach ($entry in $entriesDisabled) {
+                        Add-Log ("  " + ('  ' * $entry.Depth) + "enabled=$($entry.Enabled) submenu=$($entry.IsSubmenu) title='$($entry.Title)'")
+                    }
+                    $disabledTitles = @($entriesDisabled | Where-Object { $_.Depth -eq 0 -and $_.Title.Trim() -ne '' } | ForEach-Object { $_.Title.Trim() })
+                    $hasDeviceLine = @($disabledTitles | Where-Object { $_ -eq "$($profile.DeviceName) · $($labels.Connected)" }).Count -ge 1
+                    $hasOpenLine = @($disabledTitles | Where-Object { $_ -eq $labels.Open }).Count -ge 1
+                    $hasQuitLine = @($disabledTitles | Where-Object { $_ -eq $labels.Quit }).Count -ge 1
+                    $sectionsGone = @($entriesDisabled | Where-Object { $_.Depth -gt 0 -or $_.IsSubmenu -or $_.Title -match '%' -or $_.Title -match [regex]::Escape($labels.SoundMode) -or $_.Title -match [regex]::Escape($labels.QuickPresets) }).Count -eq 0
+                    $disabledMenuShot = Save-ScreenCrop 'menu-sections-disabled' ([TrayNative]::Rect($menuHwndDisabled))
+                    Check 'turning the tray-item choices off removes the battery, sound mode and preset entries from the native menu without restart' ($hasDeviceLine -and $hasOpenLine -and $hasQuitLine -and $sectionsGone)
+                    Check 'the native menu with disabled sections still has no LDAC item' (-not (($entriesDisabled | ForEach-Object { $_.Title }) -join "`n" -match '(?i)\bLDAC\b'))
+                    [TrayNative]::Key(0x1B)
+                    $null = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
+                }
+            }
+        } else {
+            Check 'the Settings page offers the tray-item choices for battery, sound mode and quick presets' $false
         }
     }
 

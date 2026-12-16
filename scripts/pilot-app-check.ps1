@@ -2878,13 +2878,26 @@ try {
     $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$trayTitle' toggle=On") } 10
     $trayOnTree = Read-Tree
     Check 'the notification area icon Toggle publishes the enabled state with the icon on' ($trayOnTree -match [regex]::Escape("Button name='$trayTitle' toggle=On"))
-    # With the icon on, the tray-item group would be drawn under the Toggle if the pilot offered it. These checks
-    # read the fresh tree after enabling the icon; the hidden (tray = false) group proves nothing (#442 review).
-    Check 'the pilot with the icon on offers no tray-menu choices it has no menu for' (-not (
-        ($trayOnTree -match "CheckBox name='$batteryItem'") -or
-        ($trayOnTree -match "CheckBox name='$traySoundModeItem'") -or
-        ($trayOnTree -match "CheckBox name='$quickPresetItem'")))
+    # With the icon on the pilot now owns the same native tray menu and tray-item settings as the release window
+    # (#445): battery, sound mode and quick presets appear without restart, while LDAC stays hidden on Windows. The
+    # rows sit below the Toggle and may need a few wheel notches at 125 %, so collect the viewport trees downward.
+    $trayObservedTree = $trayOnTree
+    for ($trayScroll = 0; $trayScroll -lt 6; $trayScroll++) {
+        if (($trayObservedTree -match "CheckBox name='$batteryItem'") -and
+            ($trayObservedTree -match "CheckBox name='$traySoundModeItem'") -and
+            ($trayObservedTree -match "CheckBox name='$quickPresetItem'")) { break }
+        Scroll-Window 1
+        $trayObservedTree += "`n" + (Read-Tree)
+    }
+    $trayOnTree = $trayObservedTree
+    Check 'the pilot with the icon on offers the tray-item choices its native menu uses' (
+        ($trayOnTree -match "CheckBox name='$batteryItem'") -and
+        ($trayOnTree -match "CheckBox name='$traySoundModeItem'") -and
+        ($trayOnTree -match "CheckBox name='$quickPresetItem'"))
     Check 'the Windows pilot with the icon on offers no LDAC tray choice' (-not ($trayOnTree -match "CheckBox name='LDAC'"))
+    # Bring the Toggle back into view and focus before turning the icon off; scrolling never changed the setting.
+    $null = Scroll-Tree ([regex]::Escape($trayTitle)) 16
+    $null = Focus-Named (Name-Pattern $trayTitle)
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
     # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page
