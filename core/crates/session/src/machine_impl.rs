@@ -422,6 +422,9 @@ impl SessionMachine {
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
+                SessionCommand::SetAirplaneMode(automatic) => {
+                    (WriteTarget::AirplaneMode(automatic), None)
+                }
                 SessionCommand::SetSoundModeStrength(setting) => {
                     (WriteTarget::SoundModeStrength(setting), None)
                 }

@@ -28,6 +28,9 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidSoundModeWrite)
             }
+            Self::SetAirplaneMode(automatic) => device
+                .a3954_airplane_mode_write(u8::from(automatic))
+                .map(|_| ()),
             Self::SetAmbientSoundMode(mode)
                 if !capabilities.ambient_sound_mode_write || !model.supports_ambient_mode(mode) =>
             {

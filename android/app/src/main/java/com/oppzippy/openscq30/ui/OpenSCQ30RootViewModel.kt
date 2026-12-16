@@ -16,6 +16,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 import com.oppzippy.openscq30.features.modular.ModularPilotRejection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.ModularSessionReplacedException
@@ -109,6 +110,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val preferences: Preferences,
     private val modularDeviceService: ModularDeviceService,
     private val modularCoordinator: AutoConnectCoordinator,
+    private val modularPilotSurfacePresenter: ModularPilotSurfacePresenter,
     private val storedPresets: StoredQuickPresetLibrary,
     val version2BreakingChangesMessage: Version2BreakingChangesMessage,
     val toastHandler: ToastHandler = ToastHandler(),
@@ -197,7 +199,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
         .flatMapLatest { model ->
             if (model == null) flowOf(emptyList()) else featuredSettingSlotDao.allSettingIds(model)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .map { slots -> List(2) { slots.getOrNull(it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(null, null))
 
     /** Quick-preset slots of the displayed closed-mode model, in the same Room rows the notification uses. */
     val modularQuickPresetSlots: StateFlow<List<String?>> = modularScreenState
@@ -206,7 +209,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
         .flatMapLatest { model ->
             if (model == null) flowOf(emptyList()) else quickPresetSlotDao.allNames(model)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .map { slots -> List(2) { slots.getOrNull(it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(null, null))
 
     fun setModularFeaturedSettingSlot(index: Int, settingId: String?) {
         val model = modularSlotModel() ?: return
@@ -216,6 +220,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             } else {
                 featuredSettingSlotDao.upsert(FeaturedSettingSlot(model, index, settingId))
             }
+            modularPilotSurfacePresenter.refresh()
         }
     }
 
@@ -227,6 +232,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             } else {
                 quickPresetSlotDao.upsert(QuickPresetSlot(model, index, name))
             }
+            modularPilotSurfacePresenter.refresh()
         }
     }
 

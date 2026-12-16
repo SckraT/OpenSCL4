@@ -130,6 +130,8 @@ pub enum Confirmation {
 pub enum WriteTarget {
     /// A positioned sound-mode change.
     SoundMode(SoundModeSetting),
+    /// The A3954 airplane-update mode change.
+    AirplaneMode(bool),
     /// A positioned write that may change only the strength of the active mode.
     SoundModeStrength(SoundModeSetting),
     /// An ambient-mode change without a scale.

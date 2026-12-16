@@ -188,6 +188,7 @@ impl WriteTarget {
         match self {
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => A3116_VOICE_PROMPT_READ_COMMAND,
             Self::SoundMode(_)
+            | Self::AirplaneMode(_)
             | Self::SoundModeStrength(_)
             | Self::AmbientMode(_)
             | Self::ManagedSoundMode(_)
@@ -329,6 +330,13 @@ impl WriteTarget {
             Self::SoundMode(setting) | Self::SoundModeStrength(setting) => request(
                 SOUND_MODE_COMMAND,
                 state.sound_mode_write(setting)?.bytes().to_vec(),
+            ),
+            Self::AirplaneMode(automatic) => request(
+                SOUND_MODE_COMMAND,
+                state
+                    .a3954_airplane_mode_write(u8::from(automatic))?
+                    .bytes()
+                    .to_vec(),
             ),
             Self::AmbientMode(mode)
                 if matches!(state.model, ModelDriver::A3947 | ModelDriver::A3955) =>
@@ -809,6 +817,9 @@ impl WriteTarget {
         match self {
             Self::SoundMode(setting) | Self::SoundModeStrength(setting) => {
                 state.sound_mode_setting() == Some(setting)
+            }
+            Self::AirplaneMode(automatic) => {
+                state.a3954_airplane_mode() == Some(u8::from(automatic))
             }
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::ManagedSoundMode(_) => expected

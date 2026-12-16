@@ -14,6 +14,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
@@ -71,6 +72,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var preferences: Preferences
     private lateinit var modularService: ModularDeviceService
     private lateinit var modularCoordinator: AutoConnectCoordinator
+    private lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
     private lateinit var modularState: MutableStateFlow<ModularPilotState>
     private lateinit var modularTarget: MutableStateFlow<String?>
     private lateinit var modularSession: MutableStateFlow<Boolean>
@@ -97,6 +99,7 @@ class OpenSCQ30RootViewModelTest {
         modularTarget = MutableStateFlow(null)
         modularCoordinator = mockk(relaxed = true)
         every { modularCoordinator.pilotState } returns modularState
+        modularPilotSurfacePresenter = mockk(relaxed = true)
         modularService = mockk(relaxed = true)
         quickPresetSlotDao = mockk(relaxed = true)
         featuredSettingSlotDao = mockk(relaxed = true)
@@ -116,6 +119,7 @@ class OpenSCQ30RootViewModelTest {
             preferences = preferences,
             modularDeviceService = modularService,
             modularCoordinator = modularCoordinator,
+            modularPilotSurfacePresenter = modularPilotSurfacePresenter,
             storedPresets = storedPresets,
             version2BreakingChangesMessage = mockk(),
         )
@@ -669,8 +673,8 @@ class OpenSCQ30RootViewModelTest {
     fun modularSlotConfigurationReadsAndWritesTheLegacyModelKeyedRoomRows() = runBlocking {
         modularSession.value = true
         val mac = "AA:BB:CC:DD:EE:FF"
-        val featuredSlots = MutableStateFlow(listOf<String?>("batteryLevelLeft", null))
-        val quickSlots = MutableStateFlow(listOf<String?>("Travel", null))
+        val featuredSlots = MutableStateFlow<List<String?>>(emptyList())
+        val quickSlots = MutableStateFlow<List<String?>>(emptyList())
         every { featuredSettingSlotDao.allSettingIds("SoundcoreA3954") } returns featuredSlots
         every { quickPresetSlotDao.allNames("SoundcoreA3954") } returns quickSlots
         viewModel.selectDevice(mac)
@@ -685,8 +689,18 @@ class OpenSCQ30RootViewModelTest {
 
         val collectorScope = CoroutineScope(Dispatchers.Unconfined)
         try {
+            // The initial state is already two empty slots, before any Room emission.
+            assertEquals(listOf(null, null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf(null, null), viewModel.modularQuickPresetSlots.value)
             collectorScope.launch { viewModel.modularFeaturedSettingSlots.collect {} }
             collectorScope.launch { viewModel.modularQuickPresetSlots.collect {} }
+            // A new profile has empty Room tables; both slots are still offered
+            // as empty selections, exactly like the legacy DeviceSettingsManager.
+            assertEquals(listOf(null, null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf(null, null), viewModel.modularQuickPresetSlots.value)
+
+            featuredSlots.value = listOf("batteryLevelLeft", null)
+            quickSlots.value = listOf("Travel", null)
             assertEquals(listOf("batteryLevelLeft", null), viewModel.modularFeaturedSettingSlots.value)
             assertEquals(listOf("Travel", null), viewModel.modularQuickPresetSlots.value)
 
@@ -696,12 +710,22 @@ class OpenSCQ30RootViewModelTest {
                     FeaturedSettingSlot("SoundcoreA3954", 1, "batteryLevelRight"),
                 )
             }
+            verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
             viewModel.setModularFeaturedSettingSlot(0, null)
             coVerify { featuredSettingSlotDao.delete("SoundcoreA3954", 0) }
+            verify(exactly = 2) { modularPilotSurfacePresenter.refresh() }
             viewModel.setModularQuickPresetSlot(0, "Night")
             coVerify { quickPresetSlotDao.upsert(QuickPresetSlot("SoundcoreA3954", 0, "Night")) }
+            verify(exactly = 3) { modularPilotSurfacePresenter.refresh() }
             viewModel.setModularQuickPresetSlot(1, null)
             coVerify { quickPresetSlotDao.delete("SoundcoreA3954", 1) }
+            verify(exactly = 4) { modularPilotSurfacePresenter.refresh() }
+
+            // Removing the last stored slot keeps the two empty selections visible.
+            featuredSlots.value = emptyList()
+            quickSlots.value = emptyList()
+            assertEquals(listOf(null, null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf(null, null), viewModel.modularQuickPresetSlots.value)
         } finally {
             collectorScope.cancel()
         }

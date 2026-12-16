@@ -426,6 +426,9 @@ pub(super) fn limit_high_volume(state: &DeviceState) -> Option<LimitHighVolume> 
 }
 
 pub(super) fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
+    if let Some(value) = state.a3954_wind_noise_suppression() {
+        return Some(value);
+    }
     if let Some(value) = state.managed_sound_mode_value(ManagedSoundModeField::WindNoiseSuppression)
     {
         return Some(value == 1);
@@ -449,6 +452,9 @@ pub(super) fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
 pub(super) fn wind_noise_detected(state: &DeviceState) -> Option<bool> {
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(modes.wind_noise_detected);
+    }
+    if let Some(detected) = state.legacy_wind_noise_detected() {
+        return Some(detected);
     }
     state.extended_wind_noise_detected()
 }

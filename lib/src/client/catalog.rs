@@ -351,6 +351,7 @@ pub fn categories(state: &DeviceState, readout: &Readout) -> Vec<(CategoryId, Ve
 const GENERAL_SETTINGS: &[SettingId] = &[SettingId::ResetButtonsToDefault, SettingId::PowerOff];
 const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::AmbientSoundMode,
+    SettingId::AirplaneMode,
     SettingId::NoiseCancelingMode,
     SettingId::AdaptiveNoiseCanceling,
     SettingId::TransparencyMode,
@@ -537,6 +538,13 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             }
             let options = sound_mode_options(state);
             select(&options, state.sound_mode?.code())
+        }
+        Id::AirplaneMode => {
+            let options = ["ManualUpdate", "AutomaticUpdate"];
+            select(
+                &options,
+                options.get(usize::from(state.a3954_airplane_mode()?))?,
+            )
         }
         Id::NoiseCancelingMode if state.a3959_sound_modes().is_some() => select(
             &A3959_NOISE_CANCELING_MODES,
@@ -1055,6 +1063,14 @@ pub fn command(
         Id::ResetButtonsToDefault => SessionCommand::ResetButtons,
         Id::PowerOff => SessionCommand::PowerOff,
         Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?, strengths)?,
+        Id::AirplaneMode => {
+            let automatic = match code_value()?.as_str() {
+                "ManualUpdate" => false,
+                "AutomaticUpdate" => true,
+                _ => return Err(CommandTranslationError),
+            };
+            SessionCommand::SetAirplaneMode(automatic)
+        }
         Id::NoiseCancelingMode => {
             if let Some(options) = managed_noise_canceling_modes(state.model) {
                 SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {

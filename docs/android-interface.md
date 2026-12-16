@@ -352,8 +352,10 @@ stored preset and its Room quick-preset slots. Applying a saved preset keeps the
 a multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
 and stop cause. The editor's "load current settings" keeps the existing overwrite path
 (`saveStoredQuickPreset`) and introduces no separate load-current command. Notification-slot
-configuration UI remains #430; the closed-mode notification renders the configured slots from
-the same shared snapshot (#430).
+configuration is the #430 status-notification settings page: the closed-mode notification renders
+the configured featured settings and quick presets from the same shared snapshot; the screen always
+offers two slots, also when the Room tables are empty, and a slot change refreshes the shared surface
+presenter.
 The equalizer page (#425) uses the catalog's `presetEqualizerProfile` and `volumeAdjustments` rows: the
 factory profile chips come from the preset table and its localized labels (the stable option code stays
 the write), the band count, frequencies, range, precision and read-only state from the equalizer value.
@@ -631,8 +633,8 @@ read/write/notification/widget rows and the system actions and storages, with
 `scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
 as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; with #424 the
 closed-mode standard screen consumes the shared catalog and session, while the default path still
-uses the legacy backend. The matrix rows remain tracked gaps: the per-family evidence (#425–#429),
-the shared notification/widget/tile surfaces (#430) and the 40-model #431 gate are still pending.
-Updates to a row keep its real status and `--check --strict` stays red until #431 closes those gaps.
-The #428 evidence updates only the `read-settings` and `write-settings` gap narratives for A3954,
-A3062 and A3951; the strict count and the Desktop/CLI matrix are unchanged.
+uses the legacy backend. The #431 gate is green in strict mode: 68 rows are verified, 126 rows are
+owner-approved Android exceptions (AEXC-001…AEXC-005; OD-001 #138 privacy and OD-002 #372
+technical/capture limits), and all 87 shared-surface capability gaps are resolved. The evidence,
+including the 40-model real-snapshot notification/widget projection tests, is recorded in
+[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).

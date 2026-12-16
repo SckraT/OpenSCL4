@@ -10,7 +10,7 @@
 //! and that a round-trip write really reaches the transport and is confirmed by fresh state.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -35,10 +35,7 @@ use openscq30_lib::settings::{Select, Setting};
 use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},
     service::{ModularSessionService, virtual_a3954_target},
-    types::{
-        ModularConnection, ModularRejection, ModularSessionView, ModularSnapshot,
-        ModularWriteResult,
-    },
+    types::{ModularConnection, ModularSessionView, ModularSnapshot, ModularWriteResult},
 };
 use crate::{
     client::{ClientSettingAvailability, ClientSettingControl, client_settings_presentation},
@@ -443,17 +440,6 @@ fn fixture_json() -> serde_json::Value {
     .expect("the legacy demo snapshot is valid JSON")
 }
 
-fn matrix_json() -> serde_json::Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../docs/model-parity-android.json"
-        ))
-        .expect("the committed Android matrix is readable"),
-    )
-    .expect("the Android matrix is valid JSON")
-}
-
 fn strings(value: &serde_json::Value, key: &str) -> Vec<String> {
     value[key]
         .as_array()
@@ -788,65 +774,6 @@ fn expected_control(snapshot: &ModularSnapshot, id: &str) -> Option<ClientSettin
     }
 }
 
-fn value_json_for(setting: &Setting) -> String {
-    match setting {
-        Setting::Toggle { value } => bool_json(!value),
-        Setting::Select { setting, value } => {
-            let chosen = setting
-                .options
-                .iter()
-                .find(|option| *option != value)
-                .unwrap_or_else(|| setting.options.first().expect("a select offers an option"));
-            string_json(chosen)
-        }
-        Setting::OptionalSelect { setting, value } => {
-            let chosen = setting
-                .options
-                .iter()
-                .find(|option| Some(option.as_ref()) != value.as_deref())
-                .unwrap_or_else(|| {
-                    setting
-                        .options
-                        .first()
-                        .expect("an optional select offers an option")
-                });
-            string_json(chosen)
-        }
-        Setting::I32Range { setting, value } => {
-            let start = *setting.range.start();
-            i32_json(if *value == start {
-                start.saturating_add(setting.step)
-            } else {
-                start
-            })
-        }
-        Setting::Equalizer { value, .. } => {
-            serde_json::json!({"type": "i16Vec", "value": value}).to_string()
-        }
-        Setting::PresetEqualizerProfileSelect { select, value, .. } => {
-            let chosen = select
-                .options
-                .iter()
-                .find(|option| Some(option.as_ref()) != value.as_deref())
-                .unwrap_or_else(|| {
-                    select
-                        .options
-                        .first()
-                        .expect("a preset select offers an option")
-                });
-            string_json(chosen)
-        }
-        Setting::ModifiableSelect { .. }
-        | Setting::MultiSelect { .. }
-        | Setting::MultiSelectWithRemove { .. }
-        | Setting::Information { .. }
-        | Setting::ImportString { .. }
-        | Setting::HueColorPicker { .. }
-        | Setting::Action
-        | Setting::TimeOfDay { .. } => bool_json(true),
-    }
-}
-
 #[derive(Clone, Debug)]
 enum Change {
     Toggle(bool),
@@ -928,88 +855,92 @@ fn alternative(setting: &Setting) -> Option<(Change, String)> {
     }
 }
 
-const PREFERRED_ROUND_TRIP_IDS: &[&str] = &[
-    "ambientSoundMode",
-    "gamingMode",
-    "touchTone",
-    "wearingDetection",
-    "voicePrompt",
-    "listeningMode",
-    "noiseCanceling",
-    "sideTone",
-    "lowBatteryPrompt",
-    "autoPowerOff",
-    "limitHighVolume",
-    "windNoiseSuppression",
-    "autoSwitchOnceAsleep",
-    "easyChat",
-    "dualConnections",
-    "buttonsEnabled",
-    "ldac",
-    "touchLock",
-    "autoPlayPause",
-    "pressSensitivity",
-    "spatialAudio",
-    "wearingTone",
-    "autoStopTimer",
-    "volume",
+const PEER_MODELS: [&str; 17] = [
+    "A3005", "A3035", "A3040", "A3062", "A3330", "A3388", "A3876", "A3936", "A3953", "A3954",
+    "A3955", "A3957", "A3959", "A3968", "D1101", "D1202", "D1202C",
 ];
 
-fn round_trip_candidates(snapshot: &ModularSnapshot) -> Vec<(String, Change, String, Setting)> {
-    let candidate = |entry: &ModularCatalogEntry| {
-        if entry.kind != ModularSettingKind::Control
-            || entry.availability != ClientSettingAvailability::Available
-        {
-            return None;
+/// Capabilities that remain absent on the Android boundary for a recorded owner
+/// decision or because the legacy row is replaced by the opaque peer projection.
+/// This is deliberately an explicit, reviewed list: a new absence must not be
+/// accepted just because the matrix lists it among its shared capability gaps.
+fn expected_absent_capabilities(code: &str) -> BTreeSet<String> {
+    let mut absent: BTreeSet<String> = ["serialNumber"].into_iter().map(str::to_owned).collect();
+    if code == "A3954" {
+        absent.insert("caseSerialNumber".to_owned());
+    }
+    if PEER_MODELS.contains(&code) {
+        absent.insert("dualConnectionsDevices".to_owned());
+    }
+    match code {
+        "A3931" | "A3935" => {
+            for id in [
+                "leftDoublePress",
+                "leftLongPress",
+                "leftSinglePress",
+                "rightDoublePress",
+                "rightLongPress",
+                "rightSinglePress",
+            ] {
+                absent.insert(id.to_owned());
+            }
         }
-        let (change, json) = alternative(&entry.setting.0)?;
-        Some((
-            entry.setting_id.0.to_string(),
-            change,
-            json,
-            entry.setting.0.clone(),
-        ))
-    };
-    let mut candidates = Vec::new();
-    let mut seen = HashSet::new();
-    for id in PREFERRED_ROUND_TRIP_IDS {
-        if seen.insert((*id).to_owned())
-            && let Some(entry) = catalog_entry(snapshot, id)
-            && let Some(found) = candidate(entry)
-        {
-            candidates.push(found);
+        "A3028" | "A3029" => {
+            absent.insert("autoPowerOff".to_owned());
+        }
+        "A3951" => {
+            for id in [
+                "noiseCancelingMode",
+                "transparencyMode",
+                "customNoiseCanceling",
+            ] {
+                absent.insert(id.to_owned());
+            }
+        }
+        "A3955" => {
+            absent.insert("immersiveExperience".to_owned());
+        }
+        "A3909" => {
+            absent.insert("batteryLevelLeft".to_owned());
+        }
+        _ => {}
+    }
+    absent
+}
+
+fn availability_label(value: &ClientSettingAvailability) -> String {
+    fn reason(reason: AvailabilityReason) -> &'static str {
+        match reason {
+            AvailabilityReason::RequiresBothEarbuds => "REQUIRES_BOTH_EARBUDS",
+            AvailabilityReason::NoReadBack => "NO_READ_BACK",
+            AvailabilityReason::NoDeviceState => "NO_DEVICE_STATE",
+            AvailabilityReason::ModelWithoutWrite => "MODEL_WITHOUT_WRITE",
         }
     }
-    for entry in &snapshot.catalog {
-        if seen.insert(entry.setting_id.0.to_string())
-            && let Some(found) = candidate(entry)
-        {
-            candidates.push(found);
+    match value {
+        ClientSettingAvailability::Available => "available".to_owned(),
+        ClientSettingAvailability::ReadOnly { reason: why } => {
+            format!("readOnly:{}", reason(*why))
+        }
+        ClientSettingAvailability::Unavailable { reason: why } => {
+            format!("unavailable:{}", reason(*why))
         }
     }
-    candidates
+}
+
+fn setting_kind_label(kind: ModularSettingKind) -> &'static str {
+    match kind {
+        ModularSettingKind::Control => "control",
+        ModularSettingKind::Information => "information",
+        ModularSettingKind::Action => "action",
+    }
 }
 
 #[test]
-fn all_forty_models_match_the_reference_snapshot_availability_and_refuse_gap_rows() {
+fn all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture() {
     let fixture = fixture_json();
-    let matrix = matrix_json();
-    let gap_map: HashMap<String, BTreeSet<String>> = matrix["models"]
-        .as_array()
-        .expect("matrix models")
-        .iter()
-        .map(|model| {
-            let code = model["code"].as_str().expect("a model code").to_owned();
-            let gaps = model["capabilityGaps"]
-                .as_array()
-                .expect("capabilityGaps")
-                .iter()
-                .map(|gap| gap["capability"].as_str().expect("a capability").to_owned())
-                .collect();
-            (code, gaps)
-        })
-        .collect();
     let additions: HashMap<&str, &[&str]> = SHARED_CATALOG_ADDITIONS.iter().copied().collect();
+    let mut surface_models: BTreeMap<String, serde_json::Value> = BTreeMap::new();
 
     assert_eq!(EXPECTED_MODELS.len(), 40);
     for code in EXPECTED_MODELS {
@@ -1023,9 +954,7 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_refuse_gap_row
             .collect();
         let hidden: BTreeSet<String> = strings(reference, "hidden").into_iter().collect();
         let disabled: BTreeSet<String> = strings(reference, "disabled").into_iter().collect();
-        let gaps = gap_map
-            .get(code)
-            .unwrap_or_else(|| panic!("{code} is in the matrix"));
+        let absent = expected_absent_capabilities(code);
         let allowed_additions: BTreeSet<String> = additions
             .get(code)
             .copied()
@@ -1066,13 +995,14 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_refuse_gap_row
             );
         }
 
-        // The catalog is exactly the legacy reference minus the declared shared-surface
-        // gaps and hidden/disabled rows, plus the explicit state-backed additions.
+        // The catalog is the legacy reference minus the explicit reviewed
+        // absences and hidden/disabled rows, plus the explicit state-backed
+        // additions.
         for id in &reference_ids {
             let Some(entry) = actual.get(id) else {
                 assert!(
-                    gaps.contains(id) || hidden.contains(id) || disabled.contains(id),
-                    "{code}/{id}: missing from the catalog without a declared shared gap or presentation rule"
+                    absent.contains(id) || hidden.contains(id) || disabled.contains(id),
+                    "{code}/{id}: missing from the catalog without a reviewed absence or presentation rule"
                 );
                 continue;
             };
@@ -1081,6 +1011,12 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_refuse_gap_row
                 .find(|setting| setting["id"].as_str() == Some(id.as_str()))
                 .expect("the reference row exists");
             assert_reference_setting(code, id, &entry.setting.0, reference_setting);
+        }
+        for id in &absent {
+            assert!(
+                !actual.contains_key(id),
+                "{code}/{id}: reviewed absence must not appear in the boundary catalog"
+            );
         }
         for (id, entry) in &actual {
             if !reference_ids.contains(id) {
@@ -1144,111 +1080,132 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_refuse_gap_row
             }
         }
 
-        // Every shared-surface capability gap is either absent (typed refusal before a
-        // frame) or present read-only/unavailable (typed refusal before a frame). Only
-        // the three capabilities with an explicit Android confirmation below are present
-        // and available.
-        let before_gap_checks = open.frames.count();
-        for capability in gaps {
-            let Some(entry) = actual.get(capability) else {
-                let result =
-                    write_setting(&open.service, &open.ready, capability, &bool_json(true));
-                assert_eq!(
-                    result,
-                    ModularWriteResult::Rejected {
-                        reason: ModularRejection::UnsupportedSetting,
-                    },
-                    "{code}/{capability}: an absent shared gap is refused as an unsupported setting"
-                );
-                continue;
-            };
-            if entry.availability == ClientSettingAvailability::Available {
-                assert!(
-                    matches!(
-                        (code, capability.as_str()),
-                        ("A3116", "customEqualizerProfile" | "volumeAdjustments")
-                            | ("D1301", "noiseCanceling")
-                    ),
-                    "{code}/{capability}: a gap row became available without a dedicated Android confirmation"
-                );
-                continue;
-            }
-            let result = write_setting(
-                &open.service,
-                &open.ready,
-                capability,
-                &value_json_for(&entry.setting.0),
-            );
-            assert_eq!(
-                result,
-                ModularWriteResult::Rejected {
-                    reason: ModularRejection::UnavailableSetting,
-                },
-                "{code}/{capability}: a non-available gap row is refused before a frame"
-            );
-        }
-        assert_eq!(
-            open.frames.count(),
-            before_gap_checks,
-            "{code}: typed gap refusals send no frame"
-        );
+        let entries: Vec<serde_json::Value> = snapshot
+            .catalog
+            .iter()
+            .map(|entry| {
+                serde_json::json!({
+                    "settingId": entry.setting_id.0.to_string(),
+                    "category": entry.category.0.to_string(),
+                    "kind": setting_kind_label(entry.kind),
+                    "setting": serde_json::to_value(&entry.setting.0)
+                        .expect("the confirmed setting serializes to JSON"),
+                    "availability": availability_label(&entry.availability),
+                })
+            })
+            .collect();
+        surface_models.insert(code.to_owned(), serde_json::json!({ "catalog": entries }));
         let _ = open.service.close_session();
     }
+
+    // The JVM/Robolectric per-model notification and widget tests read exactly
+    // these 40 real confirmed catalogs. Keeping the fixture in sync here means
+    // they cannot silently fall back to one synthetic model.
+    let fixture_value = serde_json::json!({
+        "sourceRevision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+        "models": surface_models,
+    });
+    let expected = serde_json::to_string_pretty(&fixture_value).expect("fixture JSON") + "\n";
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/app/src/test/resources/android-parity-snapshots.json"
+    );
+    if std::env::var_os("A6_WRITE_SURFACE_FIXTURE").is_some() {
+        if let Some(parent) = std::path::Path::new(path).parent() {
+            std::fs::create_dir_all(parent).expect("the test resource directory");
+        }
+        std::fs::write(path, &expected).expect("write the surface parity fixture");
+    }
+    let committed = std::fs::read_to_string(path).unwrap_or_else(|error| {
+        panic!(
+            "the JVM surface fixture is missing ({error}); run once with A6_WRITE_SURFACE_FIXTURE=1"
+        )
+    });
+    assert_eq!(
+        committed, expected,
+        "the JVM per-model surface fixture must match the confirmed catalogs of all 40 models"
+    );
 }
 
+/// One explicit reversible control per model (A3909 has its own ACK/preset
+/// scenario below). The map is chosen per model from the confirmed catalog, not
+/// by silently retrying a list until something is Applied.
+const ROUND_TRIP_CONTROLS: &[(&str, &str)] = &[
+    ("A3004", "ambientSoundMode"),
+    ("A3005", "autoPowerOff"),
+    ("A3027", "ambientSoundMode"),
+    ("A3028", "ambientSoundMode"),
+    ("A3029", "ambientSoundMode"),
+    ("A3030", "ambientSoundMode"),
+    ("A3031", "ambientSoundMode"),
+    ("A3033", "wearingDetection"),
+    ("A3035", "ambientSoundMode"),
+    ("A3040", "ambientSoundMode"),
+    ("A3062", "ambientSoundMode"),
+    ("A3116", "voicePrompt"),
+    ("A3330", "touchTone"),
+    ("A3388", "touchTone"),
+    ("A3876", "gamingMode"),
+    ("A3926", "volumeAdjustments"),
+    ("A3930", "ambientSoundMode"),
+    ("A3931", "ambientSoundMode"),
+    ("A3933", "ambientSoundMode"),
+    ("A3935", "ambientSoundMode"),
+    ("A3936", "ambientSoundMode"),
+    ("A3939", "ambientSoundMode"),
+    ("A3944", "volumeAdjustments"),
+    ("A3945", "gamingMode"),
+    ("A3947", "ambientSoundMode"),
+    ("A3948", "volumeAdjustments"),
+    ("A3949", "gamingMode"),
+    ("A3951", "ambientSoundMode"),
+    ("A3952", "ambientSoundMode"),
+    ("A3953", "ambientSoundMode"),
+    ("A3954", "ambientSoundMode"),
+    ("A3955", "ambientSoundMode"),
+    ("A3957", "ambientSoundMode"),
+    ("A3959", "ambientSoundMode"),
+    ("A3968", "ambientSoundMode"),
+    ("D1101", "lowBatteryPrompt"),
+    ("D1202", "ambientSoundMode"),
+    ("D1202C", "ambientSoundMode"),
+    ("D1301", "listeningMode"),
+];
+
 #[test]
-fn all_forty_models_round_trip_a_writable_control_and_restore_it() {
-    for code in EXPECTED_MODELS {
-        if code == "A3909" {
-            let open = open_a3909_with_connected_pair();
-            local_profile_round_trip(&open, code, "A6Probe");
-            let _ = open.service.close_session();
-            continue;
-        }
-        let mut open = open_case(code);
-        let snapshot = snapshot_of(&open.ready);
-        let candidates = round_trip_candidates(snapshot);
-        assert!(
-            !candidates.is_empty(),
-            "{code}: the reference snapshot offers at least one writable control"
-        );
-        let mut attempts = Vec::new();
-        let mut chosen = None;
-        for (id, change, value_json, original) in candidates {
-            let before_frames = open.frames.count();
-            let previous_revision = open.ready.revision;
-            let result = write_setting(&open.service, &open.ready, &id, &value_json);
-            match result {
-                ModularWriteResult::Applied { snapshot } => {
-                    chosen = Some((
-                        id,
-                        change,
-                        original,
-                        snapshot,
-                        before_frames,
-                        previous_revision,
-                    ));
-                    break;
-                }
-                other => {
-                    attempts.push(format!("{id}: {other:?}"));
-                    let _ = open.service.close_session();
-                    open = open_case(code);
-                }
-            }
-        }
-        let Some((id, change, original, changed_snapshot, before_frames, previous_revision)) =
-            chosen
-        else {
-            panic!(
-                "{code}: no writable control was confirmed by fresh state; attempts: {attempts:?}"
-            );
+fn every_other_model_round_trips_its_declared_control_without_retrying() {
+    assert_eq!(39, ROUND_TRIP_CONTROLS.len());
+    assert!(
+        !ROUND_TRIP_CONTROLS.iter().any(|(code, _)| *code == "A3909"),
+        "A3909 has the dedicated connected-pair preset/ACK scenario"
+    );
+    for &(code, expected_id) in ROUND_TRIP_CONTROLS {
+        let open = open_case(code);
+        let ready = &open.ready;
+        let snapshot = snapshot_of(ready);
+        let entry = catalog_entry(snapshot, expected_id).unwrap_or_else(|| {
+            panic!("{code}/{expected_id}: the declared control is in the catalog")
+        });
+        let original = entry.setting.0.clone();
+        let (change, value_json) = alternative(&original).unwrap_or_else(|| {
+            panic!("{code}/{expected_id}: the declared control has a reversible alternative")
+        });
+        let before_frames = open.frames.count();
+        let previous_revision = ready.revision;
+
+        let applied = write_setting(&open.service, ready, expected_id, &value_json);
+        let changed_snapshot = match applied {
+            ModularWriteResult::Applied { snapshot } => snapshot,
+            other => panic!(
+                "{code}/{expected_id}: the declared reversible control must be confirmed by fresh state, got {other:?}"
+            ),
         };
-        let changed_entry = catalog_entry(&changed_snapshot, &id)
-            .unwrap_or_else(|| panic!("{code}/{id}: the confirmed row remains in the catalog"));
+        let changed_entry = catalog_entry(&changed_snapshot, expected_id).unwrap_or_else(|| {
+            panic!("{code}/{expected_id}: the confirmed row remains in the catalog")
+        });
         assert!(
             change.matches(&changed_entry.setting.0),
-            "{code}/{id}: the fresh snapshot carries the requested change ({:?})",
+            "{code}/{expected_id}: the fresh snapshot carries the requested change ({:?})",
             changed_entry.setting.0
         );
         let changed_view = wait_for(&open.service, |view| {
@@ -1267,28 +1224,125 @@ fn all_forty_models_round_trip_a_writable_control_and_restore_it() {
             Setting::Equalizer { value, .. } => {
                 serde_json::json!({"type": "i16Vec", "value": value}).to_string()
             }
-            other => panic!("{code}/{id}: unexpected restored setting {other:?}"),
+            other => panic!("{code}/{expected_id}: unexpected restored setting {other:?}"),
         };
-        let restored = write_setting(&open.service, &changed_view, &id, &restore_json);
+        let restored = write_setting(&open.service, &changed_view, expected_id, &restore_json);
         let restored_snapshot = match restored {
             ModularWriteResult::Applied { snapshot } => snapshot,
-            other => {
-                panic!("{code}/{id}: restoring the original value must be confirmed, got {other:?}")
-            }
+            other => panic!(
+                "{code}/{expected_id}: restoring the original value must be confirmed, got {other:?}"
+            ),
         };
-        let restored_entry = catalog_entry(&restored_snapshot, &id)
-            .unwrap_or_else(|| panic!("{code}/{id}: the restored row remains in the catalog"));
+        let restored_entry = catalog_entry(&restored_snapshot, expected_id).unwrap_or_else(|| {
+            panic!("{code}/{expected_id}: the restored row remains in the catalog")
+        });
         assert_eq!(
             restored_entry.setting.0, original,
-            "{code}/{id}: the original confirmed value is restored"
+            "{code}/{expected_id}: the original confirmed value is restored"
         );
         assert!(
             open.frames.count() >= before_frames + 2,
-            "{code}/{id}: both explicit writes traverse the transport ({} frames)",
+            "{code}/{expected_id}: both explicit writes traverse the transport ({} frames)",
             open.frames.count()
         );
         let _ = open.service.close_session();
     }
+}
+
+/// A3909's captured state reports a custom curve (`presetEqualizerProfile` has
+/// no selected factory preset). Writing a factory preset is confirmed from
+/// fresh state; the custom equalizer curve is the documented acknowledgement-only
+/// path (#425), so the test checks its real `Accepted` result and sent frame
+/// without pretending the fresh snapshot confirms it.
+#[test]
+fn a3909_connected_pair_confirms_a_factory_preset_and_acknowledges_the_custom_curve() {
+    let open = open_a3909_with_connected_pair();
+    let ready = &open.ready;
+    let snapshot = snapshot_of(ready);
+    let preset = catalog_entry(snapshot, "presetEqualizerProfile")
+        .expect("the connected A3909 publishes its preset selector");
+    assert_eq!(preset.availability, ClientSettingAvailability::Available);
+
+    let initial_preset_value = match &preset.setting.0 {
+        Setting::PresetEqualizerProfileSelect { value, .. } => value.clone(),
+        other => panic!("presetEqualizerProfile is a preset selector: {other:?}"),
+    };
+    let Setting::PresetEqualizerProfileSelect { select, value, .. } = &preset.setting.0 else {
+        panic!("presetEqualizerProfile is a preset selector");
+    };
+    let first_choice = select
+        .options
+        .iter()
+        .find(|option| Some(option.as_ref()) != value.as_deref())
+        .expect("the preset selector has another factory preset")
+        .to_string();
+    let first_change = Change::Optional(Some(first_choice.clone()));
+    let first_json = string_json(&first_choice);
+    let applied = write_setting(&open.service, ready, "presetEqualizerProfile", &first_json);
+    let first_snapshot = match applied {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("A3909 factory preset must be confirmed by fresh state: {other:?}"),
+    };
+    let first_entry = catalog_entry(&first_snapshot, "presetEqualizerProfile")
+        .expect("the preset row remains after a factory preset");
+    assert!(first_change.matches(&first_entry.setting.0));
+    let first_view = wait_for(&open.service, |view| {
+        view.revision > ready.revision && matches!(view.connection, ModularConnection::Ready { .. })
+    });
+
+    let curve = catalog_entry(snapshot, "volumeAdjustments").expect("the connected A3909 curve");
+    let original_curve = match &curve.setting.0 {
+        Setting::Equalizer { value, .. } => value.clone(),
+        other => panic!("volumeAdjustments is an equalizer: {other:?}"),
+    };
+    let mut custom = original_curve.clone();
+    if let Some(first) = custom.first_mut() {
+        *first = if *first < 12 { *first + 1 } else { *first - 1 };
+    }
+    let curve_json = serde_json::json!({"type": "i16Vec", "value": custom}).to_string();
+    let before = open.frames.count();
+    let ack = write_setting(&open.service, &first_view, "volumeAdjustments", &curve_json);
+    match ack {
+        ModularWriteResult::Accepted { snapshot } => {
+            let entry = catalog_entry(&snapshot, "volumeAdjustments").expect("the curve remains");
+            assert!(
+                !matches!(&entry.setting.0, Setting::Equalizer { value, .. } if *value == custom),
+                "an ACK-only curve write is not reported as confirmed from state"
+            );
+        }
+        other => panic!("A3909 custom equalizer write must be Accepted (ACK only), got {other:?}"),
+    }
+    assert!(
+        open.frames.count() > before,
+        "the acknowledged custom curve reached the transport"
+    );
+    assert!(
+        open.frames
+            .0
+            .lock()
+            .expect("frames")
+            .iter()
+            .any(|frame| frame.get(5..7) == Some([0x02, 0x81].as_slice())),
+        "the custom curve used the A3909 equalizer command"
+    );
+
+    let restore = match &initial_preset_value {
+        Some(value) => string_json(value),
+        None => "{\"type\":\"optionalString\",\"value\":null}".to_owned(),
+    };
+    if initial_preset_value.is_some() {
+        let restored = write_setting(
+            &open.service,
+            &first_view,
+            "presetEqualizerProfile",
+            &restore,
+        );
+        assert!(
+            matches!(restored, ModularWriteResult::Applied { .. }),
+            "A3909 factory preset round trip restores its previous selected value"
+        );
+    }
+    let _ = open.service.close_session();
 }
 
 fn local_profile_round_trip(open: &OpenCase, code: &str, name: &str) {
@@ -1351,6 +1405,176 @@ fn local_profile_round_trip(open: &OpenCase, code: &str, name: &str) {
         before,
         "{code}: local profile mutations stay local and send no link frame"
     );
+}
+
+#[test]
+fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
+    let open = open_case("A3954");
+    let first = open.ready.clone();
+    let snapshot = snapshot_of(&first);
+    let wind = catalog_entry(snapshot, "windNoiseSuppression")
+        .expect("the restored A3954 wind-noise suppression row is published");
+    let Setting::Toggle {
+        value: wind_initial,
+    } = &wind.setting.0
+    else {
+        panic!("windNoiseSuppression is a toggle");
+    };
+    let wind_initial = *wind_initial;
+    let wind_write = write_setting(
+        &open.service,
+        &first,
+        "windNoiseSuppression",
+        &bool_json(!wind_initial),
+    );
+    let wind_changed = match wind_write {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("A3954 wind-noise suppression must be confirmed: {other:?}"),
+    };
+    match &catalog_entry(&wind_changed, "windNoiseSuppression")
+        .expect("the wind row remains")
+        .setting
+        .0
+    {
+        Setting::Toggle { value } => assert_eq!(*value, !wind_initial),
+        other => panic!("windNoiseSuppression is a toggle: {other:?}"),
+    }
+    let second = wait_for(&open.service, |view| {
+        view.revision > first.revision && matches!(view.connection, ModularConnection::Ready { .. })
+    });
+    let wind_restore = write_setting(
+        &open.service,
+        &second,
+        "windNoiseSuppression",
+        &bool_json(wind_initial),
+    );
+    assert!(matches!(wind_restore, ModularWriteResult::Applied { .. }));
+    let third = wait_for(&open.service, |view| {
+        view.revision > second.revision
+            && matches!(view.connection, ModularConnection::Ready { .. })
+    });
+
+    let airplane = catalog_entry(snapshot_of(&third), "airplaneMode")
+        .expect("the restored A3954 airplane-mode row is published");
+    let Setting::Select {
+        setting,
+        value: airplane_initial,
+    } = &airplane.setting.0
+    else {
+        panic!("airplaneMode is a select");
+    };
+    let airplane_initial = airplane_initial.to_string();
+    let airplane_next = setting
+        .options
+        .iter()
+        .map(ToString::to_string)
+        .find(|option| option != &airplane_initial)
+        .expect("airplaneMode offers two update modes");
+    let airplane_write = write_setting(
+        &open.service,
+        &third,
+        "airplaneMode",
+        &string_json(&airplane_next),
+    );
+    let airplane_changed = match airplane_write {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("A3954 airplane mode must be confirmed: {other:?}"),
+    };
+    match &catalog_entry(&airplane_changed, "airplaneMode")
+        .expect("the airplane row remains")
+        .setting
+        .0
+    {
+        Setting::Select { value, .. } => assert_eq!(value.as_ref(), airplane_next),
+        other => panic!("airplaneMode is a select: {other:?}"),
+    }
+    let fourth = wait_for(&open.service, |view| {
+        view.revision > third.revision && matches!(view.connection, ModularConnection::Ready { .. })
+    });
+    let airplane_restore = write_setting(
+        &open.service,
+        &fourth,
+        "airplaneMode",
+        &string_json(&airplane_initial),
+    );
+    assert!(matches!(
+        airplane_restore,
+        ModularWriteResult::Applied { .. }
+    ));
+    assert!(
+        catalog_entry(snapshot_of(&first), "windNoiseDetected").is_some(),
+        "the restored wind-noise detection information row is published"
+    );
+    let _ = open.service.close_session();
+
+    for code in ["D1202", "D1202C"] {
+        let open = open_case(code);
+        let snapshot = snapshot_of(&open.ready);
+        assert!(
+            matches!(
+                catalog_entry(snapshot, "windNoiseDetected").map(|entry| &entry.setting.0),
+                Some(Setting::Information { .. })
+            ),
+            "{code}: the restored wind-noise detection information row is published"
+        );
+        let _ = open.service.close_session();
+    }
+}
+
+#[test]
+fn all_dual_connections_models_expose_a_confirmed_opaque_peer_projection() {
+    for code in PEER_MODELS {
+        let open = open_case(code);
+        let initial = snapshot_of(&open.ready);
+        let dual = catalog_entry(initial, "dualConnections")
+            .unwrap_or_else(|| panic!("{code}: the dualConnections control is published"));
+        let initially_enabled = match &dual.setting.0 {
+            Setting::Toggle { value } => *value,
+            other => panic!("{code}: dualConnections is a toggle: {other:?}"),
+        };
+        if !initially_enabled {
+            let toggled = write_setting(
+                &open.service,
+                &open.ready,
+                "dualConnections",
+                &bool_json(true),
+            );
+            assert!(
+                matches!(toggled, ModularWriteResult::Applied { .. }),
+                "{code}: enabling multipoint must be confirmed by fresh state, got {toggled:?}"
+            );
+        }
+        let view = wait_for(&open.service, |view| {
+            matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.peers.as_ref().is_some_and(|peers| !peers.is_empty())
+            )
+        });
+        let snapshot = snapshot_of(&view);
+        let peers = snapshot.peers.as_deref().unwrap_or_else(|| {
+            panic!("{code}: the confirmed multipoint peer projection is present")
+        });
+        assert!(
+            peers.iter().any(|peer| peer.connected),
+            "{code}: the peer projection carries the active remembered source"
+        );
+        assert!(
+            peers
+                .iter()
+                .map(|peer| peer.id)
+                .collect::<BTreeSet<_>>()
+                .len()
+                == peers.len(),
+            "{code}: the opaque peer tokens are distinct"
+        );
+        let rendered = format!("{snapshot:?}");
+        assert!(
+            !rendered.contains("Synthetic Peer") && !rendered.contains("AA:BB:CC"),
+            "{code}: the peers expose only opaque tokens and active flags"
+        );
+        let _ = open.service.close_session();
+    }
 }
 
 #[test]

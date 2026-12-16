@@ -25,6 +25,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.theme.ThemeType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -104,6 +105,34 @@ class ClosedModeSystemSurfacesRobolectricTest {
             "the inactive post clears the device notification",
             shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID),
         )
+    }
+
+    @Test
+    fun all_forty_confirmed_model_catalogs_build_their_own_device_notification() {
+        val surfaces = loadParitySurfaces()
+        assertEquals(40, surfaces.size)
+        val revision = ModularPilotSurfaceRevision(11L, ModularSessionToken(4L), 7L)
+
+        for ((model, surface) in surfaces) {
+            val info = surface.catalog.first {
+                it.kind == ModularPilotSettingKind.INFORMATION && it.setting is Setting.InformationSetting
+            }
+            val setting = info.setting as Setting.InformationSetting
+            val notification = ModularDeviceNotification.build(
+                context,
+                surface,
+                revision,
+                ModularDeviceNotification.Content(featuredSettingIds = listOf(info.settingId)),
+            )
+            assertNotNull("$model: the confirmed catalog builds a device notification", notification)
+            val title = notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            assertTrue("$model: the title carries the model label: $title", title.contains(model))
+            val text = notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            assertTrue(
+                "$model: notification must render its own ${info.settingId} row, got: $text",
+                text.contains(setting.value) || text.contains(setting.translatedValue),
+            )
+        }
     }
 
     @Test

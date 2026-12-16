@@ -108,6 +108,8 @@ impl AlarmChange {
 pub enum SessionCommand {
     /// Set the sound mode and its position on the device's scale.
     SetSoundMode(SoundModeSetting),
+    /// Set the A3954 airplane-update mode without changing its other sound controls.
+    SetAirplaneMode(bool),
     /// Change strength only if the fresh pre-read still reports the selected mode.
     SetSoundModeStrength(SoundModeSetting),
     /// Change one field of the model's managed sound-mode block.

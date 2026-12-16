@@ -1613,6 +1613,8 @@ impl DeviceResponder {
                         | ModelDriver::A3955
                         | ModelDriver::A3957
                         | ModelDriver::A3959
+                        | ModelDriver::A3936
+                        | ModelDriver::A3968
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
                 ) || (self.model.has_paired_layout() && self.dual_connections_enabled())

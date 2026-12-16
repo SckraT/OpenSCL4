@@ -13,17 +13,17 @@
 
 ## Файлы
 
-| Файл                                                                                                          | Роль                                                                                  |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.  |
-| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений; на A0 пуст.                          |
-| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                 |
-| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                   |
-| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.       |
-| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.        |
-| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция. |
-| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.     |
-| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.           |
+| Файл                                                                                                          | Роль                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.                               |
+| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений: AEXC-001…AEXC-005, owner decisions OD-001 (#138) и OD-002 (#372). |
+| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                                              |
+| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                                                |
+| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.                                    |
+| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.                                     |
+| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция.                              |
+| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.                                  |
+| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.                                        |
 
 ## Что зафиксировано на ROOT_SHA
 
@@ -44,12 +44,16 @@
 - **37 операций** (4 операции моделей и 33 прикладные), **22 места вызова**,
   **15 тикетов** (#297, #421–#431, #276, #278, #279).
 
-Итог по статусам матрицы после приёмки #431: `verified` 194 (160 модельных строк
-и 34 прикладные), `gap` 0, `exception` 0, `unknown` 0. Все 87 `capabilityGaps`
-разрешены (`resolved`, 0 открытых) результатом Android-границы: возможность
-либо подтверждена чтением/записью, либо отсутствует в общем каталоге и её запись
-отклоняется до кадра, либо строка read-only/unavailable по общему правилу.
-Владельческих Android-исключений нет; Desktop/CLI-исключения не наследуются.
+Итог по статусам матрицы после второго раунда ревью #431: `verified` 68 (34
+модельные строки записи и 34 прикладные), `exception` 126, `gap` 0, `unknown` 0.
+Все 87 `capabilityGaps` разрешены (`resolved`, 0 открытых): они либо подтверждены
+реальными тестами чтения/записи/peer-проекции, либо закрыты Android-исключением с
+настоящим owner decision (OD-001 #138 о приватности серийных номеров и OD-002 #372
+о технических/capture-ограничениях shared-слоя). Строки чтения помечены
+`exception` AEXC-001, потому что каждая содержит `serialNumber`, а гейт допускает
+исключение только на всю строку; остальные возможности этих строк подтверждены
+граничными и per-model тестами. Шесть write-строк (A3931/A3935, A3028/A3029,
+A3951, A3955) — AEXC-002…AEXC-005. Desktop/CLI-исключения не наследуются.
 `--check` (A0) и `--check --strict` (A6) зелёные, `blockingA6` = 0. На ROOT_SHA
 штатный Android ещё работал через legacy `OpenScq30Session`; на этой
 интеграционной базе закрытый режим читает общий каталог #423/#424 и общие
@@ -376,8 +380,8 @@ cargo test --locked -p openscq30-lib --test android_parity_demo_catalog
 В CI #431 обязательна строгая команда `--check --strict` (шаг
 `.github/workflows/test-android.yml`): она проверяет структуру, полноту, все
 ссылки доказательств и отсутствие открытых `gap`/`capabilityGap`. На итоговой
-ревизии `--check` и `--check --strict` зелёные: 194 `verified`, 0 `gap`, 0
-исключений, 87 `capabilityGaps` разрешены. Там же запускаются Python-тесты
+ревизии `--check` и `--check --strict` зелёные: 68 `verified`, 126
+owner-approved `exception`, 0 `gap`, 87 `capabilityGaps` разрешены. Там же запускаются Python-тесты
 скриптов (включая отрицательные мутации копии матрицы), Rust boundary-тесты
 Android и корпус 503 кадров.
 
@@ -424,7 +428,8 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 ## Ограничения A0
 
 Матрица фиксирует исходное поведение и целевой результат, а #431 подтвердил на
-одной ревизии все 194 строки и 87 `capabilityGaps` (без открытых исключений).
+одной ревизии все 194 строки (68 `verified`, 126 owner-approved `exception`) и 87
+`capabilityGaps`; открытых строк или gap нет.
 Строгий gate в CI зелёный; это виртуальная приёмка, она не заменяет
 аппаратную #276.
 Виртуальные доказательства не заменяют аппаратную приёмку #276; UIA и
@@ -568,33 +573,47 @@ P2-фикса и добавления теста closed→legacy — 49/49. Ст
 `aServiceStopStillUnbindsTheClosedModeScreen`, а на эмуляторе —
 `closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection` (49/49 после P2-фикса).
 
-## Состояние после #431
+## Состояние после второго раунда ревью #431
 
-#431 подтвердил виртуальный паритет всех 40 кодов на общей ревизии и включил
-строгую проверку в CI. Добавлены Rust boundary-тесты
-`android/src/modular/parity_tests.rs`: для каждого кода виртуальный
-`ModularSessionService` открывается через тот же UniFFI-путь, что и у
-Kotlin-клиента; подтверждённый каталог сверяется с закоммиченным эталонным
-снимком (#421), доступность и `Hidden`/`Disabled` — с общим правилом на
-состоянии снимка, а 87 общих `capabilityGaps` проверяются как подтверждённые,
-read-only/unavailable или отсутствующие с типизированным отказом до кадра.
-Отдельный проход round-trip пишет доступную настройку каждого кода, проверяет
-подтверждение свежим состоянием и возвращает исходное значение; для A3909
-используется подключённая пара и локальный профиль, для A3116 —
-`customEqualizerProfile`, для остальных — их подтверждённые строки. Найденный по
-ходу A6 дефект общего каталога #427 — отсутствие опции `Lights` (wire id 14) у
-кнопок A3876 — исправлен в `lib/src/client/catalog.rs` и покрыт сравнением
-эталонного снимка.
+Второй раунд ревью PR #464 закрыл три P1/P2-замечания и устаревшие документы.
+Фейковое «подтверждение» отсутствующих возможностей отказом записи по
+несуществующему id удалено: 17 legacy-строк `dualConnectionsDevices` проверены
+реальным opaque-списком `ModularSnapshot.peers` (включая включение multipoint для
+A3035/A3330/A3953 и peer-sync A3936/A3968), 5 присутствующих возможностей — их
+реальными тестами, а 60 отсутствующих строк имеют явные owner decisions:
+OD-001 (#138, приватность `serialNumber`/`caseSerialNumber`) и OD-002 (#372,
+технические/capture-ограничения). Вместо принятия отсутствия по матричному
+списку boundary-тест сравнивает каталог с независимым явным набором исключений и
+владельческих ограничений.
 
-В закрытом экране #431 подключены настройки слотов уведомления:
-`ModularDeviceSettingsScreen` открывает существующий `StatusNotificationScreen`
-из `SettingsPage`, а `OpenSCQ30RootViewModel` читает и пишет те же Room-строки
-`FeaturedSettingSlot`/`QuickPresetSlot` по legacy-ключу модели. Это закрывает
-строки `featured-setting.slot-config` и `quick-preset.slot-config`. Для
-`device.*` добавлен тест сохранения/удаления пары в настоящей in-memory
-сессии и разрешения её в `MODULAR_DEMO`; `storage.preferences`/`whats-new`
-проверены Robolectric-тестом ключей и значений. Итог: `verified` 194, `gap` 0,
-`capabilityGaps` 87 `resolved`, `exception` 0; `--check`,
-`--check --strict`, `model_parity_surfaces.py --check` (3403) зелёные.
-Отчёт, команды, результаты эмулятора и инструкция для #276 —
+Четыре возможности восстановлены в shared-слое и Android-каталоге: A3954
+`airplaneMode` (новый `SessionCommand::SetAirplaneMode` с подтверждением свежим
+состоянием), A3954 `windNoiseSuppression`, а также `windNoiseDetected` у A3954,
+D1202 и D1202C (бит обнаружения сохранён в `A3954SoundModeControls` и читается
+из D1202). Android-матрица теперь: `verified` 68, `exception` 126, `gap` 0,
+`unknown` 0; 87 `capabilityGaps` `resolved`. Реестр исключений —
+[`docs/model-parity-android-exceptions.md`](model-parity-android-exceptions.md):
+AEXC-001 — 120 read-строк (row-scoped из-за `serialNumber` по OD-001);
+AEXC-002 — A3931/A3935, AEXC-003 — A3028/A3029, AEXC-004 — A3951,
+AEXC-005 — A3955 (write-строки по OD-002). Read-строки не переписывают
+capability-гейт: остальные возможности каждой строки покрыты тестами, а
+capabilityGaps содержат ссылки на конкретные тесты.
+
+Системные поверхности: `OpenSCQ30RootViewModel` всегда отдаёт два слота
+уведомления (пустые значения при пустых Room-таблицах — новый профиль или
+удалённый последний слот), а изменение любого слота вызывает
+`ModularPilotSurfacePresenter.refresh()`, без второй подписки. Per-model
+поверхности проверены на всех 40 реальных подтверждённых каталогах: Rust
+генерирует и сверяет `android/app/src/test/resources/android-parity-snapshots.json`,
+JVM-тест `ModularParitySurfacesTest` прогоняет через presenter-проекцию и
+`modularWidgetRows`, а Robolectric-тест строит уведомление для каждого кода из его
+собственных строк (`all_forty_confirmed_model_catalogs_build_their_own_device_notification`).
+
+Round-trip больше не перебирает кандидатов и не пропускает неожиданный отказ:
+39 моделей имеют явную карту контроля, запись обязана быть `Applied` и
+подтверждена свежим снимком с восстановлением исходного значения; A3909 проходит
+отдельный подключённый сценарий с подтверждённым factory preset и честным
+ACK-only `Accepted` для custom curve. Документы `docs/android-interface.md`,
+`docs/development.md` и этот файл обновлены под фактическое состояние. Команды,
+числа проверок и ссылки на эмулятор/CI — в
 [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).

@@ -9,6 +9,7 @@ import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -59,6 +60,7 @@ class DeviceSettingsManagerTest {
             preferences = preferences(),
             modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
             modularCoordinator = coordinator(),
+            modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
             storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk(),
         )
@@ -87,6 +89,7 @@ class DeviceSettingsManagerTest {
             preferences = preferences(),
             modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
             modularCoordinator = coordinator(),
+            modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
             storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk(),
         )

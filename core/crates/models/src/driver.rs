@@ -621,6 +621,7 @@ impl ModelDriver {
     /// Whether the model's state stores the named extended sound-mode field.
     pub const fn supports_extended_sound_mode(self, setting: ExtendedSoundModeSetting) -> bool {
         match self {
+            Self::A3954 => matches!(setting, ExtendedSoundModeSetting::WindNoiseSuppression(_)),
             Self::A3947 => matches!(
                 setting,
                 ExtendedSoundModeSetting::Transparency(_)
@@ -1118,6 +1119,7 @@ impl ModelDriver {
                 position: body[A3954_SOUND_MODE + 1],
                 airplane_mode: body[A3954_SOUND_MODE + 2],
                 wind_noise_suppression: body[A3954_SOUND_MODE + 3] & 1 != 0,
+                wind_noise_detected: body[A3954_SOUND_MODE + 3] & 2 != 0,
             })),
             equalizer: equalizer_left.or(equalizer_right),
             equalizer_left,

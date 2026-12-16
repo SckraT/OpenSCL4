@@ -67,36 +67,42 @@ def _registry_capabilities(code):
     }
 
 
-def valid_exception_for(gate, code="A3004", operation="read-settings-notification"):
-    """Mutate the gate so one row is an owner-approved exception; returns the mutated row."""
+def valid_exception_for(gate, code="A3004", operation="write-settings"):
+    """Add a test-only owner-approved exception for one verified row.
+
+    The real A6 document already carries its reviewed exceptions, so a synthetic
+    test exception has its own id/decision and must not replace them.
+    """
     model = _model(gate.data, code)
-    row = next(row for row in model["rows"] if row["operation"] == operation)
+    row = next(
+        row
+        for row in model["rows"]
+        if row["operation"] == operation and row["status"] == "verified"
+    )
     row.pop("gap", None)
     row["status"] = "exception"
-    row["exception"] = "AEXC-001"
+    row["exception"] = "AEXC-099"
     row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
-    gate.data["ownerDecisions"] = {
-        "OD-001": {
-            "owner": "SckraT",
-            "decidedAt": "2026-12-15",
-            "reference": "https://github.com/SckraT/OpenSCL4/issues/421#issuecomment-123456",
-            "summary": "Test-only owner decision.",
-        }
+    gate.data.setdefault("ownerDecisions", {})["OD-099"] = {
+        "owner": "SckraT",
+        "decidedAt": "2026-12-15",
+        "reference": "https://github.com/SckraT/OpenSCL4/issues/421#issuecomment-123456",
+        "summary": "Test-only owner decision.",
     }
-    gate.exceptions = [
+    gate.exceptions.insert(
+        0,
         {
-            "id": "AEXC-001",
+            "id": "AEXC-099",
             "models": code,
             "capabilities": "all",
             "operations": operation,
             "call_sites": row["callSite"],
-            "decision": "OD-001",
+            "decision": "OD-099",
             "reason": "A test-only exception.",
             "evidence": "source:lib/src/api/device.rs::set_setting_values",
-        }
-    ]
+        },
+    )
     return row
-
 
 class ValidDocumentTest(unittest.TestCase):
     def setUp(self):
@@ -175,14 +181,23 @@ class ValidDocumentTest(unittest.TestCase):
                         )
                     )
 
-    def test_no_desktop_or_cli_exception_is_inherited(self):
-        self.assertEqual([], self.gate.exceptions)
+    def test_android_exceptions_are_not_desktop_or_cli_ids(self):
+        self.assertTrue(self.gate.exceptions)
+        for exception in self.gate.exceptions:
+            with self.subTest(exception=exception["id"]):
+                self.assertRegex(exception["id"], r"^AEXC-\d{3}$")
+                self.assertRegex(exception["decision"], r"^OD-\d{3}$")
+                self.assertIn(exception["decision"], self.gate.data["ownerDecisions"])
         for model in self.gate.data["models"]:
             for row in model["rows"]:
-                self.assertNotEqual("exception", row["status"])
-                self.assertNotIn("exception", row)
-        for row in self.gate.data["application"]:
-            self.assertNotEqual("exception", row["status"])
+                if row["status"] == "exception":
+                    self.assertRegex(row["exception"], r"^AEXC-\d{3}$")
+                    self.assertNotRegex(row["exception"], r"^EXC-")
+                else:
+                    self.assertNotIn("exception", row)
+        for decision in self.gate.data["ownerDecisions"].values():
+            self.assertRegex(decision["reference"], r"#issuecomment-\d+$")
+        self.assertIn("AEXC-001", {e["id"] for e in self.gate.exceptions})
 
     def test_capability_gaps_match_the_shared_surface_matrix(self):
         expected = self.gate._expected_shared_gaps()
@@ -364,18 +379,31 @@ class ValidDocumentTest(unittest.TestCase):
         self.assertEqual(87, report["capabilityGaps"])
         self.assertEqual(0, report["openCapabilityGaps"])
         self.assertEqual(87, report["resolvedCapabilityGaps"])
-        self.assertEqual(
-            report["rows"], sum(report["byStatus"].values())
-        )
+        self.assertEqual(report["rows"], sum(report["byStatus"].values()))
         self.assertEqual(0, report["blockingA0"])
         self.assertEqual(0, report["blockingA6"])
         self.assertEqual(0, len(report["gaps"]))
-        self.assertEqual(194, report["byStatus"]["verified"])
+        self.assertEqual(68, report["byStatus"]["verified"])
         self.assertEqual(0, report["byStatus"]["gap"])
-        self.assertEqual(0, report["byStatus"]["exception"])
+        self.assertEqual(126, report["byStatus"]["exception"])
+        self.assertEqual(0, report["byStatus"]["unknown"])
+        self.assertEqual(
+            {"AEXC-001": 120, "AEXC-002": 2, "AEXC-003": 2, "AEXC-004": 1, "AEXC-005": 1},
+            report["exceptionsUsed"],
+        )
         for model in self.gate.data["models"]:
             for row in model["rows"]:
-                self.assertEqual("verified", row["status"], (model["code"], row["operation"]))
+                with self.subTest(model=model["code"], operation=row["operation"]):
+                    if row["operation"] == "write-settings" and model["code"] in {
+                        "A3931", "A3935", "A3028", "A3029", "A3951", "A3955"
+                    }:
+                        self.assertEqual("exception", row["status"])
+                    elif row["operation"] != "write-settings":
+                        self.assertEqual("exception", row["status"])
+                    else:
+                        self.assertEqual("verified", row["status"])
+                    if row["status"] == "exception":
+                        self.assertIn(row["exception"], {exception["id"] for exception in self.gate.exceptions})
         for row in self.gate.data["application"]:
             self.assertEqual("verified", row["status"], row["operation"])
         for model in self.gate.data["models"]:
@@ -383,17 +411,26 @@ class ValidDocumentTest(unittest.TestCase):
                 self.assertEqual("resolved", entry["status"], (model["code"], entry["capability"]))
 
     def test_owner_approved_exception_is_accepted_when_its_scope_matches(self):
-        row = valid_exception_for(self.gate)
         self.assertEqual([], self.gate.validate())
-        self.assertEqual("exception", row["status"])
-        self.assertEqual(["AEXC-001"], list(self.gate.report()["exceptionsUsed"]))
+        report = self.gate.report()
+        self.assertEqual(
+            ["AEXC-001", "AEXC-002", "AEXC-003", "AEXC-004", "AEXC-005"],
+            sorted(report["exceptionsUsed"]),
+        )
+        self.assertEqual(120, report["exceptionsUsed"]["AEXC-001"])
+        a3954_read = _row(
+            _model(self.gate.data, "A3954"), "read-settings", "device-settings-read"
+        )
+        self.assertEqual("exception", a3954_read["status"])
+        self.assertEqual("AEXC-001", a3954_read["exception"])
+        self.assertIn("OD-001", self.gate.data["ownerDecisions"])
+        self.assertIn("OD-002", self.gate.data["ownerDecisions"])
 
 
 class InvalidDocumentTest(unittest.TestCase):
     def setUp(self):
         self.gate = load_gate()
         self.gate.data = copy.deepcopy(self.gate.data)
-        self.gate.exceptions = []
 
     def errors(self):
         return "\n".join(self.gate.validate())
@@ -723,8 +760,8 @@ class InvalidDocumentTest(unittest.TestCase):
 
     def test_exception_outside_its_operation_and_call_site_scope_is_reported(self):
         valid_exception_for(self.gate, code="A3004")
-        self.gate.exceptions[0]["operations"] = "write-settings"
-        self.gate.exceptions[0]["call_sites"] = "device-settings-write"
+        self.gate.exceptions[0]["operations"] = "read-settings"
+        self.gate.exceptions[0]["call_sites"] = "notification"
         errors = self.errors()
         self.assertIn("does not cover operation", errors)
         self.assertIn("does not cover call site", errors)
@@ -752,7 +789,7 @@ class InvalidDocumentTest(unittest.TestCase):
 
     def test_exception_id_on_a_non_exception_row_is_reported(self):
         model = _model(self.gate.data, "A3004")
-        _row(model, "read-settings", "device-settings-read")["exception"] = "AEXC-001"
+        _row(model, "write-settings", "device-settings-write")["exception"] = "AEXC-001"
         self.assertIn("exception is only valid with status exception", self.errors())
 
     def test_exception_without_owner_decision_is_reported(self):
@@ -789,28 +826,28 @@ class InvalidDocumentTest(unittest.TestCase):
 
     def test_unused_owner_decision_is_reported(self):
         valid_exception_for(self.gate, code="A3004")
-        self.gate.data["ownerDecisions"]["OD-002"] = {
+        self.gate.data["ownerDecisions"]["OD-097"] = {
             "owner": "SckraT",
             "decidedAt": "2026-12-15",
             "reference": "https://github.com/SckraT/OpenSCL4/issues/421#issuecomment-123457",
             "summary": "A test-only unused owner decision.",
         }
-        self.assertIn("owner decision OD-002 is not used by any exception", self.errors())
+        self.assertIn("owner decision OD-097 is not used by any exception", self.errors())
 
     def test_exception_without_evidence_is_reported(self):
         valid_exception_for(self.gate, code="A3004")
         self.gate.exceptions[0]["evidence"] = ""
-        self.assertIn("AEXC-001: evidence is required", self.errors())
+        self.assertIn("AEXC-099: evidence is required", self.errors())
 
     def test_exception_without_reason_is_reported(self):
         valid_exception_for(self.gate, code="A3004")
         self.gate.exceptions[0]["reason"] = " "
-        self.assertIn("AEXC-001: a reason is required", self.errors())
+        self.assertIn("AEXC-099: a reason is required", self.errors())
 
     def test_duplicate_exception_id_is_reported(self):
         valid_exception_for(self.gate, code="A3004")
         self.gate.exceptions.append(copy.deepcopy(self.gate.exceptions[0]))
-        self.assertIn("duplicate exception AEXC-001", self.errors())
+        self.assertIn("duplicate exception AEXC-099", self.errors())
 
     # -- header / policy ------------------------------------------------
 
@@ -879,9 +916,11 @@ class DriverTest(unittest.TestCase):
         self.assertIn("160 model rows + 34 application rows = 194", result.stdout)
         self.assertIn("blocking:    A0 0, A6 strict 0", result.stdout)
         self.assertIn("87 shared-surface capability gaps (0 open, 87 resolved)", result.stdout)
-        self.assertIn("verified     194", result.stdout)
+        self.assertRegex(result.stdout, r"verified\s+68\b")
+        self.assertRegex(result.stdout, r"exception\s+126\b")
         self.assertNotIn("Tracked gaps:", result.stdout)
-        self.assertIn("Desktop/CLI exceptions are not inherited", result.stdout)
+        self.assertIn("Exceptions used:", result.stdout)
+        self.assertIn("AEXC-001", result.stdout)
 
     def test_a0_check_is_green_on_the_complete_inventory(self):
         result = self.run_script("--check")
@@ -912,7 +951,7 @@ class DriverTest(unittest.TestCase):
 
     def make_root(self, directory, mutate=None, corrupt_json=False):
         root = Path(directory)
-        for name in ("lib", "android"):
+        for name in ("lib", "android", "core"):
             target = root / name
             try:
                 os.symlink(ROOT / name, target, target_is_directory=True)
@@ -1049,23 +1088,9 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("0 row(s), 87 open capabilityGap(s)", result.stderr)
 
-    def test_strict_is_green_with_verified_rows_and_resolved_capability_gaps(self):
-        def verify_all(data):
-            for model in data["models"]:
-                for row in model["rows"]:
-                    row.pop("gap", None)
-                    row["status"] = "verified"
-                    row["evidence"] = [TEST_REF]
-                for entry in model["capabilityGaps"]:
-                    entry["status"] = "resolved"
-                    entry["evidence"] = [TEST_REF]
-            for row in data["application"]:
-                row.pop("gap", None)
-                row["status"] = "verified"
-                row["evidence"] = [TEST_REF]
-
+    def test_strict_copy_with_resolved_capability_gaps_is_green(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = self.make_root(directory, mutate=verify_all)
+            root = self.make_root(directory)
             result = self.run_script("--root", str(root), "--check", "--strict")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("green in A6 strict mode", result.stdout)

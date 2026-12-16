@@ -32,6 +32,55 @@ impl DeviceState {
         )
     }
 
+    /// The wind-noise suppression flag the A3954 sound-mode block reports.
+    pub fn a3954_wind_noise_suppression(self) -> Option<bool> {
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3954(controls)) => Some(controls.wind_noise_suppression),
+            _ => None,
+        }
+    }
+
+    /// The A3954 airplane-mode byte (0 manual update, 1 automatic update).
+    pub fn a3954_airplane_mode(self) -> Option<u8> {
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3954(controls)) => Some(controls.airplane_mode),
+            _ => None,
+        }
+    }
+
+    /// Builds the four-byte A3954 sound-mode write that changes only the
+    /// airplane-mode byte and retains the confirmed mode, position and wind
+    /// suppression flag.
+    pub fn a3954_airplane_mode_write(
+        self,
+        airplane_mode: u8,
+    ) -> Result<SoundModeWrite, ModelError> {
+        if airplane_mode > 1 {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
+        let Some(SoundModeControls::A3954(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        let mode = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+        SoundModeWrite::new(
+            SoundModeSetting {
+                mode,
+                position: controls.position,
+            },
+            airplane_mode,
+            controls.wind_noise_suppression,
+        )
+    }
+
+    /// The wind-noise detection bit the A3954 and D1202 states report.
+    pub fn legacy_wind_noise_detected(self) -> Option<bool> {
+        match self.sound_mode_controls? {
+            SoundModeControls::A3954(controls) => Some(controls.wind_noise_detected),
+            SoundModeControls::D1202(controls) => Some(controls[3] & 2 != 0),
+            _ => None,
+        }
+    }
+
     /// Builds an ambient-mode write from the latest measured controls.
     ///
     /// The A3035/A3040 writes carry their packed sound-mode controls; the A3062
@@ -530,6 +579,24 @@ impl DeviceState {
                     a3953::wind_noise_write(enabled, mode, controls)?.to_vec(),
                 ])
             }
+            ModelDriver::A3954 => {
+                let ExtendedSoundModeSetting::WindNoiseSuppression(enabled) = setting else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let Some(SoundModeControls::A3954(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let mode = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+                let setting = SoundModeSetting {
+                    mode,
+                    position: controls.position,
+                };
+                Ok(vec![
+                    SoundModeWrite::new(setting, controls.airplane_mode, enabled)?
+                        .bytes()
+                        .to_vec(),
+                ])
+            }
             ModelDriver::A3957 => {
                 let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
                     return Err(ModelError::InvalidSoundModeWrite);
@@ -592,6 +659,17 @@ impl DeviceState {
                 let mode = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
                 a3953::wind_noise_write(enabled, mode, controls)
                     .map(|target| Some(ExtendedSubmodeControls::A3953(target)))
+            }
+            ModelDriver::A3954 => {
+                let ExtendedSoundModeSetting::WindNoiseSuppression(_) = setting else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let Some(SoundModeControls::A3954(_)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                // The fresh state confirms the wind bit directly; there is no
+                // broader writable control block to compare here.
+                Ok(None)
             }
             ModelDriver::A3957 => {
                 let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
@@ -659,6 +737,11 @@ impl DeviceState {
                     Some(SoundModeControls::A3953(controls))
                 ) if a3953::wind_noise_matches(enabled, controls)
             ),
+            ModelDriver::A3954 => matches!(
+                (setting, self.a3954_wind_noise_suppression()),
+                (ExtendedSoundModeSetting::WindNoiseSuppression(enabled), Some(actual))
+                    if enabled == actual
+            ),
             ModelDriver::A3957 => matches!(
                 self.sound_mode_controls,
                 Some(SoundModeControls::A3957(controls))
@@ -677,6 +760,12 @@ impl DeviceState {
     ) -> Option<ExtendedSoundModeSetting> {
         match self.sound_mode_controls {
             Some(SoundModeControls::A3957(controls)) => a3957::submode_observed(setting, controls),
+            Some(SoundModeControls::A3954(controls)) => match setting {
+                ExtendedSoundModeSetting::WindNoiseSuppression(_) => Some(
+                    ExtendedSoundModeSetting::WindNoiseSuppression(controls.wind_noise_suppression),
+                ),
+                _ => None,
+            },
             _ if matches!(
                 self.model,
                 ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
