@@ -9868,7 +9868,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 кнопка быстрого пресета уведомления строится из слота модели только для свежей записываемой ревизии и существующего пресета; интент несёт sequence, поколение сессии и ревизию, receiver проверяет их и применяет пресет через StoredQuickPresetLibrary → ModularDeviceService.applyStoredQuickPreset; устаревшая кнопка отклоняется (ModularPilotActionTest, ModularSystemSurfacesTest). Проверка на устройстве и итоговых профилях — #426/#431. На эмуляторе проверены PendingIntent/действия уведомления (ModularSystemSurfacesInstrumentedTest); кнопка пресета — JVM-контракт."
+        "reason": "На #430 кнопка быстрого пресета уведомления строится из слота модели только для свежей записываемой ревизии и существующего пресета; интент несёт sequence, поколение сессии и ревизию, receiver проверяет их и применяет пресет через StoredQuickPresetLibrary → ModularDeviceService.applyStoredQuickPreset; устаревшая кнопка отклоняется (ModularPilotActionTest, ModularSystemSurfacesTest). Проверка на устройстве и итоговых профилях — #426/#431. На эмуляторе проверены PendingIntent/действия уведомления (ModularSystemSurfacesInstrumentedTest); кнопка пресета — JVM-контракт. После ревью Rust apply_stored_quick_preset проверяет session token и expectedRevision под write-lock до чтения store/кадра (StaleSession/StaleRevision с omitted_fields=0; a_stale_revision_stored_preset_is_rejected_before_any_frame, aStoredPresetWhoseRevisionMovedOnSendsNoFrame); Disconnect останавливает службу только по DisconnectOutcome.DISCONNECTED."
       }
     },
     {
@@ -10004,7 +10004,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 виджет читает общий снимок службы (ModularPilotState → SettingWidgetState.Modular с viewRevision и строками modularWidgetRows из того же каталога); собственного представления настроек из legacy-устройства больше нет. ModularSystemSurfacesTest; полная приёмка — #431. На эмуляторе SettingWidget.updateState/DataStore и строки из каталога проверены ModularSystemSurfacesInstrumentedTest."
+        "reason": "На #430 виджет читает общий снимок службы (ModularPilotState → SettingWidgetState.Modular с viewRevision и строками modularWidgetRows из того же каталога); собственного представления настроек из legacy-устройства больше нет. ModularSystemSurfacesTest; полная приёмка — #431. На эмуляторе SettingWidget.updateState/DataStore и строки из каталога проверены ModularSystemSurfacesInstrumentedTest. Reconnecting показывает строки последнего каталога read-only (без Editable); INFORMATION — WidgetSetting.Information, недоступный/read-only ACTION — Blocked, тесты aRecoveringWidgetShowsReadOnlyRowsFromTheLastConfirmedCatalog."
       }
     },
     {
@@ -10022,7 +10022,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 запись виджета идёт через ModularPilotActionReceiver.settingIntent → ModularDeviceService.writeSetting с токеном сессии, ревизией снимка и sequence; устаревшая кнопка/ревизия отклоняется до кадра (ModularPilotActionTest, ModularSystemSurfacesTest). Общая приёмка — #431. На эмуляторе settingIntent→writeSetting с ревизией проверен ModularSystemSurfacesInstrumentedTest."
+        "reason": "На #430 запись виджета идёт через ModularPilotActionReceiver.settingIntent → ModularDeviceService.writeSetting с токеном сессии, ревизией снимка и sequence; устаревшая кнопка/ревизия отклоняется до кадра (ModularPilotActionTest, ModularSystemSurfacesTest). Общая приёмка — #431. На эмуляторе settingIntent→writeSetting с ревизией проверен ModularSystemSurfacesInstrumentedTest. Запись принимается только с токеном и expectedRevision; kind-aware строки не дают InformationSetting как контроль."
       }
     },
     {
@@ -10370,7 +10370,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 виджет хранит SettingWidgetState.Modular без MAC/SN (только код модели, подтверждённые значения, token/revision и выбранные строки); stale modular state сбрасывается при старте процесса, legacy-состояние и настройки не трогаются (ModularSystemSurfacesTest, SettingWidgetStateTest; приёмка — #431). На эмуляторе SettingWidgetState.Modular с viewRevision/rows/без MAC проверен ModularSystemSurfacesInstrumentedTest."
+        "reason": "На #430 виджет хранит SettingWidgetState.Modular без MAC/SN (только код модели, подтверждённые значения, token/revision и выбранные строки); stale modular state сбрасывается при старте процесса, legacy-состояние и настройки не трогаются (ModularSystemSurfacesTest, SettingWidgetStateTest; приёмка — #431). На эмуляторе SettingWidgetState.Modular с viewRevision/rows/без MAC проверен ModularSystemSurfacesInstrumentedTest. Reconnecting-состояние хранит read-only rows последнего снимка; privacy-тест подаёт MAC/SN/имя источника в каталог и проверяет отсутствие в JSON/представлениях."
       }
     },
     {

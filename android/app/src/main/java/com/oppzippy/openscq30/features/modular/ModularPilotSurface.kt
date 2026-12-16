@@ -39,7 +39,13 @@ sealed interface ModularPilotSurface {
         val revision: Long = 0L,
         /** The shared catalog of the same confirmed revision; surfaces derive configured values from it. */
         val catalog: List<ModularPilotCatalogEntry> = emptyList(),
-    ) : ModularPilotSurface
+    ) : ModularPilotSurface {
+        /** Keeps the catalog's setting values out of logs and copyable representations. */
+        override fun toString(): String =
+            "Ready(deviceLabel=$deviceLabel, firmware=$firmware, mode=$mode, equalizerGains=$equalizerGains, " +
+                "ldac=$ldac, ldacAvailability=$ldacAvailability, writable=$writable, revision=$revision, " +
+                "catalogEntries=${catalog.size})"
+    }
 
     /** The session is recovering inside the coordinator's window; the last confirmed values are retained. */
     data class Reconnecting(
@@ -53,7 +59,12 @@ sealed interface ModularPilotSurface {
         val revision: Long = 0L,
         /** The shared catalog of the last confirmed snapshot, shown read-only through recovery. */
         val catalog: List<ModularPilotCatalogEntry> = emptyList(),
-    ) : ModularPilotSurface
+    ) : ModularPilotSurface {
+        /** Keeps the catalog's setting values out of logs and copyable representations. */
+        override fun toString(): String = "Reconnecting(deviceLabel=$deviceLabel, firmware=$firmware, mode=$mode, " +
+            "equalizerGains=$equalizerGains, ldac=$ldac, failure=$failure, revision=$revision, " +
+            "catalogEntries=${catalog.size})"
+    }
 
     /** The session ended with a typed cause; the surfaces offer the existing retry action. */
     data class Lost(val deviceLabel: String?, val failure: ModularPilotFailure) : ModularPilotSurface

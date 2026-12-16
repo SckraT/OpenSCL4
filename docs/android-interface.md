@@ -106,9 +106,13 @@ from the same catalog; the LDAC tile state carries the session revision. A notif
 action carries the surface sequence, session generation and session revision
 (`ModularPilotActionRequest`): a disconnect, retry, quick preset or setting write is ignored when its
 sequence or revision is no longer the displayed one, and `writeSetting`/`applyStoredQuickPreset`
-re-check the token and revision before any frame. Quick presets are offered only on a fresh writable
-Ready revision and only for existing stored presets; a recovering or read-only snapshot keeps the
-last confirmed values without write controls.
+re-check the token and revision before any frame; the Rust stored-preset command takes the session
+token and expected revision and refuses `StaleSession`/`StaleRevision` before it reads the store or
+dispatches a write. Quick presets are offered only on a fresh writable Ready revision, only for
+existing stored presets and never when the preset library cannot be read; a recovering or read-only
+snapshot keeps the last confirmed values without write controls, and a recovering widget shows its
+configured rows from the last confirmed catalog as read-only. `INFORMATION` rows are always values
+without controls (`WidgetSetting.Information`); unavailable or read-only actions are blocked.
 
 In the closed mode the `DeviceService` foreground notification is built from the same projection and
 the legacy `NotificationBuilder`/`sendNotification` path is suppressed, so the two publishers no
@@ -117,15 +121,21 @@ re-delivers the current revision via `ModularPilotSurfacePresenter.refresh()` wi
 subscription. The widget configuration screen reads the same `ModularSnapshot.catalog` while the
 modular surfaces own the session (and keeps the legacy device when the legacy service owns them);
 the stored `settingIdsKey(model)` and notification slots are unchanged. An explicit Disconnect from
-the notification or widget closes the session through the coordinator and stops the closed-mode
-service; the screen observes the explicit Closed state and releases its binding. The channel label
+the notification or widget closes the session through the coordinator (`DisconnectOutcome`:
+`DISCONNECTED`, `STALE_REVISION` or `STALE_SESSION`) and stops the closed-mode service only after
+this exact revision/session was released; a stale Disconnect leaves the newer session and service
+untouched. The screen observes the explicit Closed state and releases its binding. The channel label
 is the shared `modular_pilot_notification_channel` resource.
 
 On the emulator (`Pixel_8_Pro`, x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` covers the
 closed-mode foreground notification, its `PendingIntent` actions and refusal of a stale
 sequence/viewRevision/session token, the Glance widget state/configuration source and
-revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle.
-Real RFCOMM loss and manual SystemUI clicks remain for #276/#431.
+revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle; the
+result on the pre-review head is 48/48, and the strengthened tests are re-run after review fixes.
+Host-JVM Robolectric checks cover the closed-mode notification builder/channel, the
+POST_NOTIFICATIONS gate of BOOT_COMPLETED/MY_PACKAGE_REPLACED starts and the BLUETOOTH_CONNECT
+refusal without simulator fallback. Real RFCOMM loss, real process/system restarts, live permission
+revocation and manual SystemUI clicks remain for #276/#431.
 
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot

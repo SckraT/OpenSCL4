@@ -414,3 +414,14 @@ foreground-`DeviceService`, одно модульное уведомление �
 из каталога и запись `settingIntent`→`writeSetting`, состояние плитки LDAC и запись с ревизией,
 а также `Reconnecting`/read-only через реальный presenter/sink. Остальные коды, реальный RFCOMM
 и ручные системные нажатия остаются #431/#276; статусы строк не менялись.
+
+После независимого ревью (эмуляторный прогон выше относится к head `00ef37522` до исправлений):
+Disconnect получил типизированный `DisconnectOutcome` и останавливает службу только после
+подтверждённого разрыва своей ревизии/сессии; `applyStoredQuickPreset`/Rust
+`apply_stored_quick_preset` повторно проверяют токен и `expectedRevision` до кадра
+(`StaleRevision`); recovering-виджет показывает read-only строки последнего каталога, а
+`INFORMATION`-строки всегда являются значением без контроля; неизвестная библиотека пресетов
+скрывает кнопки. Добавлены Robolectric-тесты на канал/уведомление, гейты POST_NOTIFICATIONS для
+BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-подмены; повторный
+эмуляторный прогон усиленного `ModularSystemSurfacesInstrumentedTest` ожидается после выделения
+слота. Статусы строк по-прежнему не менялись.

@@ -269,8 +269,9 @@ class ModularPilotViewModel @Inject constructor(
      */
     fun applyStoredPreset(name: String) {
         val model = _uiState.value.snapshot?.model ?: return
+        val revision = _uiState.value.view.revision
         runAction(
-            perform = { session -> storedPresets.apply(service, model, name, session) },
+            perform = { session -> storedPresets.apply(service, model, name, session, revision) },
             store = { state, result -> state.copy(storedPresetResult = result) },
         )
     }

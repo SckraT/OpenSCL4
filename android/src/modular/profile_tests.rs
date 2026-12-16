@@ -672,6 +672,8 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
 
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "SoundcoreA3954".to_owned(),
             PRESET.to_owned(),
@@ -736,6 +738,8 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
     // After #273 the store carries the public model code; a Room slot still\n    // stores the 1.x model name, and the base-revision store keeps that name too.
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
@@ -745,6 +749,87 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
         panic!("the preset should be confirmed: {:?}", applied.result);
     };
     assert_eq!(snapshot.mode, Some(super::types::ModularSoundMode::Normal));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET)],
+        })
+        .expect("the store is published");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let store_path = paths.destination.display().to_string();
+
+    // The surface action was accepted against this revision.
+    let applied = service
+        .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
+            store_path.clone(),
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("the preset applies at the displayed revision");
+    assert!(matches!(applied.result, ModularWriteResult::Applied { .. }));
+    let after_apply = service.current_view();
+    assert!(after_apply.revision > ready.revision);
+
+    // The revision changes before the queued preset action reaches the service.
+    let stale = service
+        .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
+            store_path,
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("a stale revision is a typed result");
+    assert_eq!(stale.omitted_fields, 0);
+    assert!(matches!(
+        stale.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        }
+    ));
+    assert_eq!(
+        service.current_view().revision,
+        after_apply.revision,
+        "a stale stored preset action sends no frame and publishes no revision"
+    );
+
+    let wrong_token = service
+        .apply_stored_quick_preset(
+            after_apply.session_token + 1,
+            after_apply.revision,
+            paths.destination.display().to_string(),
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("a stale token is a typed result");
+    assert!(matches!(
+        wrong_token.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleSession,
+        }
+    ));
+    assert_eq!(
+        service.current_view().revision,
+        after_apply.revision,
+        "a stale session token sends no frame and publishes no revision"
+    );
 
     subscription.unsubscribe();
     let _ = service.close_session();
@@ -815,8 +900,11 @@ fn a_stored_strength_sets_the_shared_scale_position() {
             3_i32,
         ),
     ] {
+        let current = service.current_view();
         let applied = service
             .apply_stored_quick_preset(
+                current.session_token,
+                current.revision,
                 paths.destination.display().to_string(),
                 "A3954".to_owned(),
                 name.to_owned(),
@@ -853,6 +941,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
 
     let mismatch = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "SoundcoreA3062".to_owned(),
             PRESET.to_owned(),
@@ -864,6 +954,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     ));
     let missing = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "missing".to_owned(),
@@ -872,6 +964,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
     let missing_store = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths
                 .directory
                 .path()
@@ -890,6 +984,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     std::fs::write(&corrupt_store, b"{not a profile store}").expect("the store is corrupt");
     let unreadable = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             corrupt_store.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
@@ -932,10 +1028,12 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
     service
         .open_demo()
         .expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    let ready = wait_for_ready(&updates);
 
     let refused = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "Только детекция".to_owned(),
@@ -1092,6 +1190,8 @@ fn a_strength_without_its_mode_is_a_typed_refusal() {
 
     let refused = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Только сила".to_owned(),
@@ -1149,10 +1249,12 @@ fn a_strength_of_another_mode_is_counted_as_omitted() {
     service
         .open_demo()
         .expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    let ready = wait_for_ready(&updates);
 
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Нормальный с чужой силой".to_owned(),

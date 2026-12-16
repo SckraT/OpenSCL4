@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.core.content.IntentCompat
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.wrapper.Value
 import dagger.hilt.EntryPoint
@@ -190,11 +191,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             currentSessionGeneration = { coordinator.pilotState.value.sessionToken?.generation },
             processId = ModularPilotProcess.id,
             disconnect = { action ->
-                coordinator.disconnectSession(
-                    expectedSession = action.sessionGeneration?.let(::ModularSessionToken),
-                    expectedRevision = action.sequence,
-                )
-                stopClosedModeService(context)
+                disconnectSurfaceSession(coordinator, action) { stopClosedModeService(context) }
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
             quickPreset = { action ->
@@ -202,8 +199,9 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 val name = action.presetName ?: return@ModularPilotActionHandler
                 val token = action.sessionGeneration?.let(::ModularSessionToken)
                     ?: return@ModularPilotActionHandler
+                val revision = action.viewRevision ?: return@ModularPilotActionHandler
                 val result = try {
-                    storedQuickPresets.apply(service, model, name, token)
+                    storedQuickPresets.apply(service, model, name, token, revision)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Exception) {
@@ -274,6 +272,28 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             }
         }
     }
+}
+
+/**
+ * Applies one surface Disconnect request and stops the closed-mode service only when the coordinator
+ * confirms that this request, with its revision and session generation, actually released the session.
+ *
+ * A request of a replaced revision or another session is refused with a typed outcome: the service and
+ * the session that replaced it stay untouched.
+ */
+internal suspend fun disconnectSurfaceSession(
+    coordinator: AutoConnectCoordinator,
+    request: ModularPilotActionRequest,
+    stopClosedModeService: suspend () -> Unit,
+): DisconnectOutcome {
+    val outcome = coordinator.disconnectSession(
+        expectedSession = request.sessionGeneration?.let(::ModularSessionToken),
+        expectedRevision = request.sequence,
+    )
+    if (outcome == DisconnectOutcome.DISCONNECTED) {
+        stopClosedModeService()
+    }
+    return outcome
 }
 
 /** Whether a preset write outcome counts as accepted; an accepted ACK still waits for fresh state. */

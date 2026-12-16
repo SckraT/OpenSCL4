@@ -63,7 +63,9 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
+import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
@@ -276,10 +278,10 @@ class SettingWidget : GlanceAppWidget() {
         } else {
             emptySet()
         }
-        val rows = if (surface is ModularPilotSurface.Ready) {
-            modularWidgetRows(selectedIds, surface)
-        } else {
-            emptyList()
+        val rows = when (surface) {
+            is ModularPilotSurface.Ready -> modularWidgetRows(selectedIds, surface)
+            is ModularPilotSurface.Reconnecting -> modularWidgetRows(selectedIds, surface)
+            else -> emptyList()
         }
         return updateModularWidgetState(context, glanceId) {
             Json.encodeToString<SettingWidgetState>(surface.toWidgetState(revision, rows))
@@ -748,6 +750,7 @@ internal fun ModularPilotSurface.toWidgetState(
         sessionTokenGeneration = revision.sessionToken?.generation,
         failureCode = failure.failureCode(),
         viewRevision = revision.viewRevision,
+        rows = rows,
     )
 
     is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
@@ -826,6 +829,10 @@ internal sealed class WidgetSetting {
     @Serializable
     data class Editable(val settingId: String, val setting: Setting) : WidgetSetting()
 
+    /** A confirmed information row: a value the widget can show but never a control. */
+    @Serializable
+    data class Information(val settingId: String, val setting: Setting) : WidgetSetting()
+
     @Serializable
     data class ReadOnly(val settingId: String, val setting: Setting, val reason: AvailabilityReason) : WidgetSetting()
 
@@ -867,11 +874,26 @@ internal fun widgetSettings(selectedIds: Collection<String>, snapshot: Map<Strin
 internal fun modularWidgetRows(
     selectedIds: Collection<String>,
     surface: ModularPilotSurface.Ready,
+): List<WidgetSetting> = modularWidgetRows(selectedIds, surface.catalog, surface.writable)
+
+/**
+ * The configured rows of a recovering widget: the values of the last confirmed catalog stay visible,
+ * but every row is read-only until a fresh Ready revision admits writes.
+ */
+internal fun modularWidgetRows(
+    selectedIds: Collection<String>,
+    surface: ModularPilotSurface.Reconnecting,
+): List<WidgetSetting> = modularWidgetRows(selectedIds, surface.catalog, writable = false)
+
+private fun modularWidgetRows(
+    selectedIds: Collection<String>,
+    catalog: List<ModularPilotCatalogEntry>,
+    writable: Boolean,
 ): List<WidgetSetting> {
-    val catalogById = surface.catalog.associateBy { it.settingId }
-    val settings = surface.catalog.associate { it.settingId to it.setting }
+    val catalogById = catalog.associateBy { it.settingId }
+    val settings = catalog.associate { it.settingId to it.setting }
     val presentation = settingsPresentation(settings)
-    val availability = surface.catalog.associate {
+    val availability = catalog.associate {
         it.settingId to it.availability.toClientSettingAvailability()
     }
     return selectedIds.mapNotNull { settingId ->
@@ -880,18 +902,37 @@ internal fun modularWidgetRows(
         if (control == ClientSettingControl.HIDDEN || control == ClientSettingControl.DISABLED) {
             return@mapNotNull null
         }
-        when (val state = settingAvailability(availability, settingId)) {
-            is ClientSettingAvailability.Available ->
-                if (surface.writable) {
-                    WidgetSetting.Editable(settingId, entry.setting)
-                } else {
-                    WidgetSetting.ReadOnly(settingId, entry.setting, AvailabilityReason.NO_DEVICE_STATE)
-                }
+        val state = settingAvailability(availability, settingId)
+        when (entry.kind) {
+            // Information is a confirmed value, not a control, whatever its availability says.
+            ModularPilotSettingKind.INFORMATION -> WidgetSetting.Information(settingId, entry.setting)
 
-            is ClientSettingAvailability.ReadOnly ->
-                WidgetSetting.ReadOnly(settingId, entry.setting, state.reason)
+            ModularPilotSettingKind.ACTION -> when (state) {
+                is ClientSettingAvailability.Available ->
+                    if (writable) {
+                        WidgetSetting.Editable(settingId, entry.setting)
+                    } else {
+                        WidgetSetting.Blocked(settingId, AvailabilityReason.NO_DEVICE_STATE)
+                    }
 
-            is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, state.reason)
+                is ClientSettingAvailability.ReadOnly -> WidgetSetting.Blocked(settingId, state.reason)
+
+                is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, state.reason)
+            }
+
+            ModularPilotSettingKind.CONTROL -> when (state) {
+                is ClientSettingAvailability.Available ->
+                    if (writable) {
+                        WidgetSetting.Editable(settingId, entry.setting)
+                    } else {
+                        WidgetSetting.ReadOnly(settingId, entry.setting, AvailabilityReason.NO_DEVICE_STATE)
+                    }
+
+                is ClientSettingAvailability.ReadOnly ->
+                    WidgetSetting.ReadOnly(settingId, entry.setting, state.reason)
+
+                is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, state.reason)
+            }
         }
     }
 }
@@ -924,15 +965,10 @@ private fun WidgetSettingRow(
     when (row) {
         is WidgetSetting.Editable -> ShowSetting(context, row.settingId, row.setting, isCompactLayout, setValue)
 
-        is WidgetSetting.ReadOnly -> Column(GlanceModifier.fillMaxWidth()) {
-            val value = when (val setting = row.setting) {
-                is Setting.ToggleSetting -> context.getString(
-                    if (setting.value) R.string.sound_overview_on else R.string.sound_overview_off,
-                )
+        is WidgetSetting.Information -> ReadOnlySettingValue(row.settingId, settingValueText(context, row.setting))
 
-                else -> translateValue(setting, setting.toValue())
-            }
-            ReadOnlySettingValue(row.settingId, value)
+        is WidgetSetting.ReadOnly -> Column(GlanceModifier.fillMaxWidth()) {
+            ReadOnlySettingValue(row.settingId, settingValueText(context, row.setting))
             Text(
                 context.getString(availabilityReasonText(row.reason)),
                 style = defaultTextStyle(),
@@ -944,6 +980,14 @@ private fun WidgetSettingRow(
             context.getString(availabilityReasonText(row.reason)),
         )
     }
+}
+
+private fun settingValueText(context: Context, setting: Setting): String = when (setting) {
+    is Setting.ToggleSetting -> context.getString(
+        if (setting.value) R.string.sound_overview_on else R.string.sound_overview_off,
+    )
+
+    else -> translateValue(setting, setting.toValue())
 }
 
 @Composable

@@ -79,6 +79,7 @@ interface StoredQuickPresetLibrary {
         model: String,
         name: String,
         expectedSession: ModularSessionToken?,
+        expectedRevision: Long,
     ): ModularPilotStoredPresetResult
 }
 
@@ -134,8 +135,15 @@ class MigratedStoredQuickPresets internal constructor(
         model: String,
         name: String,
         expectedSession: ModularSessionToken?,
+        expectedRevision: Long,
     ): ModularPilotStoredPresetResult = withContext(dispatcher) {
-        service.applyStoredQuickPreset(storePath, model, name, expectedSession = expectedSession)
+        service.applyStoredQuickPreset(
+            storePath,
+            model,
+            name,
+            expectedRevision = expectedRevision,
+            expectedSession = expectedSession,
+        )
             .toPilotStoredPresetResult()
     }
 }

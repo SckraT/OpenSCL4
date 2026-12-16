@@ -1,0 +1,199 @@
+package com.oppzippy.openscq30.features.modular
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectService
+import com.oppzippy.openscq30.features.autoconnect.handleAutoStart
+import com.oppzippy.openscq30.features.autoconnect.turnOffAutoConnectWithoutNotifications
+import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
+import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
+import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * Host-JVM Android checks for the closed-mode system surfaces (#430): the real notification builder
+ * and channel, the notification-permission gate of boot/update starts and the BLUETOOTH_CONNECT
+ * refusal of a real RFCOMM target. It deliberately runs without Hilt and without the UniFFI library.
+ */
+@RunWith(RobolectricTestRunner::class)
+// A plain Application avoids OpenSCQ30Application's native library load in the Robolectric sandbox;
+// these checks need neither Hilt nor UniFFI.
+@Config(sdk = [33], application = Application::class)
+class ClosedModeSystemSurfacesRobolectricTest {
+    private val application: Application
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val context: Context
+        get() = application
+
+    @Before
+    fun resetPreferences() {
+        Preferences(application).autoConnect = false
+        shadowOf(application).clearStartedServices()
+    }
+
+    @Test
+    fun theClosedModeNotificationBuildsOnTheDeviceChannelFromTheSharedSurface() {
+        val surface = readySurface()
+        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+
+        ModularDeviceNotification.post(context, surface, revision, ModularDeviceNotification.Content())
+
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val notification = shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID)
+        assertNotNull("the shared device notification id is posted", notification)
+        assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification?.channelId)
+        assertEquals(
+            context.getString(R.string.modular_pilot_notification_connected, "A3954"),
+            notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        )
+        val text = notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertTrue(text.contains("Mode:"))
+        assertTrue(text.contains("LDAC:"))
+        assertEquals(
+            context.getString(R.string.modular_pilot_notification_channel),
+            manager.getNotificationChannel(DeviceService.NOTIFICATION_CHANNEL_ID)?.name,
+        )
+        assertEquals("one device notification entry", 1, shadowOf(manager).allNotifications.size)
+
+        assertNull(
+            "an inactive surface has no device notification",
+            ModularDeviceNotification.build(context, ModularPilotSurface.Inactive, revision),
+        )
+        assertNull(
+            "a suppressed surface leaves the legacy notification alone",
+            ModularDeviceNotification.build(context, ModularPilotSurface.Suppressed, revision),
+        )
+
+        ModularDeviceNotification.post(
+            context,
+            ModularPilotSurface.Inactive,
+            revision,
+            ModularDeviceNotification.Content(),
+        )
+        assertNull(
+            "the inactive post clears the device notification",
+            shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID),
+        )
+    }
+
+    @Test
+    fun theNotificationPermissionGateAppliesToBootAndPackageReplacedStarts() {
+        val preferences = Preferences(application)
+        preferences.autoConnect = true
+        shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        handleAutoStart(application, Intent.ACTION_BOOT_COMPLETED, preferences)
+        assertEquals(
+            AutoConnectService::class.java.name,
+            shadowOf(application).nextStartedService?.component?.className,
+        )
+
+        shadowOf(application).clearStartedServices()
+        handleAutoStart(application, Intent.ACTION_MY_PACKAGE_REPLACED, preferences)
+        assertEquals(
+            AutoConnectService::class.java.name,
+            shadowOf(application).nextStartedService?.component?.className,
+        )
+    }
+
+    @Test
+    fun noBootOrUpdateStartWithoutNotificationPermissionOrAutoconnect() {
+        val preferences = Preferences(application)
+        preferences.autoConnect = true
+        shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        handleAutoStart(application, Intent.ACTION_BOOT_COMPLETED, preferences)
+        assertNull(
+            "boot must not start the foreground service without POST_NOTIFICATIONS",
+            shadowOf(application).nextStartedService,
+        )
+        shadowOf(application).clearStartedServices()
+        handleAutoStart(application, Intent.ACTION_MY_PACKAGE_REPLACED, preferences)
+        assertNull(
+            "update must not start the foreground service without POST_NOTIFICATIONS",
+            shadowOf(application).nextStartedService,
+        )
+        assertTrue("the boot receiver itself must not silently flip the preference", preferences.autoConnect)
+
+        preferences.autoConnect = false
+        shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(application).clearStartedServices()
+        handleAutoStart(application, Intent.ACTION_BOOT_COMPLETED, preferences)
+        assertNull("disabled autoconnect does not start the service", shadowOf(application).nextStartedService)
+
+        preferences.autoConnect = true
+        shadowOf(application).clearStartedServices()
+        handleAutoStart(application, Intent.ACTION_PACKAGE_REPLACED, preferences)
+        assertNull("an unrelated action is ignored", shadowOf(application).nextStartedService)
+    }
+
+    @Test
+    fun turningOffAutoconnectWithoutNotificationPermissionIsTheForegroundRecovery() {
+        val preferences = Preferences(application)
+        preferences.autoConnect = true
+        shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        assertTrue(turnOffAutoConnectWithoutNotifications(application, preferences, sdkInt = 33))
+        assertFalse(preferences.autoConnect)
+    }
+
+    @Test
+    fun missingBluetoothConnectPermissionRefusesARealTargetWithoutSimulatorFallback() {
+        val address = "AA:BB:CC:DD:EE:FF"
+        shadowOf(application).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        val discovery = AndroidRfcommServiceDiscovery(application, sdkInt = 33)
+
+        assertEquals(RfcommServiceDiscovery.PermissionDenied, runBlocking { discovery.serviceUuids(address) })
+
+        val resolver = ModularTargetResolver(
+            savedDevices = { listOf(PairedDevice(address, "SoundcoreA3954", false)) },
+            discovery = discovery,
+        )
+        val resolution = runBlocking { resolver.resolve(address) }
+        assertEquals(
+            ModularTargetResolution.Failed(
+                ModularSessionFailure.Transport(
+                    stage = ModularIoStage.CONNECT,
+                    failure = ModularTransportFailure.ACCESS_DENIED,
+                ),
+            ),
+            resolution,
+        )
+    }
+
+    private fun readySurface(): ModularPilotSurface.Ready = ModularPilotSurface.Ready(
+        deviceLabel = "A3954",
+        firmware = "04.29",
+        mode = ModularPilotMode.NOISE_CANCELING,
+        equalizerGains = List(10) { 0 },
+        ldac = true,
+        ldacAvailability = ModularPilotAvailability.Available,
+        writable = true,
+        revision = 9L,
+    )
+}

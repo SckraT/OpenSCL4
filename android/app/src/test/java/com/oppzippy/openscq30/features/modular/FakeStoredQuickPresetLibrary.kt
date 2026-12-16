@@ -14,6 +14,9 @@ internal class FakeStoredQuickPresetLibrary(
     /** The model and preset name of every application, in order. */
     val applied = mutableListOf<Pair<String, String>>()
 
+    /** The expected revision of every application, in order. */
+    val appliedRevisions = mutableListOf<Long>()
+
     /** The failure `names` throws instead of returning [namesResult]. */
     var namesFailure: Exception? = null
 
@@ -33,8 +36,10 @@ internal class FakeStoredQuickPresetLibrary(
         model: String,
         name: String,
         expectedSession: ModularSessionToken?,
+        expectedRevision: Long,
     ): ModularPilotStoredPresetResult {
         applied += model to name
+        appliedRevisions += expectedRevision
         return result
     }
 }

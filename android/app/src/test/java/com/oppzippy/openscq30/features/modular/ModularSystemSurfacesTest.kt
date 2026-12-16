@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
@@ -16,6 +17,7 @@ import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
+import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_RECONNECTING
 import com.oppzippy.openscq30.widget.SettingWidgetState
 import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
@@ -189,6 +191,7 @@ class ModularSystemSurfacesTest {
             rows.map { row ->
                 when (row) {
                     is WidgetSetting.Editable -> row.settingId
+                    is WidgetSetting.Information -> row.settingId
                     is WidgetSetting.ReadOnly -> row.settingId
                     is WidgetSetting.Blocked -> row.settingId
                 }
@@ -206,7 +209,7 @@ class ModularSystemSurfacesTest {
             ),
             rows[2],
         )
-        assertEquals(WidgetSetting.Editable("batteryLevel", Setting.InformationSetting("96%", "96%")), rows[3])
+        assertEquals(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("96%", "96%")), rows[3])
     }
 
     @Test
@@ -326,6 +329,72 @@ class ModularSystemSurfacesTest {
             handler.handle(wrong.copy(sessionGeneration = 3L)),
         )
         assertEquals(1, disconnects)
+    }
+
+    @Test
+    fun aStaleDisconnectNeverStopsTheServiceAndAFreshOneStopsTheSession() = runTest {
+        val bridge = FakeModularSessionBridge()
+        val service = ModularDeviceService(StandardTestDispatcher(testScheduler)) { bridge }
+        val coordinator = AutoConnectCoordinator(
+            session = service,
+            isAutoConnectEnabled = { true },
+            scope = backgroundScope,
+        )
+        coordinator.requestSessionOpen()
+        runCurrent()
+        bridge.emitReady()
+        runCurrent()
+        val shown = coordinator.pilotState.value
+        val token = requireNotNull(shown.sessionToken)
+        var stops = 0
+
+        val staleRevision = ModularPilotActionRequest(
+            action = ModularPilotAction.DISCONNECT,
+            sequence = shown.sequence - 1,
+            processId = "process",
+            sessionGeneration = token.generation,
+            viewRevision = shown.view.revision,
+        )
+        assertEquals(
+            DisconnectOutcome.STALE_REVISION,
+            disconnectSurfaceSession(coordinator, staleRevision) { stops += 1 },
+        )
+        assertEquals("a stale revision must not stop the service", 0, stops)
+        assertTrue("a stale revision must not close the session", service.isOpen)
+        assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
+
+        val otherSession = staleRevision.copy(sequence = shown.sequence, sessionGeneration = token.generation + 1)
+        assertEquals(
+            DisconnectOutcome.STALE_SESSION,
+            disconnectSurfaceSession(coordinator, otherSession) { stops += 1 },
+        )
+        assertEquals("another session must not stop the service", 0, stops)
+        assertTrue(service.isOpen)
+
+        // The revision changes after the handler accepted the action, before the coordinator processes it.
+        bridge.emitReady()
+        runCurrent()
+        val queuedFromOldRevision = staleRevision.copy(sequence = shown.sequence)
+        assertEquals(
+            DisconnectOutcome.STALE_REVISION,
+            disconnectSurfaceSession(coordinator, queuedFromOldRevision) { stops += 1 },
+        )
+        assertEquals("a queued stale revision must not stop the service", 0, stops)
+        assertTrue(service.isOpen)
+        assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
+
+        val current = coordinator.pilotState.value
+        val fresh = ModularPilotActionRequest(
+            action = ModularPilotAction.DISCONNECT,
+            sequence = current.sequence,
+            processId = "process",
+            sessionGeneration = requireNotNull(current.sessionToken).generation,
+            viewRevision = current.view.revision,
+        )
+        assertEquals(DisconnectOutcome.DISCONNECTED, disconnectSurfaceSession(coordinator, fresh) { stops += 1 })
+        assertEquals("a confirmed disconnect stops the service once", 1, stops)
+        assertFalse(service.isOpen)
+        assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Closed)
     }
 
     @Test
@@ -556,7 +625,7 @@ class ModularSystemSurfacesTest {
         )
 
         assertEquals(
-            listOf(WidgetSetting.Editable("batteryLevel", Setting.InformationSetting("91%", "91%"))),
+            listOf(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("91%", "91%"))),
             rows,
         )
     }
@@ -602,6 +671,164 @@ class ModularSystemSurfacesTest {
                 existingPresetNames = setOf("travel"),
             ).quickPresets.isEmpty(),
         )
+        assertTrue(
+            "a preset library that cannot be read hides every preset button",
+            modularNotificationContent(
+                surface = ready,
+                featuredSettingIds = listOf("batteryLevel"),
+                slotNames = listOf("travel"),
+                existingPresetNames = null,
+            ).quickPresets.isEmpty(),
+        )
+    }
+
+    @Test
+    fun aRecoveringWidgetShowsReadOnlyRowsFromTheLastConfirmedCatalog() {
+        val reconnecting = ModularPilotSurface.Reconnecting(
+            deviceLabel = "A3954",
+            firmware = "04.29",
+            mode = ModularPilotMode.NOISE_CANCELING,
+            equalizerGains = List(10) { 0 },
+            ldac = true,
+            failure = ModularPilotFailure.Transport(
+                stage = ModularPilotIoStage.RECEIVE,
+                failure = ModularPilotTransportFailure.DISCONNECTED,
+            ),
+            revision = 9L,
+            catalog = catalog(),
+        )
+
+        val rows = modularWidgetRows(
+            listOf("spatialAudio", "ldac", "batteryLevel", "volumeAdjustments"),
+            reconnecting,
+        )
+
+        assertTrue("a recovering widget offers no control", rows.none { it is WidgetSetting.Editable })
+        assertEquals(
+            listOf("spatialAudio", "ldac", "batteryLevel", "volumeAdjustments"),
+            rows.map { row ->
+                when (row) {
+                    is WidgetSetting.Editable -> row.settingId
+                    is WidgetSetting.Information -> row.settingId
+                    is WidgetSetting.ReadOnly -> row.settingId
+                    is WidgetSetting.Blocked -> row.settingId
+                }
+            },
+        )
+        assertTrue(rows[0] is WidgetSetting.ReadOnly)
+        assertEquals(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("96%", "96%")), rows[2])
+
+        val state = reconnecting.toWidgetState(
+            ModularPilotSurfaceRevision(4L, ModularSessionToken(1L), 9L),
+            rows,
+        ) as SettingWidgetState.Modular
+        assertEquals(MODULAR_CONNECTION_RECONNECTING, state.connection)
+        assertEquals(rows, state.rows)
+        assertEquals(9L, state.viewRevision)
+    }
+
+    @Test
+    fun aStoredPresetWhoseRevisionMovedOnSendsNoFrame() = runTest {
+        val bridge = FakeModularSessionBridge()
+        val service = ModularDeviceService(StandardTestDispatcher(testScheduler)) { bridge }
+        val coordinator = AutoConnectCoordinator(
+            session = service,
+            isAutoConnectEnabled = { true },
+            scope = backgroundScope,
+        )
+        coordinator.requestSessionOpen()
+        runCurrent()
+        bridge.emitReady()
+        runCurrent()
+        val shown = coordinator.pilotState.value
+        val shownRevision = shown.view.revision
+        val token = requireNotNull(shown.sessionToken)
+
+        // The handler accepted the action for shownRevision; before the service runs it, a new revision is published.
+        bridge.emitReady(revision = bridge.current.revision + 1uL)
+        runCurrent()
+        assertTrue(coordinator.pilotState.value.sequence > shown.sequence)
+
+        val stale = service.applyStoredQuickPreset(
+            store = "store",
+            model = "A3954",
+            name = "travel",
+            expectedRevision = shownRevision,
+            expectedSession = token,
+        ).toPilotStoredPresetResult()
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            stale.outcome,
+        )
+        assertEquals(0, stale.omittedFields)
+        assertTrue("a stale stored preset sends no frame", bridge.storedPresetApplies.isEmpty())
+        assertEquals(1, bridge.storedPresetApplyCalls.size)
+        assertEquals(shownRevision.toULong(), bridge.storedPresetApplyCalls.single().revision)
+
+        val fresh = coordinator.pilotState.value
+        val applied = service.applyStoredQuickPreset(
+            store = "store",
+            model = "A3954",
+            name = "travel",
+            expectedRevision = fresh.view.revision,
+            expectedSession = requireNotNull(fresh.sessionToken),
+        ).toPilotStoredPresetResult()
+        assertTrue(applied.outcome is ModularPilotWriteOutcome.Applied)
+        assertEquals(listOf("A3954" to "travel"), bridge.storedPresetApplies)
+        coordinator.disconnectSession()
+        runCurrent()
+    }
+
+    @Test
+    fun privacyProjectionDoesNotCarryUnselectedSensitiveCatalogValues() {
+        val sensitive = listOf(
+            ModularPilotCatalogEntry(
+                "serialNumber",
+                "information",
+                ModularPilotSettingKind.INFORMATION,
+                Setting.InformationSetting("DEMO0000000", "DEMO0000000"),
+                ModularPilotAvailability.Available,
+            ),
+            ModularPilotCatalogEntry(
+                "hostDevice",
+                "information",
+                ModularPilotSettingKind.INFORMATION,
+                Setting.InformationSetting("Kitchen Speaker", "Kitchen Speaker"),
+                ModularPilotAvailability.Available,
+            ),
+            ModularPilotCatalogEntry(
+                "dualConnectionsDevices",
+                "information",
+                ModularPilotSettingKind.INFORMATION,
+                Setting.InformationSetting("AA:BB:CC:DD:EE:FF Kitchen Speaker", "AA:BB:CC:DD:EE:FF Kitchen Speaker"),
+                ModularPilotAvailability.Available,
+            ),
+        )
+        val surface = readySurface().copy(catalog = catalog() + sensitive)
+        val rows = modularWidgetRows(listOf("spatialAudio"), surface)
+        val state = surface.toWidgetState(
+            ModularPilotSurfaceRevision(7L, ModularSessionToken(1L), 9L),
+            rows,
+        ) as SettingWidgetState.Modular
+        val representations = listOf(
+            Json.encodeToString<SettingWidgetState>(state),
+            surface.toString(),
+            state.toString(),
+        )
+        for (text in representations) {
+            assertFalse("MAC leaked: $text", text.contains("AA:BB:CC:DD:EE:FF"))
+            assertFalse("serial leaked: $text", text.contains("DEMO0000000"))
+            assertFalse("source name leaked: $text", text.contains("Kitchen Speaker"))
+        }
+        val content = modularNotificationContent(
+            surface = surface,
+            featuredSettingIds = listOf("spatialAudio"),
+            slotNames = listOf("travel"),
+            existingPresetNames = setOf("travel"),
+        )
+        assertFalse(content.toString().contains("AA:BB:CC:DD:EE:FF"))
+        assertFalse(content.toString().contains("DEMO0000000"))
+        assertFalse(content.toString().contains("Kitchen Speaker"))
     }
 
     private fun state(sequence: Long): ModularPilotState = ModularPilotState(

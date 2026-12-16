@@ -28,31 +28,46 @@
   подтверждённые режим/LDAC, избранные настройки из `ModularSnapshot.catalog` (включая заряд
   `batteryLevel*`, если он в слоте) и кнопки быстрых пресетов из сохранённых слотов модели.
   Кнопка пресета есть только на свежей записываемой `Ready`-ревизии и только для существующего
-  пресета; слот, удалённый из пресетов, отбрасывается с сохранением индексов остальных.
+  пресета; слот, удалённый из пресетов, отбрасывается с сохранением индексов остальных. Если
+  библиотеку пресетов прочитать нельзя (имена неизвестны), кнопки пресетов не показываются.
 - **Типизированные действия.** `ModularPilotActionRequest` получил `viewRevision`, `settingId`,
   `value`, `presetModel`, `presetName` и отдельные `QUICK_PRESET`/`SET_SETTING`; у каждого
   адресного действия свой `identityKey` (уникальный data URI PendingIntent). `ModularPilotActionHandler`
   отклоняет запрос с устаревшей `sequence`, `viewRevision` или с чужим поколением сессии, а
-  `ModularDeviceService.writeSetting` и `StoredQuickPresetLibrary.apply` повторно проверяют токен
-  сессии и ревизию до кадра. `ModularPilotActionReceiver` применяет быстрый пресет и запись
-  настройки виджета, ловит типизированные отказы/ошибки и показывает существующий toast, а явный
-  Disconnect также останавливает closed-mode `DeviceService` (broadcast `ACTION_DISCONNECT` +
-  `stopService`). `OpenSCQ30RootViewModel` отпускает binding, когда координатор явно опубликовал
-  `Closed`, поэтому остановленный сервис доходит до `onDestroy`.
+  `ModularDeviceService.writeSetting` повторно проверяет токен сессии и ревизию до кадра.
+  Быстрый пресет передаёт `expectedRevision` и токен в `ModularDeviceService.applyStoredQuickPreset`
+  → Rust `apply_stored_quick_preset(session_token, revision, ...)`: под write-lock до чтения store
+  и до любого кадра проверяются `StaleSession`/`StaleRevision`, отказ приходит типизированным
+  `Rejected` с `omitted_fields=0`. `ModularPilotActionReceiver` применяет быстрый пресет и запись
+  настройки виджета, ловит типизированные отказы/ошибки и показывает существующий toast. Явный
+  Disconnect проходит через `disconnectSurfaceSession`: `AutoConnectCoordinator.disconnectSession`
+  возвращает `DisconnectOutcome` (`DISCONNECTED`/`STALE_REVISION`/`STALE_SESSION`, проверки
+  ревизии и поколения сессии до закрытия), и только `DISCONNECTED` останавливает closed-mode
+  `DeviceService` (broadcast `ACTION_DISCONNECT` + `stopService`). Устаревший Disconnect не
+  закрывает новую сессию и не останавливает службу. `OpenSCQ30RootViewModel` отпускает binding,
+  когда координатор явно опубликовал `Closed`, поэтому остановленный сервис доходит до `onDestroy`.
 - **Виджет.** `SettingWidgetState.Modular` хранит `viewRevision` и `rows`. `modularWidgetRows`
   строит строки из каталога того же снимка по сохранённым `settingIds` конкретного виджета
   (`settingIdsKey` с прежним legacy-ключом модели), применяет общие правила
   `settingsPresentation`/доступности, скрывает зависимые строки и показывает read-only причину.
-  В `Ready` они редактируемы, у read-only/незаписываемого снимка — только read-only значение, у
-  `Reconnecting` строк нет (запись закрыта до свежего `Ready`). `SettingWidget.updateState`
-  обновляет строки, читая `settingIds` каждого `glanceId`; запись идёт через
-  `ModularPilotActionReceiver.settingIntent` с `sequence`, токеном и `viewRevision`.
-  `SettingWidgetConfigurationActivity` при владении modular-поверхностями берёт список настроек
-  из `ModularSnapshot.catalog` (`widgetConfigurationSource`), сохраняя прежний ключ слотов и
-  legacy-ветку, когда поверхности принадлежат legacy-службе.
+  `entry.kind` учитывается: `INFORMATION` всегда становится `WidgetSetting.Information`
+  (значение без контроля), недоступный/read-only `ACTION` — `Blocked`, редактируемыми могут быть
+  только доступные `CONTROL`/`ACTION` на записываемом `Ready`. В `Ready` контрольные строки
+  редактируемы, у read-only/незаписываемого снимка — только read-only значение; `Reconnecting`
+  показывает строки каталога последнего подтверждённого снимка как read-only (без контролов) до
+  свежего `Ready`. `SettingWidget.updateState` обновляет строки, читая `settingIds` каждого
+  `glanceId`; запись идёт через `ModularPilotActionReceiver.settingIntent` с `sequence`, токеном
+  и `viewRevision`. `SettingWidgetConfigurationActivity` при владении modular-поверхностями берёт
+  список настроек из `ModularSnapshot.catalog` (`widgetConfigurationSource`), сохраняя прежний
+  ключ слотов и legacy-ветку, когда поверхности принадлежат legacy-службе.
 - **Плитка LDAC.** Клик пишет `ldac` через `ModularDeviceService.writeSetting` с токеном и
   `viewRevision` снимка (раньше — `setLdac` только с токеном); при `Reconnecting`/read-only
   плитка остаётся незаписываемой. Показанная причина недоступности сохранена.
+- **Приватность представлений.** `ModularPilotSurface.Ready`/`Reconnecting.toString()` печатает
+  только число записей каталога, а не значения; JSON виджета, строки и уведомление строятся только
+  из выбранных id и слотов. JVM-тест подаёт в каталог MAC, серийник и имя источника и проверяет их
+  отсутствие в JSON/представлениях; на эмуляторе использованы адрес сохранённого устройства и
+  серийник demo.
 - **Матрица/документация.** Обновлены причины `gap` у 80 модельных строк
   `read-settings-notification`/`read-settings-widget` и 11 прикладных строк, тикетированных
   `#430` (тикет остаётся `#431` — построчная приёмка A6); для `ldac-tile.write` ссылка на
@@ -60,7 +75,13 @@
   исключения не менялись; A0 зелёный, A6 strict по-прежнему 281 блокирующий элемент
   (194 row gap + 87 open capabilityGap).
 
-## Эмуляторный прогон (#430)
+## Эмуляторный прогон (#430), прежний head `00ef37522`
+
+Этот прогон выполнен до исправлений ревью. После них `ModularSystemSurfacesInstrumentedTest`
+усилен (ожидание записи `Ignored` по logcat вместо fixed sleep, проверка канала и обновления
+уведомления, read-only строки и попытка записи в `Reconnecting`, типизированные исходы Disconnect)
+и требует повторного прогона в выделенном слоте; результаты ниже и строка проверки относятся к
+прежнему head.
 
 Команда: `.\gradlew.bat :app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
 на `Pixel_8_Pro(AVD) - 17` (x86_64, API 37), Hilt-приложение теста. До новых тестов на том же AVD
@@ -144,14 +165,18 @@ expectedRevision, expectedSession)` (тот же вызов, который де
   `theWidgetStateKeepsTheSessionRevisionAndRowsWithoutAnIdentifier`,
   `aReadOnlySurfaceKeepsConfiguredValuesWithoutAControl`,
   `configuredWidgetRowsUseTheSharedCatalogAvailabilityAndPresentation`,
-  `theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery`; `ModularPilotActionTest`.
+  `theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery`,
+  `aStaleDisconnectNeverStopsTheServiceAndAFreshOneStopsTheSession`,
+  `aStoredPresetWhoseRevisionMovedOnSendsNoFrame`,
+  `aRecoveringWidgetShowsReadOnlyRowsFromTheLastConfirmedCatalog`,
+  `privacyProjectionDoesNotCarryUnselectedSensitiveCatalogValues`; `ModularPilotActionTest`.
   Явное отключение/повтор orchestration — существующие
   `DeviceServiceConnectionsTest.explicitDisconnectReleasesTheModularSessionSubscriptionQueueAndSocket`,
   `AutoConnectCoordinatorRecoveryTest`, `ModularPilotSessionReplacementTest`,
   `AutoConnectCoordinatorTargetTest`; на эмуляторе путь действия проверен выше.
 - **Восстановление/окно/автозапуск/разрешения.** Запись открывается только на свежем `Ready`:
   `ModularPilotSurface.toSurface()`, `ModularPilotTile` (`writable=false` в `Reconnecting`),
-  `SettingWidget.updateState` (строки только для `Ready`), `LdacTileService` (`!writable` не
+  `SettingWidget.updateState` (строки для `Ready` и read-only `Reconnecting`), `LdacTileService` (`!writable` не
   пишет). Существующие `AutoConnectCoordinatorRecoveryTest`, `AutoConnectCoordinatorTargetTest`,
   `AutoConnectSystemEventRoutingTest`, `AutoConnectReconcilerTest`,
   `BluetoothConnectionReceiverTest`, `AutoConnectStartTest` (включая отсутствие
@@ -159,43 +184,67 @@ expectedRevision, expectedSession)` (тот же вызов, который де
   виджета сбрасывается при старте процесса
   (`thePresenterClearsStaleModularSurfacesBeforeTheFirstRevision`), действие старого процесса
   отклоняется по `processId`.
-- **Приватность / слоты / матрица.** Новые и существующие тесты
+- **Приватность / слоты / матрица.** `privacyProjectionDoesNotCarryUnselectedSensitiveCatalogValues`,
+  новые и существующие тесты
   (`theProjectionNeverCarriesADeviceIdentifier`, `theTypedFailureJournalCarriesNoDeviceIdentifier`,
   `anUnknownModelFallsBackWithoutAnIdentifier`, `theWidgetStateKeeps…`) подтверждают отсутствие
   MAC/SN/имени источника в проекции и JSON виджета; `settingIdsKey` и слоты не переименованы.
   На эмуляторе отсутствие MAC/SN в заголовке/тексте уведомления и состоянии виджета проверено в
   тестах 1–2.
 
+## Robolectric (host JVM)
+
+`ClosedModeSystemSurfacesRobolectricTest` (SDK 33, plain `Application` без Hilt/UniFFI: native
+sandbox-load в `OpenSCQ30Application` не нужен) — 5 тестов:
+
+- `theClosedModeNotificationBuildsOnTheDeviceChannelFromTheSharedSurface` — реальный
+  `ModularDeviceNotification` строит и публикует уведомление с id 1 на канале DeviceService с
+  общим названием канала, Mode/LDAC и удаляет его на Inactive; Suppressed ничего не публикует;
+- `theNotificationPermissionGateAppliesToBootAndPackageReplacedStarts` и
+  `noBootOrUpdateStartWithoutNotificationPermissionOrAutoconnect` — `handleAutoStart` (общая
+  логика `AutoStartReceiver`) для `BOOT_COMPLETED`/`MY_PACKAGE_REPLACED` стартует
+  `AutoConnectService` только при autoConnect и POST_NOTIFICATIONS, не стартует без разрешения
+  или при выключенном autoConnect и игнорирует посторонний action;
+- `turningOffAutoconnectWithoutNotificationPermissionIsTheForegroundRecovery` — отзыв
+  POST_NOTIFICATIONS выключает autoConnect при входе в приложение (существующий recovery-путь);
+- `missingBluetoothConnectPermissionRefusesARealTargetWithoutSimulatorFallback` — без
+  BLUETOOTH_CONNECT реальный `AndroidRfcommServiceDiscovery` возвращает `PermissionDenied`, а
+  `ModularTargetResolver` — типизированный `Failed(Transport(CONNECT, ACCESS_DENIED))` без
+  demo-подмены.
+
+Это Robolectric, а не устройство: реальный перезапуск процесса/системы, фактическая доставка
+BOOT_COMPLETED/MY_PACKAGE_REPLACED и отзыв разрешений на лету остаются ручными/#276.
+
 ## Проверки
 
-| Команда                                                                                                     | Результат                                                                                               |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                                   | PASS                                                                                                    |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 97 + 4                                                                                            |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                    |
-| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                 |
-| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                    |
-| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                               |
-| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                            |
-| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                    |
-| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                           |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                    |
-| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                    |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (UniFFI-поверхность не менялась)                                                                   |
-| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 580 JVM (15 новых в `ModularSystemSurfacesTest`) + 1 Robolectric; buildSrc 4                      |
-| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                    |
-| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS на `Pixel_8_Pro` x86_64 API 37: 48/48 (41 прежний + 7 новых); базовый прогон до новых тестов 41/41 |
+| Команда                                                                                                     | Результат                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                   | PASS                                                                                                                    |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 98 + 4                                                                                                            |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                                    |
+| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                                |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                                 |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                                    |
+| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                                               |
+| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                                            |
+| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                                    |
+| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                                           |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                                    |
+| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                                    |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (сигнатура `apply_stored_quick_preset` изменена, Kotlin bindings перегенерированы)                                 |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 584 JVM (19 новых в `ModularSystemSurfacesTest`) + 6 Robolectric (1 прежний + 5 новых); buildSrc 4                |
+| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                                    |
+| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | прежний head `00ef37522`: PASS 48/48 на `Pixel_8_Pro` x86_64 API 37; после review-фиксов повторный прогон ожидает слота |
 
 ## Ограничения и что остаётся ручным/непроверяемым на эмуляторе
 
 - Реальный RFCOMM, потеря связи при активном ACL, 30-секундное окно восстановления и запись после
   свежей синхронизации на устройстве — только #276; на эмуляторе Reconnecting/ReadOnly проверены
   через реальный presenter/sink с синтетической проекцией, без реального транспорта.
-- Перезапуск процесса/системы, `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` и отзыв разрешений
-  POST_NOTIFICATIONS/BLUETOOTH_CONNECT на лету в этом прогоне не выполнялись. Сброс stale
-  modular-состояния виджета при старте процесса и проверка разрешений покрыты JVM-тестами;
-  foreground-уведомление и lifecycle сервиса проверены на эмуляторе в пределах одного процесса.
+- `BOOT_COMPLETED`/`MY_PACKAGE_REPLACED`, гейты POST_NOTIFICATIONS и отсутствие
+  BLUETOOTH_CONNECT проверены Robolectric-тестами выше; реальный перезапуск процесса/системы,
+  системные broadcast на устройстве и отзыв разрешений на лету остаются ручными/#276. Сброс
+  stale modular-состояния виджета при старте процесса покрыт JVM-тестом presenter.
 - Нажатие кнопки в шторке уведомления через SystemUI и нажатие плитки LDAC в Quick Settings не
   автоматизированы: проверены реальные `PendingIntent` действия уведомления (через `send()`),
   `BroadcastReceiver`, `writeSetting` с токеном/ревизией и состояние `ModularPilotTile`. Сами

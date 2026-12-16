@@ -37,7 +37,13 @@ internal interface ModularSessionBridge {
 
     fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult
 
-    fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply
+    fun applyStoredQuickPreset(
+        sessionToken: ULong,
+        revision: ULong,
+        store: String,
+        model: String,
+        name: String,
+    ): ModularStoredPresetApply
 
     fun setLdac(enabled: Boolean): ModularWriteResult
 
@@ -73,8 +79,13 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
 
     override fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult = service.applyQuickPreset(preset)
 
-    override fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply =
-        service.applyStoredQuickPreset(store, model, name)
+    override fun applyStoredQuickPreset(
+        sessionToken: ULong,
+        revision: ULong,
+        store: String,
+        model: String,
+        name: String,
+    ): ModularStoredPresetApply = service.applyStoredQuickPreset(sessionToken, revision, store, model, name)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 
