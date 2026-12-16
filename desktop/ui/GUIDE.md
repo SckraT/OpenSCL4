@@ -230,12 +230,17 @@ with `-ReleaseWindow`, in the release window, and the two runs must agree.
    popup's Win32 menu (the popup exposes no UIA menu items on Windows), and checks the first-show size, modes,
    presets, Open, Quit, repeated click, Escape, outside click, second launch and pilot session log. It starts either
    the release path with `OPENSCQ30_DEMO=A3954` (`-Mode release`) or `--desktop-pilot` with the virtual responder
-   (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954|A3062|A3949` and
-   `-EndWith panel|menu`. Evidence is named
+   (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954` (`-Mode release` or `pilot`),
+   `-Device A3062|A3949` only with `-Mode pilot` (their saved virtual records), `-ContentScale 100|110|125` (the
+   application content scale) and `-EndWith panel|menu`. Evidence is named
    `docs/evidence/<issue>-tray-<mode>[-<device>]-<language>-<theme>-{checks,uia}.txt` and
    `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
-   accessibility-tree, log and scrub helpers. The Windows desktop supplies the real 125 % display scale; other
-   display scales and multi-monitor geometry stay with the W2 table tests unless a host provides them.
+   accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
+   the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, and
+   that no shell tooltip overlaps the panel when a panel screenshot is taken. The reference Windows host has one
+   display at 125 % (120 DPI); that is a property of the host, not a fixed assumption of the scenario, which reads
+   the window DPI, work area and taskbar it finds. Other display scales and multi-monitor geometry stay with the
+   W2 table tests unless a host provides them.
 
 **Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
 `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same

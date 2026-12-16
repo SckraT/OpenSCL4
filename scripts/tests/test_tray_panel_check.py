@@ -134,6 +134,24 @@ $fullContent = @(
         self.assertTrue(result["Main"]["AppWindow"])
         self.assertFalse(result["Both"]["ToolWithoutApp"])
 
+    def test_rect_overlap_for_shell_tooltip_detection(self):
+        result = self.run_ps(
+            """
+$panel = [pscustomobject]@{ Left = 1759; Top = 830; Right = 2229; Bottom = 1365 }
+$tooltip = [pscustomobject]@{ Left = 2114; Top = 1304; Right = 2346; Bottom = 1375 }
+$elsewhere = [pscustomobject]@{ Left = 100; Top = 100; Right = 200; Bottom = 200 }
+$touching = [pscustomobject]@{ Left = 2229; Top = 900; Right = 2400; Bottom = 1000 }
+[pscustomobject]@{
+    Tooltip = (Test-TrayRectOverlap -First $panel -Second $tooltip)
+    Elsewhere = (Test-TrayRectOverlap -First $panel -Second $elsewhere)
+    TouchingEdge = (Test-TrayRectOverlap -First $panel -Second $touching)
+} | ConvertTo-Json -Compress
+"""
+        )
+        self.assertTrue(result["Tooltip"])
+        self.assertFalse(result["Elsewhere"])
+        self.assertFalse(result["TouchingEdge"])
+
 
 class EvidenceHelperTests(PowerShellHelperTestCase):
     def test_pilot_session_events_preserve_order(self):
@@ -156,19 +174,39 @@ $lines = @(
     def test_evidence_text_scrubs_known_machine_paths(self):
         result = self.run_ps(
             r"""
-$text = Protect-TrayText -Text 'config=C:\Temp\cfg log C:\Temp\cfg\logs\openscl4.log work=D:\wt\tree out=D:\wt\tree\.local\out home=C:\Users\Alice temp=C:\Users\Alice\AppData\Local\Temp host=DESKTOP-X' -ConfigDirectory 'C:\Temp\cfg' -Worktree 'D:\wt\tree' -OutDir 'D:\wt\tree\.local\out' -Temp 'C:\Users\Alice\AppData\Local\Temp' -UserProfile 'C:\Users\Alice' -HostName 'DESKTOP-X'
+$text = Protect-TrayText -Text 'config=Q:\fixture\cfg log Q:\fixture\cfg\logs\openscl4.log work=Z:\fixture\tree out=Z:\fixture\tree\.local\out home=Q:\fixture\home\ExampleUser temp=Q:\fixture\home\ExampleUser\AppData\Local\Temp host=EXAMPLE-HOST' -ConfigDirectory 'Q:\fixture\cfg' -Worktree 'Z:\fixture\tree' -OutDir 'Z:\fixture\tree\.local\out' -Temp 'Q:\fixture\home\ExampleUser\AppData\Local\Temp' -UserProfile 'Q:\fixture\home\ExampleUser' -HostName 'EXAMPLE-HOST'
 [pscustomobject]@{ Text = $text } | ConvertTo-Json -Compress
 """
         )
         text = result["Text"]
-        self.assertNotIn("C:\\Temp\\cfg", text)
-        self.assertNotIn("D:\\wt\\tree", text)
-        self.assertNotIn("Alice", text)
-        self.assertNotIn("DESKTOP-X", text)
+        self.assertNotIn("Q:\\fixture\\cfg", text)
+        self.assertNotIn("Z:\\fixture\\tree", text)
+        self.assertNotIn("ExampleUser", text)
+        self.assertNotIn("EXAMPLE-HOST", text)
         self.assertIn("<config>", text)
         self.assertIn("<worktree>", text)
         self.assertIn("<home>", text)
         self.assertIn("<host>", text)
+
+    def test_explicit_quit_requires_natural_zero_exit(self):
+        result = self.run_ps(
+            """
+[pscustomobject]@{
+    Natural = (Test-TrayQuitOutcome -AliveBeforeQuit $true -QuitInvoked $true -Exited $true -ExitCode 0)
+    StillRunning = (Test-TrayQuitOutcome -AliveBeforeQuit $true -QuitInvoked $true -Exited $false -ExitCode -1)
+    NonZero = (Test-TrayQuitOutcome -AliveBeforeQuit $true -QuitInvoked $true -Exited $true -ExitCode 1)
+    Killed = (Test-TrayQuitOutcome -AliveBeforeQuit $true -QuitInvoked $true -Exited $true -ExitCode -1)
+    NotInvoked = (Test-TrayQuitOutcome -AliveBeforeQuit $true -QuitInvoked $false -Exited $true -ExitCode 0)
+    AlreadyDead = (Test-TrayQuitOutcome -AliveBeforeQuit $false -QuitInvoked $true -Exited $true -ExitCode 0)
+} | ConvertTo-Json -Compress
+"""
+        )
+        self.assertTrue(result["Natural"])
+        self.assertFalse(result["StillRunning"])
+        self.assertFalse(result["NonZero"])
+        self.assertFalse(result["Killed"])
+        self.assertFalse(result["NotInvoked"])
+        self.assertFalse(result["AlreadyDead"])
 
 
 class NativeMenuTests(PowerShellHelperTestCase):
@@ -255,15 +293,23 @@ $result | ConvertTo-Json -Compress
         for key in ("HasRoot", "DeviceAndStatus", "Batteries", "Modes", "Presets", "OpenButton", "QuitButton"):
             self.assertTrue(result[key], key)
         self.assertFalse(result["HasLdac"])
-        self.assertFalse(result["HasIdentifier"])
+        self.assertFalse(result["HasMacOrDrivePath"])
 
     def test_panel_tree_rejects_ldac_identifier_and_wrong_selection(self):
         tree = self.tree().replace("toggle=On", "toggle=Off", 1).replace("Button name='Quit'", "Button name='LDAC'") + "\nText name='AA:BB:CC:DD:EE:FF'"
         result = self.tree_case(tree, ["Noise Canceling", "Transparency", "Normal"], "Noise Canceling", [], ["Tray 446"])
         self.assertTrue(result["HasLdac"])
-        self.assertTrue(result["HasIdentifier"])
+        self.assertTrue(result["HasMacOrDrivePath"])
         self.assertFalse(result["Modes"])
         self.assertFalse(result["QuitButton"])
+
+    def test_mac_like_address_and_fake_drive_path_are_detected_individually(self):
+        base = self.tree_case(self.tree(), ["Noise Canceling", "Transparency", "Normal"], "Noise Canceling", [], ["Tray 446"])
+        mac = self.tree_case(self.tree() + "\nText name='AA:BB:CC:DD:EE:FF'", ["Noise Canceling", "Transparency", "Normal"], "Noise Canceling", [], ["Tray 446"])
+        path = self.tree_case(self.tree() + "\nText name='Q:\\fixture\\file.txt'", ["Noise Canceling", "Transparency", "Normal"], "Noise Canceling", [], ["Tray 446"])
+        self.assertFalse(base["HasMacOrDrivePath"])
+        self.assertTrue(mac["HasMacOrDrivePath"])
+        self.assertTrue(path["HasMacOrDrivePath"])
 
     def test_a3949_without_sound_modes_has_no_mode_group_or_anc(self):
         tree = "\n".join(
@@ -291,6 +337,41 @@ $result | ConvertTo-Json -Compress
         self.assertTrue(result["AbsentModesAbsent"])
         self.assertTrue(result["OpenButton"])
         self.assertFalse(result["HasLdac"])
+
+    def test_model_without_presets_rejects_an_empty_preset_group_or_stray_button(self):
+        base = "\n".join(
+            [
+                "Group name='Quick controls' enabled=True focusable=False rect=(1759,1080,2229,1365)",
+                "Group name='P20i / P25i / R50i' enabled=True focusable=False rect=(1779,1130,2209,1277)",
+                "Text name='P20i / P25i / R50i' enabled=True focusable=False rect=(1904,1145,2189,1172)",
+                "Text name='Connected' enabled=True focusable=False rect=(1922,1182,2188,1202)",
+                "Text name='Left: 100 %' enabled=True focusable=False rect=(1904,1212,2189,1232)",
+                "Button name='Open OpenSCL4' enabled=True focusable=True rect=(1764,1308,1959,1354)",
+                "Button name='Quit' enabled=True focusable=True rect=(2126,1308,2223,1354)",
+            ]
+        )
+        extra_group = base.replace(
+            "Button name='Open OpenSCL4'",
+            "Group name='Quick presets' enabled=True focusable=False rect=(1779,1280,2209,1300)\nButton name='Open OpenSCL4'",
+        )
+        stray_button = base.replace(
+            "Button name='Open OpenSCL4'",
+            "Button name='Ghost preset' enabled=True focusable=True rect=(1779,1280,2209,1300)\nButton name='Open OpenSCL4'",
+        )
+        result = self.run_ps(
+            f"""
+function Check-Tree([string]$tree) {{
+  return Test-TrayPanelTree -Tree $tree -RootLabel 'Quick controls' -DeviceName 'P20i / P25i / R50i' -ConnectedLabel 'Connected' -BatteryLines @('Left: 100 %') -ModeLabels @() -SelectedMode '' -AbsentModeLabels @('Noise Canceling') -PresetNames @() -OpenLabel 'Open OpenSCL4' -QuitLabel 'Quit'
+}}
+$clean = Check-Tree {ps_quote(base)}
+$group = Check-Tree {ps_quote(extra_group)}
+$button = Check-Tree {ps_quote(stray_button)}
+[pscustomobject]@{{ Clean = $clean.Presets; ExtraGroup = $group.Presets; StrayButton = $button.Presets }} | ConvertTo-Json -Compress
+"""
+        )
+        self.assertTrue(result["Clean"])
+        self.assertFalse(result["ExtraGroup"])
+        self.assertFalse(result["StrayButton"])
 
 
 class ScenarioSourceTests(PowerShellHelperTestCase):
@@ -325,6 +406,20 @@ $errors = $null
         self.assertIn("turning the tray-item choices off removes the battery, sound mode and preset sections from the panel", source)
         self.assertIn("turning the tray-item choices off removes the battery, sound mode and preset entries from the native menu without restart", source)
         self.assertIn("Park-PanelCursor", source)
+        self.assertIn("Get-ShellPopupsOver", source)
+        self.assertIn("Xaml_WindowedPopupClass", source)
+        self.assertIn("no shell tooltip popup overlaps the panel before its first-show screenshot", source)
+        self.assertIn("the fresh main window shows the new confirmed Normal mode (slider 6), different from the pre-hide position", source)
+        self.assertIn("the Overview quick toggle still offers LDAC for the supported A3954 device", source)
+        self.assertIn("the Sound and effects page on the tested path still offers the enabled LDAC control for the supported device", source)
+        self.assertIn("Test-TrayQuitOutcome", source)
+        self.assertNotIn("-not $script:forcedTermination", source)
+        self.assertNotIn("SliderInitial", source)
+        self.assertNotIn("HasIdentifier", source)
+        self.assertNotIn("D:\\OpenSCL4-target", source)
+        self.assertIn("<build>/debug/openscl4.exe", source)
+        self.assertIn("carries no MAC-like address or drive path", source)
+        self.assertIn("carries no MAC-like device address", source)
 
 
 if __name__ == "__main__":

@@ -54,6 +54,19 @@ function Test-TrayContentFitsWindow {
     return $true
 }
 
+# Whether two physical-pixel rectangles overlap by more than the tolerance on both axes. Used to tell whether a
+# shell tooltip popup covers the panel when its screenshot is taken, and to keep that overlap rule unit-testable.
+function Test-TrayRectOverlap {
+    param(
+        [Parameter(Mandatory = $true)]$First,
+        [Parameter(Mandatory = $true)]$Second,
+        [double]$Tolerance = 0
+    )
+    $overlapX = [Math]::Min($First.Right, $Second.Right) - [Math]::Max($First.Left, $Second.Left)
+    $overlapY = [Math]::Min($First.Bottom, $Second.Bottom) - [Math]::Max($First.Top, $Second.Top)
+    return ($overlapX -gt $Tolerance) -and ($overlapY -gt $Tolerance)
+}
+
 # Reads the WS_EX_TOOLWINDOW / WS_EX_APPWINDOW bits: the panel must be a tool window without an app-window bit,
 # which keeps it out of the taskbar and Alt+Tab.
 function Test-TrayWindowStyle {
@@ -76,6 +89,19 @@ function Get-PilotSessionEvents {
         elseif ($line -match 'the pilot session closed') { $events.Add('closed') }
     }
     return $events.ToArray()
+}
+
+# Whether an explicit Quit produced a natural, successful exit. The app must have been alive before the click, the
+# Quit control must have been invoked, the process must have exited while the harness waited for it, and its exit code
+# must be 0. A forced kill, a still-running process or a non-zero code all fail.
+function Test-TrayQuitOutcome {
+    param(
+        [bool]$AliveBeforeQuit,
+        [bool]$QuitInvoked,
+        [bool]$Exited,
+        [int]$ExitCode
+    )
+    return $AliveBeforeQuit -and $QuitInvoked -and $Exited -and ($ExitCode -eq 0)
 }
 
 # Replaces machine-specific paths, the user's home and host name in evidence text. The committed log must not
@@ -251,11 +277,19 @@ function Test-TrayPanelTree {
         foreach ($name in $PresetNames) {
             if ($text -notmatch ("(?m)^Button name='" + [regex]::Escape($name) + "'")) { $presetsPresent = $false }
         }
+    } else {
+        # A model without saved presets must show no Quick presets group and no preset button. Allowed buttons are
+        # exactly its mode tiles plus Open and Quit (A3949 has no mode tiles at all).
+        if ($text -match ("(?m)^Group name='" + [regex]::Escape($QuickPresetsLabel) + "'")) { $presetsPresent = $false }
+        $allowedButtonNames = @($ModeLabels) + @($OpenLabel, $QuitLabel)
+        foreach ($buttonMatch in [regex]::Matches($text, "(?m)^Button name='([^']+)'")) {
+            if ($allowedButtonNames -notcontains $buttonMatch.Groups[1].Value) { $presetsPresent = $false }
+        }
     }
     $hasOpen = $text -match ("(?m)^Button name='" + [regex]::Escape($OpenLabel) + "'")
     $hasQuit = $text -match ("(?m)^Button name='" + [regex]::Escape($QuitLabel) + "'")
     $hasLdac = $text -match '(?i)\bLDAC\b'
-    $hasIdentifier = $text -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b' -or $text -match '[A-Za-z]:\\'
+    $hasMacOrDrivePath = $text -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b' -or $text -match '[A-Za-z]:\\'
     [pscustomobject]@{
         HasRoot = $hasRoot
         DeviceAndStatus = $hasDevice
@@ -266,6 +300,6 @@ function Test-TrayPanelTree {
         OpenButton = $hasOpen
         QuitButton = $hasQuit
         HasLdac = $hasLdac
-        HasIdentifier = $hasIdentifier
+        HasMacOrDrivePath = $hasMacOrDrivePath
     }
 }

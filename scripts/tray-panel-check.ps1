@@ -21,8 +21,8 @@ param(
 # used for a tray action; the one debug seam is the documented virtual device/opener used for the session.
 #
 # Examples:
-#   pwsh scripts/tray-panel-check.ps1 -Mode release -Language en -Theme light -ExePath D:\OpenSCL4-target\tray-446\debug\openscl4.exe
-#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -ExePath D:\OpenSCL4-target\tray-446\debug\openscl4.exe
+#   pwsh scripts/tray-panel-check.ps1 -Mode release -Language en -Theme light -ExePath <build>/debug/openscl4.exe
+#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -ExePath <build>/debug/openscl4.exe
 #   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3062 -Language en -Theme light -EndWith panel
 #   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel
 #
@@ -551,13 +551,46 @@ function Get-ContentRects([long]$panelHwnd) {
     return $rects.ToArray()
 }
 
+# Visible shell popup windows (the tray icon's Xaml_WindowedPopupClass "PopupHost" tooltip or a classic
+# tooltips_class32) that currently intersect the panel's window rectangle.
+function Get-ShellPopupsOver([long]$panelHwnd) {
+    $panel = [TrayNative]::Info($panelHwnd)
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($candidate in [TrayNative]::Windows()) {
+        if (-not $candidate.Visible -or $candidate.Hwnd -eq $panelHwnd) { continue }
+        $className = [string]$candidate.ClassName
+        if ($className -ne 'Xaml_WindowedPopupClass' -and $className -notlike 'tooltips_class32*') { continue }
+        if (Test-TrayRectOverlap -First $panel -Second $candidate) { $found.Add($candidate) }
+    }
+    return $found.ToArray()
+}
+
 function Park-PanelCursor([long]$panelHwnd) {
     $rect = [TrayNative]::Rect($panelHwnd)
-    if ($rect.Width -gt 16 -and $rect.Height -gt 16) {
-        # Move the pointer off the notification-area icon and into the panel's top margin, so the shell tooltip
-        # that follows the cursor does not overlap the footer in a screen-cropped panel screenshot.
-        [TrayNative]::Move([int]($rect.Left + 8), [int]($rect.Top + 8))
-        Start-Sleep -Milliseconds 300
+    if ($rect.Width -le 16 -or $rect.Height -le 16) { return }
+    # Move the pointer off the tray icon and into the panel's top margin. The shell hover timer can still fire about
+    # a second after the click and briefly show an Xaml_WindowedPopupClass "PopupHost" tooltip over the panel footer,
+    # so wait past that delay and poll until no shell popup overlaps the panel; nudge the pointer and retry if one
+    # lingers. The screenshot is taken only after the overlap count is zero.
+    [TrayNative]::Move([int]($rect.Left + 8), [int]($rect.Top + 8))
+    Start-Sleep -Milliseconds 1300
+    for ($attempt = 0; $attempt -lt 4; $attempt++) {
+        $deadline = (Get-Date).AddSeconds(1.5)
+        do {
+            $overlap = @(Get-ShellPopupsOver $panelHwnd)
+            if ($overlap.Count -eq 0) {
+                Start-Sleep -Milliseconds 120
+                $overlap = @(Get-ShellPopupsOver $panelHwnd)
+                if ($overlap.Count -eq 0) { return }
+            }
+            Start-Sleep -Milliseconds 120
+        } while ((Get-Date) -lt $deadline)
+        [TrayNative]::Move([int]($rect.Left + 20 + 6 * $attempt), [int]($rect.Top + 6))
+        Start-Sleep -Milliseconds 350
+    }
+    $remaining = @(Get-ShellPopupsOver $panelHwnd)
+    if ($remaining.Count -gt 0) {
+        Add-Log ("WARNING: shell popup still overlaps the panel before capture: " + (($remaining | ForEach-Object { "$($_.ClassName)/$($_.Title)" }) -join ', '))
     }
 }
 
@@ -630,7 +663,8 @@ $labels = if ($Language -eq 'ru') {
         NoPresets = 'Пресетов пока нет'; Overview = 'Обзор'; MyDevices = 'Мои устройства'; CreatePreset = 'Создать пресет'
         Create = 'Создать'; Name = 'Название'; Apply = 'Применить'; SidebarQuickPresets = 'Быстрые пресеты'
         Edit = 'Изменить'; Close = 'Закрыть'; AmbientModeField = 'Режим окружающего звука'
-        Settings = 'Настройки'; Appearance = 'Внешний вид'
+        Settings = 'Настройки'; Appearance = 'Внешний вид'; Effects = 'Звук и эффекты'
+        LdacPageNote = 'Windows передаёт звук без LDAC'
     }
 } else {
     [pscustomobject]@{
@@ -640,7 +674,8 @@ $labels = if ($Language -eq 'ru') {
         NoPresets = 'No presets yet'; Overview = 'Overview'; MyDevices = 'My devices'; CreatePreset = 'Create preset'
         Create = 'Create'; Name = 'Name'; Apply = 'Apply'; SidebarQuickPresets = 'Quick presets'
         Edit = 'Edit'; Close = 'Close'; AmbientModeField = 'Ambient Sound Mode'
-        Settings = 'Settings'; Appearance = 'Appearance'
+        Settings = 'Settings'; Appearance = 'Appearance'; Effects = 'Sound and effects'
+        LdacPageNote = 'Windows plays sound without LDAC'
     }
 }
 
@@ -654,7 +689,6 @@ $profile = switch ("$Mode/$Device") {
             AbsentModes = @()
             HasModes = $true
             PresetName = 'Tray 446'
-            SliderInitial = 11
             CardCode = ''
         }
     }
@@ -667,7 +701,6 @@ $profile = switch ("$Mode/$Device") {
             AbsentModes = @($labels.Airplane)
             HasModes = $true
             PresetName = 'Tray 446'
-            SliderInitial = 11
             CardCode = ''
         }
     }
@@ -680,7 +713,6 @@ $profile = switch ("$Mode/$Device") {
             AbsentModes = @($labels.Airplane)
             HasModes = $true
             PresetName = ''
-            SliderInitial = $null
             CardCode = 'A3062'
         }
     }
@@ -693,7 +725,6 @@ $profile = switch ("$Mode/$Device") {
             AbsentModes = @($labels.Noise, $labels.Transparency, $labels.Normal, $labels.Airplane)
             HasModes = $false
             PresetName = ''
-            SliderInitial = $null
             CardCode = 'A3949'
         }
     }
@@ -717,9 +748,14 @@ $env:SLINT_BACKEND = 'winit-software'
 $pilotArgs = @()
 if ($Mode -eq 'release') {
     $env:OPENSCQ30_DEMO = $Device
+    # The legacy controller's default info filter logs no session lines. Its lib session module logs the transport
+    # installation at debug level; enabling only that target keeps the release log small while recording the one
+    # demo transport that was opened. The controller has no matching transport-release line (recorded as a limit).
+    $env:RUST_LOG = 'openscq30_lib::api::connection::session=debug'
     Remove-Item Env:OPENSCQ30_PAGE -ErrorAction SilentlyContinue
     Remove-Item Env:OPENSCL4_PILOT_TEST_OPENER -ErrorAction SilentlyContinue
 } else {
+    Remove-Item Env:RUST_LOG -ErrorAction SilentlyContinue
     Remove-Item Env:OPENSCQ30_DEMO -ErrorAction SilentlyContinue
     $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
     $pilotArgs = @('--desktop-pilot')
@@ -844,6 +880,7 @@ try {
         Add-Log "confirmed Overview slider before hiding: $initialSlider"
         $script:initialSlider = $initialSlider
         Check 'the main window shows the confirmed sound-mode slider before hiding' ($overviewInvoked -and ($null -ne $initialSlider))
+        Check 'the pre-hide Overview shows the initial Noise Canceling position, distinct from Normal (6)' (($null -ne $initialSlider) -and ([Math]::Abs($initialSlider - 6) -ge 0.5))
     }
 
     # Hide the main window into the notification area through the standard window close message (closeToTray=true).
@@ -884,6 +921,9 @@ try {
     $panelTree = Get-UiaTree $panelHwnd
     Add-Log 'panel accessibility tree on first show:'
     foreach ($line in ($panelTree -split "`n")) { Add-Log "  $line" }
+    $shellPopups = @(Get-ShellPopupsOver $panelHwnd)
+    Add-Log "shell tooltip popups overlapping the panel before the panel-open capture: $($shellPopups.Count)"
+    Check 'no shell tooltip popup overlaps the panel before its first-show screenshot' ($shellPopups.Count -eq 0)
     $firstShot = Save-ScreenCrop 'panel-open' $panelRect
     $contentRects = Get-ContentRects $panelHwnd
     $contentFits = Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects $contentRects -Tolerance 2
@@ -928,7 +968,7 @@ try {
         Check 'the panel accessibility tree offers the Open OpenSCL4 and Quit actions' ($treeChecks.OpenButton -and $treeChecks.QuitButton)
     }
     Check 'the panel has no LDAC entry on Windows' (-not $treeChecks.HasLdac)
-    Check 'the panel accessibility tree carries no device identifier or machine path' (-not $treeChecks.HasIdentifier)
+    Check 'the panel accessibility tree carries no MAC-like address or drive path' (-not $treeChecks.HasMacOrDrivePath)
 
     # Escape closes only the panel.
     Step 'Escape closes only the panel'
@@ -1052,6 +1092,13 @@ try {
             $presetShot2 = Save-ScreenCrop 'panel-preset-applied' ([TrayNative]::Rect($panelHwnd))
             $appliedMode = Get-PanelToggleState $panelHwnd $labels.Noise
             Add-Log "panel confirmed mode after preset: Noise Canceling toggle=$appliedMode; preset toggle=$(Get-PanelToggleState $panelHwnd $profile.PresetName)"
+            # Leave a confirmed state different from the pre-hide initial one (Normal, slider position 6) so the
+            # restored main window must show a new state instead of trivially matching the initial value.
+            $finalTile = Get-PanelButton $panelHwnd $labels.Normal
+            $finalClicked = if ($null -ne $finalTile) { Click-UiaElement $finalTile } else { $false }
+            $normalBeforeOpen = Wait-Condition { (Get-PanelToggleState $panelHwnd $labels.Normal) -eq 'On' -and (Get-PanelToggleState $panelHwnd $labels.Noise) -eq 'Off' } 12 200
+            Check 'the panel leaves a confirmed Normal mode different from the pre-hide state before Open' ($finalClicked -and $normalBeforeOpen)
+            Add-Log 'panel confirmed mode before Open: Normal (expected main slider position 6)'
         }
     } elseif (-not $profile.HasModes) {
         Check 'a model without sound modes shows no Sound mode section in the panel' (-not ($panelTree -match ("Group name='" + [regex]::Escape($labels.SoundMode) + "'")))
@@ -1071,9 +1118,35 @@ try {
         if ($Device -eq 'A3954') {
             $treeAfterOpen = Wait-TreeMatch $mainHwnd ("Slider name='(Sound mode|Режим звука)") 12
             $sliderAfterOpen = Read-MainSliderValue $mainHwnd
-            Add-Log "confirmed Overview slider after Open: $sliderAfterOpen"
-            Check 'the fresh main window state agrees with the mode confirmed in the panel' (($null -ne $sliderAfterOpen) -and ($null -ne $script:initialSlider) -and ([Math]::Abs($sliderAfterOpen - $script:initialSlider) -lt 0.01))
+            Add-Log "confirmed Overview slider: pre-hide initial=$($script:initialSlider); after Open=$sliderAfterOpen; expected new Normal position=6"
+            Check 'the fresh main window shows the new confirmed Normal mode (slider 6), different from the pre-hide position' (
+                ($null -ne $sliderAfterOpen) -and ($null -ne $script:initialSlider) -and
+                ([Math]::Abs($sliderAfterOpen - 6) -lt 0.01) -and ([Math]::Abs($script:initialSlider - 6) -ge 0.5))
             $openShot = Save-WindowCapture 'main-after-open' $mainHwnd
+            # LDAC must remain available on the supported device page while the Windows tray never offers it.
+            $overviewLdac = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq 'LDAC' }
+            $overviewLdacState = ''
+            if ($null -ne $overviewLdac) {
+                $togglePattern = $null
+                if ($overviewLdac.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)) { $overviewLdacState = [string]$togglePattern.Current.ToggleState }
+            }
+            $overviewLdacEnabled = ($null -ne $overviewLdac) -and $overviewLdac.Current.IsEnabled
+            Add-Log "Overview LDAC quick toggle: present=$($null -ne $overviewLdac) enabled=$overviewLdacEnabled toggle=$overviewLdacState"
+            Check 'the Overview quick toggle still offers LDAC for the supported A3954 device' ($overviewLdacEnabled -and $overviewLdacState -ne '')
+            $effectsInvoked = Invoke-NamedPattern $mainHwnd $labels.Effects ([System.Windows.Automation.InvokePattern]::Pattern)
+            if (-not $effectsInvoked) { $effectsInvoked = Click-NamedElement $mainHwnd $labels.Effects }
+            $ldacNotePattern = [regex]::Escape($labels.LdacPageNote)
+            $effectsTree = Wait-TreeMatch $mainHwnd $ldacNotePattern 15
+            $ldacControl = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq 'LDAC' }
+            $ldacState = ''
+            if ($null -ne $ldacControl) {
+                $togglePattern = $null
+                if ($ldacControl.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)) { $ldacState = [string]$togglePattern.Current.ToggleState }
+            }
+            $ldacEnabled = ($null -ne $ldacControl) -and $ldacControl.Current.IsEnabled
+            Add-Log "Sound and effects page LDAC control: invoked=$effectsInvoked pageNote=$($effectsTree -match $ldacNotePattern) present=$($null -ne $ldacControl) enabled=$ldacEnabled toggle=$ldacState"
+            Check 'the Sound and effects page on the tested path still offers the enabled LDAC control for the supported device' ($effectsInvoked -and ($effectsTree -match $ldacNotePattern) -and $ldacEnabled -and $ldacState -ne '')
+            $ldacShot = Save-WindowCapture 'ldac-page' $mainHwnd
         } else {
             $mainAfterOpen = Get-UiaTree $mainHwnd
             Check 'the restored main window still shows the confirmed device' ($mainAfterOpen -match [regex]::Escape($profile.DeviceName) -or $mainAfterOpen -match [regex]::Escape($Device))
@@ -1298,6 +1371,7 @@ try {
 
     # Explicit Quit: panel button or native menu Quit. The process must leave on its own (never killed by the harness).
     Step "explicit Quit via $EndWith"
+    $aliveBeforeQuit = -not $process.HasExited
     $quitStarted = $false
     if ($EndWith -eq 'panel') {
         if ($null -eq (Get-PanelWindow $script:appPid $true)) {
@@ -1325,12 +1399,10 @@ try {
         }
     }
     $exited = $process.WaitForExit(12000)
-    Check "the explicit Quit via $EndWith ends the app process on its own" ($quitStarted -and $exited -and (-not $script:forcedTermination))
-    if ($exited) {
-        Check "the app exits with code 0 after the explicit $EndWith Quit" ($process.ExitCode -eq 0)
-    } else {
-        Check "the app exits with code 0 after the explicit $EndWith Quit" $false
-    }
+    $quitExitCode = if ($exited) { $process.ExitCode } else { -1 }
+    Check "the explicit Quit via $EndWith was applied to a running process" $aliveBeforeQuit
+    Check "the explicit Quit via $EndWith ends the app naturally with exit code 0 (no forced termination)" (
+        Test-TrayQuitOutcome -AliveBeforeQuit $aliveBeforeQuit -QuitInvoked $quitStarted -Exited $exited -ExitCode $quitExitCode)
     Start-Sleep -Milliseconds 400
     $logFile = Join-Path $configDirectory 'logs/openscl4.log'
     $logLines = if (Test-Path -LiteralPath $logFile) { @(Get-Content -LiteralPath $logFile) } else { @() }
@@ -1348,10 +1420,14 @@ try {
         }
         Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
         Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
-        Check 'the pilot log carries no device address or serial-like identifier' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
+        Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
     } else {
-        Add-Log 'session events: none emitted by the legacy release controller (it logs no lifecycle lines at the default info filter); process exit and the uninterrupted connected UI state are its evidence'
+        Add-Log 'session events: the legacy release controller emits no opened/closed lifecycle lines; with RUST_LOG targeting its lib session module it records the transport installation, and the process exit is the release evidence'
+        $transportLines = @($logLines | Where-Object { $_ -match 'installed a new transport' })
+        Add-Log ("installed transport lines: $($transportLines.Count)")
+        Add-Log 'transport release after exit: the legacy controller emits no transport-release log line; its in-process demo transport ends with the process exit'
         Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
+        Check 'the release log records exactly one installed demo transport for the uninterrupted session' ($transportLines.Count -eq 1)
     }
     Add-Log "recovered from clipped first show: $($script:recoveredFromClippedFirstShow)"
 } catch {
