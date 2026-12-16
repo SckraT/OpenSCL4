@@ -12,7 +12,7 @@
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{App, Connection, with_app};
+use super::{App, Connection, TrayPendingMode, with_app};
 use crate::{
     Strings, Tray, TrayPreset,
     config::Settings,
@@ -369,7 +369,183 @@ impl App {
             view.mode_index = mode_index;
             view.presets = super::tray_panel::presets_from_snapshot(snapshot, live);
         }
+        view.pending_mode = self
+            .tray_mode_pending
+            .as_ref()
+            .map(|pending| pending.key.clone());
+        view.notice = self.tray_mode_notice;
+        let retry_offered = self.tray_mode_retry.as_deref().is_some_and(|key| {
+            view.modes
+                .iter()
+                .any(|mode| mode.enabled && mode.key == key)
+        });
+        view.can_retry |= view.connection == TrayPanelConnection::Ready && retry_offered;
         view
+    }
+
+    /// Handles a mode choice admitted from the tray panel view.
+    ///
+    /// The request's stamp and action are checked against the current view again, so an action admitted for
+    /// another target, attempt or connection generation is never sent. The stable key is resolved against the
+    /// confirmed snapshot of the moment through the shared mode rules (`rows::mode_view`), never against an older
+    /// list index, and the write goes through the same `ambientSoundMode` row edit the Sound modes page uses
+    /// (`rows::values` → `Command::SetSettings`). The pending key stays apart from the confirmed mode until a
+    /// fresh snapshot reports it; selecting the already confirmed mode sends nothing. Returns whether the request
+    /// was accepted.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
+        let TrayPanelAction::ChooseMode(key) = &request.action else {
+            return false;
+        };
+        let view = self.tray_panel_view();
+        if view.stamp != request.stamp {
+            // An action of a previous target or connection generation: reject it without touching the current view.
+            return false;
+        }
+        if view.busy() {
+            // A selection is already waiting for its confirmation; a second click changes nothing.
+            return false;
+        }
+        // A new admitted selection supersedes the failed one; Retry repeats only the last failed tray selection.
+        self.tray_mode_retry = None;
+        if !view.accepts(&request.action) {
+            // The same view no longer offers the action (the link closed or the mode became unavailable): refuse
+            // before any frame and show the failure.
+            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            return false;
+        }
+        let scale_preferred =
+            self.config.settings.sound_mode_view == crate::config::SoundModeView::Scale;
+        let (current, index) = {
+            let Some(snapshot) = self.snapshot() else {
+                return false;
+            };
+            (
+                super::tray_panel::confirmed_mode_key(snapshot, scale_preferred),
+                super::tray_panel::mode_option_index(snapshot, scale_preferred, key),
+            )
+        };
+        if current.as_deref() == Some(key.as_str()) {
+            // Selecting the mode the device already reports is a no-op: no frame, and the old error is resolved.
+            self.tray_mode_notice = TrayPanelNotice::None;
+            return true;
+        }
+        let Some(index) = index else {
+            // The current confirmed list no longer offers this key: refuse before any frame.
+            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            return false;
+        };
+        let Ok(index) = i32::try_from(index) else {
+            return false;
+        };
+        if self.snapshot().is_none_or(|snapshot| {
+            rows::values(snapshot, "ambientSoundMode", Edit::Option(index)).is_none()
+        }) {
+            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            return false;
+        }
+        self.tray_mode_notice = TrayPanelNotice::None;
+        self.tray_mode_pending = Some(TrayPendingMode {
+            key: key.clone(),
+            request: request.clone(),
+            confirmed: current,
+        });
+        // The same row edit the Sound modes page performs: rows::values → Command::SetSettings(ambientSoundMode).
+        self.edit("ambientSoundMode", Edit::Option(index));
+        true
+    }
+
+    /// Confirms, keeps or overturns the pending tray mode selection against the snapshot just received.
+    pub(super) fn tray_mode_settle(&mut self) {
+        let scale_preferred =
+            self.config.settings.sound_mode_view == crate::config::SoundModeView::Scale;
+        let (current, options) = match self.snapshot() {
+            Some(snapshot) => match rows::mode_view(snapshot, scale_preferred) {
+                Some(view) => (
+                    usize::try_from(view.index)
+                        .ok()
+                        .and_then(|index| view.options.get(index))
+                        .map(|option| option.value.to_string()),
+                    view.options
+                        .iter()
+                        .map(|option| option.value.to_string())
+                        .collect::<Vec<_>>(),
+                ),
+                None => (None, Vec::new()),
+            },
+            None => (None, Vec::new()),
+        };
+        let changed = self.tray_mode_seen != current;
+        self.tray_mode_seen = current.clone();
+        if let Some(pending) = self.tray_mode_pending.take() {
+            // The pending request is still the one the shown view admitted: a stamp change means it belonged to
+            // another target or connection generation and its result cannot touch this view.
+            let still_admitted = self.tray_panel_view().still_admits(&pending.request);
+            let offered = options.iter().any(|key| key == &pending.key);
+            if still_admitted && current.as_deref() == Some(pending.key.as_str()) {
+                // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.
+                self.tray_mode_notice = TrayPanelNotice::None;
+                self.tray_mode_retry = None;
+            } else if !still_admitted || !offered || current != pending.confirmed {
+                // The device moved to another value (or the list no longer offers the key): the selection was not
+                // confirmed. The outcome event of the write reports its own failure; this keeps the panel honest
+                // even when the snapshot arrived first.
+                self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+                self.tray_mode_retry = Some(pending.key);
+            } else {
+                self.tray_mode_pending = Some(pending);
+            }
+        } else if self.tray_mode_notice != TrayPanelNotice::None && changed {
+            // The confirmed mode changed elsewhere (for example the main window); an old failure notice no
+            // longer describes the device state and is resolved.
+            self.tray_mode_notice = TrayPanelNotice::None;
+            self.tray_mode_retry = None;
+        }
+    }
+
+    /// A link loss ends the pending selection: its confirmation was lost.
+    pub(super) fn tray_mode_lost(&mut self) {
+        if let Some(pending) = self.tray_mode_pending.take() {
+            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.tray_mode_retry = Some(pending.key);
+        }
+    }
+
+    /// The outcome event of a mode write the panel is waiting for reports that it was not applied.
+    pub(super) fn tray_mode_failed(&mut self) {
+        if let Some(pending) = self.tray_mode_pending.take() {
+            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.tray_mode_retry = Some(pending.key);
+        }
+    }
+
+    /// Drops the tray mode state when the target or connection attempt changes.
+    pub(super) fn tray_mode_reset(&mut self) {
+        self.tray_mode_pending = None;
+        self.tray_mode_notice = TrayPanelNotice::None;
+        self.tray_mode_retry = None;
+        self.tray_mode_seen = None;
+    }
+
+    /// Repeats the failed tray mode selection from the panel's notice as a fresh request of the current view.
+    ///
+    /// The key comes from the tray's own failed selection, not from the window's `failed_command`: another
+    /// command's failure cannot make the panel retry a different command. The request is admitted again from the
+    /// current view (a new stamp for the current target and connection generation), so Retry while a retry is
+    /// pending, a stale view or an unavailable mode sends nothing. Returns whether a retry was started.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_retry(&mut self) -> bool {
+        let view = self.tray_panel_view();
+        if view.connection != TrayPanelConnection::Ready || view.busy() {
+            return false;
+        }
+        let Some(key) = self.tray_mode_retry.clone() else {
+            return false;
+        };
+        let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) else {
+            return false;
+        };
+        self.tray_choose_mode(request)
     }
 
     /// Shows or takes away the tray icon, as the settings say.
