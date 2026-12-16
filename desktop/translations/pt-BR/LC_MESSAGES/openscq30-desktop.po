@@ -1501,8 +1501,15 @@ msgstr "Não foi possível alterar “{}”. {}."
 msgid "The device did not confirm the remaining settings."
 msgstr "O dispositivo não confirmou as configurações restantes."
 
-msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
-msgstr "A conexão foi perdida antes de a aplicação do predefinido ser concluída. As configurações confirmadas acima permaneceram no dispositivo."
 
 msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
 msgstr "A conexão foi perdida antes de a aplicação do predefinido ser concluída. As alterações já enviadas podem ter chegado ao dispositivo, mas não foram confirmadas."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "O dispositivo não confirmou a alteração de “{}”."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "O predefinido parou antes de a alteração de “{}” ser enviada."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "O predefinido parou antes de a alteração restante ser enviada."

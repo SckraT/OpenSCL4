@@ -708,7 +708,7 @@ export component TrayPanel inherits Rectangle {
             }
             if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted: Note {
                 warm: true;
-                text: @tr("The connection was lost before the preset application completed. The settings confirmed above stayed on the device.");
+                text: @tr("The preset stopped before the remaining change was sent.");
             }
             if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
                 warm: true;
@@ -720,10 +720,19 @@ export component TrayPanel inherits Rectangle {
                     warm: true;
                     text: @tr("Could not change “{}”. {}.", root.preset-unconfirmed, root.preset-unavailable-reason);
                 }
-                // NotConfirmed covers a read-back mismatch or refusal, and an Interrupted stop may have left the
-                // field unconfirmed too; neither proves the device kept its previous value, so the note stays neutral
-                // for all these cases and only Unavailable (no write sent) names the cause specifically.
-                if root.preset-stop == TrayPanelPresetStop.not-confirmed || root.preset-stop == TrayPanelPresetStop.interrupted || root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
+                // NotConfirmed covers a read-back mismatch or a refusal, so it says only that the change was not
+                // confirmed. Interrupted (may_have_written false) stopped before the change was sent. Only
+                // interrupted-may-have-written may say the change was sent and leaves the current value unknown.
+                // Unavailable (no write sent) keeps its specific availability cause.
+                if root.preset-stop == TrayPanelPresetStop.not-confirmed: Note {
+                    warm: true;
+                    text: @tr("The device did not confirm the change to “{}”.", root.preset-unconfirmed);
+                }
+                if root.preset-stop == TrayPanelPresetStop.interrupted: Note {
+                    warm: true;
+                    text: @tr("The preset stopped before the change to “{}” was sent.", root.preset-unconfirmed);
+                }
+                if root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
                     warm: true;
                     text: @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", root.preset-unconfirmed);
                 }

@@ -1627,16 +1627,39 @@ mod tests {
         harness.settle();
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
-            texts.iter().any(|text| {
-                text == "The change to “LDAC” was sent, but the device did not confirm it. Its current value is unknown."
-            }),
+            texts
+                .iter()
+                .any(|text| { text == "The device did not confirm the change to “LDAC”." }),
             "{texts:?}"
         );
         assert!(
             !texts
                 .iter()
                 .any(|text| text.contains("The device kept its previous value")),
-            "a read-back mismatch or interrupted write must not claim the device kept the old value: {texts:?}"
+            "a read-back mismatch or refusal must not claim the device kept the old value: {texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains("was sent") || text.contains("current value is unknown")),
+            "NotConfirmed may be a refusal without a write: it must not claim the change was sent: {texts:?}"
+        );
+
+        panel.set_preset_stop(TrayPanelPresetStop::Interrupted);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The preset stopped before the change to “LDAC” was sent."
+            }),
+            "{texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains("kept its previous value")
+                    || text.contains("current value is unknown")),
+            "a pre-write interruption must not claim the old value stayed or is unknown: {texts:?}"
         );
 
         panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);
@@ -1665,9 +1688,9 @@ mod tests {
         harness.settle();
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
-            texts.iter().any(|text| {
-                text == "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
-            }),
+            texts
+                .iter()
+                .any(|text| { text == "The preset stopped before the remaining change was sent." }),
             "{texts:?}"
         );
         panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);

@@ -1498,8 +1498,15 @@ msgstr "Tidak dapat mengubah “{}”. {}."
 msgid "The device did not confirm the remaining settings."
 msgstr "Perangkat tidak mengonfirmasi pengaturan yang tersisa."
 
-msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
-msgstr "Koneksi terputus sebelum penerapan preset selesai. Pengaturan yang dikonfirmasi di atas tetap ada di perangkat."
 
 msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
 msgstr "Koneksi terputus sebelum penerapan preset selesai. Perubahan yang sudah dikirim mungkin sampai ke perangkat, tetapi tidak dikonfirmasi."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Perangkat tidak mengonfirmasi perubahan “{}”."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Preset dihentikan sebelum perubahan “{}” dikirim."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Preset dihentikan sebelum perubahan yang tersisa dikirim."

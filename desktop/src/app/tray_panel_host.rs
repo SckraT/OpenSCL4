@@ -1141,37 +1141,46 @@ mod tests {
     }
 
     #[test]
-    fn a_not_confirmed_or_interrupted_field_does_not_claim_the_device_kept_the_old_value() {
+    fn each_field_present_preset_stop_reason_uses_its_own_truthful_wording() {
         setup();
         let (host, _surface, _, _) = headless_host();
         let _ = crate::model::languages::apply(Some("en"));
         slint::update_all_translations();
         let settings = settings();
         let presentation = Presentation::resolve(&settings, || false);
-        let expected = format!(
-            "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.",
-            TrayPresetField::new(SettingId::Ldac).label()
-        );
-        for reason in [
-            TrayPresetStopReason::NotConfirmed,
-            TrayPresetStopReason::Interrupted {
-                may_have_written: false,
-            },
-            TrayPresetStopReason::Interrupted {
-                may_have_written: true,
-            },
-        ] {
-            let view = detail_view(
-                Some(TrayPanelNoticeOwner::Preset),
-                reason,
-                Some(SettingId::Ldac),
-            );
+        let field = SettingId::Ldac;
+        let label = TrayPresetField::new(field).label();
+        let cases = [
+            (
+                TrayPresetStopReason::NotConfirmed,
+                format!("The device did not confirm the change to “{label}”."),
+                "NotConfirmed may be a refusal without a write: it may only say the change was not confirmed",
+            ),
+            (
+                TrayPresetStopReason::Interrupted {
+                    may_have_written: false,
+                },
+                format!("The preset stopped before the change to “{label}” was sent."),
+                "a pre-write interruption may only say the stop happened before the change was sent",
+            ),
+            (
+                TrayPresetStopReason::Interrupted {
+                    may_have_written: true,
+                },
+                format!(
+                    "The change to “{label}” was sent, but the device did not confirm it. Its current value is unknown."
+                ),
+                "only a possibly written interruption may say the change was sent and the value is unknown",
+            ),
+        ];
+        for (reason, expected, message) in cases {
+            let view = detail_view(Some(TrayPanelNoticeOwner::Preset), reason, Some(field));
             host.render(&view, all_visible(), &presentation, &settings);
             settle();
             let texts = accessible_labels(&host.panel(), AccessibleRole::Text);
             assert!(
                 texts.iter().any(|text| text == &expected),
-                "a read-back mismatch or interrupted write stays neutral for {reason:?}: {texts:?}"
+                "{message} for {reason:?}: {texts:?}"
             );
             assert!(
                 !texts
@@ -1179,7 +1188,57 @@ mod tests {
                     .any(|text| text.contains("The device kept its previous value.")),
                 "no field-present not-confirmed reason may claim the old value stayed: {texts:?}"
             );
+            if !matches!(
+                reason,
+                TrayPresetStopReason::Interrupted {
+                    may_have_written: true
+                }
+            ) {
+                assert!(
+                    !texts.iter().any(|text| text.contains("was sent, but")
+                        || text.contains("current value is unknown")),
+                    "{message}: {texts:?}"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn a_preset_interrupted_before_the_equalizer_write_is_not_rendered_as_sent() {
+        setup();
+        let (host, _surface, _, _) = headless_host();
+        let _ = crate::model::languages::apply(Some("en"));
+        slint::update_all_translations();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+
+        // The core reports PresetInterrupted { error: EqualizerUnavailable, may_have_written: false,
+        // confirmed: sound_mode } when the pre-write equalizer gate refuses the curve after the sound mode was
+        // confirmed. The host sees its typed result: Interrupted { may_have_written: false } at
+        // VolumeAdjustments. It must say the preset stopped before that change was sent, not that a write was sent.
+        let view = detail_view(
+            Some(TrayPanelNoticeOwner::Preset),
+            TrayPresetStopReason::Interrupted {
+                may_have_written: false,
+            },
+            Some(SettingId::VolumeAdjustments),
+        );
+        host.render(&view, all_visible(), &presentation, &settings);
+        settle();
+        let label = TrayPresetField::new(SettingId::VolumeAdjustments).label();
+        let expected = format!("The preset stopped before the change to “{label}” was sent.");
+        let texts = accessible_labels(&host.panel(), AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| text == &expected),
+            "the equalizer pre-write stop must use the stopped-before-sending sentence: {texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains("was sent, but")
+                    || text.contains("current value is unknown")),
+            "a stop before the equalizer write must not claim it was sent or leave the value unknown: {texts:?}"
+        );
     }
 
     #[test]
@@ -1534,11 +1593,11 @@ mod tests {
         setup();
         let (host, _surface, _, _) = headless_host();
         let expected_en = [
-            "The connection was lost before the preset application completed. The settings confirmed above stayed on the device.",
+            "The preset stopped before the remaining change was sent.",
             "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed.",
         ];
         let expected_ru = [
-            "Соединение прервалось до завершения применения пресета. Подтверждённые выше настройки остались на устройстве.",
+            "Пресет остановился до отправки оставшегося изменения.",
             "Соединение прервалось до завершения применения пресета. Уже отправленные изменения могли дойти до устройства, но не были подтверждены.",
         ];
         for (language, scale, expected) in [

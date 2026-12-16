@@ -205,13 +205,18 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   hierarchy. There is no panel-local theme switch, no LDAC toggle, and no gaming, multipoint or ANC control.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
-  `preset-stop` (`Could not change “{}”. {}.` with the localized availability cause for `unavailable`, the existing
-  neutral “The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.” sentence
-  for `not-confirmed`/`interrupted`/`interrupted-may-have-written`: a read-back mismatch or interrupted write does
-  not prove the device kept the previous value). When `preset-unconfirmed` is empty the reason is still drawn as a field-less note:
-  W6 reports an incomplete preset without a named field when every reported outcome was Applied but the link was
-  lost before the command completed, so `interrupted`/`interrupted-may-have-written` have their own sentences; a
-  field-less `not-confirmed`/`unavailable` uses its generic sentence too. `failed` keeps the generic command notice.
+  `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability
+  cause; `not-confirmed` says only “The device did not confirm the change to “{}”.” (a refusal may come without any
+  write); `interrupted` (the pre-write stop) says “The preset stopped before the change to “{}” was sent.”; only
+  `interrupted-may-have-written` says “The change to “{}” was sent, but the device did not confirm it. Its current
+  value is unknown.” None of these claims that the device kept its previous value.
+  When `preset-unconfirmed` is empty the reason is still drawn as a field-less note: W6 reports an incomplete preset
+  without a named field when every reported outcome was Applied but the link was lost before the command completed.
+  The field-less `not-confirmed` uses “The device did not confirm the remaining settings.”; field-less
+  `interrupted` uses “The preset stopped before the remaining change was sent.”; field-less
+  `interrupted-may-have-written` says the connection was lost and already-sent changes may have reached the device
+  without being confirmed; field-less `unavailable` uses its generic sentence too. `failed` keeps the generic
+  command notice.
   The host passes empty detail fields and `preset-stop: none` when a sound-mode notice or no notice owns the slot,
   so a stored earlier preset result never reappears there; `preset-skipped` is independent of the notice owner.
 
