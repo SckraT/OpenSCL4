@@ -1477,3 +1477,20 @@ msgstr "Não foi possível salvar o arquivo."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "O arquivo contém o manifesto e os quadros capturados enquanto esta página estava aberta. Pode não conter quadros."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Controles rápidos"
+
+msgid "Reconnecting…"
+msgstr "Reconectando…"
+
+msgid "Unknown"
+msgstr "Desconhecido"
+
+msgid "Waiting for confirmation"
+msgstr "Aguardando confirmação"
+
+msgid "The command could not be applied. Try again."
+msgstr "Não foi possível aplicar o comando. Tente novamente."

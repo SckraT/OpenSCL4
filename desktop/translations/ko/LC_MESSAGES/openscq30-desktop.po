@@ -1474,3 +1474,20 @@ msgstr "보관 파일을 저장할 수 없습니다."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "보관 파일에는 매니페스트와 이 페이지가 열려 있는 동안 캡처된 프레임이 포함됩니다. 프레임이 없을 수도 있습니다."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "빠른 제어"
+
+msgid "Reconnecting…"
+msgstr "다시 연결 중…"
+
+msgid "Unknown"
+msgstr "알 수 없음"
+
+msgid "Waiting for confirmation"
+msgstr "확인 대기 중"
+
+msgid "The command could not be applied. Try again."
+msgstr "명령을 적용할 수 없습니다. 다시 시도하세요."

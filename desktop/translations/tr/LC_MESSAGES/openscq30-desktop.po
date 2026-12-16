@@ -1477,3 +1477,20 @@ msgstr "Arşiv kaydedilemedi."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "Arşiv, manifesti ve bu sayfa açıkken yakalanan çerçeveleri içerir. Hiç çerçeve içermeyebilir."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Hızlı kontroller"
+
+msgid "Reconnecting…"
+msgstr "Yeniden bağlanıyor…"
+
+msgid "Unknown"
+msgstr "Bilinmiyor"
+
+msgid "Waiting for confirmation"
+msgstr "Onay bekleniyor"
+
+msgid "The command could not be applied. Try again."
+msgstr "Komut uygulanamadı. Yeniden deneyin."
