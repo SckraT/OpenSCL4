@@ -1369,7 +1369,6 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
     }
 
-    private fun gesture(id: String) = ModularPilotCatalogEntry(
     private fun gesture(id: String, labels: List<String>) = ModularPilotCatalogEntry(
         settingId = id,
         category = "buttonConfiguration",

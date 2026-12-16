@@ -216,7 +216,7 @@ class ModularStoredProfileActionsTest {
                 ready.view.revision.toLong(),
                 token,
             )
-            val applied = library.apply(service, "A3954", "Новый", token)
+            val applied = library.apply(service, "A3954", "Новый", token, ready.view.revision.toLong())
             assertTrue(
                 "applying the stored preset is the session's typed outcome: ${applied.outcome}",
                 applied.outcome is ModularPilotWriteOutcome.Applied ||

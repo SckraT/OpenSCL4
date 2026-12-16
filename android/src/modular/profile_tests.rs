@@ -1712,6 +1712,58 @@ fn local_profile_import_validates_the_whole_document_before_writing() {
 }
 
 #[test]
+fn a_live_equalizer_uses_the_displayed_revision_after_a_local_profile_publication() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    service.set_profile_store(store);
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+
+    let add_profile = r#"{"type":"modifiableSelectCommand","value":{"type":"add","name":"Дом"}}"#;
+    let saved = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".to_owned(),
+            add_profile.to_owned(),
+        )
+        .expect("saving a local profile is a typed result");
+    assert!(matches!(saved, ModularWriteResult::Applied { .. }));
+    let saved_view = latest_ready_view(&updates, ready.revision);
+    assert_eq!(saved_view.revision, ready.revision + 1);
+
+    let curve = r#"{"type":"i16Vec","value":[0,0,0,0,0,0,0,0]}"#;
+    assert_eq!(
+        service
+            .set_equalizer_live(ready.session_token, ready.revision, curve.to_owned())
+            .expect("a stale live equalizer publication is a typed outcome"),
+        super::types::ModularLiveEqualizerOutcome::Rejected {
+            reason: ModularRejection::StaleRevision,
+        },
+        "the revision before the local profile publication is stale for live equalizer too"
+    );
+    assert_eq!(
+        service
+            .set_equalizer_live(
+                saved_view.session_token,
+                saved_view.revision,
+                curve.to_owned()
+            )
+            .expect("the current displayed live equalizer publication is admitted"),
+        super::types::ModularLiveEqualizerOutcome::Queued,
+        "the displayed revision of the local publication is admitted"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
 fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle() {
     let paths = Paths::new();
     let store = paths.destination.display().to_string();

@@ -66,10 +66,10 @@ import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
-import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
-import com.oppzippy.openscq30.features.modular.ModularPilotProfileStoreFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotPeer
 import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
+import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
+import com.oppzippy.openscq30.features.modular.ModularPilotProfileStoreFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult

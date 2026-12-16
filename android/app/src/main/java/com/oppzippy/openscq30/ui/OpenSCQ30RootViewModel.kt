@@ -11,9 +11,9 @@ import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileD
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
-import com.oppzippy.openscq30.features.modular.ModularPilotRejection
 import com.oppzippy.openscq30.features.modular.ModularPilotPeer
 import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
+import com.oppzippy.openscq30.features.modular.ModularPilotRejection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
@@ -21,14 +21,14 @@ import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.ModularSessionReplacedException
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
-import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
-import com.oppzippy.openscq30.features.modular.toPilotOperationError
 import com.oppzippy.openscq30.features.modular.toBinding
+import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
+import com.oppzippy.openscq30.features.modular.toPilotOperationError
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
@@ -475,7 +475,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
         val generation = screen.pilotState.view.generation
         viewModelScope.launch {
             val feedback = try {
-                val result = storedPresets.apply(modularDeviceService, model, name, token)
+                val result = storedPresets.apply(
+                    modularDeviceService,
+                    model,
+                    name,
+                    token,
+                    screen.pilotState.view.revision,
+                )
                 _modularStoredPresets.update { state ->
                     if (state.model != model ||
                         state.sessionToken != token ||

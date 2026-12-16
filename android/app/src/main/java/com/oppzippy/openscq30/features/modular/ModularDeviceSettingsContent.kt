@@ -12,9 +12,9 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
  * Every setting, its category and its availability come from one [ModularPilotSnapshot], the catalog of the
  * displayed revision. The mapper neither adds settings by model nor derives availability from a cached copy:
  * a row absent from the catalog stays absent, and a ReadOnly/Unavailable row keeps the reason the shared
- * catalog published for it. The local equalizer-profile actions are omitted until #426 connects their local
- * paths in [localProfileEntries] instead of the generic setting list, so their dedicated screen keeps the
- * saved-profile, import and export actions and the legacy editors never render a fallback row for them.
+ * catalog published for it. The local equalizer-profile actions are collected in [localProfileEntries]
+ * instead of the generic setting list, so their dedicated screen keeps the saved-profile, import and
+ * export actions and the legacy editors never render a fallback row for them.
  */
 internal data class ModularDeviceSettingsContent(
     /** Legacy model key used by the shared presentation helpers (for example `SoundcoreA3954`). */

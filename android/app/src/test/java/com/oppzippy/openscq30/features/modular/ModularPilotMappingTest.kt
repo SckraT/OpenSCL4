@@ -8,10 +8,10 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
-import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
-import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
 import com.oppzippy.openscq30.lib.bindings.ModularPeer
 import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
+import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException

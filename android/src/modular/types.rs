@@ -480,6 +480,7 @@ pub enum ModularPresetStopReason {
 }
 
 /// Typed failure of an accepted command.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularCommandFailure {
     /// The session ended with a session failure before the write was attempted.

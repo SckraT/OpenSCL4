@@ -842,8 +842,8 @@ impl ModularSessionService {
     /// `SleepAudioPartial` and `SleepAudioMismatch` results as themselves. A
     /// JSON value that cannot be decoded is a typed
     /// [`ModularRejection::InvalidValue`] before any frame, never a panic.
-    /// Local profile operations remain with #426 and are refused with
-    /// [`ModularRejection::UnsupportedSetting`] here until connected. The
+    /// Local profile operations run against the configured versioned store and
+    /// publish a new displayed revision without touching the device. The
     /// targeted D1301 timer/alarm reads and writes use the same shared catalog
     /// above; their confirmed outcomes publish a new displayed revision of this
     /// session even when the link drops after the report was read.
