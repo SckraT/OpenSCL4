@@ -418,7 +418,8 @@ $errors = $null
         self.assertIn("if ($Device -eq 'A3062')", source)
         self.assertNotIn("SliderInitial", source)
         self.assertNotIn("HasIdentifier", source)
-        self.assertNotIn("D:\\OpenSCL4-target", source)
+        # Match the shape of a drive-qualified path without spelling any machine-specific path literally.
+        self.assertIsNone(re.search(r"[A-Za-z]:[\\/]", source), "scenario source contains a literal drive path")
         self.assertIn("<build>/debug/openscl4.exe", source)
         self.assertIn("carries no MAC-like address or drive path", source)
         self.assertIn("carries no MAC-like device address", source)
