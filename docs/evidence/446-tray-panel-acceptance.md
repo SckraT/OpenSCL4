@@ -15,7 +15,8 @@ its owner branch #445 and is part of the tested base revision; see [Defects and 
 - Acceptance branch: `codex/tray-446-acceptance`. The first acceptance revision was `fe162d838`; after the round-1
   review of PR #463 the scripts/tests/GUIDE were strengthened in
   `41ec7d6b49042a5ef12945cb35d0be614cc75dce` (product Rust code still `cf9d853c9`, unchanged). The following
-  evidence/report commits change only `docs/`. The PR body records the exact checked code SHA and report-only HEAD.
+  evidence/report commit `1d77d5fe8c16ad6e2ef4a9de925f7eea48afff0c` changes only `docs/`, and a following
+  report-only commit adds these CI lines. The PR body records the exact checked code SHA and report-only HEAD.
 - Build (from the worktree root, on the tested revision): `CARGO_TARGET_DIR` set to an isolated target directory
   outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
   `cargo build --locked -p openscq30-desktop --bin openscl4`.
@@ -200,9 +201,18 @@ check and `ldac-page` screenshot in all four A3954 tray runs above, not these re
   (<https://github.com/SckraT/OpenSCL4/actions/runs/49797913880>).
 - On the preceding code+evidence revision `14f6a1ba0e0012109ac499b0bef86632d03292f8`: lint `49792249450`, test
   `49792249525`, test windows `49792249455` — all success.
-- New revision `41ec7d6b49042a5ef12945cb35d0be614cc75dce` + regenerated evidence/report: CI run statuses are
-  recorded in the follow-up report-only commit and in PR #463; the Linux CI job is the available check of the
-  preserved Linux code paths, not a live Linux shell observation.
+- On the round-1 review-fix revision `1d77d5fe8c16ad6e2ef4a9de925f7eea48afff0c` (code
+  `41ec7d6b49042a5ef12945cb35d0be614cc75dce` + regenerated evidence/report), all three `pull_request` workflows
+  succeeded:
+    - lint `49810075935` — success: <https://github.com/SckraT/OpenSCL4/actions/runs/49810075935>
+    - test `49810076015` — success (Linux Rust tests under `dbus-run-session`):
+      <https://github.com/SckraT/OpenSCL4/actions/runs/49810076015>
+    - test windows `49810075946` — success:
+      <https://github.com/SckraT/OpenSCL4/actions/runs/49810075946>
+
+The report-only commit on top of `1d77d5fe8` changes only this Markdown section; its CI reruns are visible in the
+PR #463 checks for the branch HEAD. The Linux CI job is the available check of the preserved Linux code paths, not a
+live Linux shell observation.
 
 ## Requirement map (#446)
 
