@@ -1,0 +1,73 @@
+PASS the app connects its debug demo or virtual device without Bluetooth
+PASS the main window opens the Quick presets page
+PASS the Create preset dialog opens with its name field
+PASS the preset name can be written into the dialog
+PASS the quick preset is created and listed on the Quick presets page
+PASS the quick preset editor enables the confirmed Sound mode field for the preset
+PASS the main window shows the confirmed sound-mode slider before hiding
+PASS closing the main window with a hosted tray hides it and keeps the app and session alive
+PASS a real left click on the tray icon opens one visible panel window of the app
+PASS the panel is the foreground window after the tray click
+PASS the panel is a WS_EX_TOOLWINDOW window without WS_EX_APPWINDOW (no taskbar button or Alt+Tab entry)
+PASS the panel stays inside the monitor work area and does not overlap the taskbar
+PASS the panel width is 376 logical px at content scale 100 %
+PASS the first left click opens the panel at the height its content needs
+PASS the panel accessibility tree names its root and the confirmed device and connection state
+PASS the panel accessibility tree names every confirmed battery reading
+PASS the panel accessibility tree offers exactly the supported sound modes and marks the confirmed one
+PASS the panel accessibility tree lists the saved quick preset
+PASS the panel accessibility tree offers the Open OpenSCL4 and Quit actions
+PASS the panel has no LDAC entry on Windows
+PASS the panel accessibility tree carries no device identifier or machine path
+PASS Escape hides the panel while the app stays alive and the main window stays hidden in the tray
+PASS the next real tray click reopens the panel
+PASS a repeated real left click on the tray icon hides the panel only
+PASS the reopened panel is foreground and fits its content
+PASS Tab moves keyboard focus through every enabled panel control and never leaves the app
+PASS the panel draws a keyboard focus state while a control is focused
+PASS Tab keeps the panel open and in the foreground
+PASS Tab reaches the Normal mode tile in the panel
+PASS Space on the focused Normal tile switches the confirmed sound mode
+PASS the panel stays open and foreground after the keyboard mode change
+PASS a real click on the Noise Canceling child mode tile changes the confirmed mode back
+PASS the child-tile click does not close the panel
+PASS the mode can be changed again before applying the preset
+PASS Tab reaches the saved quick preset in the panel
+PASS Enter on the focused quick preset restores the confirmed Noise Canceling mode and marks the preset
+PASS the preset application shows no failure notice in the panel
+PASS the panel Open OpenSCL4 button restores the hidden main window and closes the panel
+PASS the restored main window is foreground and the app stays alive
+PASS the fresh main window state agrees with the mode confirmed in the panel
+PASS the panel opens over the visible main window
+PASS a real click outside the panel hides only the panel, keeping the main window visible and the app alive
+PASS the main window holds the foreground after the outside click
+PASS the main window can be hidden into the tray again before the second launch
+PASS the second app launch exits on its own without opening a second window
+PASS the second launch restores the hidden main window in the one running app
+PASS the restored window is foreground after the second launch
+PASS a real right click on the tray icon opens the native popup menu window of the app
+PASS UIA identifies the native menu popup window as a window of the app process
+PASS the native tray menu lists the confirmed device and connection word
+PASS the native tray menu shows the confirmed battery line
+PASS the native tray menu offers the Sound mode submenu with every supported mode and no unsupported one
+PASS the native tray menu offers Quick presets with the saved preset
+PASS the native tray menu offers Open OpenSCL4 and Quit
+PASS the native tray menu has no LDAC item on Windows
+PASS Escape closes the native tray menu and keeps the app alive
+PASS the main window is hidden into the tray before the menu Open item
+PASS the native tray menu opens again for its Open item
+PASS a real click on the native menu Open OpenSCL4 item restores the hidden main window
+PASS the menu-closed main window is foreground and no panel stays open
+PASS the Settings page offers the tray-item choices for battery, sound mode and quick presets
+PASS the Settings page tray-item choices omit LDAC on Windows
+PASS the tray-item choices save off without a restart
+PASS the panel opens after the sections were turned off
+PASS turning the tray-item choices off removes the battery, sound mode and preset sections from the panel
+PASS the native tray menu opens with the sections disabled
+PASS turning the tray-item choices off removes the battery, sound mode and preset entries from the native menu without restart
+PASS the native menu with disabled sections still has no LDAC item
+PASS the explicit Quit via menu ends the app process on its own
+PASS the app exits with code 0 after the explicit menu Quit
+PASS the pilot log records one session at a time, each opened session closed before the explicit exit
+PASS the pilot log shows the transport session was closed after the last user action
+PASS the pilot log carries no device address or serial-like identifier
