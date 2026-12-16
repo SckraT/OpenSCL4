@@ -64,6 +64,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val modularSelectionState = MutableStateFlow<ModularSelection?>(null)
     private val modularTargetPresentationState = MutableStateFlow<TargetPresentation?>(null)
     private var sawModularTarget = false
+    private var lastObservedModularState: ModularPilotState? = null
 
     private val modularWriter = ModularSettingsWriter(
         scope = viewModelScope,
@@ -78,10 +79,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
     /**
      * The closed-mode session of the bound service for the selected saved target.
      *
-     * The screen only sees a state whose target is the service's current target and whose sequence is newer
-     * than the old revision captured when the selection started. A previous device's snapshot is therefore
-     * never shown on the card of a newly selected device, and a session re-attached after an Activity or
-     * process recreation is adopted without opening another one.
+     * The screen only sees a state whose target is the service's current target and whose campaign
+     * [ModularPilotState.targetKey] and sequence are newer than the values captured for that target. The
+     * target key is published atomically with the state, so a revision of the old session that arrives
+     * after the service handover already shows the new address — but before the coordinator starts the new
+     * campaign — keeps the old key and is rejected. A session re-attached after an Activity or process
+     * recreation is adopted without opening another one.
      */
     val modularScreenState: StateFlow<ModularDeviceScreenState?> = combine(
         deviceServiceConnection.modularPilotStateFlow,
@@ -93,29 +96,33 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
         val address: String
         val minimumSequenceExclusive: Long
+        val minimumTargetKeyExclusive: Long
         if (selection != null) {
             if (target == null || !target.address.equals(selection.address, ignoreCase = true)) {
                 return@combine null
             }
             address = selection.address
             minimumSequenceExclusive = selection.startSequence
+            minimumTargetKeyExclusive = selection.startTargetKey
         } else {
             val shown = target ?: return@combine null
             address = shown.address
             minimumSequenceExclusive = shown.minimumSequenceExclusive
+            minimumTargetKeyExclusive = shown.minimumTargetKeyExclusive
         }
-        // A fresh Connecting revision may coincide with the gate after an asynchronous target handover.
-        if (state.sequence <= minimumSequenceExclusive &&
-            state.view.connection !is ModularPilotConnection.Connecting
-        ) {
+        if (state.targetKey <= minimumTargetKeyExclusive || state.sequence <= minimumSequenceExclusive) {
             return@combine null
         }
         ModularDeviceScreenState(address, state)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private data class ModularSelection(val address: String, val startSequence: Long)
+    private data class ModularSelection(val address: String, val startSequence: Long, val startTargetKey: Long)
 
-    private data class TargetPresentation(val address: String, val minimumSequenceExclusive: Long)
+    private data class TargetPresentation(
+        val address: String,
+        val minimumSequenceExclusive: Long,
+        val minimumTargetKeyExclusive: Long,
+    )
 
     companion object {
         const val TAG = "OpenSCQ30RootViewModel"
@@ -176,17 +183,24 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     modularTargetPresentationState.value = null
                     return@collect
                 }
-                // On a freshly created view model the current session belongs to this target already and is
-                // adopted; on a later target change the old revision is gated until the coordinator publishes
-                // the new target's state.
+                val previous = lastObservedModularState ?: modularCoordinator.pilotState.value
                 val minimumSequenceExclusive = if (!sawModularTarget) {
                     -1L
                 } else {
-                    modularCoordinator.pilotState.value.sequence
+                    previous.sequence
                 }
+                val minimumTargetKeyExclusive = if (!sawModularTarget) -1L else previous.targetKey
                 sawModularTarget = true
-                modularTargetPresentationState.value = TargetPresentation(address, minimumSequenceExclusive)
+                modularTargetPresentationState.value = TargetPresentation(
+                    address,
+                    minimumSequenceExclusive,
+                    minimumTargetKeyExclusive,
+                )
             }
+        }
+
+        viewModelScope.launch {
+            modularCoordinator.pilotState.collect { lastObservedModularState = it }
         }
     }
 
@@ -270,14 +284,14 @@ class OpenSCQ30RootViewModel @Inject constructor(
             if (current.view.connection !is ModularPilotConnection.Failed) {
                 // The service already owns this target (screen re-entry, Activity recreation): adopt the
                 // confirmed session instead of asking the coordinator to open a second one.
-                modularSelectionState.value = ModularSelection(macAddress, current.sequence - 1)
+                modularSelectionState.value = ModularSelection(macAddress, current.sequence - 1, current.targetKey - 1)
                 lastSelectedMacAddress = macAddress
                 pendingMacAddress = macAddress
                 updateVisibleConnectionStatus()
                 bindDeviceService()
                 return
             }
-            modularSelectionState.value = ModularSelection(macAddress, current.sequence)
+            modularSelectionState.value = ModularSelection(macAddress, current.sequence, current.targetKey)
             modularWriter.resetForNewSelection()
             lastSelectedMacAddress = macAddress
             pendingMacAddress = macAddress
@@ -288,7 +302,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             return
         }
 
-        modularSelectionState.value = ModularSelection(macAddress, current.sequence)
+        modularSelectionState.value = ModularSelection(macAddress, current.sequence, current.targetKey)
         modularWriter.resetForNewSelection()
         closeLegacySettings()
         lastSelectedMacAddress = macAddress
@@ -320,8 +334,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     fun onDeviceUnpaired(macAddress: String) {
         val activeAddress = connectionStatusFlow.value.macAddress
+        val activeModularAddress = modularScreenState.value?.address
+            ?: deviceServiceConnection.modularTargetAddressFlow.value
         if (activeAddress.equals(macAddress, ignoreCase = true) ||
-            modularSelectionState.value?.address.equals(macAddress, ignoreCase = true)
+            modularSelectionState.value?.address.equals(macAddress, ignoreCase = true) ||
+            activeModularAddress.equals(macAddress, ignoreCase = true)
         ) {
             stopDeviceService()
         }

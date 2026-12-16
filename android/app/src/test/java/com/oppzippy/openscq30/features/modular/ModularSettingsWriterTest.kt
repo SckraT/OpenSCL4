@@ -240,6 +240,61 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun aBatchKeepsPendingAcrossTheFreshStateWaitAndRejectsAConcurrentSubmit() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val calls = mutableListOf<WriteArgs>()
+        val afterFirst = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { settingId, value, revision, session ->
+                calls += WriteArgs(settingId, value, revision, session)
+                if (settingId == "ambientSoundMode") {
+                    // The first result arrives before the fresh confirmed state is published.
+                    ModularPilotWriteOutcome.Applied(afterFirst)
+                } else {
+                    ModularPilotWriteOutcome.Applied(afterFirst)
+                }
+            },
+        )
+
+        writer.submit(
+            displayed,
+            listOf(
+                "ambientSoundMode" to Value.StringValue("NoiseCanceling"),
+                "manualNoiseCanceling" to Value.I32Value(3),
+            ),
+        )
+        // The batch is suspended waiting for the fresh confirmed state after its first Applied result.
+        assertEquals(1, calls.size)
+        assertEquals(
+            setOf("ambientSoundMode", "manualNoiseCanceling"),
+            writer.pendingWrites.value.keys,
+        )
+
+        // A concurrent submission must not start while the batch is still between its two steps.
+        writer.submit(displayed, listOf("ldac" to Value.BoolValue(false)))
+        repeat(3) { kotlinx.coroutines.yield() }
+        assertEquals(1, calls.size)
+        assertEquals(
+            setOf("ambientSoundMode", "manualNoiseCanceling"),
+            writer.pendingWrites.value.keys,
+        )
+
+        state.value = readyState(snapshot = afterFirst, token = 7L)
+        val feedback = withTimeout(5_000) {
+            writer.feedback.first { it?.settingId == "manualNoiseCanceling" }
+        }!!
+        assertEquals(2, calls.size)
+        assertEquals("manualNoiseCanceling", calls[1].settingId)
+        assertTrue(calls[1].revision > calls[0].revision)
+        assertEquals(ModularPilotWriteOutcome.Applied(afterFirst), feedback.outcome)
+        withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
+        Unit
+    }
+
+    @Test
     fun aNewSelectionClearsThePreviousDevicesFeedbackAndPendingMarker() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value

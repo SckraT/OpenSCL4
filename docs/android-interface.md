@@ -258,12 +258,18 @@ In the closed mode a normal saved-device selection opens the existing device car
 `DeviceServiceConnection`. The legacy `connectionStatusFlow` is not used to present that session: in
 the closed mode it can remain `AwaitingConnection` while the modular service is connected. The
 service's in-process target address (`DeviceService.modularTargetAddress`) identifies which saved
-record owns the session. `OpenSCQ30RootViewModel` only publishes a shared state whose target matches
-the selection and whose sequence is newer than the revision captured when that selection started, so
-a previous device's snapshot cannot appear on the new device's card. When the Activity is recreated
-or the screen is re-entered, the matching service session is adopted; the screen never calls
-`openSession` itself. The service keeps its one subscription while the Activity, the page or the
-application is in the background.
+record owns the session. Each coordinator publication also carries an opaque `targetKey`, published
+atomically with the view, session token and sequence and advanced when the coordinator begins a
+campaign or refuses a selection. `OpenSCQ30RootViewModel` only publishes a shared state whose target
+matches the selection and whose `targetKey` and sequence are newer than the values captured when
+that selection started. Sequence alone is not enough: the service handover sets the new saved
+address before the coordinator processes the selection, while the old device's live session can
+still publish a new sequence; that revision keeps the old key and is rejected, so a previous
+device's snapshot cannot appear on the new device's card. When the Activity is recreated or the
+screen is re-entered, the matching service session is adopted; the screen never calls `openSession`
+itself. One service listener registration survives Activity recreation, configuration rotation and a
+background update while the Activity is stopped; returning to a normal device selection, after a
+recreation, also closes the active modular session if its saved record is forgotten.
 
 `ModularDeviceSettingsScreen` keeps the existing overview, card, section pages and setting editors.
 The catalog of the displayed confirmed revision is the only source of rows, types, ranges, options
@@ -279,7 +285,10 @@ uses the generic catalog editors until #425. The default backend remains legacy 
 A setting action is sent only through the service's `writeSetting`, with the session token and
 revision of the displayed snapshot. While the request is outstanding, the row shows a disabled
 pending marker and the screen shows the existing progress banner; the pending value is not recorded
-as confirmed. The feedback banner renders the session's typed result: `Applied` (confirmed by fresh
+as confirmed. A batch keeps every step's pending markers and rejects another submission until its
+last step has finished, including while it waits for the fresh confirmed revision between two steps,
+so the screen cannot re-enable the controls and race that revision with a concurrent write. The
+feedback banner renders the session's typed result: `Applied` (confirmed by fresh
 state), `AlreadyInState`, `Accepted` (acknowledged but not confirmed by state), `Rejected(reason)`
 before a frame, `Failed(Unconfirmed | ConfirmationInterrupted | Disconnected | ...)`, and the
 sleep-audio partial/mismatch outcomes. The confirmed rows come from the next published revision, not
@@ -303,14 +312,20 @@ Existing overview, card and settings texts remain the existing localized resourc
 The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
 revision, pending marker, typed results, old-session result dropping and fresh-revision batches;
 `OpenSCQ30RootViewModelTest` covers target attribution, stale-snapshot filtering, a single open and
-the coordinator retry; `ModularDeviceSettingsContentTest` and the Rust `catalog_tests` cover A3062
-and A3949 model-specific rows. The emulator Compose tests cover the existing overview and editor
+the coordinator retry, and forgetting the active target that a recreated screen adopted without a
+local selection. `ModularDeviceSettingsContentTest` checks that local profile actions are absent from
+both the grouped and flat settings lists; the Rust `catalog_tests` cover the exact A3062 mode options,
+ranges and values and the full A3949 row list. The emulator Compose tests cover the existing overview and editor
 with A3954/A3062/A3949 snapshots, A3062 sub-mode visibility, the read-only A3949 curve, recovery,
 lost and permission-denied states, Retry, light/dark themes, 2x font scale, Russian resources and
-the telephone semantics. `ModularDeviceScreenLifecycleTest` runs the real Android service with the
-virtual A3954, switches NoiseCanceling → Normal → NoiseCanceling, recreates the Activity, stops and
-resumes it, and returns to the list while asserting one session token and advancing confirmed
-revisions.
+the telephone semantics. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
+rows and mode options confirmed by the virtual Rust `open_with` tests, not a production open for
+those models; they cover UI behavior only, and exhaustive row, value and availability claims stay
+at the Rust boundary. `ModularDeviceScreenLifecycleTest` runs the real Android service with the
+virtual A3954, switches NoiseCanceling → Normal → NoiseCanceling, rotates the Activity both ways,
+recreates it, stops and resumes it, publishes a confirmed mode change while the Activity is stopped,
+and returns to the list while asserting one session token, one service listener registration
+(`subscriptionCount`) and advancing confirmed revisions.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

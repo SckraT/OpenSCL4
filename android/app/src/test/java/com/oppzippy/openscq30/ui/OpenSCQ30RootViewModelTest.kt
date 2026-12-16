@@ -400,6 +400,7 @@ class OpenSCQ30RootViewModelTest {
             revision = 0,
             connection = ModularPilotConnection.Connecting,
             token = null,
+            targetKey = 2,
         )
         assertEquals(second, viewModel.modularScreenState.value?.address)
         assertNull(viewModel.modularScreenState.value?.pilotState?.snapshot())
@@ -409,6 +410,7 @@ class OpenSCQ30RootViewModelTest {
             revision = 1,
             connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
             token = 10,
+            targetKey = 2,
         )
         assertEquals("A3062", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
         assertEquals(
@@ -416,6 +418,57 @@ class OpenSCQ30RootViewModelTest {
             3L,
             viewModel.modularScreenState.value?.pilotState?.sequence,
         )
+    }
+
+    @Test
+    fun aNewSequenceFromTheOldSessionAfterTheTargetChangeIsNotShownForTheNewDevice() {
+        modularSession.value = true
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        viewModel.selectDevice(first)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            targetKey = 1,
+        )
+        assertEquals("A3954", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+
+        viewModel.selectDevice(second)
+        // The service already exposes the selected address while the coordinator still owns the old
+        // campaign. Its live session can publish another revision in that window; that revision keeps
+        // the old campaign key and must not appear under the new target.
+        modularTarget.value = second
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            targetKey = 1,
+        )
+        assertNull(viewModel.modularScreenState.value)
+
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 0,
+            connection = ModularPilotConnection.Connecting,
+            token = null,
+            targetKey = 2,
+        )
+        assertEquals(second, viewModel.modularScreenState.value?.address)
+        assertNull(viewModel.modularScreenState.value?.pilotState?.snapshot())
+
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            targetKey = 2,
+        )
+        assertEquals("A3062", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
     }
 
     @Test
@@ -470,12 +523,42 @@ class OpenSCQ30RootViewModelTest {
         assertEquals(4L, viewModel.modularScreenState.value?.pilotState?.sequence)
     }
 
-    private fun stateOf(sequence: Long, revision: Long = 0, connection: ModularPilotConnection, token: Long? = null) =
-        ModularPilotState(
-            sequence = sequence,
-            view = ModularPilotView(revision = revision, generation = 1, connection = connection),
-            sessionToken = token?.let(::ModularSessionToken),
+    @Test
+    fun forgettingTheAdoptedModularTargetWithoutASelectionStopsTheService() {
+        val selectedElsewhere = "11:22:33:44:55:66"
+        val activeModular = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(selectedElsewhere)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = activeModular
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
         )
+        // A view model created after Activity recreation has no selection; the target presentation and
+        // the service flow still attach the active session to the forgotten saved record.
+        assertEquals(activeModular, viewModel.modularScreenState.value?.address)
+
+        viewModel.onDeviceUnpaired(activeModular)
+
+        verify(exactly = 1) { application.sendBroadcast(disconnectIntent) }
+        verify(exactly = 1) { application.stopService(any()) }
+        assertNull(viewModel.modularScreenState.value)
+    }
+
+    private fun stateOf(
+        sequence: Long,
+        revision: Long = 0,
+        connection: ModularPilotConnection,
+        token: Long? = null,
+        targetKey: Long = 1,
+    ) = ModularPilotState(
+        sequence = sequence,
+        view = ModularPilotView(revision = revision, generation = 1, connection = connection),
+        sessionToken = token?.let(::ModularSessionToken),
+        targetKey = targetKey,
+    )
 
     private fun readySnapshot(model: String) = fakeSnapshot(model = model).toPilotSnapshot()
 }

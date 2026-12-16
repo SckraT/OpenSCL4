@@ -56,6 +56,16 @@ data class ModularPilotState(
      * the displayed snapshot.
      */
     val sessionToken: ModularSessionToken? = null,
+    /**
+     * Opaque identity of the coordinator's campaign target for [view].
+     *
+     * The coordinator increments it whenever it begins a new campaign or rejects a selection, and
+     * publishes it atomically with the view and sequence. The service handover can already expose the
+     * new saved address while the previous session is still publishing revisions; those revisions keep
+     * the previous target's key. The standard screen uses it to keep an old device's snapshot out of a
+     * new card. It is not an address and is never rendered.
+     */
+    val targetKey: Long = 0L,
 )
 
 /** Confirmed device snapshot of the modular session. */

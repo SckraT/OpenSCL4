@@ -49,6 +49,7 @@ internal class ModularSettingsWriter(
     private val lock = Any()
     private var epoch = 0L
     private var nextGeneration = 0L
+    private var batchActive = false
     private var seenSession = false
     private var lastToken: ModularSessionToken? = null
 
@@ -81,11 +82,39 @@ internal class ModularSettingsWriter(
      *
      * Most editors send one value. The positioned mode scale sends its mode and strength together; the next
      * setting of such a batch is bound to the fresh confirmed revision rather than the already consumed one.
+     * The batch keeps its pending markers and rejects another submission until the whole batch has finished,
+     * so the screen cannot re-enable the controls while waiting for the fresh revision between two steps.
      */
     fun submit(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
         if (values.isEmpty()) return
-        val startEpoch = synchronized(lock) { epoch }
-        scope.launch { writeValues(displayed, values, startEpoch) }
+        val startEpoch = synchronized(lock) {
+            if (batchActive) return
+            batchActive = true
+            epoch
+        }
+        scope.launch {
+            val batchGeneration = synchronized(lock) {
+                nextGeneration += 1
+                nextGeneration
+            }
+            _pendingWrites.update { pending ->
+                pending + values.associate { (settingId, value) ->
+                    settingId to PendingSettingWrite(value, batchGeneration)
+                }
+            }
+            try {
+                writeValues(displayed, values, startEpoch)
+            } finally {
+                if (!isStale(startEpoch)) {
+                    _pendingWrites.update { pending ->
+                        pending.filterValues { it.generation != batchGeneration }
+                    }
+                }
+                synchronized(lock) {
+                    if (epoch == startEpoch) batchActive = false
+                }
+            }
+        }
     }
 
     private suspend fun writeValues(
@@ -109,13 +138,6 @@ internal class ModularSettingsWriter(
             }
             val token = current.sessionToken ?: return
             _feedback.value = null
-            val generation = synchronized(lock) {
-                nextGeneration += 1
-                nextGeneration
-            }
-            _pendingWrites.update { pending ->
-                pending + (settingId to PendingSettingWrite(value, generation))
-            }
             val outcome = try {
                 write(settingId, value, current.view.revision, token)
             } catch (_: ModularSessionReplacedException) {
@@ -124,7 +146,6 @@ internal class ModularSettingsWriter(
                 ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
             } catch (failure: ModularServiceException) {
                 if (!isStale(startEpoch)) {
-                    clearPending(settingId, generation)
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = settingId,
                         failure = failure.toPilotOperationError(),
@@ -135,7 +156,6 @@ internal class ModularSettingsWriter(
                 throw failure
             } catch (_: Throwable) {
                 if (!isStale(startEpoch)) {
-                    clearPending(settingId, generation)
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = settingId,
                         failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
@@ -144,7 +164,6 @@ internal class ModularSettingsWriter(
                 return
             }
             if (isStale(startEpoch)) return
-            clearPending(settingId, generation)
             _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = outcome)
             if (index == values.lastIndex) return
 
@@ -191,16 +210,11 @@ internal class ModularSettingsWriter(
         else -> null
     }
 
-    private fun clearPending(settingId: String, generation: Long) {
-        _pendingWrites.update { pending ->
-            if (pending[settingId]?.generation == generation) pending - settingId else pending
-        }
-    }
-
     private fun isStale(startEpoch: Long): Boolean = synchronized(lock) { epoch != startEpoch }
 
     private fun resetLocked() {
         epoch += 1
+        batchActive = false
         _pendingWrites.value = emptyMap()
         _feedback.value = null
     }

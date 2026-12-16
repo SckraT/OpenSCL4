@@ -95,6 +95,15 @@ class ModularDeviceService internal constructor(
     val isOpen: Boolean
         get() = synchronized(lock) { session != null }
 
+    /**
+     * Number of listener registrations this service has opened, including registrations of replaced sessions.
+     *
+     * The application-scoped instance keeps this value across screens and Activity recreation, so lifecycle
+     * tests can prove that returning to the screen did not subscribe again. It is diagnostic only.
+     */
+    internal val subscriptionCount: Long
+        get() = synchronized(lock) { nextRegistrationId }
+
     /** The current snapshot of the active registration, if the service owns one. */
     internal val activeSessionView: ModularSessionView?
         get() = synchronized(lock) { session?.let { _sessionView.value } }

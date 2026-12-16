@@ -28,17 +28,18 @@ internal data class ModularDeviceSettingsContent(
 internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettingsContent {
     val grouped = LinkedHashMap<String, MutableList<Pair<String, Setting>>>()
     val availability = LinkedHashMap<String, ClientSettingAvailability>()
+    val settings = mutableListOf<Pair<String, Setting>>()
     for (entry in catalog) {
         // Local equalizer-profile actions belong to the local profile store migration (#426); the modular
         // write_setting path refuses Command::Local until that ticket connects it. Offering a dead import
         // action on the standard screen would promise a write the session refuses.
         if (entry.category == LOCAL_PROFILE_CATEGORY) continue
         grouped.getOrPut(entry.category) { mutableListOf() } += entry.settingId to entry.setting
+        settings += entry.settingId to entry.setting
         // The catalog's availability is the shared ClientSettingAvailability mapped to the pilot vocabulary.
         // It is mapped back here so the existing shared editors keep rendering the same row reason.
         availability[entry.settingId] = entry.availability.toClientSettingAvailability()
     }
-    val settings = catalog.map { it.settingId to it.setting }
     val controls = clientSettingsPresentation(settings.toMap(), emptyList()).controls
     return ModularDeviceSettingsContent(
         deviceModel = legacyDeviceModelKey(model),

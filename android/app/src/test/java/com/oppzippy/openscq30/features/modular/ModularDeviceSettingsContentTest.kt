@@ -16,8 +16,11 @@ import org.junit.Test
 /**
  * The standard screen renders the catalog of the confirmed revision, not a Kotlin copy of the model.
  *
- * The fixtures deliberately carry different catalogs for an A3062 and an A3949: the mapper can only group,
- * type and expose the rows it is handed, so a model cannot gain another model's settings in the UI.
+ * The fixtures deliberately carry different abbreviated catalogs for an A3062 and an A3949: the mapper can
+ * only group, type and expose the rows it is handed, so a model cannot gain another model's settings in the
+ * UI. The A3062 mode fixture mirrors the values of the virtual `open_with` probe. The A3949 fixture keeps
+ * representative rows and an expected settings list; the exhaustive 20-row catalog and availability claim
+ * belongs to the Rust `catalog_tests`, not to this hand-built snapshot.
  */
 class ModularDeviceSettingsContentTest {
     @Test
@@ -27,37 +30,34 @@ class ModularDeviceSettingsContentTest {
                 "ambientSoundMode",
                 "soundModes",
                 ModularPilotSettingKind.CONTROL,
-                select("NoiseCanceling", "Normal", "NoiseCanceling", "Transparency"),
+                select("Normal", "NoiseCanceling", "Transparency", "Normal"),
             ),
             entry(
                 "noiseCancelingMode",
                 "soundModes",
                 ModularPilotSettingKind.CONTROL,
-                select("Manual", "Adaptive", "Manual"),
+                select("Adaptive", "Custom", "Adaptive"),
             ),
             entry(
                 "manualNoiseCanceling",
                 "soundModes",
                 ModularPilotSettingKind.CONTROL,
-                Setting.I32RangeSetting(Range(1, 5, 1), 3),
+                Setting.I32RangeSetting(Range(1, 5, 1), 5),
             ),
             entry(
-                "transparencyMode",
+                "manualTransparency",
                 "soundModes",
                 ModularPilotSettingKind.CONTROL,
-                select("Manual", "FullyTransparent", "VocalMode", "Manual"),
+                Setting.I32RangeSetting(Range(1, 5, 1), 5),
             ),
             entry(
-                "ldac",
-                "miscellaneous",
+                "windNoiseSuppression",
+                "soundModes",
                 ModularPilotSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
-                availability = ModularPilotAvailability.ReadOnly(
-                    ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS,
-                ),
             ),
             entry(
-                "firmwareVersionLeft",
+                "firmwareVersion",
                 "deviceInformation",
                 ModularPilotSettingKind.INFORMATION,
                 Setting.InformationSetting("01.20", "01.20"),
@@ -69,16 +69,16 @@ class ModularDeviceSettingsContentTest {
                 Setting.ImportStringSetting(confirmationMessage = null),
             ),
             entry(
-                "easyChat",
-                "comfort",
+                "limitHighVolume",
+                "limitHighVolume",
                 ModularPilotSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
             ),
             entry(
-                "easyChatWaitTime",
-                "comfort",
+                "limitHighVolumeDbLimit",
+                "limitHighVolume",
                 ModularPilotSettingKind.CONTROL,
-                select("10s", "5s", "10s", "15s"),
+                Setting.I32RangeSetting(Range(60, 100, 1), 85),
             ),
         )
         val snapshot = snapshot(model = "A3062", firmware = "01.20", catalog = catalog)
@@ -88,22 +88,41 @@ class ModularDeviceSettingsContentTest {
         assertEquals("SoundcoreA3062", content.deviceModel)
         assertEquals("01.20", content.firmware)
         assertEquals(
-            listOf("ambientSoundMode", "noiseCancelingMode", "manualNoiseCanceling", "transparencyMode"),
+            listOf(
+                "ambientSoundMode",
+                "noiseCancelingMode",
+                "manualNoiseCanceling",
+                "manualTransparency",
+                "windNoiseSuppression",
+            ),
             content.byCategory.getValue("soundModes").map { it.first },
         )
         assertEquals(
-            listOf("ldac"),
-            content.byCategory.getValue("miscellaneous").map { it.first },
+            listOf("limitHighVolume", "limitHighVolumeDbLimit"),
+            content.byCategory.getValue("limitHighVolume").map { it.first },
         )
         assertEquals(
-            ClientSettingAvailability.ReadOnly(AvailabilityReason.REQUIRES_BOTH_EARBUDS),
-            content.availability.getValue("ldac"),
+            ClientSettingAvailability.Available,
+            content.availability.getValue("noiseCancelingMode"),
         )
-        // Shared presentation disables the dependent wait time while its parent toggle is off.
-        assertEquals(ClientSettingControl.DISABLED, content.controls["easyChatWaitTime"])
-        assertNull(content.controls["easyChat"])
+        // Shared presentation disables the dependent limit while its parent toggle is off.
+        assertEquals(ClientSettingControl.DISABLED, content.controls["limitHighVolumeDbLimit"])
+        assertNull(content.controls["limitHighVolume"])
         assertNull(content.controls["noiseCancelingMode"])
-        assertEquals(catalog.map { it.settingId }, content.settings.map { it.first })
+        assertEquals(
+            listOf(
+                "ambientSoundMode",
+                "noiseCancelingMode",
+                "manualNoiseCanceling",
+                "manualTransparency",
+                "windNoiseSuppression",
+                "firmwareVersion",
+                "limitHighVolume",
+                "limitHighVolumeDbLimit",
+            ),
+            content.settings.map { it.first },
+        )
+        assertNull(content.availability["importCustomEqualizerProfiles"])
         // The A3954's mode-only and button ids are absent from this model's catalog.
         assertFalse(content.availability.containsKey("soundMode"))
         assertFalse(content.availability.containsKey("leftSinglePress"))
@@ -148,6 +167,12 @@ class ModularDeviceSettingsContentTest {
                 ModularPilotSettingKind.INFORMATION,
                 Setting.InformationSetting("01.20", "01.20"),
             ),
+            entry(
+                "importCustomEqualizerProfiles",
+                "equalizerImportExport",
+                ModularPilotSettingKind.ACTION,
+                Setting.ImportStringSetting(confirmationMessage = null),
+            ),
         )
         val snapshot = snapshot(model = "A3949", firmware = "01.20", catalog = catalog)
 
@@ -167,9 +192,7 @@ class ModularDeviceSettingsContentTest {
         // Local profile actions stay with #426: the current write path refuses them before a frame.
         assertNull(content.availability["importCustomEqualizerProfiles"])
         assertEquals(
-            catalog.filter {
-                it.category != "equalizerImportExport"
-            }.map { it.settingId },
+            listOf("volumeAdjustments", "presetEqualizerProfile", "gamingMode", "firmwareVersionLeft"),
             content.settings.map { it.first },
         )
     }

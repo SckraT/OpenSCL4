@@ -65,8 +65,12 @@ import org.junit.Test
  * Compose tests of the existing map screen driven by the shared modular catalog.
  *
  * They render the same [ModularDeviceSettingsScreen] the closed-mode standard flow uses and vary only the
- * service snapshot it would publish. The A3062 and A3949 catalogs use the ids, categories, values and
- * availability confirmed by the Rust `catalog_tests` on their virtual transports.
+ * service snapshot it would publish. The A3062 and A3949 catalogs are hand-built snapshots shaped after
+ * the ids, categories and mode options confirmed by the Rust `catalog_tests` on their virtual transports.
+ * These tests cover UI behavior on that shape, not a live production open for those two models. Exhaustive
+ * row, value and availability claims remain at the Rust `open_with` boundary: the exact A3949 row list and
+ * the A3062 mode options, ranges and values are asserted there; a matching Compose fixture is not proof of
+ * another entry or of a real-device offer.
  */
 @HiltAndroidTest
 class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {

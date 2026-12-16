@@ -311,6 +311,9 @@ class AutoConnectCoordinator private constructor(
         private var windowJob: Job? = null
         private var campaignTarget: CampaignTarget = CampaignTarget.DemoA3954
 
+        /** Opaque identity of the current campaign target; published with every state revision. */
+        private var targetKey = 0L
+
         /** The target resolved for [campaignTarget]; attempts of the campaign never reselect it. */
         private var resolvedTarget: ModularSessionTarget? = null
 
@@ -514,6 +517,7 @@ class AutoConnectCoordinator private constructor(
             }
             campaignTarget = target
             resolvedTarget = null
+            targetKey += 1
             lose(failure)
         }
 
@@ -532,6 +536,7 @@ class AutoConnectCoordinator private constructor(
         }
 
         private fun beginCampaign(target: CampaignTarget, resolved: ModularSessionTarget) {
+            targetKey += 1
             campaignTarget = target
             resolvedTarget = resolved
             // A manual or system request is the explicit way out of the disconnected state.
@@ -899,7 +904,12 @@ class AutoConnectCoordinator private constructor(
         private fun publishView(view: ModularSessionView) {
             _view.value = view
             publishSequence += 1
-            _pilotState.value = ModularPilotState(publishSequence, view.toPilotView(), currentToken)
+            _pilotState.value = ModularPilotState(
+                publishSequence,
+                view.toPilotView(),
+                currentToken,
+                targetKey = targetKey,
+            )
         }
 
         private fun nextEpoch(): Long {

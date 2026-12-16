@@ -125,6 +125,7 @@ class AutoConnectCoordinatorTargetTest {
         fixture.bridges.last().emitReady()
         runCurrent()
         assertTrue(writable(fixture.coordinator))
+        val firstTargetKey = fixture.coordinator.pilotState.value.targetKey
         val first = fixture.bridges.last()
 
         fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
@@ -139,6 +140,9 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals(1, second.openRealCount)
         assertEquals(0, second.openDemoCount)
         assertEquals(OTHER_ADDRESS.lowercase(), second.openRealTargets.single().macAddress)
+        val secondTargetKey = fixture.coordinator.pilotState.value.targetKey
+        assertTrue("the new campaign publishes a new target key", secondTargetKey > firstTargetKey)
+        assertEquals(null, fixture.coordinator.pilotState.value.sessionToken)
         assertEquals(
             listOf("openReal", "subscribe", "close", "destroy", "openReal", "subscribe"),
             fixture.bridges.events,
@@ -462,6 +466,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertTrue(writable(fixture.coordinator))
         val first = fixture.bridges.last()
+        val firstTargetKey = fixture.coordinator.pilotState.value.targetKey
 
         fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
         runCurrent()
@@ -470,6 +475,10 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals(ACCESS_DENIED, failed.failure)
         assertEquals(null, failed.lastConfirmed)
         assertEquals(null, fixture.coordinator.pilotState.value.sessionToken)
+        assertTrue(
+            "a refused new target also advances the campaign key",
+            fixture.coordinator.pilotState.value.targetKey > firstTargetKey,
+        )
         assertEquals(1, first.closeCount)
         assertFalse(fixture.service.isOpen)
         assertEquals(1, fixture.bridges.created.size)
