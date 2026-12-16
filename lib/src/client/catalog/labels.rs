@@ -84,6 +84,10 @@ fn message_key(label: &str) -> Option<&'static str> {
         "Bloom" => "bloom",
         "Disabled" => "disabled",
         "Enabled" => "enabled",
+        // High-volume limiter refresh labels share no protocol code.
+        "Every reading" => "every-reading",
+        "Every 10 seconds" => "every-10-seconds",
+        "Every minute" => "every-minute",
         _ => return None,
     })
 }

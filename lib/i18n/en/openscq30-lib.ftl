@@ -222,6 +222,9 @@ limit-high-volume = Limit High Volume
 db-limit = DB Limit
 db-refresh-rate = DB Refresh Rate
 real-time = Real Time
+every-reading = Every reading
+every-10-seconds = Every 10 seconds
+every-minute = Every minute
 
 percent = { $percent }%
 

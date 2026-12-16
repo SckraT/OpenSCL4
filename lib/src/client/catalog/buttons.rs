@@ -1,8 +1,6 @@
 //! The button and call-button helpers of the setting catalog.
 
-use openscl4_models::{
-    Button, DeviceState, DualButton, FamilyButton, Gesture, HostDevice, ModelDriver,
-};
+use openscl4_models::{Button, DeviceState, DualButton, FamilyButton, Gesture};
 use openscl4_session::SessionCommand;
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
@@ -121,25 +119,11 @@ fn action_id(name: &str) -> Option<u8> {
         .map(|(id, _)| *id)
 }
 
-/// Whether the confirmed state admits a button write for this gesture.
-///
-/// The A3949 stores an independent action in the disconnected half of the
-/// present earbud's entry, so its one-earbud writes require the confirmed host
-/// side to match the gesture's side. Every other model ignores the host for
-/// button writes, and with both earbuds connected the A3949 admits both sides.
-/// Keeping the rule here makes the shared catalog omit the absent A3949 side
-/// instead of each client guessing which rows are writable.
+/// The shared [`DeviceState::button_side_admitted`] predicate decides whether
+/// the confirmed state admits writing a button side. The catalog omits rows the
+/// session would refuse instead of each client guessing them.
 fn button_side_admitted(state: &DeviceState, setting_id: SettingId) -> bool {
-    if state.model != ModelDriver::A3949 || state.tws_connected != Some(false) {
-        return true;
-    }
-    let Some((button, _)) = button_and_gesture(setting_id) else {
-        return true;
-    };
-    matches!(
-        (state.host_device, button),
-        (Some(HostDevice::Left), Button::Left) | (Some(HostDevice::Right), Button::Right)
-    )
+    button_and_gesture(setting_id).is_none_or(|(button, _)| state.button_side_admitted(button))
 }
 
 /// Builds the optional-select setting of one button action.

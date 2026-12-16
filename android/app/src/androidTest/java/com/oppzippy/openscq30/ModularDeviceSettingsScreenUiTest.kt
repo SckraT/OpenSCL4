@@ -616,6 +616,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         ).assertExists()
         composeRule.onNodeWithContentDescription(russianContext.getString(R.string.back)).assertExists()
 
+        // With both earbuds connected the page opens on the left side; select
+        // the right chip before opening its gesture sheet.
+        composeRule.onNode(
+            hasText(russianContext.getString(R.string.sound_device_right_earbud)) and hasClickAction(),
+        ).performClick()
+        waitFor(hasTestTag("sound_setting_rightSinglePress"))
         composeRule.onNodeWithTag("sound_setting_rightSinglePress").performScrollTo().performClick()
         waitFor(hasText("Предыдущий трек") and isSelectable())
         composeRule.onNode(hasText("Предыдущий трек") and isSelectable()).assertExists()

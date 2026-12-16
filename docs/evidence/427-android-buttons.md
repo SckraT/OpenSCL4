@@ -20,18 +20,25 @@
   `noiseCancelingPrompt`, `powerOnBatteryNotice`, `sideTone`, `autoPowerOff` и лимитер громкости
   (`limitHighVolume`, `limitHighVolumeDbLimit`, `limitHighVolumeRefreshRate`).
 - **Сторона одного наушника определяется общим Rust-каталогом**, не Kotlin.
-  `lib/src/client/catalog/buttons.rs::button_side_admitted` исключает только отсутствующую
-  сторону A3949 при `tws_connected=false` (host Left/Right оставляет свою сторону; неизвестный
-  host убирает все жесты A3949). Остальные модели сохраняют обе стороны и сессия принимает запись
-  даже при `host=Right` или неизвестном host. `SoundControlsPage` только группирует доставленные
+  Единый предикат `DeviceState::button_side_admitted(button)` в
+  `core/crates/models/src/device_state.rs` используют и допуск записи `button_write`, и видимость
+  строк `lib/src/client/catalog/buttons.rs`: только отсутствующая сторона A3949 при
+  `tws_connected=false` исключается (host Left/Right оставляет свою; неизвестный host убирает все
+  жесты A3949). Остальные модели сохраняют обе стороны и сессия принимает запись даже при
+  `host=Right` или неизвестном host. `SoundControlsPage` только группирует доставленные
   строки; при отсутствии строк сторон блок сторон и строки не рендерятся. Kotlin-фильтр
   `allowedControlSides` и параметр `allowedSides` удалены.
 - **Локализация вариантов — в общем каталоге.** `lib/src/client/catalog/labels.rs` переводит
   English display-подписи через библиотечный Fluent для не-английской локали: кнопочные действия,
-  режимы/сцены, подсветку, сон, будильники и формы минут/секунд; английский контракт
+  режимы/сцены, подсветку, сон, будильники, формы минут/секунд и три подписи лимитера
+  (`Every reading`, `Every 10 seconds`, `Every minute` → «При каждом измерении», «Каждые
+  10 секунд», «Каждую минуту»); английский контракт
   `localized_options` сохранён. `SoundSettingEditor` по-прежнему рисует
   `select.localizedOptions`, без таблицы переводов в Kotlin. Фабричные пресеты эквалайзера
   остаются в зоне #425 и сохраняют прежний контракт стабильных legacy-идентификаторов.
+  Для трёх подписей лимитера добавлены ключи в `lib/i18n/{en,ru}/openscq30-lib.ftl`; счётчики
+  `lib/tests/i18n.rs` обновлены (`SHARED_CONCEPTS=156`, `KNOWN_MISSING` +3 для 14 языков без
+  перевода, `ru` без изменений), `docs/development.md` отражает новое число.
 - `ModularSessionService::writeSetting` использует общий каталог и типизированные `SessionCommand`.
   Свежий pre-read может обнаружить изменившийся host/состояние кнопки; `ModelError::ButtonUnavailable`
   отображается в `ModularRejection::UnavailableSetting`, а не `InvalidValue`. Остальные исходы
@@ -120,7 +127,8 @@
 - `lib/tests/catalog_localization.rs` (отдельный test binary, чтобы глобальная Fluent-локаль не
   влияла на английские тесты): при `ru` общий каталог отдаёт «Увеличить громкость»,
   «Предыдущий трек», «Следующий трек», «Воспроизведение / пауза» для A3949, русские режимы A3954
-  и «30 минут» в таблице автоотключения; коды значений остаются стабильными.
+  и «30 минут» в таблице автоотключения, а также «При каждом измерении» / «Каждые 10 секунд» /
+  «Каждую минуту» для `limitHighVolumeRefreshRate`; коды значений остаются стабильными.
 - `ModularDeviceSettingsScreenUiTest.a3949OneEarbudControlsUseThePresentHostSideAndConfirmResetExplicitly`:
   на одноушном снимке A3949 (в каталоге только правая сторона) страница показывает только правый
   host, выбор действия уходит как `OptionalStringValue("PreviousSong")`, сброс не отправляется до
@@ -128,8 +136,9 @@
 - `a3949OneEarbudWithoutAConfirmedHostOffersNoGestureRowsButKeepsReset`: при отсутствии строк
   жестов в каталоге не показываются стороны/жесты, явный сброс остаётся.
 - `russianControlsPageKeepsItsLocalizedChromeSideLabelsAndGestureOptions`: русские заголовок,
-  стороны и кнопка назад; открытый селект жестов показывает «Предыдущий трек» и не показывает
-  английский fallback.
+  стороны и кнопка назад; тест сначала выбирает чип правого наушника (при двух подключённых
+  страница открывается на левой стороне), затем открывает селект жестов и видит «Предыдущий
+  трек» без английского fallback.
 - Существующие Compose-тесты #424 покрывают светлую/тёмную темы, масштаб 2× и семантику.
 - **Эмулятор:** на `Pixel_8_Pro` (x86_64, API 37) на коммите `fe4524ff8` были выполнены
   `ModularDeviceSettingsScreenUiTest` (11/11) и полный `connectedX86_64DebugAndroidTest`
@@ -139,8 +148,9 @@
   `if (hasLeft || hasRight)`), два других падения были хрупкими селекторами теста (`onNodeWithText`
   находил и `FilterChip`, и баннер). После исправления оба прогона зелёные, эмулятор остановлен.
   **После правок ревью** (сторона определяется Rust-каталогом, локализация, обновлённые
-  фикстуры Compose и новый RU-сценарий открытого селекта) нужен повторный прогон на AVD; слот
-  эмулятора запрошен в отчёте, без сигнала он не запускается.
+  фикстуры Compose и новый RU-сценарий открытого селекта с выбором правого чипа перед открытием
+  селекта) на `602e2e7ab` и новой ревизии полный AVD-прогон не выполнялся; слот эмулятора
+  запрошен в отчёте, без сигнала он не запускается.
 - Реальный телефон, Bluetooth, внешний TalkBack-сервис и физический сброс не проверялись — это
   аппаратная приёмка #276.
 
@@ -156,30 +166,32 @@ adapter-тест. Схема строк и их capability-состав не р�
 
 ## Проверки
 
-Локальные проверки на дереве с правками ревью (P1/P2/P3):
+Локальные проверки на дереве с повторными правками ревью (P1/P2/P3 r2):
 
-| Проверка                                                                                                    | Результат                                                                                                                         |
-| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                                   | PASS                                                                                                                              |
-| `cargo test --locked -p openscq30-lib`                                                                      | PASS: 397 unit-тестов + integration suites, включая `catalog_localization`                                                        |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles -p openscl4-transport-mock`                  | PASS: `openscq30-android` 115 тестов (39 `catalog_tests`), profiles/mock suites зелёные                                           |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                                              |
-| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS                                                                                                                              |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS (1)                                                                                                                          |
-| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                                              |
-| `cargo clippy --locked -p openscl4-transport-mock --all-targets -- -D warnings`                             | PASS                                                                                                                              |
-| `python -m unittest discover -s scripts/tests`                                                              | PASS (219)                                                                                                                        |
-| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (3403/3403)                                                                                                                  |
-| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 ожидаемый блокер A6)                                                                                          |
-| `python scripts/model_parity_android.py --check --strict`                                                   | exit 1 — ожидаемо: 194 строки `gap` + 87 `capabilityGaps` = 281                                                                   |
-| `.\gradlew.bat :app:testX86_64DebugUnitTest`                                                                | PASS: 567 тестов, 0 failures, 0 skipped (включая Robolectric task)                                                                |
-| `.\gradlew.bat :app:compileX86_64DebugAndroidTestKotlin`                                                    | PASS (обновлённые Compose-тесты компилируются)                                                                                    |
-| `.\gradlew.bat :app:assembleX86_64Debug`                                                                    | PASS; `app-x86_64-debug.apk` (91 507 996 байт, SHA-256 `E344F57169916BFF6FF6D13EE29D21E4DCA60335A4F829A32E93EB402C8115BF`)        |
-| `.\gradlew.bat :app:generate-uniffi-bindings-debug-x86_64`                                                  | PASS ранее в этой ветке (UP-TO-DATE; UniFFI-интерфейс не менялся)                                                                 |
-| ktlint 1.8.0 (`--editorconfig=../.editorconfig`) по изменённым Kotlin-файлам                                | PASS                                                                                                                              |
-| Prettier 3.9.10 по изменённым Markdown-файлам                                                               | PASS                                                                                                                              |
-| `connectedX86_64DebugAndroidTest` на `Pixel_8_Pro` x86_64 API 37                                            | PASS на `fe4524ff8`: 44/44, 12 suites, 0 failures/errors/skipped, 2 мин 41 с; для ревизии с правками ревью нужен повторный прогон |
+| Проверка                                                                                                                                | Результат                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                                               | PASS                                                                                                                              |
+| `cargo test --locked -p openscq30-lib`                                                                                                  | PASS: 397 unit-тестов + integration suites, включая `catalog_localization`                                                        |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles -p openscl4-transport-mock`                                              | PASS: `openscq30-android` 115 тестов (39 `catalog_tests`), profiles/mock suites зелёные                                           |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                                                 | PASS                                                                                                                              |
+| `cargo test --locked -p openscl4-diagnostics`                                                                                           | PASS                                                                                                                              |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                                           | PASS (1)                                                                                                                          |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings`                             | PASS                                                                                                                              |
+| `cargo clippy --locked -p openscl4-transport-mock --all-targets -- -D warnings`                                                         | PASS                                                                                                                              |
+| `cargo test --locked -p openscq30-cli --test device the_legacy_factory_preset_tables_are_listed_and_applied_for_every_registered_model` | PASS (1)                                                                                                                          |
+| `python -m unittest discover -s scripts/tests`                                                                                          | PASS (219)                                                                                                                        |
+| `python scripts/model_parity_surfaces.py --check`                                                                                       | PASS (3403/3403)                                                                                                                  |
+| `python scripts/model_parity_android.py --check`                                                                                        | PASS (A0 green, 281 ожидаемый блокер A6)                                                                                          |
+| `python scripts/model_parity_android.py --check --strict`                                                                               | exit 1 — ожидаемо: 194 строки `gap` + 87 `capabilityGaps` = 281                                                                   |
+| `.\gradlew.bat :app:testX86_64DebugUnitTest`                                                                                            | PASS: 567 тестов, 0 failures, 0 skipped (включая Robolectric task)                                                                |
+| `.\gradlew.bat :app:compileX86_64DebugAndroidTestKotlin`                                                                                | PASS (обновлённые Compose-тесты компилируются)                                                                                    |
+| `.\gradlew.bat :app:assembleX86_64Debug`                                                                                                | PASS; `app-x86_64-debug.apk` (91 467 484 байт, SHA-256 `9F4597C54F918B72A9399A3D8B646B6FA140207630A1D5A54F89181E6F568B24`)        |
+| `.\gradlew.bat :app:generate-uniffi-bindings-debug-x86_64`                                                                              | PASS (совместно с JVM/сборкой в финальном Gradle-прогоне; UniFFI-интерфейс не менялся)                                            |
+| ktlint 1.8.0 (`--editorconfig=../.editorconfig`) по изменённым Kotlin-файлам                                                            | PASS                                                                                                                              |
+| Prettier 3.9.10 по изменённым Markdown-файлам                                                                                           | PASS                                                                                                                              |
+| `connectedX86_64DebugAndroidTest` на `Pixel_8_Pro` x86_64 API 37                                                                        | PASS на `fe4524ff8`: 44/44, 12 suites, 0 failures/errors/skipped, 2 мин 41 с; для новой ревизии нужен слот AVD и повторный прогон |
 
 Эмулятор для этой ревизии не запускался (по условию координатора — сначала код/тесты и отчёт,
-затем слот). После прогона на `fe4524ff8` эмулятор был остановлен; `adb devices` был пуст.
-Реальный телефон/Bluetooth, внешний TalkBack-сервис и физический сброс не проверялись (#276).
+затем слот; AVD был занят #426). После прогона на `fe4524ff8` эмулятор был остановлен; `adb
+devices` был пуст. Реальный телефон/Bluetooth, внешний TalkBack-сервис и физический сброс не
+проверялись (#276).

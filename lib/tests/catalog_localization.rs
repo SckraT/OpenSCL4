@@ -113,5 +113,17 @@ mod tests {
             "minute tables use the shared Fluent plural form: {:?}",
             auto_power_off.localized_options
         );
+
+        let Some(Setting::Select {
+            setting: refresh_rate,
+            ..
+        }) = catalog_setting(&state, &readout, SettingId::LimitHighVolumeRefreshRate)
+        else {
+            panic!("the A3954 reports the limiter refresh rate");
+        };
+        assert_eq!(
+            refresh_rate.localized_options,
+            ["При каждом измерении", "Каждые 10 секунд", "Каждую минуту"]
+        );
     }
 }
