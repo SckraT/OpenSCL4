@@ -265,6 +265,11 @@ MAC-литералы списка peer-записей A3936 заменены к�
   о строке/исключении остаётся #431. Ограничение списка: при пяти подтверждённых
   будильниках действие `createAlarm` не предлагается, а его запись отклоняется
   до кадра; неизвестный enable-байт таймера скрывает и таймер, и его duration.
+  Подтверждённый targeted readout при обрыве после `15 03`/`14 01` остаётся на
+  `last_confirmed` той же сессии; новая сессия начинает с пустого readout.
+  Boundary-тесты покрывают кнопки, prompt-флаги, `SleepAudioMismatch`, таймаут
+  отчёта и неизвестный флаг; реальный JVM-сценарий через сгенерированные
+  UniFFI-привязки — `ModularSleepEndToEndTest.d1301CatalogIsReadAndWrittenThroughTheGeneratedUniffiBinding`.
 - **D1202 и D1202C**: два отдельных кода с одинаковым набором из 45
   возможностей (13/31/1) и общим legacy-драйвером
   `lib/src/devices/soundcore/d1202.rs`. Пробелы у обоих: `dualConnectionsDevices`
@@ -274,9 +279,13 @@ MAC-литералы списка peer-записей A3936 заменены к�
   текущего соединения вариант не различает. В #429 новый путь выбирает
   публичный код по UUID текущего соединения (`D1202_SERVICE_ID` /
   `D1202C_SERVICE_ID`), а не по сохранённой модели; противоречивые оба
-  записанных UUID дают недискриминирующий сервис и `ReadOnly(AmbiguousModel)`
-  без каталога и записи. При восстановлении UUID читается заново, старый UUID
-  не переиспользуется; демо-цель A3954 по-прежнему не читает RFCOMM UUID.
+  записанных UUID всё ещё открывают реальный family-сервис, но помечают цель
+  `ambiguousModel`, поэтому Rust не получает подсказку модели и возвращает
+  `ReadOnly(AmbiguousModel)` без каталога и записи (SPP или другой vendor-сервис
+  не нужны). При восстановлении UUID читается заново, старый UUID не
+  переиспользуется; демо-цель A3954 по-прежнему не читает RFCOMM UUID. Реальный
+  JVM-сценарий через сгенерированный UniFFI:
+  `ModularSleepEndToEndTest.d1202cToD1202RecoveryUsesTheCurrentUuidThroughTheRealSessionBinding`.
   Владелец закрытия строк и `capabilityGaps` (`dualConnectionsDevices`,
   `windNoiseDetected`, `serialNumber`) или согласованных Android-исключений —
   #431; `windNoiseDetected` не имеет подтверждённого detection bit, а

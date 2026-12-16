@@ -198,10 +198,13 @@ explicit virtual A3954 demo. The real target is resolved from the saved address 
 the RFCOMM service UUID of `BluetoothDevice.uuids` — the Soundcore vendor service when
 present, otherwise the serial-port profile — so D1202 and D1202C are selected by the
 reported UUID, never by the saved model or the device name. When both recorded
-D1202-family service UUIDs are present, the selector opens a non-discriminating
-service instead (another vendor service or the serial-port profile), so the shared
-Rust identity rule reports `AmbiguousModel` and keeps the session read-only with no
-catalog or write. A demonstration record of
+D1202-family service UUIDs are present, the selector still opens the real discovered
+family service and marks the target `ambiguousModel`; the Rust RFCOMM target opens and
+validates that real socket service while leaving the session's model hint empty, so
+the shared Rust identity rule reports `AmbiguousModel` and keeps the session read-only
+with no catalog or write. This works without an SPP or unrelated vendor service in
+discovery; the pinned service is passed only to the platform socket path and is not a
+model hint. A demonstration record of
 another model is refused instead of opening the A3954 simulator or the legacy path,
 and a missing or unreadable saved record, a denied permission or an unavailable
 device is a typed cause before any socket opens. Only a saved record is a
@@ -321,7 +324,10 @@ read-out without a bulk state revision, so the service applies it to the cached 
 publishes the next displayed revision of the same session token; the earlier revision becomes
 `StaleRevision`. This keeps the screen's confirmed timer/alarm rows on the report the device
 actually returned, while sleep-audio remains the shared two-command choice with its partial and
-mismatch outcomes.
+mismatch outcomes. If the link drops after the `15 03`/`14 01` report was confirmed but before the
+service subscription observes it, the update is applied to the same session's retained
+last-confirmed state on the new `Reconnecting` or `Failed` revision instead of being lost; both
+bulk and targeted state keep the new read-out, and a fresh session starts from an empty read-out.
 
 The closed-mode screen uses the existing Material theme, layouts and localization resources. The new
 firmware line, pending banner, typed result and read-only/reconnecting/lost banners use the existing
@@ -350,8 +356,12 @@ and returns to the list while asserting one session token, one service listener 
 (`subscriptionCount`) and advancing confirmed revisions.
 The sleep/variant tests add the virtual D1301 catalog, timer/alarm write and confirmation-revision
 Rust boundary cases, the A3951 separate-identity catalog, the D1202/D1202C ambiguity and recovery
-UUID refresh cases, JVM content/writer coverage and the D1301 Compose screen flow. The Compose
-flow is compiled and covered by instrumentation; it is not a production D1301 connection.
+UUID refresh cases, and the D1301 button/prompt/mismatch/timeout boundary cases. JVM real-binding
+tests in `ModularSleepEndToEndTest` drive the generated `ModularSessionService.openReal` surface
+with a scripted Android connector: D1301 catalog read/timer/alarm writes via real UniFFI and a real
+`ModularDeviceService`/coordinator recovery from D1202C to D1202 after changing the current UUID.
+The D1301 Compose flow is compiled and covered by instrumentation; it is not a production D1301
+connection.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

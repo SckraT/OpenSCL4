@@ -10,8 +10,8 @@ use openscl4_models::{
     PostSleepAudio, SleepAudio, SoundModeSetting,
 };
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage,
-    QuickPresetValues, SessionError, SessionView, SoundMode, UnidentifiedReason,
+    CommandError, ConnectionState, DeviceState, DispatchError, IoStage, QuickPresetValues,
+    SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
 use openscq30_lib::client::catalog::Readout;
@@ -581,27 +581,6 @@ pub enum ModularWriteResult {
     UnsupportedOutcome,
 }
 
-impl From<CommandOutcome> for ModularWriteResult {
-    fn from(outcome: CommandOutcome) -> Self {
-        match outcome {
-            CommandOutcome::Applied(state) => Self::Applied {
-                snapshot: snapshot_from_state(state),
-            },
-            CommandOutcome::AlreadyInState(state) => Self::AlreadyInState {
-                snapshot: snapshot_from_state(state),
-            },
-            CommandOutcome::Accepted(state) => Self::Accepted {
-                snapshot: snapshot_from_state(state),
-            },
-            // The mode write never produces a targeted read, a preset outcome
-            // or a diagnostic probe result.
-            CommandOutcome::AutoStopTimer(_)
-            | CommandOutcome::Alarms(_)
-            | CommandOutcome::Probe(_) => Self::UnsupportedOutcome,
-        }
-    }
-}
-
 /// Result of applying one quick preset loaded from the migrated profile store.
 ///
 /// The pilot projection writes the stored sound mode and equalizer; every other
@@ -674,15 +653,6 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
     fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
         Self::Rejected
     }
-}
-
-/// Maps a confirmed device state onto the boundary snapshot.
-///
-/// All setting values and their write admission come from the shared core's
-/// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
-/// keeps no client-side copy of the core rules.
-pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
-    snapshot_from_state_with_readout(state, &Readout::default())
 }
 
 /// Maps a confirmed device state and its targeted report onto the boundary snapshot.

@@ -19,8 +19,13 @@ sealed interface ModularSessionTarget {
      * [serviceUuid] is the RFCOMM service UUID selected from the device's discovered services; it is
      * passed to `createRfcommSocketToServiceRecord` and carries the connection metadata that selects the
      * public code of the D1202 family.
+     *
+     * [ambiguousModel] is true when both recorded D1202-family service UUIDs were reported. The real
+     * [serviceUuid] is still opened, but the bridge receives no model hint, so the shared Rust
+     * identity rule keeps the session read-only instead of guessing a public code.
      */
-    data class Rfcomm(val macAddress: String, val serviceUuid: UUID) : ModularSessionTarget {
+    data class Rfcomm(val macAddress: String, val serviceUuid: UUID, val ambiguousModel: Boolean = false) :
+        ModularSessionTarget {
         /** The address is a connection key only: it must not reach a log, error or surface. */
         override fun toString(): String = "Rfcomm(serviceUuid=$serviceUuid)"
     }

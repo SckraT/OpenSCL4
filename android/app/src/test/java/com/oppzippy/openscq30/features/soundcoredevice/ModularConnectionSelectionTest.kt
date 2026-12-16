@@ -162,10 +162,11 @@ class ModularConnectionSelectionTest {
     }
 
     @Test
-    fun contradictoryD1202FamilyUuidsResolveToANonDiscriminatingService() = runTest {
+    fun contradictoryD1202FamilyUuidsUseTheRealServiceButMarkTheModelAmbiguous() = runTest {
         val discovered = listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, SERIAL_PORT_UUID)
 
-        assertEquals(SERIAL_PORT_UUID, RfcommServiceUuid.select(discovered))
+        assertTrue(RfcommServiceUuid.isAmbiguousFamily(discovered))
+        assertEquals(D1202_SERVICE_UUID, RfcommServiceUuid.select(discovered))
         val resolver = ModularTargetResolver(
             { listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)) },
             discoveryOf(*discovered.toTypedArray()),
@@ -173,23 +174,24 @@ class ModularConnectionSelectionTest {
         assertEquals(
             "the saved D1202 model must not break contradictory connection metadata",
             ModularTargetResolution.Selected(
-                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), SERIAL_PORT_UUID),
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID, ambiguousModel = true),
             ),
             resolver.resolve(ADDRESS),
         )
     }
 
     @Test
-    fun contradictoryFamilyUuidsPreferAnotherVendorServiceOrTheSerialPortProfile() {
-        val otherVendor = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e709999")
-
-        assertEquals(
-            otherVendor,
-            RfcommServiceUuid.select(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, otherVendor)),
+    fun contradictoryFamilyUuidsWithoutAnyOtherServiceStillSelectTheRealService() {
+        assertTrue(RfcommServiceUuid.isAmbiguousFamily(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID)))
+        assertTrue(
+            RfcommServiceUuid.isAmbiguousFamily(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, D1202_SERVICE_UUID)),
         )
+        assertFalse(RfcommServiceUuid.isAmbiguousFamily(listOf(D1202C_SERVICE_UUID, SERIAL_PORT_UUID)))
+        // No SPP or unrelated vendor service exists to open instead: the real family service is used,
+        // and the ambiguity flag suppresses the model hint in Rust so the session stays read-only.
         assertEquals(
-            SERIAL_PORT_UUID,
-            RfcommServiceUuid.select(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID)),
+            D1202C_SERVICE_UUID,
+            RfcommServiceUuid.select(listOf(D1202C_SERVICE_UUID, D1202_SERVICE_UUID)),
         )
     }
 

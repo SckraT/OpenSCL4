@@ -331,11 +331,14 @@ impl ModularSessionService {
         target: ModularRfcommTarget,
         connector: Arc<dyn AndroidRfcommConnector>,
     ) -> Result<(), ModularServiceError> {
+        let service_bytes = target.service_uuid.0.into_bytes();
         let connect_target = target.connect_target();
-        self.open_with(
-            AndroidRfcommTransportProvider::new(connector),
-            connect_target,
-        )
+        let provider = if target.ambiguous_model {
+            AndroidRfcommTransportProvider::with_pinned_service(connector, service_bytes)
+        } else {
+            AndroidRfcommTransportProvider::new(connector)
+        };
+        self.open_with(provider, connect_target)
     }
 
     /// Returns the latest published revision without waiting.
@@ -563,8 +566,11 @@ impl ModularSessionService {
     /// `SleepAudioPartial` and `SleepAudioMismatch` results as themselves. A
     /// JSON value that cannot be decoded is a typed
     /// [`ModularRejection::InvalidValue`] before any frame, never a panic.
-    /// Targeted reads and local profile operations belong to their child tasks
-    /// and are refused with [`ModularRejection::UnsupportedSetting`] here.
+    /// Local profile operations remain with #426 and are refused with
+    /// [`ModularRejection::UnsupportedSetting`] here until connected. The
+    /// targeted D1301 timer/alarm reads and writes use the same shared catalog
+    /// above; their confirmed outcomes publish a new displayed revision of this
+    /// session even when the link drops after the report was read.
     ///
     /// A stale token is [`ModularRejection::StaleSession`] while another
     /// session is open in this service, and a stale revision is
@@ -1054,12 +1060,78 @@ async fn publish_if_new(
     publish(inner, epoch, view, &readout);
 }
 
+/// Completes a raw session view with the fallback state for a targeted
+/// confirmation that raced a link loss.
+///
+/// The session normally keeps `last_confirmed` on `Reconnecting`/`Failed`.
+/// The fallback covers the narrow case where the loss precedes that retention;
+/// it is the confirmed state the targeted write was admitted from.
+fn targeted_confirmation_view(raw: &SessionView, fallback: &DeviceState) -> SessionView {
+    let mut view = raw.clone();
+    if !matches!(view.connection, ConnectionState::Ready(_)) && view.last_confirmed.is_none() {
+        view.last_confirmed = Some(*fallback);
+    }
+    view
+}
+
+/// Maps the confirmed state and targeted report of one confirmation view.
+///
+/// A targeted outcome is confirmed even when the link dropped immediately
+/// after its report read. The `last_confirmed` state is still the state the
+/// report belongs to, so it receives the new readout instead of reviving the
+/// previous timer or alarm list.
+fn targeted_confirmation_snapshot(
+    view: &SessionView,
+    readout: &Readout,
+    fallback: &DeviceState,
+) -> ModularSnapshot {
+    match &view.connection {
+        ConnectionState::Ready(state) => snapshot_from_state_with_readout(*state, readout),
+        ConnectionState::Reconnecting { last_confirmed, .. } => {
+            snapshot_from_state_with_readout(*last_confirmed, readout)
+        }
+        ConnectionState::Failed(_) => {
+            snapshot_from_state_with_readout(view.last_confirmed.unwrap_or(*fallback), readout)
+        }
+        _ => snapshot_from_state_with_readout(view.last_confirmed.unwrap_or(*fallback), readout),
+    }
+}
+
+/// Applies one confirmed targeted report to the service's cached session state.
+///
+/// This is the state transition used both when the link is still `Ready` and
+/// when it already dropped to `Reconnecting`/`Failed` after the report read.
+/// The displayed revision advances on the same session token while the bulk
+/// raw revision follows the view actually confirmed.
+fn apply_targeted_confirmation(
+    state: &mut ServiceState,
+    raw: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+    fallback: &DeviceState,
+) -> (Option<ModularSessionView>, ModularSnapshot) {
+    let view = targeted_confirmation_view(raw, fallback);
+    let snapshot = targeted_confirmation_snapshot(&view, readout, fallback);
+    if state.accepted_epoch != Some(session_token) {
+        return (None, snapshot);
+    }
+    state.raw_revision = view.revision;
+    state.readout = readout.clone();
+    let revision = state.view.revision + 1;
+    let mapped = view_from_session(&view, session_token, revision, readout);
+    state.view = mapped.clone();
+    (Some(mapped), snapshot)
+}
+
 /// Confirms a targeted D1301 write with its own fresh report.
 ///
 /// Targeted writes do not change the bulk state revision. The report returned
-/// by the session is applied to a copy of the current readout and published as
-/// a new displayed revision, so the screen sees the confirmed timer or alarm
-/// list without waiting for a state write that will never happen.
+/// by the session is applied to the cached readout and published as a new
+/// displayed revision of the same session, so the screen sees the confirmed
+/// timer or alarm list without waiting for a state write that will never
+/// happen. If the link dropped after the report was read, the update is
+/// attached to the retained last-confirmed state of that same revision rather
+/// than lost with a Ready-only check.
 fn confirm_targeted_write(
     inner: &Inner,
     session_token: u64,
@@ -1067,16 +1139,30 @@ fn confirm_targeted_write(
     readout: &Readout,
     fallback: &DeviceState,
 ) -> ModularSnapshot {
-    let raw = {
-        let view = handle.subscribe();
-        view.borrow().clone()
+    let _callbacks = inner.callbacks.enter();
+    let (listener, mapped, snapshot) = {
+        let mut state = lock(&inner.state);
+        let raw = {
+            let view = handle.subscribe();
+            view.borrow().clone()
+        };
+        let (mapped, snapshot) =
+            apply_targeted_confirmation(&mut state, &raw, session_token, readout, fallback);
+        let listener = mapped.as_ref().and_then(|_| {
+            state
+                .subscription
+                .as_ref()
+                .map(|subscription| Arc::clone(&subscription.listener))
+        });
+        (listener, mapped, snapshot)
     };
-    let snapshot = match &raw.connection {
-        ConnectionState::Ready(state) => snapshot_from_state_with_readout(*state, readout),
-        _ => snapshot_from_state_with_readout(*fallback, readout),
-    };
-    if matches!(raw.connection, ConnectionState::Ready(_)) {
-        publish_targeted_readout(inner, session_token, &raw, readout);
+    if let (Some(listener), Some(mapped)) = (listener, mapped)
+        && let Err(error) = listener.on_view(mapped)
+    {
+        warn!(
+            ?error,
+            "the foreign modular session listener rejected a targeted update"
+        );
     }
     snapshot
 }
@@ -1127,45 +1213,6 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView, readout: &Readout) {
         warn!(
             ?error,
             "the foreign modular session listener rejected an update"
-        );
-    }
-}
-
-/// Publishes a targeted report update on the displayed revision.
-///
-/// The bulk state revision did not change, so the service assigns the next
-/// displayed revision. A newer raw revision already observed by the mirror is
-/// never overwritten: the caller's update applies only to its own confirmed
-/// session state.
-fn publish_targeted_readout(inner: &Inner, epoch: u64, view: &SessionView, readout: &Readout) {
-    if !matches!(view.connection, ConnectionState::Ready(_)) {
-        return;
-    }
-    let _callbacks = inner.callbacks.enter();
-    let (listener, mapped) = {
-        let mut state = lock(&inner.state);
-        if state.accepted_epoch != Some(epoch) || view.revision < state.raw_revision {
-            return;
-        }
-        state.raw_revision = view.revision;
-        state.readout = readout.clone();
-        let revision = state.view.revision + 1;
-        let mapped = view_from_session(view, epoch, revision, readout);
-        state.view = mapped.clone();
-        (
-            state
-                .subscription
-                .as_ref()
-                .map(|subscription| Arc::clone(&subscription.listener)),
-            mapped,
-        )
-    };
-    if let Some(listener) = listener
-        && let Err(error) = listener.on_view(mapped)
-    {
-        warn!(
-            ?error,
-            "the foreign modular session listener rejected a targeted update"
         );
     }
 }
@@ -1368,4 +1415,200 @@ fn apply_mode(
         SessionCommand::SetSoundMode(setting),
         readout,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_models::{Alarm, AlarmWakeUpTune, AutoStopTimer, ModelDriver};
+    use openscl4_protocol::FrameDecoder;
+    use openscl4_session::{IoStage, SessionError};
+
+    use super::*;
+
+    fn d1301_state() -> DeviceState {
+        let bytes = include_bytes!("../../../core/data/d1301-post-sleep-pause.bin");
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the D1301 fixture decodes")
+            .expect("a complete frame");
+        ModelDriver::D1301
+            .decode_state(&frame.body)
+            .expect("the D1301 state fixture is valid")
+    }
+
+    fn timer(enabled: bool, duration_minutes: i16) -> AutoStopTimer {
+        AutoStopTimer {
+            enabled: Some(enabled),
+            duration_minutes,
+            unknown: 1,
+            time_left_seconds: 60,
+        }
+    }
+
+    fn alarm(id: u8) -> Alarm {
+        let mut alarm = Alarm::default_with_id(id);
+        alarm.enabled = true;
+        alarm.time = 450;
+        alarm.wake_up_tune = AlarmWakeUpTune::Glow;
+        alarm
+    }
+
+    fn old_readout() -> Readout {
+        Readout {
+            auto_stop_timer: Some(timer(false, 30)),
+            alarms: Some(vec![alarm(0), alarm(1)]),
+            ..Readout::default()
+        }
+    }
+
+    fn service_state_with_old_ready(state: DeviceState) -> ServiceState {
+        let readout = old_readout();
+        let ready = SessionView {
+            revision: 2,
+            generation: 1,
+            connection: ConnectionState::Ready(state),
+            last_confirmed: Some(state),
+            peers: None,
+        };
+        let view = view_from_session(&ready, 7, 5, &readout);
+        ServiceState {
+            session: None,
+            subscription: None,
+            next_subscription_id: 1,
+            next_session_epoch: 1,
+            accepted_epoch: Some(7),
+            raw_revision: 2,
+            readout,
+            view,
+        }
+    }
+
+    fn catalog_toggle(snapshot: &ModularSnapshot, id: &str) -> Option<bool> {
+        let entry = snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == id)?;
+        let openscq30_lib::settings::Setting::Toggle { value } = entry.setting.0 else {
+            return None;
+        };
+        Some(value)
+    }
+
+    #[test]
+    fn confirmed_timer_readout_survives_a_link_loss_after_the_15_03_report() {
+        let state = d1301_state();
+        let mut service_state = service_state_with_old_ready(state);
+        let updated = Readout {
+            auto_stop_timer: Some(timer(true, 45)),
+            ..old_readout()
+        };
+        let raw = SessionView {
+            revision: 3,
+            generation: 1,
+            connection: ConnectionState::Reconnecting {
+                last_confirmed: state,
+                reason: SessionError::Timeout(IoStage::Receive),
+            },
+            last_confirmed: Some(state),
+            peers: None,
+        };
+
+        let (mapped, snapshot) =
+            apply_targeted_confirmation(&mut service_state, &raw, 7, &updated, &state);
+        let mapped = mapped.expect("the same session token accepts the confirmation");
+
+        assert_eq!(service_state.raw_revision, 3);
+        assert_eq!(service_state.readout.auto_stop_timer, Some(timer(true, 45)));
+        assert_eq!(mapped.revision, 6);
+        assert_eq!(mapped.session_token, 7);
+        assert_eq!(service_state.view, mapped);
+        assert_eq!(catalog_toggle(&snapshot, "autoStopTimer"), Some(true));
+        assert_eq!(
+            catalog_toggle(&service_state.view.snapshot(), "autoStopTimer"),
+            Some(true),
+            "the cached displayed snapshot retains the confirmed timer"
+        );
+        let ModularConnection::Reconnecting {
+            last_confirmed: last,
+            ..
+        } = &mapped.connection
+        else {
+            panic!("the display remains Reconnecting with its last confirmed snapshot");
+        };
+        assert_eq!(catalog_toggle(last, "autoStopTimer"), Some(true));
+        assert_eq!(
+            service_state
+                .readout
+                .auto_stop_timer
+                .map(|timer| timer.duration_minutes),
+            Some(45)
+        );
+    }
+
+    #[test]
+    fn confirmed_alarm_list_survives_a_failed_link_after_the_14_01_report() {
+        let state = d1301_state();
+        let mut service_state = service_state_with_old_ready(state);
+        let updated = Readout {
+            alarms: Some(vec![alarm(0), alarm(1), alarm(2)]),
+            ..old_readout()
+        };
+        let raw = SessionView {
+            revision: 3,
+            generation: 1,
+            connection: ConnectionState::Failed(SessionError::Closed),
+            // Exercise the fallback: the link report arrived before the session
+            // retained its last confirmed state on the view.
+            last_confirmed: None,
+            peers: None,
+        };
+
+        let (mapped, snapshot) =
+            apply_targeted_confirmation(&mut service_state, &raw, 7, &updated, &state);
+        let mapped = mapped.expect("the same session token accepts the confirmation");
+
+        assert_eq!(service_state.raw_revision, 3);
+        assert_eq!(service_state.readout.alarms.as_ref().map(Vec::len), Some(3));
+        assert_eq!(mapped.revision, 6);
+        assert_eq!(service_state.view, mapped);
+        assert!(
+            snapshot
+                .catalog
+                .iter()
+                .any(|entry| entry.setting_id.0.to_string() == "alarm3Time")
+        );
+        let ModularConnection::Failed {
+            last_confirmed: Some(last),
+            ..
+        } = &mapped.connection
+        else {
+            panic!("the failed view retains the last confirmed snapshot");
+        };
+        assert!(
+            last.catalog
+                .iter()
+                .any(|entry| entry.setting_id.0.to_string() == "alarm3Time"),
+            "the failed last-confirmed snapshot carries the newly confirmed alarm"
+        );
+        assert_eq!(catalog_toggle(last, "autoStopTimer"), Some(false));
+    }
+
+    trait SnapshotOf {
+        fn snapshot(&self) -> ModularSnapshot;
+    }
+
+    impl SnapshotOf for ModularSessionView {
+        fn snapshot(&self) -> ModularSnapshot {
+            match &self.connection {
+                ModularConnection::Ready { snapshot } => snapshot.clone(),
+                ModularConnection::Reconnecting {
+                    last_confirmed: snapshot,
+                    ..
+                } => snapshot.clone(),
+                other => panic!("no confirmed snapshot in {other:?}"),
+            }
+        }
+    }
 }

@@ -312,6 +312,80 @@ impl LinkRx for RewriteRx {
     }
 }
 
+/// Rewrites one body byte of any inbound frame and recomputes its checksum.
+fn rewrite_frame_body_byte(bytes: &mut [u8], command: [u8; 2], body_offset: usize, value: u8) {
+    if bytes.len() < 10 || bytes.get(5..7) != Some(command.as_slice()) {
+        return;
+    }
+    let length = usize::from(u16::from_le_bytes([bytes[7], bytes[8]]));
+    if length < 10 || length > bytes.len() || 9 + body_offset >= length - 1 {
+        return;
+    }
+    bytes[9 + body_offset] = value;
+    let checksum = bytes[..length - 1]
+        .iter()
+        .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    bytes[length - 1] = checksum;
+}
+
+/// A provider that suppresses the reply to one command so its read times out.
+///
+/// Other replies and the link itself stay usable. A targeted report whose read
+/// timed out has no confirmed value and therefore no catalog rows.
+struct DropInboundCommand<P> {
+    inner: P,
+    command: [u8; 2],
+}
+
+#[async_trait]
+impl<P: TransportProvider> TransportProvider for DropInboundCommand<P> {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = self.inner.connect(target).await?;
+        Ok(Box::new(DropInboundCommandLink {
+            inner: link,
+            command: self.command,
+        }))
+    }
+}
+
+struct DropInboundCommandLink {
+    inner: Box<dyn TransportLink>,
+    command: [u8; 2],
+}
+
+impl TransportLink for DropInboundCommandLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            tx,
+            Box::new(DropInboundCommandRx {
+                inner: rx,
+                command: self.command,
+            }),
+        )
+    }
+}
+
+struct DropInboundCommandRx {
+    inner: Box<dyn LinkRx>,
+    command: [u8; 2],
+}
+
+#[async_trait]
+impl LinkRx for DropInboundCommandRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        loop {
+            let data = self.inner.recv().await?;
+            if data.get(5..7) != Some(self.command.as_slice()) {
+                return Ok(data);
+            }
+        }
+    }
+}
+
 /// Rewrites one body byte of an inbound A3954 state frame and fixes its checksum.
 ///
 /// The offsets are the literal measured state layout of the fixture
@@ -2271,6 +2345,9 @@ fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
         "incomingCallsDuringBluetoothMode",
         "autoPowerOffPrompt",
         "lowBatteryPrompt",
+        "buttonsEnabled",
+        "leftDoublePress",
+        "resetButtonsToDefault",
     ] {
         assert!(
             catalog_entry(&current, id).is_some(),
@@ -2285,6 +2362,18 @@ fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
     assert_eq!(
         catalog_entry(&current, "lowBatteryPrompt").map(|entry| entry.setting.0.clone()),
         Some(Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        catalog_entry(&current, "noiseCancelingPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        catalog_entry(&current, "buttonsEnabled").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        catalog_entry(&current, "resetButtonsToDefault").map(|entry| entry.kind),
+        Some(ModularSettingKind::Action)
     );
     assert_eq!(
         catalog_entry(&current, "listeningMode").map(|entry| entry.setting.0.clone()),
@@ -2302,7 +2391,7 @@ fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
 
     // The same state-backed rows resolve the measured commands that the
     // legacy D1301 registration uses, and a fresh state read confirms each.
-    let cases: [(&str, String, [u8; 2], Vec<u8>); 5] = [
+    let cases = [
         ("noiseCanceling", bool_json(true), [0x06, 0x87], vec![1]),
         (
             "incomingCallsDuringBluetoothMode",
@@ -2318,6 +2407,26 @@ fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
             vec![0],
         ),
         ("listeningMode", string_json("Local"), [0x01, 0xA9], vec![1]),
+        (
+            "defaultListeningMode",
+            string_json("Local"),
+            [0x10, 0x95],
+            vec![1],
+        ),
+        ("lowBatteryPrompt", bool_json(true), [0x10, 0x82], vec![1]),
+        (
+            "noiseCancelingPrompt",
+            bool_json(false),
+            [0x10, 0x77],
+            vec![0],
+        ),
+        (
+            "leftDoublePress",
+            string_json("PlayPause"),
+            [0x04, 0x81],
+            vec![0, 0, 0xD6],
+        ),
+        ("buttonsEnabled", bool_json(false), [0x10, 0x94], vec![1]),
     ];
     for (id, value, command, body) in cases {
         let previous = current.revision;
@@ -2336,6 +2445,45 @@ fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
         );
         current = wait_for(&service, |view| view.revision > previous);
     }
+    assert_eq!(
+        catalog_entry(&current, "buttonsEnabled").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        catalog_entry(&current, "lowBatteryPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        catalog_entry(&current, "noiseCancelingPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    for (id, expected) in [
+        ("defaultListeningMode", "Local"),
+        ("leftDoublePress", "PlayPause"),
+    ] {
+        let entry = catalog_entry(&current, id).expect("the updated select row");
+        let actual = match &entry.setting.0 {
+            Setting::Select { value, .. } => Some(value.as_ref()),
+            Setting::OptionalSelect { value, .. } => value.as_deref(),
+            other => panic!("{id} is a select: {other:?}"),
+        };
+        assert_eq!(actual, Some(expected), "{id} shows the confirmed option");
+    }
+    let reset = write_setting(
+        &service,
+        &current,
+        "resetButtonsToDefault",
+        &bool_json(true),
+    );
+    assert!(
+        matches!(reset, ModularWriteResult::Accepted { .. }),
+        "the acknowledged D1301 button reset is Accepted: {reset:?}"
+    );
+    assert_eq!(
+        frames.bodies(BUTTON_RESET_WRITE),
+        vec![Vec::<u8>::new()],
+        "the D1301 reset sends one empty acknowledgement body"
+    );
     let _ = service.close_session();
 }
 
@@ -2481,6 +2629,158 @@ fn d1301_alarms_are_created_edited_confirmed_and_deleted() {
             .iter()
             .any(|entry| entry.setting_id.0.to_string() == "createAlarm"),
         "a freed slot makes the create action available again"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_unknown_timer_enable_hides_timer_and_duration_before_a_frame() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| {
+        rewrite_frame_body_byte(bytes, [0x15, 0x03], 0, 2);
+    });
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualD1301,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    assert!(
+        catalog_entry(&ready, "autoStopTimer").is_none()
+            && catalog_entry(&ready, "autoStopTimerDuration").is_none(),
+        "an unknown timer enable byte exposes neither control nor duration"
+    );
+    assert!(
+        catalog_entry(&ready, "createAlarm").is_some(),
+        "the independent alarm report remains available"
+    );
+    let before = frames.count();
+    for (id, value) in [
+        ("autoStopTimer", bool_json(true)),
+        ("autoStopTimerDuration", i32_json(45)),
+    ] {
+        assert_eq!(
+            write_setting(&service, &ready, id, &value),
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            },
+            "{id} has no confirmed row for an unknown timer flag"
+        );
+    }
+    assert_eq!(
+        frames.count(),
+        before,
+        "the missing timer rows are refused before a frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_unanswered_targeted_report_times_out_to_absent_rows_and_a_new_session_has_no_stale_readout()
+ {
+    let service = ModularSessionService::new();
+    service
+        .open_with(VirtualD1301, model_target())
+        .expect("open the first D1301 session");
+    let ready = wait_for_ready(&service);
+    assert_eq!(
+        catalog_entry(&ready, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    expect_applied(write_setting(
+        &service,
+        &ready,
+        "autoStopTimer",
+        &bool_json(true),
+    ));
+    let updated = wait_for(&service, |view| view.revision > ready.revision);
+    assert_eq!(
+        catalog_entry(&updated, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    service
+        .close_session()
+        .expect("close the first D1301 session");
+
+    // The timer reply is withheld. The read times out; no old timer value
+    // from the previous session may survive, while the alarms still arrive.
+    service
+        .open_with(
+            DropInboundCommand {
+                inner: VirtualD1301,
+                command: [0x15, 0x03],
+            },
+            model_target(),
+        )
+        .expect("open the D1301 session with an unanswered timer report");
+    let without_timer = wait_for_ready(&service);
+    assert!(
+        without_timer.session_token > ready.session_token,
+        "the reopened session has a fresh token"
+    );
+    assert!(
+        catalog_entry(&without_timer, "autoStopTimer").is_none()
+            && catalog_entry(&without_timer, "autoStopTimerDuration").is_none(),
+        "a timed-out timer report has no value and does not inherit the previous session's readout"
+    );
+    assert!(catalog_entry(&without_timer, "createAlarm").is_some());
+    service
+        .close_session()
+        .expect("close the unanswered-timer session");
+
+    // The next fresh session resets the readout before reading its own reports.
+    service
+        .open_with(VirtualD1301, model_target())
+        .expect("open the fresh D1301 session");
+    let fresh = wait_for_ready(&service);
+    assert_eq!(
+        catalog_entry(&fresh, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false }),
+        "a new session starts from its own empty readout and confirmed timer"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_sleep_audio_mismatch_is_reported_by_the_service() {
+    // Once the post-sleep action reports PlayLocal, corrupt the enable byte of
+    // the same state frame to an unknown value. The action write itself matches
+    // its own field (and therefore succeeds), but the two-field sleep choice no
+    // longer matches the request: the shared orchestration must report Mismatch.
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| {
+        if bytes.get(5..7) == Some([0x01, 0x01].as_slice()) && bytes.get(9 + 144) == Some(&1) {
+            rewrite_frame_body_byte(bytes, [0x01, 0x01], 148, 2);
+        }
+    });
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualD1301,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let result = write_setting(
+        &service,
+        &ready,
+        "autoSwitchOnceAsleep",
+        &string_json("PlayLocalAudio"),
+    );
+    assert_eq!(
+        result,
+        ModularWriteResult::SleepAudioMismatch {
+            requested: Some(ModularPostSleepAudio::PlayLocal),
+            observed: Some(ModularSleepAudio {
+                enabled: None,
+                action: ModularPostSleepAudio::PlayLocal,
+            }),
+        }
+    );
+    assert_eq!(
+        frames.bodies(SLEEP_CONTROL_COMMAND),
+        vec![vec![0xFF, 0xFF, 0xFF, 1]],
+        "the post-sleep action frame was sent before the contradictory report"
     );
     let _ = service.close_session();
 }

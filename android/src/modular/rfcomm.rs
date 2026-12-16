@@ -55,6 +55,13 @@ pub struct ModularRfcommTarget {
     pub mac_address: serializable::MacAddr6,
     /// UUID of the RFCOMM service selected for the device.
     pub service_uuid: serializable::Uuid,
+    /// Whether the discovered connection metadata contradicted the D1202 family selection.
+    ///
+    /// `service_uuid` is still the real discovered service used to open the socket, but a
+    /// contradictory D1202/D1202C pair carries no public-code hint for the session. The provider
+    /// opens and validates the real socket service while `connect_target` leaves the session's
+    /// model hint empty, so the shared Rust identity rule keeps it `ReadOnly(AmbiguousModel)`.
+    pub ambiguous_model: bool,
 }
 
 impl fmt::Debug for ModularRfcommTarget {
@@ -62,6 +69,7 @@ impl fmt::Debug for ModularRfcommTarget {
         f.debug_struct("ModularRfcommTarget")
             .field("mac_address", &"<redacted-mac>")
             .field("service_uuid", &self.service_uuid.0)
+            .field("ambiguous_model", &self.ambiguous_model)
             .finish()
     }
 }
@@ -97,7 +105,7 @@ impl ModularRfcommTarget {
     pub(super) fn connect_target(&self) -> ConnectTarget {
         ConnectTarget {
             mac: RedactedMac::from_octets(self.mac_address.0.into_array()),
-            service: Some(self.service_uuid.0.into_bytes()),
+            service: (!self.ambiguous_model).then(|| self.service_uuid.0.into_bytes()),
         }
     }
 }
@@ -369,12 +377,32 @@ pub trait AndroidRfcommConnector: Send + Sync {
 /// The real Android RFCOMM [`TransportProvider`] over a Kotlin connector.
 pub struct AndroidRfcommTransportProvider {
     connector: Arc<dyn AndroidRfcommConnector>,
+    /// The real discovered service UUID when an ambiguous target suppresses the model hint.
+    ///
+    /// `None` uses the target's own service UUID for both the platform socket and the session
+    /// hint. `Some` is used only by a contradictory D1202-family target: the connector still
+    /// opens and validates this real service, while the session receives no hint.
+    pinned_service: Option<[u8; 16]>,
 }
 
 impl AndroidRfcommTransportProvider {
     /// Builds a provider over one platform connector.
     pub fn new(connector: Arc<dyn AndroidRfcommConnector>) -> Self {
-        Self { connector }
+        Self {
+            connector,
+            pinned_service: None,
+        }
+    }
+
+    /// Builds a provider that opens a pinned service while the session carries no model hint.
+    pub fn with_pinned_service(
+        connector: Arc<dyn AndroidRfcommConnector>,
+        service: [u8; 16],
+    ) -> Self {
+        Self {
+            connector,
+            pinned_service: Some(service),
+        }
     }
 }
 
@@ -409,7 +437,7 @@ impl TransportProvider for AndroidRfcommTransportProvider {
         &self,
         target: &ConnectTarget,
     ) -> Result<Box<dyn TransportLink>, TransportError> {
-        let Some(service) = target.service else {
+        let Some(service) = self.pinned_service.or(target.service) else {
             // A real Android target always carries the UUID of the service it
             // opens; without it the session cannot use the connection metadata.
             return Err(TransportError::Unavailable);
@@ -417,6 +445,7 @@ impl TransportProvider for AndroidRfcommTransportProvider {
         let request = ModularRfcommTarget {
             mac_address: serializable::MacAddr6(macaddr::MacAddr6::from(target.mac.octets())),
             service_uuid: serializable::Uuid(uuid::Uuid::from_bytes(service)),
+            ambiguous_model: false,
         };
         let shared = Arc::new(LinkShared::new());
         let link = Arc::new(AndroidRfcommLink {

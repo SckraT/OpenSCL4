@@ -560,6 +560,23 @@ class AutoConnectCoordinatorTargetTest {
         assertTrue(writable(fixture.coordinator))
     }
 
+    @Test
+    fun contradictoryFamilyUuidsArePropagatedAsAnAmbiguousRealTarget() = runTest {
+        val fixture = fixture(
+            listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)),
+            discovery = FixedDiscovery(
+                RfcommServiceDiscovery.Discovered(listOf(D1202C_UUID, D1202_UUID)),
+            ),
+        )
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val target = fixture.bridges.last().openRealTargets.single()
+        assertEquals(D1202C_UUID, target.serviceUuid)
+        assertTrue("both recorded family UUIDs mark the target ambiguous", target.ambiguousModel)
+    }
+
     private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)
 
     private fun TestScope.fixture(

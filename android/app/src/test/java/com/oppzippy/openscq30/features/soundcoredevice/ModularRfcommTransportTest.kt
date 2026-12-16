@@ -88,7 +88,7 @@ private fun ByteArray.hasCommand(group: Int, opcode: Int): Boolean =
     size >= 7 && this[5] == group.toByte() && this[6] == opcode.toByte()
 
 private fun target(address: String = TEST_ADDRESS, service: String = TEST_SERVICE_UUID) =
-    ModularRfcommTarget(address, UUID.fromString(service))
+    ModularRfcommTarget(address, UUID.fromString(service), false)
 
 private fun awaitCondition(description: String, timeoutMillis: Long = 15_000, condition: () -> Boolean) {
     val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
@@ -300,7 +300,7 @@ class ModularRfcommTransportTest {
             // The coordinator's target carries the canonical lower-case address; Android reports the
             // bonded device in upper case.
             connector.connect(
-                ModularRfcommTarget(TEST_ADDRESS.lowercase(), UUID.fromString(TEST_SERVICE_UUID)),
+                ModularRfcommTarget(TEST_ADDRESS.lowercase(), UUID.fromString(TEST_SERVICE_UUID), false),
                 RecordingSink(),
             )
             assertEquals("the lower-case target selects the bonded device", TEST_ADDRESS, openedAddress)
