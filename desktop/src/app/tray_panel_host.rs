@@ -9,7 +9,10 @@
 //! tray icon. A failed show or a layout failure calls the fallback (open the main window) instead of leaving the
 //! application unreachable.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use openscq30_i18n::Translate;
 use slint::{ComponentHandle, LogicalSize, ModelRc, SharedString, VecModel};
@@ -68,6 +71,14 @@ struct PanelCore {
     state: RefCell<HostState>,
     dispatch: Box<dyn Fn(TrayPanelAction)>,
     fallback: Box<dyn Fn()>,
+    /// Filled after the W2 controller (or the test double) exists. It lets a width-clamped confirmed placement hide
+    /// the panel immediately without relying on a potentially borrowed backend callback.
+    surface: RefCell<Option<Rc<dyn TrayPanelSurface>>>,
+    /// True while `toggle_at_cursor` is on the stack. A synchronous confirmed placement cannot call the backend's
+    /// fallback closure there (the click callback already borrows the app); it records the need and the toggle
+    /// caller opens the main window directly after the surface returns.
+    in_toggle: Cell<bool>,
+    fallback_needed: Cell<bool>,
 }
 
 impl PanelCore {
@@ -97,7 +108,23 @@ impl PanelCore {
         {
             self.set_cap(None);
             self.state.borrow_mut().show_confirmed = false;
-            (self.fallback)();
+            // Hide at once: a width-clamped panel has no horizontal scroll and must never stay on screen cut off.
+            let surface = self.surface.borrow().clone();
+            if let Some(surface) = surface
+                && let Err(err) = surface.hide()
+            {
+                tracing::warn!("could not hide the width-clamped tray panel: {err}");
+            }
+            if self.in_toggle.get() {
+                // A direct show confirms its placement synchronously inside the click callback. The backend already
+                // holds its `&mut self` borrow there, so it consumes this flag after the toggle returns and opens the
+                // main window directly; calling the fallback closure here would be a nested, ignored borrow.
+                self.fallback_needed.set(true);
+            } else {
+                // A deferred show or a later reflow arrives from the event loop, outside the backend borrow.
+                self.fallback_needed.set(false);
+                (self.fallback)();
+            }
             return;
         }
         let first = {
@@ -148,6 +175,9 @@ impl TrayPanelHost {
             state: RefCell::new(HostState::default()),
             dispatch,
             fallback,
+            surface: RefCell::new(None),
+            in_toggle: Cell::new(false),
+            fallback_needed: Cell::new(false),
         });
         install_callbacks(&core);
         let weak = Rc::downgrade(&core);
@@ -162,10 +192,9 @@ impl TrayPanelHost {
                 core.on_placement(placement);
             }
         });
-        Ok(Self {
-            core,
-            surface: Rc::new(window),
-        })
+        let surface: Rc<dyn TrayPanelSurface> = Rc::new(window);
+        core.surface.replace(Some(surface.clone()));
+        Ok(Self { core, surface })
     }
 
     /// Creates a host over a caller-supplied surface (tests only): the real headless component and a fake W2.
@@ -181,7 +210,11 @@ impl TrayPanelHost {
             state: RefCell::new(HostState::default()),
             dispatch,
             fallback,
+            surface: RefCell::new(None),
+            in_toggle: Cell::new(false),
+            fallback_needed: Cell::new(false),
         });
+        core.surface.replace(Some(surface.clone()));
         install_callbacks(&core);
         Self { core, surface }
     }
@@ -214,11 +247,14 @@ impl TrayPanelHost {
         if !self.surface.is_open() {
             self.core.begin_show();
         }
+        self.core.fallback_needed.set(false);
         let size = LogicalSize::new(
             self.core.panel.get_panel_width(),
             self.core.panel.get_panel_height(),
         );
+        self.core.in_toggle.set(true);
         let outcome = self.surface.toggle_at_cursor(size);
+        self.core.in_toggle.set(false);
         match &outcome {
             // On a deferred show this is only W2's initial estimate; the confirmed placement arrives through
             // `TrayWindow::on_placement` (the same for a direct show, synchronously before this returns).
@@ -235,6 +271,13 @@ impl TrayPanelHost {
             }
         }
         outcome
+    }
+
+    /// Whether a synchronous confirmed placement asked for the main-window fallback during the last toggle. The
+    /// backend consumes this immediately after `toggle_at_cursor` and opens its main window directly while it already
+    /// owns `&mut self`; an asynchronous placement calls the fallback closure itself outside that borrow.
+    pub fn take_fallback_needed(&self) -> bool {
+        self.core.fallback_needed.replace(false)
     }
 
     /// Explicitly hides the panel (Open, Quit, a removed tray icon).
@@ -487,6 +530,8 @@ pub mod test_support {
     use crate::tray_panel_window_ui::TrayPanelWindow;
     use crate::tray_window::{TrayPlacement, TrayPoint, TraySize, TrayToggle, TrayWindowError};
 
+    type PlacementCallback = Rc<dyn Fn(TrayPlacement)>;
+
     /// The fake surface mirrors W2's toggle at cursor: closed -> shown, open -> hidden. A test can ask for a clamped
     /// show or a platform error and can simulate the asynchronous placement/hide callbacks through the host.
     pub struct FakeTrayPanelSurface {
@@ -496,6 +541,9 @@ pub mod test_support {
         clamped_height: Cell<Option<f32>>,
         fail_next_toggle: Cell<bool>,
         fail_hide: Cell<bool>,
+        /// An optional placement delivered synchronously from inside `toggle_at_cursor`, like W2's direct show.
+        sync_placement: RefCell<Option<TrayPlacement>>,
+        placement_callback: RefCell<Option<PlacementCallback>>,
     }
 
     impl Default for FakeTrayPanelSurface {
@@ -507,6 +555,8 @@ pub mod test_support {
                 clamped_height: Cell::new(None),
                 fail_next_toggle: Cell::new(false),
                 fail_hide: Cell::new(false),
+                sync_placement: RefCell::new(None),
+                placement_callback: RefCell::new(None),
             }
         }
     }
@@ -522,6 +572,16 @@ pub mod test_support {
 
         pub fn fail_hide(&self) {
             self.fail_hide.set(true);
+        }
+
+        /// Makes the next show call the placement callback synchronously with `placement` (as W2's direct show
+        /// does) before `toggle_at_cursor` returns.
+        pub fn set_sync_placement(&self, placement: Option<TrayPlacement>) {
+            *self.sync_placement.borrow_mut() = placement;
+        }
+
+        fn attach_placement_callback(&self, callback: PlacementCallback) {
+            *self.placement_callback.borrow_mut() = Some(callback);
         }
 
         pub fn set_open(&self, open: bool) {
@@ -565,12 +625,20 @@ pub mod test_support {
                 Some(height) => (f64::from(height) * scale).round() as u32,
                 None => (f64::from(logical_height) * scale).round() as u32,
             };
-            Ok(TrayToggle::Shown(TrayPlacement {
+            let mut placement = TrayPlacement {
                 position: TrayPoint::new(100, 100),
                 size: TraySize::new(physical_width, physical_height),
                 size_clamped: clamped.is_some(),
                 dpi,
-            }))
+            };
+            if let Some(confirmed) = self.sync_placement.borrow_mut().take() {
+                placement = confirmed;
+                let callback = self.placement_callback.borrow().clone();
+                if let Some(callback) = callback {
+                    callback(placement);
+                }
+            }
+            Ok(TrayToggle::Shown(placement))
         }
 
         fn hide(&self) -> Result<bool, TrayWindowError> {
@@ -609,6 +677,7 @@ pub mod test_support {
             Box::new(move |action| recorded.borrow_mut().push(action)),
             Box::new(move || fallback_count.set(fallback_count.get() + 1)),
         );
+        attach_placement_callback(&host, &surface);
         (host, surface, actions, fallbacks)
     }
 
@@ -620,7 +689,17 @@ pub mod test_support {
         let panel = TrayPanelWindow::new().expect("the headless tray panel window opens");
         let surface = Rc::new(FakeTrayPanelSurface::default());
         let host = TrayPanelHost::with_surface(panel, surface.clone(), dispatch, fallback);
+        attach_placement_callback(&host, &surface);
         (host, surface)
+    }
+
+    fn attach_placement_callback(host: &TrayPanelHost, surface: &Rc<FakeTrayPanelSurface>) {
+        let weak = Rc::downgrade(&host.core);
+        surface.attach_placement_callback(Rc::new(move |placement| {
+            if let Some(core) = weak.upgrade() {
+                core.on_placement(placement);
+            }
+        }));
     }
 }
 
@@ -1173,7 +1252,42 @@ mod tests {
         host.handle_placement(narrow);
         assert_eq!(1, fallbacks.get());
         assert_eq!(0.0, host.panel().get_available_height());
-        assert!(surface.is_fake_open());
+        assert!(
+            !surface.is_fake_open(),
+            "the host hides the width-clamped panel before calling the fallback"
+        );
+    }
+
+    #[test]
+    fn a_synchronous_width_clamp_hides_the_panel_and_reports_the_fallback_to_the_toggle_caller() {
+        setup();
+        let (host, surface, _, fallbacks) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        host.render(&view(), all_visible(), &presentation, &settings);
+        settle();
+        let narrow = TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(300, 400),
+            size_clamped: true,
+            dpi: 96,
+        };
+        surface.set_sync_placement(Some(narrow));
+        let outcome = host
+            .toggle_at_cursor()
+            .expect("the fake direct show succeeds");
+        assert!(matches!(outcome, TrayToggle::Shown(_)));
+        assert!(!surface.is_fake_open(), "the panel is hidden at once");
+        assert!(
+            host.take_fallback_needed(),
+            "a synchronous confirmed width clamp records the fallback for the caller"
+        );
+        assert!(!host.take_fallback_needed(), "the flag is consumed once");
+        assert_eq!(
+            0,
+            fallbacks.get(),
+            "the fallback closure is not called while the click still borrows the app"
+        );
     }
 
     #[test]

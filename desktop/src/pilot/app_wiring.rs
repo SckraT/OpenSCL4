@@ -420,6 +420,7 @@ fn start(
         generation: 0,
         tray_panel: None,
         tray_menu_modes: Vec::new(),
+        #[cfg(test)]
         tray_menu_presets: Vec::new(),
         epoch: 0,
         attempt_rejected: false,
@@ -777,6 +778,9 @@ enum CardTarget {
     Unavailable(usize),
 }
 
+#[cfg(test)]
+type TrayMenuPresetSnapshot = (String, bool, bool);
+
 /// Everything the release-window backend keeps between callbacks; it lives on the UI thread.
 struct Backend {
     window: slint::Weak<AppWindow>,
@@ -816,8 +820,9 @@ struct Backend {
     /// this snapshot and admits the resolved key from a fresh view, so a changed list never picks another mode by an
     /// old position.
     tray_menu_modes: Vec<String>,
-    /// The preset names and enabled flags the native menu last published, used by tests of live updates and busy.
-    tray_menu_presets: Vec<(String, bool)>,
+    /// Test-only snapshot of the preset names, enabled flags and applied marks the native menu last published.
+    #[cfg(test)]
+    tray_menu_presets: Vec<TrayMenuPresetSnapshot>,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
@@ -12708,7 +12713,9 @@ mod tests {
         assert!(backend_value(|backend| backend
             .tray_menu_presets
             .iter()
-            .any(|(name, enabled)| name == "Work" && *enabled)));
+            .any(|(name, enabled, applied)| name == "Work"
+                && *enabled
+                && !*applied)));
 
         with_backend(|backend| backend.tray_menu_apply_preset("Work"));
         let pending = tray_panel_view();
@@ -12717,7 +12724,7 @@ mod tests {
         assert!(backend_value(|backend| backend
             .tray_menu_presets
             .iter()
-            .all(|(_, enabled)| !*enabled)));
+            .all(|(_, enabled, _)| !*enabled)));
         assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
         wait(&window, &events, "the menu preset settles", |_| {
             tray_panel_view().pending_preset.is_none()
@@ -12726,7 +12733,56 @@ mod tests {
         assert!(backend_value(|backend| backend
             .tray_menu_presets
             .iter()
-            .any(|(name, enabled)| name == "Work" && *enabled)));
+            .any(|(name, enabled, applied)| name == "Work"
+                && *enabled
+                && *applied)));
+
+        // Change the confirmed mode after the successful application: the saved preset no longer matches the
+        // device. Load refreshes the saved preset from the current settings and must republish the menu's applied
+        // mark without waiting for another event.
+        assert!(choose_tray_mode("Normal"));
+        wait(&window, &events, "the changed mode is confirmed", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none()
+                && view
+                    .mode_index
+                    .and_then(|index| view.modes.get(index))
+                    .is_some_and(|mode| mode.key == "Normal")
+        });
+        let changed = tray_panel_view();
+        assert_eq!(
+            Some(TrayPresetState::NotApplied),
+            changed
+                .presets
+                .iter()
+                .find(|preset| preset.name == "Work")
+                .map(|preset| preset.state)
+        );
+        assert!(backend_value(|backend| backend
+            .tray_menu_presets
+            .iter()
+            .any(|(name, enabled, applied)| name == "Work"
+                && *enabled
+                && !*applied)));
+
+        actions.invoke_preset_load("Work".into());
+        let loaded = tray_panel_view();
+        assert_eq!(
+            Some(TrayPresetState::AppliedLast),
+            loaded
+                .presets
+                .iter()
+                .find(|preset| preset.name == "Work")
+                .map(|preset| preset.state),
+            "Load refreshes the preset from the current settings and keeps the last-applied mark"
+        );
+        assert!(
+            backend_value(|backend| backend
+                .tray_menu_presets
+                .iter()
+                .any(|(name, enabled, applied)| name == "Work" && *enabled && *applied)),
+            "Load republishes the menu's applied mark immediately"
+        );
 
         actions.invoke_preset_delete("Work".into());
         wait(
@@ -12743,7 +12799,7 @@ mod tests {
         assert!(backend_value(|backend| backend
             .tray_menu_presets
             .iter()
-            .all(|(name, _)| name != "Work")));
+            .all(|(name, _, _)| name != "Work")));
         super::stop();
     }
 
@@ -12790,6 +12846,134 @@ mod tests {
             .expect("the window stays alive across the switch")
             .get_device_name();
         assert_eq!("Space One Pro", name_after.as_str());
+        super::stop();
+    }
+
+    /// R2-P1: W2's direct show confirms its placement synchronously while the click callback still borrows the
+    /// backend. A width-clamped confirmation must hide the panel and present the main window directly from that
+    /// borrow, never re-enter `with_backend` as an ignored nested call.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_synchronous_width_clamp_during_the_click_presents_the_pilot_main_window() {
+        use crate::app::tray::TrayStatus;
+        use crate::tray_window::{TrayPlacement, TrayPoint, TraySize};
+
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let setup = seams.setup(
+            TrayBinding::presence(false, false, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        let surface = backend_value(|backend| backend.install_test_tray_panel());
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        let opened = opener.opens();
+        let narrow = TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(300, 400),
+            size_clamped: true,
+            dpi: 96,
+        };
+        surface.set_sync_placement(Some(narrow));
+        with_backend(Backend::toggle_tray_panel);
+        assert_eq!(
+            1,
+            seams.presentations(),
+            "the synchronous width clamp presents the main window from inside the click borrow"
+        );
+        assert!(!surface.is_fake_open(), "the width-clamped panel is hidden");
+        assert_eq!(opened, opener.opens(), "the fallback opens no new session");
+        super::stop();
+    }
+
+    /// R2-P2: a main window hidden into the tray is restored by the panel's Open button and by a second launch while
+    /// the panel is open; the presenter actually shows the window, the panel closes and no session is opened.
+    #[test]
+    fn open_and_a_second_launch_restore_a_pilot_window_hidden_to_the_tray() {
+        use crate::app::tray::TrayStatus;
+
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let mut setup = seams.setup(
+            TrayBinding::presence(false, false, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        let presentations = Arc::clone(&seams.presentations);
+        setup.present = Box::new(move |window: &AppWindow| {
+            window.show().expect("the presenter shows the main window");
+            presentations.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        let surface = backend_value(|backend| backend.install_test_tray_panel());
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        window.show().expect("the main window shows");
+        assert!(window.window().is_visible());
+        let opened = opener.opens();
+
+        // The user closes the main window into the tray; the panel is then opened by the tray icon.
+        with_backend(Backend::close_requested);
+        assert!(
+            !window.window().is_visible(),
+            "a hosted tray hides the main window on close"
+        );
+        assert!(backend_value(|backend| backend.hidden_to_tray));
+        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the injected host has a strong handle");
+        let _ = host.toggle_at_cursor().expect("the fake panel shows");
+        assert!(surface.is_fake_open());
+        let panel = backend_value(|backend| backend.tray_panel_window_for_test())
+            .expect("the injected panel window has a strong handle");
+        panel.invoke_open();
+        assert!(
+            window.window().is_visible(),
+            "the panel's Open button presents the hidden main window"
+        );
+        assert!(!surface.is_fake_open(), "Open hides the panel first");
+        assert!(!backend_value(|backend| backend.hidden_to_tray));
+        assert_eq!(1, seams.presentations());
+        assert_eq!(opened, opener.opens(), "Open opens no second session");
+
+        // The main window is hidden into the tray again while the panel is open; a second launch restores it.
+        with_backend(Backend::close_requested);
+        assert!(!window.window().is_visible());
+        assert!(backend_value(|backend| backend.hidden_to_tray));
+        let _ = host.toggle_at_cursor().expect("the fake panel shows again");
+        assert!(surface.is_fake_open());
+        super::show_from_elsewhere();
+        assert!(
+            window.window().is_visible(),
+            "the second launch presents the hidden main window"
+        );
+        assert!(!surface.is_fake_open(), "the second launch hides the panel");
+        assert!(!backend_value(|backend| backend.hidden_to_tray));
+        assert_eq!(2, seams.presentations());
+        assert_eq!(
+            opened,
+            opener.opens(),
+            "the second launch opens no new session"
+        );
         super::stop();
     }
 }

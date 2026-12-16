@@ -1247,15 +1247,20 @@ impl Backend {
             return;
         }
         self.render_tray();
-        let outcome = self
-            .tray_panel
-            .as_ref()
-            .map(TrayPanelHost::toggle_at_cursor);
+        let outcome = self.tray_panel.as_ref().map(|host| {
+            let outcome = host.toggle_at_cursor();
+            (outcome, host.take_fallback_needed())
+        });
         match outcome {
-            Some(Ok(
-                TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace,
+            // A synchronous confirmed width clamp already hid the panel and recorded the fallback for this caller:
+            // the backend is still borrowed here, so it presents the main window directly instead of re-entering
+            // with_backend.
+            Some((_, true)) => self.show_window(),
+            Some((
+                Ok(TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace),
+                false,
             )) => {}
-            Some(Err(err)) => {
+            Some((Err(err), false)) => {
                 tracing::warn!("could not toggle the tray panel: {err}");
                 self.show_window();
             }
@@ -1398,11 +1403,21 @@ impl Backend {
         } else {
             Vec::new()
         };
-        self.tray_menu_presets = menu_view
-            .presets
-            .iter()
-            .map(|preset| (preset.name.clone(), preset.enabled))
-            .collect();
+        #[cfg(test)]
+        {
+            use crate::app::tray::TrayPresetState;
+            self.tray_menu_presets = menu_view
+                .presets
+                .iter()
+                .map(|preset| {
+                    (
+                        preset.name.clone(),
+                        preset.enabled,
+                        preset.state == TrayPresetState::AppliedLast,
+                    )
+                })
+                .collect();
+        }
         let battery_line = battery_line(&view, &window);
         self.preferences.tray_mut().apply_visibility(visibility);
         let mut menu_visibility = visibility;
@@ -1849,6 +1864,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().load_preset(&window, name.as_str());
             }
+            backend.render_tray();
         });
     });
 }

@@ -4122,6 +4122,40 @@ mod tests {
         });
     }
 
+    /// R2-P1: W2's direct show confirms its placement synchronously inside `toggle_at_cursor`, while the click
+    /// callback still borrows the app. A width-clamped confirmation must hide the panel and open the main window
+    /// from that same borrow, not re-enter `with_app` and be ignored as a nested call.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_synchronous_width_clamp_during_the_click_opens_the_release_main_window() {
+        use crate::tray_window::{TrayPlacement, TrayPoint, TraySize};
+
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            let narrow = TrayPlacement {
+                position: TrayPoint::new(0, 0),
+                size: TraySize::new(300, 400),
+                size_clamped: true,
+                dpi: 96,
+            };
+            surface.set_sync_placement(Some(narrow));
+            with_app(App::toggle_tray_panel);
+            assert!(
+                window.window().is_visible(),
+                "the synchronous width clamp opens the main window from inside the click borrow"
+            );
+            assert!(!surface.is_fake_open(), "the width-clamped panel is hidden");
+        });
+    }
+
     /// P3(d): the real fallback closure of the release host opens the main window after a W2 layout failure.
     #[test]
     fn a_layout_failure_through_the_release_host_fallback_opens_the_main_window() {
@@ -4144,9 +4178,10 @@ mod tests {
         });
     }
 
-    /// P3(b): a second launch with the panel open closes the panel and restores the main window.
+    /// R2-P2: a main window hidden into the tray is restored by the panel's Open button and by a second launch while
+    /// the panel is open; both close the panel and open no command/session.
     #[test]
-    fn a_second_launch_closes_the_open_panel_and_restores_the_release_window() {
+    fn open_and_a_second_launch_restore_a_release_window_hidden_to_the_tray() {
         with_headless_window_at(|window, _events, _| {
             let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
                 Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
@@ -4158,6 +4193,39 @@ mod tests {
                 app.tray_hosted_override = Some(true);
                 app.render();
             });
+            window.show().expect("the main window shows");
+            assert!(window.window().is_visible());
+            let mut commands_before = 0;
+            with_app(|app| commands_before = app.sent_commands.len());
+
+            // The user closed the main window into the tray; the panel is then opened from the tray icon.
+            window
+                .window()
+                .hide()
+                .expect("the main window hides into the tray");
+            assert!(!window.window().is_visible());
+            let _ = host_for_test
+                .toggle_at_cursor()
+                .expect("the fake panel shows");
+            assert!(surface.is_fake_open());
+            let panel = {
+                let mut panel = None;
+                with_app(|app| panel = app.tray_panel.as_ref().map(|host| host.panel()));
+                panel.expect("the release window keeps its panel host")
+            };
+            panel.invoke_open();
+            assert!(
+                window.window().is_visible(),
+                "the panel's Open button restores the hidden main window"
+            );
+            assert!(!surface.is_fake_open(), "Open hides the panel first");
+
+            // The main window is hidden into the tray again while the panel is open; a second launch restores it.
+            window
+                .window()
+                .hide()
+                .expect("the main window hides into the tray again");
+            assert!(!window.window().is_visible());
             let _ = host_for_test
                 .toggle_at_cursor()
                 .expect("the fake panel shows");
@@ -4170,6 +4238,12 @@ mod tests {
             assert!(
                 window.window().is_visible(),
                 "the second launch restores the main window"
+            );
+            let mut commands_after = 0;
+            with_app(|app| commands_after = app.sent_commands.len());
+            assert_eq!(
+                commands_before, commands_after,
+                "restoring the window sends no new command or session action"
             );
         });
     }

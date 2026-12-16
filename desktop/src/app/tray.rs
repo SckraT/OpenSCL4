@@ -932,15 +932,19 @@ impl App {
             return;
         }
         self.render_tray();
-        let outcome = self
-            .tray_panel
-            .as_ref()
-            .map(TrayPanelHost::toggle_at_cursor);
+        let outcome = self.tray_panel.as_ref().map(|host| {
+            let outcome = host.toggle_at_cursor();
+            (outcome, host.take_fallback_needed())
+        });
         match outcome {
-            Some(Ok(
-                TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace,
+            // A synchronous confirmed width clamp already hid the panel and recorded the fallback for this caller:
+            // the app is still borrowed here, so it opens the main window directly instead of re-entering with_app.
+            Some((_, true)) => self.show_main_window(),
+            Some((
+                Ok(TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace),
+                false,
             )) => {}
-            Some(Err(err)) => {
+            Some((Err(err), false)) => {
                 tracing::warn!("could not toggle the tray panel: {err}");
                 self.open_window();
             }
