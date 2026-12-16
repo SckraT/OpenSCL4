@@ -110,7 +110,10 @@ valueJson)` принимает значение `volumeAdjustments` общего
 `catalog_tests.a3949_catalog_contains_only_its_own_rows_and_keeps_the_read_only_curve`,
 `a_read_only_a3949_equalizer_is_read_only_with_the_shared_reason_and_sends_no_frame`
 и Compose-тест `ModularDeviceSettingsScreenUiTest.a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly`
-остаются зелёными: 22 пресета/read-only кривая/отсутствие чужих строк и импорта.
+остаются зелёными: 22 пресета/read-only кривая/отсутствие чужих строк и импорта. На
+эмуляторе также прошёл `unavailableEqualizerShowsTheSharedReasonAndDisablesItsFactoryPresets`
+(фикстура разъединённой пары: preset-строка `Unavailable(RequiresBothEarbuds)`
+показывает общую причину, чипы отключены, карточки кривой нет).
 
 ### A3909 — ACK пользовательской кривой против подтверждения пресета
 
@@ -150,29 +153,59 @@ valueJson)` принимает значение `volumeAdjustments` общего
   существующие #424-тесты отказов до кадра и `ModularSettingsWriterTest` (ошибки
   `Unconfirmed`, `Disconnected`, `ConfirmationInterrupted`) остаются зелёными.
 
+### Эмулятор: экран EQ, ползунки, числовой ввод, pending/подтверждение
+
+AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
+`76fb8de419d3d7210eba8db2028acd5b1f315deb` полный
+`:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
+прошёл 46/46 тестов (0 failures, 0 errors, 0 skipped), включая:
+
+- `ModularDeviceSettingsScreenUiTest.equalizerPageShowsItsFactoryProfilesAndBandsFromTheCatalogAndPublishesALiveBandChange`
+  (эмулятор): чипы/полосы из каталога, клик пресета — типизированная запись
+  `presetEqualizerProfile`, `SemanticsActions.SetProgress` на ползунке — live-вызов
+  `setLiveEqualizer` и коммит `volumeAdjustments` с ожидаемым вектором.
+- `equalizerNumericEntryAndResetPublishTypedCurveWrites`: числовой ввод в bottom
+  sheet (`3.0` → 30 десятых) и сброс публикуют `Value.I16VecValue` кривой.
+- `equalizerPendingAndAcceptedValuesNeverReplaceTheConfirmedCurve`: pending
+  показывает запрошенную кривую только как маркер (контролы заблокированы),
+  `Accepted` не меняет подтверждённую кривую, `Applied` вместе со свежим снимком
+  показывает новую.
+- `unavailableEqualizerShowsTheSharedReasonAndDisablesItsFactoryPresets`:
+  недоступность из общего правила показывает причину и отключает пресеты.
+- `ModularDeviceScreenLifecycleTest.a3954EqualizerPresetLiveBandAndModeChangeStayConfirmedOnOneSession`
+  (реальный `DeviceService`/`ModularDeviceService` + виртуальный A3954 на
+  эмуляторе, один токен сессии и одна подписка): заводской пресет → подтверждён
+  свежим состоянием и текстом `Applied`; ползунок → live EQ + типизированный
+  коммит → подтверждённая кривая; следующий заводской пресет после live-кривой
+  применяется последним; смена режима `Normal` сохраняет подтверждённую кривую.
+
+Это UI/сервисные проверки на эмуляторе; они не подменяют Rust-эталон тела кадра и
+не доказывают физический RFCOMM/прошивку (см. #276).
+
 ## Команды и результаты
 
-| Проверка                                                                                | Результат                                                                 |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                               | PASS                                                                      |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                         | PASS: 108 + 4 тестов (32 в `catalog_tests`, из них 11 новых)              |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock` | PASS                                                                      |
-| `cargo test --locked -p openscl4-diagnostics`                                           | PASS: 19 тестов                                                           |
-| `cargo test --locked -p openscl4-protocol --test conformance`                           | PASS: 1 тест                                                              |
-| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`               | PASS                                                                      |
-| `cargo clippy --locked -p openscq30-lib --all-targets -- -D warnings`                   | PASS                                                                      |
-| `cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings`                   | PASS                                                                      |
-| `python -m unittest discover -s scripts/tests`                                          | PASS: 219 тестов                                                          |
-| `python scripts/model_parity_surfaces.py --check`                                       | PASS (green)                                                              |
-| `python scripts/model_parity_android.py --check`                                        | PASS (A0 green; 281 блокирующий элемент для A6)                           |
-| `python scripts/model_parity_android.py --check --strict`                               | ожидаемо FAIL: 194 row gap + 87 capabilityGap, как до #425                |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                | PASS                                                                      |
-| Prettier по изменённым Markdown/JSON                                                    | PASS                                                                      |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                            | PASS (новая поверхность `ModularLiveEqualizerOutcome`/`setEqualizerLive`) |
-| `:buildSrc:test :app:testX86_64DebugUnitTest`                                           | PASS: 570 JVM-тестов (было 565)                                           |
-| `:app:compileX86_64DebugAndroidTestKotlin`                                              | PASS                                                                      |
-| `:app:compileX86_64DebugKotlin`                                                         | PASS                                                                      |
-| `:app:assembleX86_64Debug`                                                              | PASS (APK собран, артефакт не коммитится)                                 |
+| Проверка                                                                                            | Результат                                                                 |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                           | PASS                                                                      |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                     | PASS: 108 + 4 тестов (32 в `catalog_tests`, из них 11 новых)              |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`             | PASS                                                                      |
+| `cargo test --locked -p openscl4-diagnostics`                                                       | PASS: 19 тестов                                                           |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                       | PASS: 1 тест                                                              |
+| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                           | PASS                                                                      |
+| `cargo clippy --locked -p openscq30-lib --all-targets -- -D warnings`                               | PASS                                                                      |
+| `cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings`                               | PASS                                                                      |
+| `python -m unittest discover -s scripts/tests`                                                      | PASS: 219 тестов                                                          |
+| `python scripts/model_parity_surfaces.py --check`                                                   | PASS (green)                                                              |
+| `python scripts/model_parity_android.py --check`                                                    | PASS (A0 green; 281 блокирующий элемент для A6)                           |
+| `python scripts/model_parity_android.py --check --strict`                                           | ожидаемо FAIL: 194 row gap + 87 capabilityGap, как до #425                |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                            | PASS                                                                      |
+| Prettier по изменённым Markdown/JSON                                                                | PASS                                                                      |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                        | PASS (новая поверхность `ModularLiveEqualizerOutcome`/`setEqualizerLive`) |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                       | PASS: 570 JVM-тестов (было 565)                                           |
+| `:app:compileX86_64DebugAndroidTestKotlin`                                                          | PASS                                                                      |
+| `:app:compileX86_64DebugKotlin`                                                                     | PASS                                                                      |
+| `:app:assembleX86_64Debug`                                                                          | PASS (APK собран, артефакт не коммитится)                                 |
+| `:app:connectedX86_64DebugAndroidTest` (AVD `Pixel_8_Pro`, x86_64, API 37, `uiTimeoutMillis=60000`) | PASS: 46/46 тестов (0 failures, 0 errors, 0 skipped)                      |
 
 Логи запуска хранятся вне репозитория в `D:\OpenSCL4-target\android-425-eq`; в отчёт
 и PR попали только команды, результаты и обезличенные имена тестов. MAC, серийники и
@@ -189,12 +222,18 @@ valueJson)` принимает значение `volumeAdjustments` общего
 
 ## Ограничения
 
-- Эмулятор в этом запуске не запускался (слот AVD выдаёт координатор), телефон и
-  наушники не использовались. Compose-тест
-  `equalizerPageShowsItsFactoryProfilesAndBandsFromTheCatalogAndPublishesALiveBandChange`
-  добавлен и компилируется, но не выполнялся; его нужно прогнать на эмуляторе
-  (`:app:connectedX86_64DebugAndroidTest` с `uiTimeoutMillis=60000`) до финальной
-  приёмки #431/#276. JVM- и Rust-доказательства выше от этого не зависят.
+- Эмулятор `Pixel_8_Pro` (x86_64, API 37) запускался только для instrumentation
+  прогонов; после прогона остановлен. Телефон и наушники не использовались.
+  Аппаратная приёмка (реальный RFCOMM, прошивка, восстановление при выключенном
+  экране) остаётся в #276.
+- На эмуляторе реальный сервис открывает только виртуальный demo A3954: реальные
+  сценарии A3949/A3909/A3116 (и отказ/потеря ответа/переподключение с реальным
+  координатором) на AVD не исполняются и подтверждены Rust-мостом,
+  JVM-тестами и Compose-фикстурами. Для A3949/A3909/A3116 нужен телефонный
+  прогон #276 или отдельный виртуальный demo-режим соответствующей модели —
+  второй demo-режим в этом PR не добавлялся.
+- `TalkBack`-сервис на эмуляторе не запускался; проверены семантические свойства
+  Compose-узлов (теги, content descriptions, disabled/selected), как в #424.
 - A3909: на захваченной фикстуре с разъединённой TWS-парой общее правило
   доступности #423 помечает equalizer-строки `Unavailable(RequiresBothEarbuds)` до
   кадра; ACK против пресета проверены на том же виртуальном устройстве с TWS-флагом

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
@@ -239,6 +241,164 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 revision = current.view.revision + 1,
                 connection = ModularPilotConnection.Ready(a3954EqualizerSnapshot(firstBand = 60)),
             ),
+        )
+    }
+
+    @Test
+    fun equalizerNumericEntryAndResetPublishTypedCurveWrites() {
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(a3954EqualizerSnapshot(firstBand = 30)),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values -> written += values },
+                )
+            }
+        }
+
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_volumeAdjustments"))
+        composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values))
+            .performScrollTo().performClick()
+        waitFor(hasText(getString(R.string.sound_profile_precise_title)))
+        composeRule.onAllNodes(hasSetTextAction())[0].performTextReplacement("3.0")
+        composeRule.onNodeWithText(getString(R.string.sound_profile_apply)).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf("volumeAdjustments" to Value.I16VecValue(listOf(30, 0, 0, 0, 0, 0, 0, 0))),
+            written.single(),
+        )
+
+        composeRule.onNodeWithText(getString(R.string.sound_profile_reset))
+            .performScrollTo().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size > 1 }
+        assertEquals(
+            listOf("volumeAdjustments" to Value.I16VecValue(listOf(0, 0, 0, 0, 0, 0, 0, 0))),
+            written.last(),
+        )
+    }
+
+    @Test
+    fun equalizerPendingAndAcceptedValuesNeverReplaceTheConfirmedCurve() {
+        var current by mutableStateOf(readyState(a3954EqualizerSnapshot(firstBand = 0)))
+        var pending by mutableStateOf<Map<String, PendingSettingWrite>>(emptyMap())
+        var feedback by mutableStateOf<ModularSettingWriteFeedback?>(null)
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = pending,
+                    writeFeedback = feedback,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_volumeAdjustments"))
+        val zeroBand = getString(
+            R.string.sound_profile_band_accessibility,
+            getString(R.string.hz, 100),
+            "0",
+        )
+        val pendingBand = getString(
+            R.string.sound_profile_band_accessibility,
+            getString(R.string.hz, 100),
+            "6",
+        )
+        composeRule.onNodeWithContentDescription(zeroBand).assertExists()
+
+        // The requested curve is shown only as a pending marker; the controls lock while it is in flight.
+        composeRule.runOnIdle {
+            pending = mapOf(
+                "volumeAdjustments" to PendingSettingWrite(
+                    Value.I16VecValue(listOf(60, 0, 0, 0, 0, 0, 0, 0)),
+                    1,
+                ),
+            )
+        }
+        waitFor(hasText(getString(R.string.modular_write_pending)))
+        composeRule.onNodeWithContentDescription(pendingBand).assertExists()
+        composeRule.onNodeWithContentDescription(zeroBand).assertDoesNotExist()
+        composeRule.onNodeWithText(getString(R.string.sound_profile_connection_read_only)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).assertDoesNotExist()
+
+        // Accepted is an acknowledgement, not a confirmation: the confirmed curve stays 0.
+        composeRule.runOnIdle {
+            pending = emptyMap()
+            feedback = ModularSettingWriteFeedback(
+                settingId = "volumeAdjustments",
+                outcome = ModularPilotWriteOutcome.Accepted(a3954EqualizerSnapshot(firstBand = 60)),
+            )
+        }
+        waitFor(hasText(getString(R.string.modular_write_accepted_unconfirmed)))
+        composeRule.onNodeWithContentDescription(zeroBand).assertExists()
+        composeRule.onNodeWithContentDescription(pendingBand).assertDoesNotExist()
+
+        // Applied arrives together with the fresh confirmed snapshot and only then shows the new curve.
+        composeRule.runOnIdle {
+            current = readyState(
+                a3954EqualizerSnapshot(firstBand = 60),
+                sequence = 11,
+                revision = 4,
+                token = 3,
+            )
+            feedback = ModularSettingWriteFeedback(
+                settingId = "volumeAdjustments",
+                outcome = ModularPilotWriteOutcome.Applied(a3954EqualizerSnapshot(firstBand = 60)),
+            )
+        }
+        waitFor(hasText(getString(R.string.modular_write_applied_confirmed)))
+        composeRule.onNodeWithContentDescription(pendingBand).assertExists()
+        composeRule.onNodeWithContentDescription(zeroBand).assertDoesNotExist()
+    }
+
+    @Test
+    fun unavailableEqualizerShowsTheSharedReasonAndDisablesItsFactoryPresets() {
+        val bands = listOf<UShort>(100u, 200u, 400u, 800u, 1600u, 3200u, 6400u, 12800u)
+        val profiles = listOf("SoundcoreSignature", "Acoustic")
+        val snapshot = snapshot(
+            model = "A3949",
+            firmware = "01.20",
+            battery = ModularPilotBattery(device = null, left = 80, right = 79, case = null),
+            catalog = listOf(
+                info("firmwareVersionLeft", "deviceInformation", "01.20"),
+                ModularPilotCatalogEntry(
+                    settingId = "presetEqualizerProfile",
+                    category = "equalizer",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.PresetEqualizerProfileSelect(
+                        equalizer = Equalizer(bands, 1, (-120).toShort(), 134.toShort()),
+                        select = Select(profiles, profiles),
+                        presets = listOf(List(8) { 0.toShort() }, listOf(40, 10, 20, 20, 40, 40, 40, 20)),
+                        value = "SoundcoreSignature",
+                    ),
+                    availability = ModularPilotAvailability.Unavailable(
+                        ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS,
+                    ),
+                ),
+            ),
+        )
+        show(readyState(snapshot))
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_presetEqualizerProfile"))
+        composeRule.onNodeWithTag("modular_eq_preset_Acoustic").assertIsNotEnabled()
+        composeRule.onNodeWithText(getString(R.string.setting_availability_requires_both_earbuds)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_profile_eq_unavailable)).assertExists()
+        assertTrue(
+            "a split pair has no writable curve card",
+            composeRule.onAllNodes(hasTestTag("sound_setting_volumeAdjustments"))
+                .fetchSemanticsNodes().isEmpty(),
         )
     }
 

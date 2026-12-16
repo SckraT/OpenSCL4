@@ -2,15 +2,22 @@ package com.oppzippy.openscq30
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,7 +30,9 @@ import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.lib.bindings.clientFormatEqualizerValue
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
+import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.OpenSCQ30RootViewModel
 import dagger.hilt.EntryPoint
@@ -237,6 +246,89 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         assertEquals(subscriptionsBefore + 1, service.subscriptionCount)
     }
 
+    @Test
+    fun a3954EqualizerPresetLiveBandAndModeChangeStayConfirmedOnOneSession() {
+        enableClosedMode()
+        val service = modularService()
+        val subscriptionsBefore = service.subscriptionCount
+        addAndConnectToDemoDevice(composeRule, modelName)
+        val rootViewModel = viewModel()
+        awaitReady(rootViewModel)
+        val initial = requireReadyState(rootViewModel)
+        val initialToken = initial.sessionToken
+        val initialSequence = initial.sequence
+        val confirmed = requireNotNull(initial.snapshot())
+        val presetEntry = confirmed.catalog.single { it.settingId == "presetEqualizerProfile" }
+            .setting as Setting.PresetEqualizerProfileSelect
+        val curveEntry = confirmed.catalog.single { it.settingId == "volumeAdjustments" }
+            .setting as Setting.EqualizerSetting
+        assertEquals("the A3954 exposes its eight visible bands", 8, curveEntry.setting.bandHz.size)
+        val firstPresetIndex = presetEntry.presets.indices.first {
+            presetEntry.presets[it] != curveEntry.value
+        }
+
+        waitForNode(hasText(getString(R.string.sound_overview_customize)))
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitForNode(hasTestTag("sound_setting_volumeAdjustments"))
+        waitForNode(hasText(getString(R.string.sound_profile_band_count, 8)))
+
+        // A factory profile is one typed catalog write, confirmed by fresh state and shown by the feedback.
+        val firstName = presetEntry.select.options[firstPresetIndex]
+        val firstCurve = presetEntry.presets[firstPresetIndex]
+        composeRule.onNodeWithTag("modular_eq_preset_$firstName").performScrollTo().performClick()
+        val afterPreset = awaitRootState(rootViewModel) { state ->
+            state.sequence > initialSequence && state.confirmedCurve() == firstCurve
+        }
+        assertEquals("the preset write keeps the one service session", initialToken, afterPreset.sessionToken)
+        waitForNode(hasText(getString(R.string.modular_write_applied_confirmed)))
+        assertEquals(subscriptionsBefore + 1, service.subscriptionCount)
+
+        // Moving a band publishes the live equalizer value and commits the same typed curve on release.
+        val target = if (firstCurve[0] == 60.toShort()) 30.toShort() else 60.toShort()
+        val bandDescription = getString(
+            R.string.sound_profile_band_accessibility,
+            getString(R.string.hz, curveEntry.setting.bandHz[0].toInt()),
+            clientFormatEqualizerValue(firstCurve[0], curveEntry.setting.fractionDigits),
+        )
+        composeRule.onNodeWithContentDescription(bandDescription)
+            .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+                setProgress(target.toFloat())
+            }
+        val liveCurve = firstCurve.toMutableList().also { it[0] = target }
+        val afterLive = awaitRootState(rootViewModel) { state ->
+            state.sequence > afterPreset.sequence && state.confirmedCurve() == liveCurve
+        }
+        assertEquals("the live curve keeps the one service session", initialToken, afterLive.sessionToken)
+        assertEquals(subscriptionsBefore + 1, service.subscriptionCount)
+
+        // A factory preset submitted after the live curve applies last and is confirmed again.
+        val secondPresetIndex = presetEntry.presets.indices.first {
+            it != firstPresetIndex && presetEntry.presets[it] != liveCurve
+        }
+        val secondName = presetEntry.select.options[secondPresetIndex]
+        val secondCurve = presetEntry.presets[secondPresetIndex]
+        composeRule.onNodeWithTag("modular_eq_preset_$secondName").performScrollTo().performClick()
+        val afterSecondPreset = awaitRootState(rootViewModel) { state ->
+            state.sequence > afterLive.sequence && state.confirmedCurve() == secondCurve
+        }
+        assertEquals(initialToken, afterSecondPreset.sessionToken)
+        assertEquals(subscriptionsBefore + 1, service.subscriptionCount)
+
+        // Switching the sound mode after both writes keeps the confirmed curve and the one session.
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        waitForNode(hasText(getString(R.string.sound_overview_customize)))
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performClick()
+        waitForNode(hasText(getString(R.string.sound_device_modes_headline)))
+        composeRule.onNode(hasText("Normal") and isSelectable()).performClick()
+        val afterMode = awaitRootState(rootViewModel) { state ->
+            state.sequence > afterSecondPreset.sequence && state.snapshot()?.mode == ModularPilotMode.NORMAL
+        }
+        assertEquals("the mode change keeps the confirmed equalizer curve", secondCurve, afterMode.confirmedCurve())
+        assertEquals(initialToken, afterMode.sessionToken)
+        assertEquals(subscriptionsBefore + 1, service.subscriptionCount)
+    }
+
     private fun enableClosedMode() {
         waitForNode(hasText(getString(R.string.sound_my_devices)))
         composeRule.runOnIdle {
@@ -305,6 +397,12 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         composeRule.waitUntil(uiTimeoutMillis()) {
             composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun ModularPilotState.confirmedCurve(): List<Short>? {
+        val snapshot = snapshot() ?: return null
+        val entry = snapshot.catalog.firstOrNull { it.settingId == "volumeAdjustments" } ?: return null
+        return (entry.setting as? Setting.EqualizerSetting)?.value
     }
 }
 

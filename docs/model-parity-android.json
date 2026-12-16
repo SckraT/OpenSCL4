@@ -7280,7 +7280,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #425 экран закрытого режима показывает эквалайзер A3954 из общего каталога: заводские пресеты и полосы кривой; live EQ идёт через механизм сессии (Rust catalog_tests: a3062_custom_equalizer_body_is_the_captured_frame_and_a_fresh_state_confirms_it, a_custom_curve_survives_a_mode_change_on_a3954_and_a3062; JVM ModularCatalogTest.aLiveEqualizerValueOverTheGeneratedBridgeIsConfirmedByAFreshSnapshot; Compose ModularDeviceSettingsScreenUiTest.equalizerPageShowsItsFactoryProfilesAndBandsFromTheCatalogAndPublishesALiveBandChange). Строка остаётся gap: не все 59 возможностей строки и остальные поверхности (#426–#430, #431) подтверждены на границе Android."
+            "reason": "На #425 экран закрытого режима показывает эквалайзер A3954 из общего каталога: заводские пресеты и полосы кривой; live EQ идёт через механизм сессии (Rust catalog_tests: a3062_custom_equalizer_body_is_the_captured_frame_and_a_fresh_state_confirms_it, a_custom_curve_survives_a_mode_change_on_a3954_and_a3062; JVM ModularCatalogTest.aLiveEqualizerValueOverTheGeneratedBridgeIsConfirmedByAFreshSnapshot; Compose ModularDeviceSettingsScreenUiTest.equalizerPageShowsItsFactoryProfilesAndBandsFromTheCatalogAndPublishesALiveBandChange; эмулятор API 37: ModularDeviceScreenLifecycleTest.a3954EqualizerPresetLiveBandAndModeChangeStayConfirmedOnOneSession на реальном DeviceService). Строка остаётся gap: не все 59 возможностей строки и остальные поверхности (#426–#430, #431) подтверждены на границе Android."
           }
         },
         {
@@ -7351,7 +7351,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #425 заводские пресеты и изменение полос эквалайзера A3954 подтверждены общим каталогом и SessionHandle: пресет — типизированной записью, полосы — live EQ сессии; свежее состояние подтверждает кривую после записи, а смена режима её сохраняет (catalog_tests, ModularSettingsWriterTest, ModularCatalogTest). Строка остаётся gap для остальных возможностей записи (#426–#429) и общей приёмки #431."
+            "reason": "На #425 заводские пресеты и изменение полос эквалайзера A3954 подтверждены общим каталогом и SessionHandle: пресет — типизированной записью, полосы — live EQ сессии; на эмуляторе API 37 реальный DeviceService подтвердил пресет → live-полосу → пресет → смену режима с сохранением кривой и одним токеном сессии (ModularDeviceScreenLifecycleTest.a3954EqualizerPresetLiveBandAndModeChangeStayConfirmedOnOneSession; Compose equalizerNumericEntryAndResetPublishTypedCurveWrites, equalizerPendingAndAcceptedValuesNeverReplaceTheConfirmedCurve; JVM ModularSettingsWriterTest, ModularCatalogTest). Строка остаётся gap для остальных возможностей записи (#426–#429) и общей приёмки #431."
           }
         },
         {

@@ -326,14 +326,20 @@ both the grouped and flat settings lists; the Rust `catalog_tests` cover the exa
 ranges and values and the full A3949 row list. The emulator Compose tests cover the existing overview and editor
 with A3954/A3062/A3949 snapshots, A3062 sub-mode visibility, the read-only A3949 curve, recovery,
 lost and permission-denied states, Retry, light/dark themes, 2x font scale, Russian resources and
-the telephone semantics. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
+the telephone semantics. The equalizer-page Compose tests (`#425`) cover the factory preset chips,
+the live slider publication and typed commit, numeric entry and reset, the pending corner and the
+distinction between an acknowledged value and a confirmed curve, the shared unavailable reason with
+disabled preset chips, and the read-only curve. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
 rows and mode options confirmed by the virtual Rust `open_with` tests, not a production open for
 those models; they cover UI behavior only, and exhaustive row, value and availability claims stay
 at the Rust boundary. `ModularDeviceScreenLifecycleTest` runs the real Android service with the
 virtual A3954, switches NoiseCanceling → Normal → NoiseCanceling, rotates the Activity both ways,
 recreates it, stops and resumes it, publishes a confirmed mode change while the Activity is stopped,
 and returns to the list while asserting one session token, one service listener registration
-(`subscriptionCount`) and advancing confirmed revisions.
+(`subscriptionCount`) and advancing confirmed revisions. Its equalizer flow drives the real
+service through the standard screen: a factory preset is confirmed by fresh state, a slider move
+publishes the live curve and commits the typed write, a later preset applies last, and a mode
+change keeps the confirmed curve on the same session.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
