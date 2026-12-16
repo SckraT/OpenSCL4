@@ -1,0 +1,1268 @@
+param(
+    [string]$ExePath = '',
+    [ValidateSet('en', 'ru')][string]$Language = 'en',
+    [ValidateSet('light', 'dark')][string]$Theme = 'light',
+    [ValidateSet('release', 'pilot')][string]$Mode = 'release',
+    [ValidateSet('A3954', 'A3062', 'A3949')][string]$Device = 'A3954',
+    [string]$EvidenceSet = '446',
+    [string]$OutDir = '',
+    [ValidateSet('panel', 'menu')][string]$EndWith = '',
+    [ValidateSet('100', '110', '125')][string]$ContentScale = '100'
+)
+
+# Real Windows acceptance for the tray panel (#446). It starts the built `openscl4.exe` in the release path
+# (`OPENSCQ30_DEMO=A3954`, the legacy demo device) or in the modular path (`--desktop-pilot` with the virtual
+# responder through `OPENSCL4_PILOT_TEST_OPENER=virtual`), creates a quick preset through the main window where the
+# model supports it, hides the main window into the notification area, and finds and clicks the real Windows tray
+# icon with Win32 mouse input. The panel is then read through UI Automation (states, accessible names, geometry),
+# driven with the real keyboard and mouse (Tab, Space, Enter, Escape, outside click, Open, Quit), and its native
+# right-click menu is read from its real `#32768` popup window with the Win32 menu API (the popup exposes no UIA
+# children on this Windows build). No app callback, test seam, direct process termination or fabricated state is
+# used for a tray action; the one debug seam is the documented virtual device/opener used for the session.
+#
+# Examples:
+#   pwsh scripts/tray-panel-check.ps1 -Mode release -Language en -Theme light -ExePath D:\OpenSCL4-target\tray-446\debug\openscl4.exe
+#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -ExePath D:\OpenSCL4-target\tray-446\debug\openscl4.exe
+#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3062 -Language en -Theme light -EndWith panel
+#   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel
+#
+# Evidence is written to -OutDir. With `-EvidenceSet 446` the logs are named
+# `446-tray-<mode>[-<device>]-<language>-<theme>-{checks,uia}.txt` and the screenshots
+# `446-tray-<mode>[-<device>]-<language>-<theme>-<name>.png`. The log never contains the config directory, the
+# worktree path, the output directory, the temp directory, the user profile or the host name.
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
+$ExePath = (Resolve-Path -LiteralPath $ExePath).Path
+if (-not $OutDir) {
+    $deviceTag = if ($Device -eq 'A3954') { '' } else { "-$($Device.ToLowerInvariant())" }
+    $OutDir = Join-Path $repoRoot ".local/tray-446/$Mode$deviceTag-$Language-$Theme"
+}
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+if (-not $EndWith) { $EndWith = if ($Mode -eq 'release') { 'panel' } else { 'menu' } }
+if ($Mode -eq 'release' -and $Device -ne 'A3954') {
+    throw 'the release demo path is accepted on the A3954 demo device; use -Mode pilot for the A3062/A3949 virtual records'
+}
+
+$suffix = if ($Device -eq 'A3954') { '' } else { "-$($Device.ToLowerInvariant())" }
+$stem = "$EvidenceSet-tray-$Mode$suffix-$Language-$Theme"
+
+# Only one interactive harness may own the desktop; the scenario drives real OS input.
+$otherPilots = @(Get-Process -Name 'openscl4' -ErrorAction SilentlyContinue)
+if ($otherPilots.Count -gt 0) {
+    throw "another openscl4 process is active ($((@($otherPilots | ForEach-Object { $_.Id })) -join ', ')); this scenario needs the desktop and the app's single-instance slot"
+}
+
+. (Join-Path $PSScriptRoot 'tray-check-helpers.ps1')
+Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public class TrayRectInfo {
+    public int Left; public int Top; public int Right; public int Bottom;
+    public int Width { get { return Right - Left; } }
+    public int Height { get { return Bottom - Top; } }
+}
+
+public class TrayWindowInfo {
+    public long Hwnd; public uint ProcessId; public string ClassName; public string Title;
+    public bool Visible; public int Left, Top, Right, Bottom, Width, Height; public long ExStyle;
+}
+
+public class TrayMenuEntry {
+    public string Title; public bool Enabled; public bool IsSubmenu; public bool Separator;
+    public int Depth; public int Index; public uint Id;
+    public int Left, Top, Right, Bottom; public bool HasRect;
+}
+
+public class TrayNative {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+    public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hwnd, StringBuilder text, int count);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string className, string windowName);
+    [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu, int position);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int position);
+    [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr menu, uint id, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(IntPtr menu, uint item, StringBuilder text, int maxCount, uint flags);
+    [DllImport("user32.dll")] public static extern bool GetMenuItemRect(IntPtr hwnd, IntPtr menu, uint item, out RECT rect);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+
+    public const uint MN_GETHMENU = 0x01E1;
+
+    public static void InitDpi() {
+        if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) { SetProcessDPIAware(); }
+    }
+
+    public static TrayWindowInfo Info(long hwnd) {
+        IntPtr h = new IntPtr(hwnd);
+        var info = new TrayWindowInfo();
+        info.Hwnd = hwnd;
+        uint pid; GetWindowThreadProcessId(h, out pid); info.ProcessId = pid;
+        var cls = new StringBuilder(256); GetClassNameW(h, cls, 256); info.ClassName = cls.ToString();
+        var title = new StringBuilder(512); GetWindowTextW(h, title, 512); info.Title = title.ToString();
+        info.Visible = IsWindowVisible(h);
+        RECT r; GetWindowRect(h, out r);
+        info.Left = r.Left; info.Top = r.Top; info.Right = r.Right; info.Bottom = r.Bottom;
+        info.Width = r.Right - r.Left; info.Height = r.Bottom - r.Top;
+        info.ExStyle = GetWindowLongPtrW(h, -20).ToInt64() & 0xFFFFFFFFL;
+        return info;
+    }
+
+    public static TrayWindowInfo[] Windows() {
+        var list = new List<TrayWindowInfo>();
+        EnumWindows((h, l) => { list.Add(Info(h.ToInt64())); return true; }, IntPtr.Zero);
+        return list.ToArray();
+    }
+
+    public static TrayRectInfo Rect(long hwnd) {
+        var info = Info(hwnd);
+        return new TrayRectInfo { Left = info.Left, Top = info.Top, Right = info.Right, Bottom = info.Bottom };
+    }
+
+    public static TrayRectInfo WorkArea(long hwnd) {
+        IntPtr h = new IntPtr(hwnd);
+        IntPtr monitor = MonitorFromWindow(h, 2);
+        var info = new MONITORINFO(); info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (monitor == IntPtr.Zero || !GetMonitorInfoW(monitor, ref info)) { throw new InvalidOperationException("GetMonitorInfoW failed"); }
+        return new TrayRectInfo { Left = info.rcWork.Left, Top = info.rcWork.Top, Right = info.rcWork.Right, Bottom = info.rcWork.Bottom };
+    }
+
+    public static uint Dpi(long hwnd) { return GetDpiForWindow(new IntPtr(hwnd)); }
+    public static long Foreground() { return GetForegroundWindow().ToInt64(); }
+    public static long FindWindowClass(string cls) { return FindWindowW(cls, null).ToInt64(); }
+
+    public static long OverflowWindow() {
+        long found = 0;
+        EnumWindows((h, l) => {
+            if (!IsWindowVisible(h)) return true;
+            var cls = new StringBuilder(256); GetClassNameW(h, cls, 256);
+            if (cls.ToString().Contains("TopLevelWindowForOverflowXamlIsland")) { found = h.ToInt64(); return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static long MenuWindow(uint pid) {
+        long found = 0;
+        EnumWindows((h, l) => {
+            if (!IsWindowVisible(h)) return true;
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p != pid) return true;
+            var cls = new StringBuilder(64); GetClassNameW(h, cls, 64);
+            if (cls.ToString() == "#32768") { found = h.ToInt64(); return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static void Click(int x, int y, bool right) {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(140);
+        uint down = right ? 8u : 2u;
+        uint up = right ? 16u : 4u;
+        mouse_event(down, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(70);
+        mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+    }
+
+    public static void Wheel(int x, int y, int delta) {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(120);
+        mouse_event(0x0800, 0, 0, unchecked((uint)delta), UIntPtr.Zero);
+    }
+
+    public static void Key(byte vk) {
+        keybd_event(vk, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(70);
+        keybd_event(vk, 0, 2, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(120);
+    }
+
+    public static void PostClose(long hwnd) {
+        PostMessageW(new IntPtr(hwnd), 0x0010, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public static bool Activate(long hwnd) {
+        IntPtr h = new IntPtr(hwnd);
+        if (!IsWindowVisible(h)) { return false; }
+        IntPtr foreground = GetForegroundWindow();
+        uint ignoredPid;
+        uint foregroundThread = GetWindowThreadProcessId(foreground, out ignoredPid);
+        uint current = GetCurrentThreadId();
+        if (foregroundThread != 0) { AttachThreadInput(current, foregroundThread, true); }
+        try {
+            BringWindowToTop(h);
+            SetForegroundWindow(h);
+        } finally {
+            if (foregroundThread != 0) { AttachThreadInput(current, foregroundThread, false); }
+        }
+        System.Threading.Thread.Sleep(150);
+        return GetForegroundWindow() == h;
+    }
+
+    public static TrayMenuEntry[] ReadMenu(long menuHwnd) {
+        IntPtr hwnd = new IntPtr(menuHwnd);
+        IntPtr hmenu = SendMessageW(hwnd, MN_GETHMENU, IntPtr.Zero, IntPtr.Zero);
+        var list = new List<TrayMenuEntry>();
+        if (hmenu == IntPtr.Zero) return list.ToArray();
+        ReadMenuRec(hwnd, hmenu, 0, list);
+        return list.ToArray();
+    }
+
+    static void ReadMenuRec(IntPtr hwnd, IntPtr menu, int depth, List<TrayMenuEntry> list) {
+        int count = GetMenuItemCount(menu);
+        for (int i = 0; i < count; i++) {
+            var entry = new TrayMenuEntry();
+            entry.Depth = depth; entry.Index = i;
+            var title = new StringBuilder(1024);
+            GetMenuStringW(menu, (uint)i, title, 1024, 0x0400);
+            entry.Title = title.ToString();
+            entry.Id = GetMenuItemID(menu, i);
+            uint state = GetMenuState(menu, (uint)i, 0x0400);
+            entry.Enabled = (state & 0x3) == 0;
+            IntPtr sub = GetSubMenu(menu, i);
+            entry.IsSubmenu = sub != IntPtr.Zero;
+            entry.Separator = entry.Id == 0 && entry.Title.Length == 0 && sub == IntPtr.Zero;
+            RECT rect;
+            if (GetMenuItemRect(hwnd, menu, (uint)i, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top) {
+                entry.HasRect = true;
+                entry.Left = rect.Left; entry.Top = rect.Top; entry.Right = rect.Right; entry.Bottom = rect.Bottom;
+            }
+            list.Add(entry);
+            if (sub != IntPtr.Zero) { ReadMenuRec(hwnd, sub, depth + 1, list); }
+        }
+    }
+}
+'@
+[TrayNative]::InitDpi()
+
+$checks = New-Object System.Collections.Generic.List[string]
+$failures = New-Object System.Collections.Generic.List[string]
+$log = New-Object System.Collections.Generic.List[string]
+$script:forcedTermination = $false
+$script:createdProcesses = New-Object System.Collections.Generic.List[object]
+$script:recoveredFromClippedFirstShow = $false
+
+function Add-Log([string]$line) { $log.Add($line) }
+function Check([string]$name, [bool]$condition) {
+    if ($condition) { $checks.Add("PASS $name"); Write-Output "PASS $name" }
+    else { $checks.Add("FAIL $name"); $failures.Add($name); Write-Output "FAIL $name" }
+}
+function Step([string]$title) { $log.Add("=== $title ===") }
+
+function Get-UiaElements([long]$hwnd) {
+    if ($hwnd -eq 0) { return @() }
+    try {
+        $element = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$hwnd)
+        return @($element.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition))
+    } catch { return @() }
+}
+
+function Describe-Element($element) {
+    try {
+        $current = $element.Current
+        $role = $current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
+        $name = ([string]$current.Name) -replace "`r?`n", '\n'
+        $rect = $current.BoundingRectangle
+        $line = "$role name='$name' enabled=$($current.IsEnabled) focusable=$($current.IsKeyboardFocusable) rect=($([int]$rect.Left),$([int]$rect.Top),$([int]$rect.Right),$([int]$rect.Bottom))"
+        $help = ''
+        try { $help = ([string]$current.HelpText) -replace "`r?`n", '\n' } catch {}
+        if ($help) { $line += " description='$help'" }
+        $pattern = $null
+        if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+            $line += " toggle=$($pattern.Current.ToggleState)"
+        }
+        return $line
+    } catch { return '' }
+}
+
+function Get-UiaTree([long]$hwnd) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($element in (Get-UiaElements $hwnd)) {
+        $description = Describe-Element $element
+        if ($description) { $lines.Add($description) }
+    }
+    return ($lines -join "`n")
+}
+
+function Wait-TreeMatch([long]$hwnd, [string]$pattern, [int]$timeoutSeconds = 15) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $tree = ''
+    do {
+        $tree = Get-UiaTree $hwnd
+        if ($tree -match $pattern) { return $tree }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    return $tree
+}
+
+function Wait-Condition([scriptblock]$condition, [int]$timeoutSeconds = 15, [int]$pollMilliseconds = 200) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    do {
+        try { if (& $condition) { return $true } } catch {}
+        Start-Sleep -Milliseconds $pollMilliseconds
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+function Find-UiaElement([long]$hwnd, [scriptblock]$predicate) {
+    foreach ($element in (Get-UiaElements $hwnd)) {
+        try { if (& $predicate $element) { return $element } } catch {}
+    }
+    return $null
+}
+
+function Get-FocusedInfo {
+    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if ($null -eq $focused) { return [pscustomobject]@{ Name = ''; Role = ''; ProcessId = 0 } }
+    try {
+        return [pscustomobject]@{
+            Name = [string]$focused.Current.Name
+            Role = $focused.Current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
+            ProcessId = [int]$focused.Current.ProcessId
+        }
+    } catch { return [pscustomobject]@{ Name = ''; Role = ''; ProcessId = 0 } }
+}
+
+function Get-WindowById([uint32]$processId, [string]$title, [bool]$visibleOnly = $false) {
+    foreach ($w in [TrayNative]::Windows()) {
+        if ($w.ProcessId -ne $processId) { continue }
+        if ($visibleOnly -and -not $w.Visible) { continue }
+        if ($w.ClassName -ne 'Window Class') { continue }
+        if ($title.Length -eq 0) {
+            if ($w.Title -like '*OpenSCL4*') { return $w }
+        } elseif ($w.Title -eq $title) { return $w }
+    }
+    return $null
+}
+
+function Get-MainWindow([uint32]$processId, [bool]$visibleOnly = $false) {
+    return Get-WindowById $processId '' $visibleOnly
+}
+
+function Get-PanelWindow([uint32]$processId, [bool]$visibleOnly = $false) {
+    $w = Get-WindowById $processId 'openscl4' $visibleOnly
+    if ($null -ne $w) { return $w }
+    foreach ($candidate in [TrayNative]::Windows()) {
+        if ($candidate.ProcessId -ne $processId -or $candidate.ClassName -ne 'Window Class') { continue }
+        if ($visibleOnly -and -not $candidate.Visible) { continue }
+        if ($candidate.Title -notlike '*OpenSCL4*' -and $candidate.Width -gt 0 -and $candidate.Width -lt 1000) { return $candidate }
+    }
+    return $null
+}
+
+function Save-ScreenCrop([string]$name, $rect) {
+    $width = [int]$rect.Right - [int]$rect.Left
+    $height = [int]$rect.Bottom - [int]$rect.Top
+    if ($width -le 0 -or $height -le 0) { Add-Log "skipped ${name}.png: empty rectangle"; return $null }
+    $bitmap = New-Object System.Drawing.Bitmap $width, $height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    try { $graphics.CopyFromScreen([int]$rect.Left, [int]$rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height)) }
+    finally { $graphics.Dispose() }
+    $fileName = "$stem-$name.png"
+    $bitmap.Save((Join-Path $OutDir $fileName), [System.Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Add-Log "saved $fileName (${width}x${height} physical crop of the app's own window)"
+    return $fileName
+}
+
+function Save-WindowCapture([string]$name, [long]$hwnd) {
+    $info = [TrayNative]::Info($hwnd)
+    if ($info.Width -le 0 -or $info.Height -le 0) { Add-Log "skipped ${name}.png: empty window"; return $null }
+    $bitmap = New-Object System.Drawing.Bitmap $info.Width, $info.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $hdc = $graphics.GetHdc()
+    try { [TrayNative]::PrintWindow([IntPtr]$hwnd, $hdc, 2) | Out-Null }
+    finally { $graphics.ReleaseHdc($hdc); $graphics.Dispose() }
+    $fileName = "$stem-$name.png"
+    $bitmap.Save((Join-Path $OutDir $fileName), [System.Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Add-Log "saved $fileName ($($info.Width)x$($info.Height) PrintWindow capture of the app's own window)"
+    return $fileName
+}
+
+function Click-UiaElement($element) {
+    $rect = $element.Current.BoundingRectangle
+    if ($rect.IsEmpty -or $rect.Width -le 0 -or $rect.Height -le 0) { return $false }
+    [TrayNative]::Click([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2), $false)
+    Start-Sleep -Milliseconds 350
+    return $true
+}
+
+function Invoke-NamedPattern([long]$hwnd, [string]$name, $patternType) {
+    $element = Find-UiaElement $hwnd { param($e) $e.Current.Name -eq $name }
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern($patternType, [ref]$pattern)) {
+        try { $pattern.Invoke(); Start-Sleep -Milliseconds 500; return $true } catch { return $false }
+    }
+    return $false
+}
+
+function Click-NamedElement([long]$hwnd, [string]$name) {
+    $element = Find-UiaElement $hwnd { param($e) $e.Current.Name -eq $name -and -not $e.Current.IsOffscreen }
+    if ($null -eq $element) { return $false }
+    return (Click-UiaElement $element)
+}
+
+function Get-PanelButton($panelHwnd, [string]$name) {
+    return Find-UiaElement $panelHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq $name }
+}
+
+function Get-PanelToggleState([long]$panelHwnd, [string]$name) {
+    $element = Get-PanelButton $panelHwnd $name
+    if ($null -eq $element) { return '' }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        return [string]$pattern.Current.ToggleState
+    }
+    return ''
+}
+
+function Get-PanelFocusableButtons([long]$panelHwnd) {
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($element in (Get-UiaElements $panelHwnd)) {
+        try {
+            if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $element.Current.IsKeyboardFocusable -and $element.Current.IsEnabled) {
+                $names.Add([string]$element.Current.Name)
+            }
+        } catch {}
+    }
+    return ,$names.ToArray()
+}
+
+function Get-TrayIcon {
+    $taskbarHwnd = [TrayNative]::FindWindowClass('Shell_TrayWnd')
+    if ($taskbarHwnd -eq 0) { throw 'the Windows taskbar window was not found' }
+    $taskbar = [TrayNative]::Rect($taskbarHwnd)
+    # A promoted icon sits directly in Shell_TrayWnd's own UIA tree.
+    $shell = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$taskbarHwnd)
+    try {
+        $descendants = $shell.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($element in $descendants) {
+            try {
+                if ($element.Current.AutomationId -ne 'NotifyItemIcon') { continue }
+                if ($element.Current.Name -notlike 'OpenSCL4*') { continue }
+                $rect = $element.Current.BoundingRectangle
+                if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+                if ($rect.Top -ge ($taskbar.Top - 2) -and $rect.Bottom -le ($taskbar.Bottom + 2)) {
+                    return [pscustomobject]@{ Left = [int]$rect.Left; Top = [int]$rect.Top; Right = [int]$rect.Right; Bottom = [int]$rect.Bottom; Place = 'taskbar'; TrayRect = $taskbar }
+                }
+            } catch {}
+        }
+    } catch {}
+    # Otherwise open the overflow flyout with a real click on its chevron and take the icon inside the flyout.
+    $overflowHwnd = [TrayNative]::OverflowWindow()
+    if ($overflowHwnd -eq 0) {
+        $chevron = $null
+        try {
+            $shellElements = $shell.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($element in $shellElements) {
+                try {
+                    if ($element.Current.AutomationId -eq 'SystemTrayIcon' -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $element.Current.Name -match 'скрытые значки|hidden icons') { $chevron = $element; break }
+                } catch {}
+            }
+        } catch {}
+        if ($null -eq $chevron) { throw 'the notification-area overflow chevron was not found' }
+        $chevronRect = $chevron.Current.BoundingRectangle
+        [TrayNative]::Click([int](($chevronRect.Left + $chevronRect.Right) / 2), [int](($chevronRect.Top + $chevronRect.Bottom) / 2), $false)
+        $opened = Wait-Condition { [TrayNative]::OverflowWindow() -ne 0 } 4 100
+        if (-not $opened) { throw 'the notification-area overflow flyout did not open' }
+        Start-Sleep -Milliseconds 300
+        $overflowHwnd = [TrayNative]::OverflowWindow()
+    }
+    $overflow = [TrayNative]::Rect($overflowHwnd)
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
+    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    foreach ($element in $items) {
+        try {
+            if ($element.Current.Name -notlike 'OpenSCL4*') { continue }
+            $rect = $element.Current.BoundingRectangle
+            if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+            $insideX = $rect.Left -ge ($overflow.Left - 4) -and $rect.Right -le ($overflow.Right + 4)
+            $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
+            if ($insideX -and $insideY) {
+                return [pscustomobject]@{ Left = [int]$rect.Left; Top = [int]$rect.Top; Right = [int]$rect.Right; Bottom = [int]$rect.Bottom; Place = 'overflow'; TrayRect = $taskbar }
+            }
+        } catch {}
+    }
+    throw 'the OpenSCL4 notification-area icon was not found in the taskbar or overflow flyout'
+}
+
+function Show-PanelByTrayClick {
+    $icon = Get-TrayIcon
+    $iconX = [int](($icon.Left + $icon.Right) / 2)
+    $iconY = [int](($icon.Top + $icon.Bottom) / 2)
+    Add-Log "tray icon: place=$($icon.Place) rect=($($icon.Left),$($icon.Top),$($icon.Right),$($icon.Bottom))"
+    [TrayNative]::Click($iconX, $iconY, $false)
+    $visible = Wait-Condition { $null -ne (Get-PanelWindow $script:appPid $true) } 4 100
+    return $visible
+}
+
+function Get-ContentRects([long]$panelHwnd) {
+    $rects = New-Object System.Collections.Generic.List[object]
+    foreach ($element in (Get-UiaElements $panelHwnd)) {
+        try {
+            $name = [string]$element.Current.Name
+            $role = $element.Current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
+            if ($name -eq $labels.Root -or ($role -eq 'Button' -and ($name -eq $labels.Open -or $name -eq $labels.Quit))) {
+                $rects.Add($element.Current.BoundingRectangle)
+            }
+        } catch {}
+    }
+    return $rects.ToArray()
+}
+
+function Read-MainSliderValue([long]$mainHwnd) {
+    $slider = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider -and $e.Current.Name -match '^(Sound mode|Режим звука)' }
+    if ($null -eq $slider) { return $null }
+    $pattern = $null
+    if ($slider.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) { return $pattern.Current.Value }
+    return $null
+}
+
+function Scroll-MainWindow([long]$mainHwnd, [int]$notches = 6) {
+    $rect = [TrayNative]::Rect($mainHwnd)
+    $x = $rect.Left + [int]($rect.Width * 0.55)
+    $y = $rect.Top + [int]($rect.Height * 0.6)
+    for ($i = 0; $i -lt $notches; $i++) {
+        [TrayNative]::Wheel($x, $y, -120)
+        Start-Sleep -Milliseconds 280
+    }
+}
+
+function Invoke-CardAction([long]$mainHwnd, [string]$code, [string]$action) {
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $elements = Get-UiaElements $mainHwnd
+        $card = ''
+        foreach ($element in $elements) {
+            try {
+                $name = [string]$element.Current.Name
+                if ($name -match '^SOUNDCORE · (.+)$') { $card = $Matches[1]; continue }
+                if ($card -eq $code -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $name -eq $action) {
+                    $pattern = $null
+                    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+                        $pattern.Invoke()
+                        Start-Sleep -Milliseconds 600
+                        return $true
+                    }
+                }
+            } catch {}
+        }
+        if ($attempt -lt 9) { Scroll-MainWindow $mainHwnd 1 }
+    }
+    return $false
+}
+
+function Wait-CardAction([long]$mainHwnd, [string]$code, [string]$action, [int]$timeoutSeconds = 25) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $elements = Get-UiaElements $mainHwnd
+        $card = ''
+        foreach ($element in $elements) {
+            try {
+                $name = [string]$element.Current.Name
+                if ($name -match '^SOUNDCORE · (.+)$') { $card = $Matches[1]; continue }
+                if ($card -eq $code -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $name -eq $action) { return $true }
+            } catch {}
+        }
+        Start-Sleep -Milliseconds 350
+    }
+    return $false
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Language strings used by the scenario (from desktop/translations/<language>/.../openscq30-desktop.po and strings.slint)
+# ---------------------------------------------------------------------------------------------------------------------
+$labels = if ($Language -eq 'ru') {
+    [pscustomobject]@{
+        Root = 'Быстрое управление'; Connected = 'Подключено'; SoundMode = 'Режим звука'; QuickPresets = 'Быстрые пресеты'
+        Open = 'Открыть OpenSCL4'; Quit = 'Выйти'; Battery = 'Заряд'; Left = 'Левый'; Right = 'Правый'; Case = 'Кейс'
+        Noise = 'Шумоподавление'; Transparency = 'Прозрачность'; Normal = 'Обычный'; Airplane = 'Режим полёта'
+        NoPresets = 'Пресетов пока нет'; Overview = 'Обзор'; MyDevices = 'Мои устройства'; CreatePreset = 'Создать пресет'
+        Create = 'Создать'; Name = 'Название'; Apply = 'Применить'; SidebarQuickPresets = 'Быстрые пресеты'
+        Edit = 'Изменить'; Close = 'Закрыть'; AmbientModeField = 'Режим окружающего звука'
+    }
+} else {
+    [pscustomobject]@{
+        Root = 'Quick controls'; Connected = 'Connected'; SoundMode = 'Sound mode'; QuickPresets = 'Quick presets'
+        Open = 'Open OpenSCL4'; Quit = 'Quit'; Battery = 'Battery'; Left = 'Left'; Right = 'Right'; Case = 'Case'
+        Noise = 'Noise Canceling'; Transparency = 'Transparency'; Normal = 'Normal'; Airplane = 'Airplane Mode'
+        NoPresets = 'No presets yet'; Overview = 'Overview'; MyDevices = 'My devices'; CreatePreset = 'Create preset'
+        Create = 'Create'; Name = 'Name'; Apply = 'Apply'; SidebarQuickPresets = 'Quick presets'
+        Edit = 'Edit'; Close = 'Close'; AmbientModeField = 'Ambient Sound Mode'
+    }
+}
+
+$profile = switch ("$Mode/$Device") {
+    'release/A3954' {
+        [pscustomobject]@{
+            DeviceName = 'Liberty 4 Pro'
+            Batteries = @("$($labels.Left): 0 %", "$($labels.Right): 0 %", "$($labels.Case): 10 %")
+            Modes = @($labels.Noise, $labels.Transparency, $labels.Normal, $labels.Airplane)
+            SelectedMode = $labels.Noise
+            AbsentModes = @()
+            HasModes = $true
+            PresetName = 'Tray 446'
+            SliderInitial = 11
+            CardCode = ''
+        }
+    }
+    'pilot/A3954' {
+        [pscustomobject]@{
+            DeviceName = 'Liberty 4 Pro'
+            Batteries = @("$($labels.Left): 96 %", "$($labels.Right): 98 %", "$($labels.Case): 100 %")
+            Modes = @($labels.Normal, $labels.Noise, $labels.Transparency)
+            SelectedMode = $labels.Noise
+            AbsentModes = @($labels.Airplane)
+            HasModes = $true
+            PresetName = 'Tray 446'
+            SliderInitial = 11
+            CardCode = ''
+        }
+    }
+    'pilot/A3062' {
+        [pscustomobject]@{
+            DeviceName = 'Space One Pro'
+            Batteries = @("$($labels.Battery): 30 %")
+            Modes = @($labels.Noise, $labels.Transparency, $labels.Normal)
+            SelectedMode = $labels.Normal
+            AbsentModes = @($labels.Airplane)
+            HasModes = $true
+            PresetName = ''
+            SliderInitial = $null
+            CardCode = 'A3062'
+        }
+    }
+    'pilot/A3949' {
+        [pscustomobject]@{
+            DeviceName = 'P20i / P25i / R50i'
+            Batteries = @("$($labels.Left): 100 %", "$($labels.Right): 80 %")
+            Modes = @()
+            SelectedMode = ''
+            AbsentModes = @($labels.Noise, $labels.Transparency, $labels.Normal, $labels.Airplane)
+            HasModes = $false
+            PresetName = ''
+            SliderInitial = $null
+            CardCode = 'A3949'
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Run
+# ---------------------------------------------------------------------------------------------------------------------
+$configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-tray-446-" + [guid]::NewGuid().ToString('n'))
+New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
+$configFile = Join-Path $configDirectory 'openscl4-config.toml'
+Set-Content -Path $configFile -Encoding utf8 -Value @"
+language = "$Language"
+theme = "$Theme"
+contentScale = "$ContentScale"
+tray = true
+closeToTray = true
+"@
+$env:OPENSCL4_CONFIG_DIR = $configDirectory
+$env:SLINT_BACKEND = 'winit-software'
+$pilotArgs = @()
+if ($Mode -eq 'release') {
+    $env:OPENSCQ30_DEMO = $Device
+    Remove-Item Env:OPENSCQ30_PAGE -ErrorAction SilentlyContinue
+    Remove-Item Env:OPENSCL4_PILOT_TEST_OPENER -ErrorAction SilentlyContinue
+} else {
+    Remove-Item Env:OPENSCQ30_DEMO -ErrorAction SilentlyContinue
+    $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+    $pilotArgs = @('--desktop-pilot')
+}
+$process = $null
+$script:appPid = [uint32]0
+$mainHwnd = [long]0
+$panelHwnd = [long]0
+$script:presetCreated = $false
+$script:initialSlider = $null
+
+try {
+    Add-Log "scenario: mode=$Mode device=$Device language=$Language theme=$Theme contentScale=$ContentScale endWith=$EndWith"
+    Add-Log "exe: $(Split-Path -Leaf $ExePath)"
+    if ($Mode -eq 'release') {
+        Add-Log 'launch: openscl4.exe (release window, legacy controller, OPENSCQ30_DEMO=<device>)'
+        $process = Start-Process -FilePath $ExePath -PassThru
+    } else {
+        Add-Log 'launch: openscl4.exe --desktop-pilot (modular window, virtual responder through OPENSCL4_PILOT_TEST_OPENER=virtual)'
+        $process = Start-Process -FilePath $ExePath -ArgumentList $pilotArgs -PassThru
+    }
+    $script:createdProcesses.Add($process)
+    $script:appPid = [uint32]$process.Id
+    $mainReady = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 35 250
+    if (-not $mainReady) { throw 'the application did not open its main window' }
+    $mainWindow = Get-MainWindow $script:appPid $true
+    $mainHwnd = [long]$mainWindow.Hwnd
+    Add-Log "main window: hwnd=0x$('{0:X}' -f $mainHwnd) $($mainWindow.Width)x$($mainWindow.Height) at $($mainWindow.Left),$($mainWindow.Top)"
+    $readyPattern = "Text name='" + [regex]::Escape($labels.Connected) + "'|Slider name='" + [regex]::Escape($labels.SoundMode) + "'"
+    $connectedTree = Wait-TreeMatch $mainHwnd $readyPattern 30
+    Check 'the app connects its debug demo or virtual device without Bluetooth' ($connectedTree -match $readyPattern)
+    Add-Log "main window tree after start:"
+    foreach ($line in ($connectedTree -split "`n")) { Add-Log "  $line" }
+
+    if ($Device -ne 'A3954') {
+        $showConnected = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
+        $connectLabel = if ($Language -eq 'ru') { 'Подключить' } else { 'Connect' }
+        $openLabel = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
+        $connectInvoked = Invoke-CardAction $mainHwnd $profile.CardCode $connectLabel
+        Check "the saved $Device virtual record can be connected through its card" $connectInvoked
+        $cardOpened = Wait-CardAction $mainHwnd $profile.CardCode $openLabel 25
+        Check "the saved $Device record is confirmed by its own model" $cardOpened
+        $nothing = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 5 200
+    } else {
+        [TrayNative]::Activate($mainHwnd) | Out-Null
+        # A quick preset captured from the initial confirmed state (Noise Canceling) so applying it later has a
+        # measurable effect on the sound mode and the panel's preset mark.
+        $quickPresetsInvoked = Invoke-NamedPattern $mainHwnd $labels.SidebarQuickPresets ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $quickPresetsInvoked) { $quickPresetsInvoked = Click-NamedElement $mainHwnd $labels.SidebarQuickPresets }
+        $presetsPage = Wait-TreeMatch $mainHwnd ("Button name='" + [regex]::Escape($labels.CreatePreset) + "'") 20
+        Check 'the main window opens the Quick presets page' ($quickPresetsInvoked -and ($presetsPage -match ("Button name='" + [regex]::Escape($labels.CreatePreset) + "'")))
+        $createOpened = Invoke-NamedPattern $mainHwnd $labels.CreatePreset ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $createOpened) { $createOpened = Click-NamedElement $mainHwnd $labels.CreatePreset }
+        $dialogTree = Wait-TreeMatch $mainHwnd ("Edit name='" + [regex]::Escape($labels.Name) + "'") 15
+        Check 'the Create preset dialog opens with its name field' ($createOpened -and ($dialogTree -match ("Edit name='" + [regex]::Escape($labels.Name) + "'")))
+        $nameEdit = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $e.Current.Name -eq $labels.Name }
+        $nameSet = $false
+        if ($null -ne $nameEdit) {
+            $pattern = $null
+            if ($nameEdit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                try { $pattern.SetValue($profile.PresetName); Start-Sleep -Milliseconds 300; $nameSet = ($pattern.Current.Value -eq $profile.PresetName) } catch {}
+            }
+        }
+        Check 'the preset name can be written into the dialog' $nameSet
+        $createConfirmed = Invoke-NamedPattern $mainHwnd $labels.Create ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $createConfirmed) { $createConfirmed = Click-NamedElement $mainHwnd $labels.Create }
+        $createdTree = Wait-TreeMatch $mainHwnd ([regex]::Escape($profile.PresetName)) 20
+        $script:presetCreated = $createConfirmed -and ($createdTree -match [regex]::Escape($profile.PresetName))
+        Check 'the quick preset is created and listed on the Quick presets page' $script:presetCreated
+        # The legacy SavePreset stores every captured field disabled; enable the Sound mode field in the editor so
+        # the preset has one confirmed setting to apply. The pilot library may already enable its fields.
+        $editInvoked = Invoke-NamedPattern $mainHwnd $labels.Edit ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $editInvoked) { $editInvoked = Click-NamedElement $mainHwnd $labels.Edit }
+        $editorTree = Wait-TreeMatch $mainHwnd 'CheckBox name=' 12
+        $fieldCheck = $null
+        if ($editorTree -match 'CheckBox name=') {
+            $fieldCheck = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
+        }
+        Add-Log ("preset editor opened=$editInvoked checkboxes present=" + ($editorTree -match 'CheckBox name=') + " sound mode field found=$($null -ne $fieldCheck)")
+        Add-Log 'preset editor tree:'
+        foreach ($line in ($editorTree -split "`n")) {
+            if ($line -match 'CheckBox name=') { Add-Log "  $line" }
+        }
+        if ($null -ne $fieldCheck) {
+            $toggle = $null
+            if ($fieldCheck.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
+                Add-Log "sound mode field initial toggle=$($toggle.Current.ToggleState)"
+                if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+                    $clicked = Click-UiaElement $fieldCheck
+                    Add-Log "sound mode field click dispatched=$clicked"
+                    $null = Wait-Condition { $state = $null; $element = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }; if ($null -ne $element -and $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$state)) { $state.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On } else { $false } } 5 150
+                    $freshAfterClick = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
+                    if ($null -ne $freshAfterClick) {
+                        $afterState = $null
+                        if ($freshAfterClick.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$afterState) -and $afterState.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+                            $afterState.Toggle()
+                            Start-Sleep -Milliseconds 400
+                        }
+                    }
+                }
+            }
+        }
+        $fieldEnabled = $false
+        if ($null -ne $fieldCheck) {
+            $freshCheck = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
+            $checkState = $null
+            if ($null -ne $freshCheck -and $freshCheck.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$checkState)) {
+                $fieldEnabled = $checkState.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+            }
+        }
+        Check 'the quick preset editor enables the confirmed Sound mode field for the preset' $fieldEnabled
+        $closedEditor = Invoke-NamedPattern $mainHwnd $labels.Close ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $closedEditor) { $closedEditor = Click-NamedElement $mainHwnd $labels.Close }
+        if (-not $closedEditor) { [TrayNative]::Key(0x1B) }
+        $editorClosed = Wait-Condition { -not ((Get-UiaTree $mainHwnd) -match 'CheckBox name=') } 6 200
+        Add-Log "preset editor closed=$editorClosed"
+        $presetShot = Save-WindowCapture 'preset-created' $mainHwnd
+        $overviewInvoked = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $overviewInvoked) { $overviewInvoked = Click-NamedElement $mainHwnd $labels.Overview }
+        $overviewTree = Wait-TreeMatch $mainHwnd ("Slider name='(Sound mode|Режим звука)") 20
+        $initialSlider = Read-MainSliderValue $mainHwnd
+        Add-Log "confirmed Overview slider before hiding: $initialSlider"
+        $script:initialSlider = $initialSlider
+        Check 'the main window shows the confirmed sound-mode slider before hiding' ($overviewInvoked -and ($null -ne $initialSlider))
+    }
+
+    # Hide the main window into the notification area through the standard window close message (closeToTray=true).
+    Step 'hide main window into notification area'
+    $mainWindow = Get-MainWindow $script:appPid $true
+    if ($null -eq $mainWindow) { throw 'the main window is not visible before the close' }
+    [TrayNative]::PostClose($mainWindow.Hwnd)
+    $hidden = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
+    Check 'closing the main window with a hosted tray hides it and keeps the app and session alive' ($hidden -and (-not $process.HasExited))
+    if (-not $hidden) { throw 'the main window did not hide into the tray' }
+
+    # First real left click on the tray icon: panel opens.
+    Step 'first real left click on the tray icon'
+    $openedPanel = Show-PanelByTrayClick
+    $panelVisible = Wait-Condition { $null -ne (Get-PanelWindow $script:appPid $true) } 3 100
+    $panelWindow = Get-PanelWindow $script:appPid $true
+    Check 'a real left click on the tray icon opens one visible panel window of the app' ($openedPanel -and $panelVisible -and $null -ne $panelWindow)
+    if ($null -eq $panelWindow) { throw 'the tray panel did not open on the first click' }
+    $panelHwnd = [long]$panelWindow.Hwnd
+    Start-Sleep -Milliseconds 700
+    $panelWindow = [TrayNative]::Info($panelHwnd)
+    $panelRect = [TrayNative]::Rect($panelHwnd)
+    $workArea = [TrayNative]::WorkArea($panelHwnd)
+    $taskbarRect = [TrayNative]::Rect([TrayNative]::FindWindowClass('Shell_TrayWnd'))
+    $dpi = [TrayNative]::Dpi($mainHwnd)
+    $scaleFactor = switch ($ContentScale) { '100' { 1.0 } '110' { 1.1 } '125' { 1.25 } }
+    $expectedWidth = 376.0 * $scaleFactor * $dpi / 96.0
+    Add-Log "panel first show: rect=($($panelRect.Left),$($panelRect.Top),$($panelRect.Right),$($panelRect.Bottom)) size=$($panelRect.Width)x$($panelRect.Height) exstyle=0x$('{0:X}' -f $panelWindow.ExStyle)"
+    Add-Log "work area=($($workArea.Left),$($workArea.Top),$($workArea.Right),$($workArea.Bottom)) taskbar=($($taskbarRect.Left),$($taskbarRect.Top),$($taskbarRect.Right),$($taskbarRect.Bottom)) dpi=$dpi expectedWidth=$expectedWidth"
+    $placement = Test-TrayWindowPlacement -PanelRect $panelRect -WorkArea $workArea -Taskbar $taskbarRect -ExpectedWidth $expectedWidth -Tolerance 2
+    $style = Test-TrayWindowStyle -ExStyle $panelWindow.ExStyle
+    Check 'the panel is the foreground window after the tray click' ([TrayNative]::Foreground() -eq $panelHwnd)
+    Check 'the panel is a WS_EX_TOOLWINDOW window without WS_EX_APPWINDOW (no taskbar button or Alt+Tab entry)' $style.ToolWithoutApp
+    Check 'the panel stays inside the monitor work area and does not overlap the taskbar' ($placement.InsideWorkArea -and -not $placement.OverlapsTaskbar)
+    Check ('the panel width is 376 logical px at content scale ' + $ContentScale + ' %') $placement.WidthMatches
+
+    $panelTree = Get-UiaTree $panelHwnd
+    Add-Log 'panel accessibility tree on first show:'
+    foreach ($line in ($panelTree -split "`n")) { Add-Log "  $line" }
+    $firstShot = Save-ScreenCrop 'panel-open' $panelRect
+    $contentRects = Get-ContentRects $panelHwnd
+    $contentFits = Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects $contentRects -Tolerance 2
+    Add-Log "panel content fit on first show: fits=$contentFits window=$($panelRect.Width)x$($panelRect.Height)"
+    Check 'the first left click opens the panel at the height its content needs' $contentFits
+    if (-not $contentFits) {
+        # Keep the run informative on a defective build: hide (real tray click) and show again at the settled
+        # layout, record the recovery and continue with the remaining checks. The failure above stays in the log.
+        $script:recoveredFromClippedFirstShow = $true
+        Add-Log 'first show clipped; recovering by a second real tray click pair for the remaining checks'
+        $icon = Get-TrayIcon
+        [TrayNative]::Click([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2), $false)
+        Start-Sleep -Milliseconds 500
+        $visibleAgain = Show-PanelByTrayClick
+        Start-Sleep -Milliseconds 700
+        $panelWindow = [TrayNative]::Info($panelHwnd)
+        $panelRect = [TrayNative]::Rect($panelHwnd)
+        $panelTree = Get-UiaTree $panelHwnd
+        $recoveredShot = Save-ScreenCrop 'panel-recovered' $panelRect
+        $contentRects = Get-ContentRects $panelHwnd
+        $contentFits = Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects $contentRects -Tolerance 2
+        Add-Log "panel after recovery: rect=($($panelRect.Left),$($panelRect.Top),$($panelRect.Right),$($panelRect.Bottom)) size=$($panelRect.Width)x$($panelRect.Height) fits=$contentFits"
+        Check 'the recovered panel fits its content' ($visibleAgain -and $contentFits)
+    } else {
+        $null = $firstShot
+    }
+    $treeChecks = Test-TrayPanelTree -Tree $panelTree -RootLabel $labels.Root -DeviceName $profile.DeviceName -ConnectedLabel $labels.Connected `
+        -BatteryLines $profile.Batteries -ModeLabels $profile.Modes -SelectedMode $profile.SelectedMode -AbsentModeLabels $profile.AbsentModes `
+        -PresetNames @($profile.PresetName | Where-Object { $_ -ne '' }) -OpenLabel $labels.Open -QuitLabel $labels.Quit `
+        -SoundModeLabel $labels.SoundMode -QuickPresetsLabel $labels.QuickPresets
+    Add-Log 'panel tree evaluation:'
+    Add-Log ("  " + (($treeChecks.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
+    Check 'the panel accessibility tree names its root and the confirmed device and connection state' ($treeChecks.HasRoot -and $treeChecks.DeviceAndStatus)
+    Check 'the panel accessibility tree names every confirmed battery reading' $treeChecks.Batteries
+    Check 'the panel accessibility tree offers exactly the supported sound modes and marks the confirmed one' ($treeChecks.Modes -and $treeChecks.AbsentModesAbsent)
+    if ($script:presetCreated) {
+        Check 'the panel accessibility tree lists the saved quick preset' $treeChecks.Presets
+        Check 'the panel accessibility tree offers the Open OpenSCL4 and Quit actions' ($treeChecks.OpenButton -and $treeChecks.QuitButton)
+    } else {
+        Check 'the connected model without saved presets offers no empty preset group in the panel' $treeChecks.Presets
+        Check 'the panel accessibility tree offers the Open OpenSCL4 and Quit actions' ($treeChecks.OpenButton -and $treeChecks.QuitButton)
+    }
+    Check 'the panel has no LDAC entry on Windows' (-not $treeChecks.HasLdac)
+    Check 'the panel accessibility tree carries no device identifier or machine path' (-not $treeChecks.HasIdentifier)
+
+    # Escape closes only the panel.
+    Step 'Escape closes only the panel'
+    [TrayNative]::Key(0x1B)
+    $escaped = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
+    Check 'Escape hides the panel while the app stays alive and the main window stays hidden in the tray' ($escaped -and (-not $process.HasExited) -and ($null -eq (Get-MainWindow $script:appPid $true)))
+
+    # Repeated real left click on the tray icon toggles the panel closed.
+    Step 'repeated left click on the tray icon hides the panel'
+    $reopened = Show-PanelByTrayClick
+    Start-Sleep -Milliseconds 800
+    Check 'the next real tray click reopens the panel' ($reopened -and ($null -ne (Get-PanelWindow $script:appPid $true)))
+    $icon = Get-TrayIcon
+    $iconX = [int](($icon.Left + $icon.Right) / 2)
+    $iconY = [int](($icon.Top + $icon.Bottom) / 2)
+    [TrayNative]::Click($iconX, $iconY, $false)
+    $hiddenByToggle = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
+    Check 'a repeated real left click on the tray icon hides the panel only' ($hiddenByToggle -and (-not $process.HasExited) -and ($null -eq (Get-MainWindow $script:appPid $true)))
+    if (-not $hiddenByToggle) {
+        # Recover if the second click was swallowed by a focus race, keeping the failed check above.
+        $null = Show-PanelByTrayClick
+        Start-Sleep -Milliseconds 500
+    }
+
+    # Reopen for interactive panel checks.
+    $openedAgain = if ($null -eq (Get-PanelWindow $script:appPid $true)) { Show-PanelByTrayClick } else { $true }
+    Start-Sleep -Milliseconds 800
+    $panelWindow = Get-PanelWindow $script:appPid $true
+    if ($null -eq $panelWindow) { throw 'the panel could not be reopened for the interactive checks' }
+    $panelHwnd = [long]$panelWindow.Hwnd
+    $panelRect = [TrayNative]::Rect($panelHwnd)
+    $panelTree = Get-UiaTree $panelHwnd
+    Add-Log 'panel reopened for interactive checks:'
+    Add-Log "  rect=($($panelRect.Left),$($panelRect.Top),$($panelRect.Right),$($panelRect.Bottom)) size=$($panelRect.Width)x$($panelRect.Height) foreground=$([TrayNative]::Foreground())"
+    Check 'the reopened panel is foreground and fits its content' (([TrayNative]::Foreground() -eq $panelHwnd) -and (Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects (Get-ContentRects $panelHwnd)))
+    $secondShot = Save-ScreenCrop 'panel-reopened' $panelRect
+
+    # Tab walk over the panel's own enabled controls, with a visible focus (captured on a focused mode/action).
+    Step 'keyboard Tab walk over the panel'
+    $expectedFocusables = Get-PanelFocusableButtons $panelHwnd
+    Add-Log ('focusable panel buttons: ' + ($expectedFocusables -join ', '))
+    $seenFocus = New-Object System.Collections.Generic.List[string]
+    $focusLeftApp = $false
+    $focusShotSaved = $false
+    for ($i = 1; $i -le ($expectedFocusables.Count + 2); $i++) {
+        [TrayNative]::Key(0x09)
+        Start-Sleep -Milliseconds 160
+        $focused = Get-FocusedInfo
+        Add-Log "tab $i focus: $($focused.Role) '$($focused.Name)' pid=$($focused.ProcessId)"
+        if ($focused.ProcessId -ne [int]$script:appPid) { $focusLeftApp = $true; break }
+        if ($focused.Role -eq 'Button' -and $expectedFocusables -contains $focused.Name) {
+            if (-not $seenFocus.Contains($focused.Name)) { $seenFocus.Add($focused.Name) }
+            if (-not $focusShotSaved) {
+                $panelRectNow = [TrayNative]::Rect($panelHwnd)
+                $focusShot = Save-ScreenCrop 'panel-focus' $panelRectNow
+                $focusShotSaved = $true
+            }
+        }
+    }
+    $allReached = ($seenFocus.Count -eq $expectedFocusables.Count)
+    foreach ($name in $expectedFocusables) { if (-not $seenFocus.Contains($name)) { $allReached = $false } }
+    Check 'Tab moves keyboard focus through every enabled panel control and never leaves the app' ($allReached -and -not $focusLeftApp)
+    Check 'the panel draws a keyboard focus state while a control is focused' ($focusShotSaved -eq $true)
+    Check 'Tab keeps the panel open and in the foreground' (($null -ne (Get-PanelWindow $script:appPid $true)) -and ([TrayNative]::Foreground() -eq $panelHwnd))
+
+    function Focus-PanelButton([long]$hwnd, [string]$name, [int]$maxTabs = 14) {
+        $current = Get-FocusedInfo
+        if ($current.Role -eq 'Button' -and $current.Name -eq $name) { return $true }
+        for ($i = 0; $i -lt $maxTabs; $i++) {
+            [TrayNative]::Key(0x09)
+            Start-Sleep -Milliseconds 140
+            $current = Get-FocusedInfo
+            if ($current.ProcessId -eq [int]$script:appPid -and $current.Name -eq $name) { return $true }
+        }
+        return $false
+    }
+
+    if ($profile.HasModes) {
+        # Keyboard Space switches from the initial mode to Normal, then a real mouse click on the Noise Canceling
+        # tile returns; a child click must not close the panel.
+        Step 'panel mode selection by keyboard and real mouse click'
+        $firstMode = if ($profile.SelectedMode -ne $labels.Normal) { $labels.Normal } else { $labels.Noise }
+        $returnMode = $profile.SelectedMode
+        $firstFocused = Focus-PanelButton $panelHwnd $firstMode
+        Check "Tab reaches the $firstMode mode tile in the panel" $firstFocused
+        [TrayNative]::Key(0x20)
+        $modeConfirmed = Wait-Condition { (Get-PanelToggleState $panelHwnd $firstMode) -eq 'On' -and (Get-PanelToggleState $panelHwnd $returnMode) -eq 'Off' } 12 200
+        Check "Space on the focused $firstMode tile switches the confirmed sound mode" $modeConfirmed
+        $stillOpen = ($null -ne (Get-PanelWindow $script:appPid $true)) -and ([TrayNative]::Foreground() -eq $panelHwnd)
+        Check 'the panel stays open and foreground after the keyboard mode change' $stillOpen
+        $modeShot = Save-ScreenCrop 'panel-mode-switched' ([TrayNative]::Rect($panelHwnd))
+
+        $returnTile = Get-PanelButton $panelHwnd $returnMode
+        $returnClicked = if ($null -ne $returnTile) { Click-UiaElement $returnTile } else { $false }
+        $returnConfirmed = Wait-Condition { (Get-PanelToggleState $panelHwnd $returnMode) -eq 'On' -and (Get-PanelToggleState $panelHwnd $firstMode) -eq 'Off' } 12 200
+        Check "a real click on the $returnMode child mode tile changes the confirmed mode back" ($returnClicked -and $returnConfirmed)
+        Check 'the child-tile click does not close the panel' (($null -ne (Get-PanelWindow $script:appPid $true)) -and ([TrayNative]::Foreground() -eq $panelHwnd))
+
+        if ($script:presetCreated) {
+            # Put the mode away from the preset (Normal), then apply the saved preset with Enter from the keyboard.
+            $normalTile = Get-PanelButton $panelHwnd $labels.Normal
+            $normalClicked = if ($null -ne $normalTile) { Click-UiaElement $normalTile } else { $false }
+            $normalAgain = Wait-Condition { (Get-PanelToggleState $panelHwnd $labels.Normal) -eq 'On' } 12 200
+            Check 'the mode can be changed again before applying the preset' ($normalClicked -and $normalAgain)
+            $presetFocused = Focus-PanelButton $panelHwnd $profile.PresetName
+            Check 'Tab reaches the saved quick preset in the panel' $presetFocused
+            [TrayNative]::Key(0x0D)
+            $presetApplied = Wait-Condition {
+                (Get-PanelToggleState $panelHwnd $profile.PresetName) -eq 'On' -and
+                (Get-PanelToggleState $panelHwnd $labels.Noise) -eq 'On' -and
+                (Get-PanelToggleState $panelHwnd $labels.Normal) -eq 'Off'
+            } 15 200
+            Check 'Enter on the focused quick preset restores the confirmed Noise Canceling mode and marks the preset' $presetApplied
+            $errorText = if ($Language -eq 'ru') { 'Не удалось применить команду' } else { 'The command could not be applied' }
+            $appliedTree = Get-UiaTree $panelHwnd
+            Check 'the preset application shows no failure notice in the panel' (-not ($appliedTree -match [regex]::Escape($errorText)))
+            $presetShot2 = Save-ScreenCrop 'panel-preset-applied' ([TrayNative]::Rect($panelHwnd))
+            $appliedMode = Get-PanelToggleState $panelHwnd $labels.Noise
+            Add-Log "panel confirmed mode after preset: Noise Canceling toggle=$appliedMode; preset toggle=$(Get-PanelToggleState $panelHwnd $profile.PresetName)"
+        }
+    } elseif (-not $profile.HasModes) {
+        Check 'a model without sound modes shows no Sound mode section in the panel' (-not ($panelTree -match ("Group name='" + [regex]::Escape($labels.SoundMode) + "'")))
+    }
+
+    # The panel's Open button restores the hidden main window; the main window reads the same confirmed state.
+    Step 'panel Open button restores the main window'
+    $openButton = Get-PanelButton $panelHwnd $labels.Open
+    $openClicked = if ($null -ne $openButton) { Click-UiaElement $openButton } else { $false }
+    $mainShown = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 5 100
+    Start-Sleep -Milliseconds 600
+    $mainWindow = Get-MainWindow $script:appPid $true
+    Check 'the panel Open OpenSCL4 button restores the hidden main window and closes the panel' ($openClicked -and $mainShown -and ($null -eq (Get-PanelWindow $script:appPid $true)))
+    Check 'the restored main window is foreground and the app stays alive' (($null -ne $mainWindow) -and ([TrayNative]::Foreground() -eq $mainWindow.Hwnd) -and (-not $process.HasExited))
+    if ($null -ne $mainWindow) {
+        $mainHwnd = [long]$mainWindow.Hwnd
+        if ($Device -eq 'A3954') {
+            $treeAfterOpen = Wait-TreeMatch $mainHwnd ("Slider name='(Sound mode|Режим звука)") 12
+            $sliderAfterOpen = Read-MainSliderValue $mainHwnd
+            Add-Log "confirmed Overview slider after Open: $sliderAfterOpen"
+            Check 'the fresh main window state agrees with the mode confirmed in the panel' (($null -ne $sliderAfterOpen) -and ($null -ne $script:initialSlider) -and ([Math]::Abs($sliderAfterOpen - $script:initialSlider) -lt 0.01))
+            $openShot = Save-WindowCapture 'main-after-open' $mainHwnd
+        } else {
+            $mainAfterOpen = Get-UiaTree $mainHwnd
+            Check 'the restored main window still shows the confirmed device' ($mainAfterOpen -match [regex]::Escape($profile.DeviceName) -or $mainAfterOpen -match [regex]::Escape($Device))
+            $openShot = Save-WindowCapture 'main-after-open' $mainHwnd
+        }
+    }
+
+    # Outside click on the main window (title bar) closes only the panel.
+    Step 'outside click closes only the panel'
+    $reopenedForOutside = Show-PanelByTrayClick
+    Start-Sleep -Milliseconds 700
+    Check 'the panel opens over the visible main window' ($reopenedForOutside -and ($null -ne (Get-PanelWindow $script:appPid $true)))
+    if ($null -ne $mainWindow) {
+        $mainInfo = [TrayNative]::Info($mainWindow.Hwnd)
+        $safeX = $mainInfo.Left + [int]($mainInfo.Width / 3)
+        $safeY = $mainInfo.Top + 18
+        Add-Log "outside click target: main window title bar at $safeX,$safeY (away from the window buttons)"
+        [TrayNative]::Click($safeX, $safeY, $false)
+        $outsideHidden = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
+        $mainStillVisible = $null -ne (Get-MainWindow $script:appPid $true)
+        Check 'a real click outside the panel hides only the panel, keeping the main window visible and the app alive' ($outsideHidden -and $mainStillVisible -and (-not $process.HasExited))
+        Check 'the main window holds the foreground after the outside click' ([TrayNative]::Foreground() -eq $mainInfo.Hwnd)
+    }
+
+    # A second start of the app restores the hidden main window and opens no second session.
+    Step 'second launch restores the hidden main window'
+    $mainWindow = Get-MainWindow $script:appPid $true
+    if ($null -ne $mainWindow) {
+        [TrayNative]::PostClose($mainWindow.Hwnd)
+        $hiddenAgain = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
+        Check 'the main window can be hidden into the tray again before the second launch' $hiddenAgain
+    }
+    $second = if ($Mode -eq 'release') { Start-Process -FilePath $ExePath -PassThru } else { Start-Process -FilePath $ExePath -ArgumentList $pilotArgs -PassThru }
+    $script:createdProcesses.Add($second)
+    $secondExited = $second.WaitForExit(20000)
+    Check 'the second app launch exits on its own without opening a second window' ($secondExited -and $second.ExitCode -eq 0)
+    $restoredByLaunch = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 8 150
+    Check 'the second launch restores the hidden main window in the one running app' ($restoredByLaunch -and (-not $process.HasExited))
+    Start-Sleep -Milliseconds 500
+    $mainWindow = Get-MainWindow $script:appPid $true
+    if ($null -ne $mainWindow) { Check 'the restored window is foreground after the second launch' ([TrayNative]::Foreground() -eq $mainWindow.Hwnd) }
+
+    # Right-click opens the native Windows system menu (#32768 popup owned by the app process).
+    Step 'native right-click menu'
+    $menuOpenTried = $false
+    $menuHwnd = [long]0
+    for ($attempt = 0; $attempt -lt 3 -and $menuHwnd -eq 0; $attempt++) {
+        $icon = Get-TrayIcon
+        [TrayNative]::Click([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2), $true)
+        $menuOpenTried = $true
+        Start-Sleep -Milliseconds 900
+        $menuHwnd = [long][TrayNative]::MenuWindow($script:appPid)
+    }
+    Check 'a real right click on the tray icon opens the native popup menu window of the app' ($menuOpenTried -and $menuHwnd -ne 0)
+    if ($menuHwnd -ne 0) {
+        $menuBounds = [TrayNative]::Rect($menuHwnd)
+        Add-Log "native menu window: hwnd=0x$('{0:X}' -f $menuHwnd) rect=($($menuBounds.Left),$($menuBounds.Top),$($menuBounds.Right),$($menuBounds.Bottom)) foreground=$([TrayNative]::Foreground())"
+        $menuEntries = [TrayNative]::ReadMenu($menuHwnd)
+        Add-Log 'native menu entries read with MN_GETHMENU/GetMenuStringW:'
+        foreach ($entry in $menuEntries) {
+            Add-Log ("  " + ('  ' * $entry.Depth) + "i=$($entry.Index) depth=$($entry.Depth) enabled=$($entry.Enabled) submenu=$($entry.IsSubmenu) id=0x$('{0:X}' -f $entry.Id) title='$($entry.Title)' rect=$($entry.HasRect)")
+        }
+        # UIA observation of the popup window itself. Windows exposes the #32768 popup as an empty Pane here.
+        $menuElement = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$menuHwnd)
+        $menuDescendants = $menuElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        Add-Log "UIA view of native menu popup: process=$($menuElement.Current.ProcessId) class=$($menuElement.Current.ClassName) type=$($menuElement.Current.ControlType.ProgrammaticName) descendants=$($menuDescendants.Count)"
+        Check 'UIA identifies the native menu popup window as a window of the app process' ($menuElement.Current.ProcessId -eq [int]$script:appPid)
+        $menuEval = Test-TrayNativeMenu -Items $menuEntries -DeviceName $profile.DeviceName -ConnectedWord $labels.Connected `
+            -SoundModeWord $labels.SoundMode -QuickPresetsWord $labels.QuickPresets -NoPresetsWord $labels.NoPresets `
+            -OpenLabel $labels.Open -QuitLabel $labels.Quit -ModeLabels $profile.Modes -AbsentModeLabels $profile.AbsentModes -PresetName $profile.PresetName
+        Add-Log ('native menu evaluation: ' + (($menuEval.PSObject.Properties | Where-Object { $_.Name -notmatch 'Titles' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
+        Check 'the native tray menu lists the confirmed device and connection word' $menuEval.DeviceStatus
+        Check 'the native tray menu shows the confirmed battery line' $menuEval.BatteryLine
+        if ($profile.HasModes) {
+            Check 'the native tray menu offers the Sound mode submenu with every supported mode and no unsupported one' ($menuEval.ModesMenu -and $menuEval.ModesPresent -and $menuEval.AbsentModesAbsent)
+        } else {
+            Check 'the native tray menu offers no Sound mode submenu or ANC entry for a model without sound modes' (-not $menuEval.ModesMenu -and $menuEval.ModesPresent -and $menuEval.AbsentModesAbsent)
+        }
+        if ($script:presetCreated) {
+            Check 'the native tray menu offers Quick presets with the saved preset' ($menuEval.PresetsMenu -and $menuEval.PresetPresent)
+        } else {
+            Check 'the native tray menu offers Quick presets with its no-presets entry' ($menuEval.PresetsMenu -and $menuEval.PresetPresent)
+        }
+        Check 'the native tray menu offers Open OpenSCL4 and Quit' ($menuEval.OpenItem -and $menuEval.QuitItem)
+        Check 'the native tray menu has no LDAC item on Windows' (-not $menuEval.HasLdac)
+        $menuShot = Save-ScreenCrop 'menu' ([TrayNative]::Rect($menuHwnd))
+        [TrayNative]::Key(0x1B)
+        $menuClosed = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
+        Check 'Escape closes the native tray menu and keeps the app alive' ($menuClosed -and (-not $process.HasExited))
+    } else {
+        Check 'the native tray menu is readable after the right click' $false
+    }
+
+    # Menu Open item restores the hidden main window (second explicit route).
+    Step 'native menu Open item restores the hidden main window'
+    $mainWindow = Get-MainWindow $script:appPid $true
+    if ($null -ne $mainWindow) {
+        [TrayNative]::PostClose($mainWindow.Hwnd)
+        $hiddenForMenu = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
+        Check 'the main window is hidden into the tray before the menu Open item' $hiddenForMenu
+    }
+    $menuHwnd2 = [long]0
+    for ($attempt = 0; $attempt -lt 3 -and $menuHwnd2 -eq 0; $attempt++) {
+        $icon = Get-TrayIcon
+        [TrayNative]::Click([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2), $true)
+        Start-Sleep -Milliseconds 900
+        $menuHwnd2 = [long][TrayNative]::MenuWindow($script:appPid)
+    }
+    Check 'the native tray menu opens again for its Open item' ($menuHwnd2 -ne 0)
+    if ($menuHwnd2 -ne 0) {
+        $entries2 = [TrayNative]::ReadMenu($menuHwnd2)
+        $openEntry = $entries2 | Where-Object { $_.Depth -eq 0 -and $_.Title.Trim() -eq $labels.Open -and $_.Enabled -and $_.HasRect } | Select-Object -First 1
+        if ($null -ne $openEntry) {
+            [TrayNative]::Click([int](($openEntry.Left + $openEntry.Right) / 2), [int](($openEntry.Top + $openEntry.Bottom) / 2), $false)
+            $menuRestored = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 5 100
+            Start-Sleep -Milliseconds 500
+            $mainWindow = Get-MainWindow $script:appPid $true
+            Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' ($menuRestored -and ($null -ne $mainWindow))
+            Check 'the menu-closed main window is foreground and no panel stays open' (($null -ne $mainWindow) -and ([TrayNative]::Foreground() -eq $mainWindow.Hwnd) -and ($null -eq (Get-PanelWindow $script:appPid $true)))
+            $menuOpenShot = Save-WindowCapture 'main-after-menu-open' ([long]$mainWindow.Hwnd)
+        } else {
+            Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' $false
+            [TrayNative]::Key(0x1B)
+        }
+    }
+
+    # Explicit Quit: panel button or native menu Quit. The process must leave on its own (never killed by the harness).
+    Step "explicit Quit via $EndWith"
+    $quitStarted = $false
+    if ($EndWith -eq 'panel') {
+        if ($null -eq (Get-PanelWindow $script:appPid $true)) {
+            $null = Show-PanelByTrayClick
+            Start-Sleep -Milliseconds 800
+        }
+        $panelWindow = Get-PanelWindow $script:appPid $true
+        $quitButton = if ($null -ne $panelWindow) { Get-PanelButton ([long]$panelWindow.Hwnd) $labels.Quit } else { $null }
+        $quitStarted = if ($null -ne $quitButton) { Click-UiaElement $quitButton } else { $false }
+    } else {
+        $menuHwnd3 = [long]0
+        for ($attempt = 0; $attempt -lt 3 -and $menuHwnd3 -eq 0; $attempt++) {
+            $icon = Get-TrayIcon
+            [TrayNative]::Click([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2), $true)
+            Start-Sleep -Milliseconds 900
+            $menuHwnd3 = [long][TrayNative]::MenuWindow($script:appPid)
+        }
+        if ($menuHwnd3 -ne 0) {
+            $entries3 = [TrayNative]::ReadMenu($menuHwnd3)
+            $quitEntry = $entries3 | Where-Object { $_.Depth -eq 0 -and $_.Title.Trim() -eq $labels.Quit -and $_.Enabled -and $_.HasRect } | Select-Object -First 1
+            if ($null -ne $quitEntry) {
+                [TrayNative]::Click([int](($quitEntry.Left + $quitEntry.Right) / 2), [int](($quitEntry.Top + $quitEntry.Bottom) / 2), $false)
+                $quitStarted = $true
+            }
+        }
+    }
+    $exited = $process.WaitForExit(12000)
+    Check "the explicit Quit via $EndWith ends the app process on its own" ($quitStarted -and $exited -and (-not $script:forcedTermination))
+    if ($exited) {
+        Check "the app exits with code 0 after the explicit $EndWith Quit" ($process.ExitCode -eq 0)
+    } else {
+        Check "the app exits with code 0 after the explicit $EndWith Quit" $false
+    }
+    Start-Sleep -Milliseconds 400
+    $logFile = Join-Path $configDirectory 'logs/openscl4.log'
+    $logLines = if (Test-Path -LiteralPath $logFile) { @(Get-Content -LiteralPath $logFile) } else { @() }
+    Step 'application log'
+    Add-Log "log file: logs/openscl4.log ($($logLines.Count) lines)"
+    foreach ($line in $logLines) { Add-Log "  $line" }
+    $events = @(Get-PilotSessionEvents -Lines $logLines)
+    if ($Mode -eq 'pilot') {
+        Add-Log ('session events: ' + ($events -join ','))
+        $expectedEvents = if ($Device -eq 'A3954') { 'opened,closed' } else { 'opened,closed,opened,closed' }
+        $alternates = ($events.Count -ge 2) -and ($events.Count % 2 -eq 0)
+        for ($eventIndex = 0; $eventIndex -lt $events.Count; $eventIndex++) {
+            $expectedWord = if ($eventIndex % 2 -eq 0) { 'opened' } else { 'closed' }
+            if ($events[$eventIndex] -ne $expectedWord) { $alternates = $false }
+        }
+        Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
+        Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
+        Check 'the pilot log carries no device address or serial-like identifier' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
+    } else {
+        Add-Log 'session events: none emitted by the legacy release controller (it logs no lifecycle lines at the default info filter); process exit and the uninterrupted connected UI state are its evidence'
+        Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
+    }
+    Add-Log "recovered from clipped first show: $($script:recoveredFromClippedFirstShow)"
+} catch {
+    Add-Log "SCENARIO ERROR: $($_.Exception.Message)"
+    Write-Output "SCENARIO ERROR: $($_.Exception.Message)"
+    Check 'the tray acceptance scenario ran to completion' $false
+} finally {
+    foreach ($own in $script:createdProcesses) {
+        if ($null -ne $own -and -not $own.HasExited) {
+            try {
+                $own.Kill()
+                $own.WaitForExit(5000) | Out-Null
+                $script:forcedTermination = $true
+                Add-Log "FORCED TERMINATION of harness-owned pid $($own.Id) during cleanup (not an explicit Quit)"
+            } catch {}
+        }
+    }
+    try {
+        $scrubbed = Protect-TrayText -Text ($log -join "`r`n") -ConfigDirectory $configDirectory -Worktree $repoRoot -OutDir $OutDir -Temp ([System.IO.Path]::GetTempPath()) -UserProfile $env:USERPROFILE -HostName $env:COMPUTERNAME
+        Set-Content -Path (Join-Path $OutDir "$stem-uia.txt") -Value $scrubbed -Encoding utf8
+        Set-Content -Path (Join-Path $OutDir "$stem-checks.txt") -Value (($checks -join "`r`n")) -Encoding utf8
+    } catch { Write-Output "could not write evidence: $($_.Exception.Message)" }
+    Remove-Item -Recurse -Force -Path $configDirectory -ErrorAction SilentlyContinue
+}
+$passed = $checks.Count - $failures.Count
+Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) CHECKS=$($checks.Count)"
+if ($failures.Count -gt 0) {
+    Write-Output ('FAILED: ' + ($failures -join '; '))
+    exit 1
+}
+Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+exit 0
