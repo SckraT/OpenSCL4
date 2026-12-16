@@ -204,9 +204,8 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             }
         }
 
-        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions))
-            .performClick()
-        composeRule.onNodeWithText(getString(R.string.sound_overview_all_settings)).performClick()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_all_settings))
+            .performScrollTo().performClick()
         waitFor(hasText(getString(R.string.sound_overview_sleep)) and hasClickAction())
         composeRule.onNode(hasText(getString(R.string.sound_overview_sleep)) and hasClickAction())
             .performClick()
