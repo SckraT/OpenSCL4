@@ -276,7 +276,6 @@ public class TrayNative {
 $checks = New-Object System.Collections.Generic.List[string]
 $failures = New-Object System.Collections.Generic.List[string]
 $log = New-Object System.Collections.Generic.List[string]
-$script:forcedTermination = $false
 $script:createdProcesses = New-Object System.Collections.Generic.List[object]
 $script:recoveredFromClippedFirstShow = $false
 
@@ -650,6 +649,34 @@ function Wait-CardAction([long]$mainHwnd, [string]$code, [string]$action, [int]$
         Start-Sleep -Milliseconds 350
     }
     return $false
+}
+
+# Positive LDAC checks on the supported device pages of the main window: the Overview quick toggle and the Sound and
+# effects page must both offer an enabled LDAC control with a TogglePattern state and the localized page note.
+function Assert-MainLdacControls([long]$mainHwnd, [string]$deviceName) {
+    $overviewLdac = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq 'LDAC' }
+    $overviewLdacState = ''
+    if ($null -ne $overviewLdac) {
+        $togglePattern = $null
+        if ($overviewLdac.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)) { $overviewLdacState = [string]$togglePattern.Current.ToggleState }
+    }
+    $overviewLdacEnabled = ($null -ne $overviewLdac) -and $overviewLdac.Current.IsEnabled
+    Add-Log "Overview LDAC quick toggle for $($deviceName): present=$($null -ne $overviewLdac) enabled=$overviewLdacEnabled toggle=$overviewLdacState"
+    Check "the Overview quick toggle still offers LDAC for the supported $deviceName device" ($overviewLdacEnabled -and $overviewLdacState -ne '')
+    $effectsInvoked = Invoke-NamedPattern $mainHwnd $labels.Effects ([System.Windows.Automation.InvokePattern]::Pattern)
+    if (-not $effectsInvoked) { $effectsInvoked = Click-NamedElement $mainHwnd $labels.Effects }
+    $ldacNotePattern = [regex]::Escape($labels.LdacPageNote)
+    $effectsTree = Wait-TreeMatch $mainHwnd $ldacNotePattern 15
+    $ldacControl = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq 'LDAC' }
+    $ldacState = ''
+    if ($null -ne $ldacControl) {
+        $togglePattern = $null
+        if ($ldacControl.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)) { $ldacState = [string]$togglePattern.Current.ToggleState }
+    }
+    $ldacEnabled = ($null -ne $ldacControl) -and $ldacControl.Current.IsEnabled
+    Add-Log "Sound and effects page LDAC control for $($deviceName): invoked=$effectsInvoked pageNote=$($effectsTree -match $ldacNotePattern) present=$($null -ne $ldacControl) enabled=$ldacEnabled toggle=$ldacState"
+    Check "the Sound and effects page on the tested path still offers the enabled LDAC control for the supported $deviceName device" ($effectsInvoked -and ($effectsTree -match $ldacNotePattern) -and $ldacEnabled -and $ldacState -ne '')
+    $null = Save-WindowCapture 'ldac-page' $mainHwnd
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1123,34 +1150,27 @@ try {
                 ($null -ne $sliderAfterOpen) -and ($null -ne $script:initialSlider) -and
                 ([Math]::Abs($sliderAfterOpen - 6) -lt 0.01) -and ([Math]::Abs($script:initialSlider - 6) -ge 0.5))
             $openShot = Save-WindowCapture 'main-after-open' $mainHwnd
-            # LDAC must remain available on the supported device page while the Windows tray never offers it.
-            $overviewLdac = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq 'LDAC' }
-            $overviewLdacState = ''
-            if ($null -ne $overviewLdac) {
-                $togglePattern = $null
-                if ($overviewLdac.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)) { $overviewLdacState = [string]$togglePattern.Current.ToggleState }
-            }
-            $overviewLdacEnabled = ($null -ne $overviewLdac) -and $overviewLdac.Current.IsEnabled
-            Add-Log "Overview LDAC quick toggle: present=$($null -ne $overviewLdac) enabled=$overviewLdacEnabled toggle=$overviewLdacState"
-            Check 'the Overview quick toggle still offers LDAC for the supported A3954 device' ($overviewLdacEnabled -and $overviewLdacState -ne '')
-            $effectsInvoked = Invoke-NamedPattern $mainHwnd $labels.Effects ([System.Windows.Automation.InvokePattern]::Pattern)
-            if (-not $effectsInvoked) { $effectsInvoked = Click-NamedElement $mainHwnd $labels.Effects }
-            $ldacNotePattern = [regex]::Escape($labels.LdacPageNote)
-            $effectsTree = Wait-TreeMatch $mainHwnd $ldacNotePattern 15
-            $ldacControl = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.Name -eq 'LDAC' }
-            $ldacState = ''
-            if ($null -ne $ldacControl) {
-                $togglePattern = $null
-                if ($ldacControl.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togglePattern)) { $ldacState = [string]$togglePattern.Current.ToggleState }
-            }
-            $ldacEnabled = ($null -ne $ldacControl) -and $ldacControl.Current.IsEnabled
-            Add-Log "Sound and effects page LDAC control: invoked=$effectsInvoked pageNote=$($effectsTree -match $ldacNotePattern) present=$($null -ne $ldacControl) enabled=$ldacEnabled toggle=$ldacState"
-            Check 'the Sound and effects page on the tested path still offers the enabled LDAC control for the supported device' ($effectsInvoked -and ($effectsTree -match $ldacNotePattern) -and $ldacEnabled -and $ldacState -ne '')
-            $ldacShot = Save-WindowCapture 'ldac-page' $mainHwnd
+            # LDAC must remain available on the supported device pages while the Windows tray never offers it.
+            Assert-MainLdacControls $mainHwnd $Device
         } else {
             $mainAfterOpen = Get-UiaTree $mainHwnd
             Check 'the restored main window still shows the confirmed device' ($mainAfterOpen -match [regex]::Escape($profile.DeviceName) -or $mainAfterOpen -match [regex]::Escape($Device))
             $openShot = Save-WindowCapture 'main-after-open' $mainHwnd
+            if ($Device -eq 'A3062') {
+                # A3062 supports LDAC; open Overview from the restored My devices page and verify the same positive
+                # controls as on A3954. A3949 has no LDAC feature and has no positive LDAC check.
+                $overviewInvokedAfterOpen = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
+                if (-not $overviewInvokedAfterOpen) { $overviewInvokedAfterOpen = Click-NamedElement $mainHwnd $labels.Overview }
+                $overviewLoaded = Wait-TreeMatch $mainHwnd ("Button name='LDAC'") 15
+                $overviewForLdac = ($overviewLoaded -match "Button name='LDAC'")
+                Add-Log "A3062 main window Overview for the LDAC check: invoked=$overviewInvokedAfterOpen loaded=$overviewForLdac"
+                if ($overviewInvokedAfterOpen -and $overviewForLdac) {
+                    Assert-MainLdacControls $mainHwnd $Device
+                } else {
+                    Check 'the Overview quick toggle still offers LDAC for the supported A3062 device' $false
+                    Check 'the Sound and effects page on the tested path still offers the enabled LDAC control for the supported A3062 device' $false
+                }
+            }
         }
     }
 
@@ -1302,13 +1322,21 @@ try {
                 Check 'the Settings page tray-item choices omit LDAC on Windows' (-not ($settingsTree -match "CheckBox name='LDAC'"))
                 $allDisabledSaved = $true
                 foreach ($item in @(@{ Label = $labels.Battery; Key = 'battery' }, @{ Label = $labels.SoundMode; Key = 'modes' }, @{ Label = $labels.QuickPresets; Key = 'presets' })) {
-                    $checkBox = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $item.Label }
-                    $toggle = $null
-                    if ($null -ne $checkBox -and $checkBox.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle) -and $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
-                        $toggle.Toggle()
+                    $savedOff = $false
+                    for ($toggleAttempt = 0; $toggleAttempt -lt 2 -and -not $savedOff; $toggleAttempt++) {
+                        $checkBox = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $item.Label }
+                        $toggle = $null
+                        if ($null -ne $checkBox -and $checkBox.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle) -and $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
+                            $toggle.Toggle()
+                            Start-Sleep -Milliseconds 350
+                        }
+                        $savedOff = Wait-Condition { (Get-Content -LiteralPath $configFile -Raw) -match ("(?m)^" + $item.Key + " = false\s*$") } 8 150
+                        if (-not $savedOff) { Start-Sleep -Milliseconds 500 }
                     }
-                    $savedOff = Wait-Condition { (Get-Content -LiteralPath $configFile -Raw) -match ("(?m)^" + $item.Key + " = false\s*$") } 5 150
-                    if (-not $savedOff) { $allDisabledSaved = $false }
+                    if (-not $savedOff) {
+                        $allDisabledSaved = $false
+                        Add-Log ("config after failed save of $($item.Key): " + ((Get-Content -LiteralPath $configFile -Raw) -replace "\r?\n", ' | '))
+                    }
                     Add-Log "tray item $($item.Label) saved off=$savedOff"
                 }
                 Check 'the tray-item choices save off without a restart' $allDisabledSaved
@@ -1440,7 +1468,6 @@ try {
             try {
                 $own.Kill()
                 $own.WaitForExit(5000) | Out-Null
-                $script:forcedTermination = $true
                 Add-Log "FORCED TERMINATION of harness-owned pid $($own.Id) during cleanup (not an explicit Quit)"
             } catch {}
         }
