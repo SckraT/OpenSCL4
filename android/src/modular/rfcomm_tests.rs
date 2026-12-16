@@ -983,6 +983,65 @@ fn the_service_uuid_metadata_selects_the_d1202_family_code() {
 }
 
 #[test]
+fn a_non_discriminating_family_service_stays_read_only_without_any_write() {
+    let service = ModularSessionService::new();
+    let connector = VirtualConnector::new(Arc::new(VirtualD1202));
+    // The Kotlin selector opens a non-discriminating service (for example the
+    // serial-port profile) when both recorded family UUIDs were reported.
+    let ambiguous = target(
+        [0x10, 0x20, 0x30, 0x40, 0x50, 0x06],
+        "00001101-0000-1000-8000-00805f9b34fb",
+    );
+    service
+        .open_real(ambiguous, connector.clone())
+        .expect("the ambiguous target opens its read-only session");
+    let view = wait_for_view(&service, "the ambiguous family read-only view", |view| {
+        matches!(view.connection, ModularConnection::ReadOnly { .. })
+    });
+    let ModularConnection::ReadOnly {
+        reason,
+        last_confirmed,
+        ..
+    } = &view.connection
+    else {
+        unreachable!("the predicate only accepts a read-only connection");
+    };
+    assert_eq!(
+        *reason,
+        super::types::ModularReadOnlyReason::AmbiguousModel,
+        "the shared identity rule refuses to select D1202 or D1202C without its UUID"
+    );
+    assert!(
+        last_confirmed.is_none(),
+        "the read-only view does not publish a writable snapshot"
+    );
+
+    let before = connector.writes().len();
+    let result = service
+        .write_setting(
+            view.session_token,
+            view.revision,
+            "dualConnections".to_owned(),
+            "{\"type\":\"bool\",\"value\":true}".to_owned(),
+        )
+        .expect("a typed read-only refusal");
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::ReadOnly,
+        }
+    );
+    assert_eq!(
+        connector.writes().len(),
+        before,
+        "the ambiguous family connection sends no write frame"
+    );
+    service
+        .close_session()
+        .expect("close the ambiguous session");
+}
+
+#[test]
 fn permission_denial_and_revocation_are_typed() {
     let service = ModularSessionService::new();
     let connector = ScriptedA3954Connector::new();

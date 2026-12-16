@@ -162,6 +162,62 @@ class ModularConnectionSelectionTest {
     }
 
     @Test
+    fun contradictoryD1202FamilyUuidsResolveToANonDiscriminatingService() = runTest {
+        val discovered = listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, SERIAL_PORT_UUID)
+
+        assertEquals(SERIAL_PORT_UUID, RfcommServiceUuid.select(discovered))
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)) },
+            discoveryOf(*discovered.toTypedArray()),
+        )
+        assertEquals(
+            "the saved D1202 model must not break contradictory connection metadata",
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), SERIAL_PORT_UUID),
+            ),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun contradictoryFamilyUuidsPreferAnotherVendorServiceOrTheSerialPortProfile() {
+        val otherVendor = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e709999")
+
+        assertEquals(
+            otherVendor,
+            RfcommServiceUuid.select(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, otherVendor)),
+        )
+        assertEquals(
+            SERIAL_PORT_UUID,
+            RfcommServiceUuid.select(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID)),
+        )
+    }
+
+    @Test
+    fun refreshingARealTargetReadsTheCurrentServiceUuidAgain() = runTest {
+        var reported = listOf(D1202C_SERVICE_UUID)
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)) },
+            { RfcommServiceDiscovery.Discovered(reported) },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202C_SERVICE_UUID),
+            ),
+            resolver.refreshRfcommTarget(ADDRESS),
+        )
+        reported = listOf(D1202_SERVICE_UUID)
+        assertEquals(
+            "a refreshed real target uses the current connection metadata, not the old UUID",
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID),
+            ),
+            resolver.refreshRfcommTarget(ADDRESS),
+        )
+    }
+
+    @Test
     fun twoDevicesOfOneModelResolveToTheirOwnAddresses() = runTest {
         val devices = listOf(
             PairedDevice(ADDRESS, "SoundcoreA3954", false),

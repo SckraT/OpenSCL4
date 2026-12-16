@@ -14,10 +14,10 @@
 //! `kind` names which of the three a screen should expect without flattening
 //! the value into one generic shape.
 //!
-//! Only the confirmed state is read here. Targeted reads (the D1301 timer and
-//! alarms) and the local profile store have their own read-out in the shared
-//! CLI executor and belong to their child tasks; with an empty read-out those
-//! rows are absent rather than guessed.
+//! The confirmed state and the targeted read-out of the same connection are
+//! read here. A targeted report that was not read successfully has no value:
+//! its rows are absent instead of guessed. The local profile store remains a
+//! child task (#426) and is not part of this state-backed catalog.
 
 use openscl4_models::DeviceState;
 use openscq30_lib::{
@@ -68,18 +68,20 @@ pub struct ModularCatalogEntry {
     pub availability: ClientSettingAvailability,
 }
 
-/// Reads the state-backed rows of the shared catalog for one confirmed state.
+/// Reads the shared catalog for one confirmed state and its targeted report.
 ///
 /// The rows follow `catalog::categories` order. Availability is decided by
 /// `availability::setting_availability` over the same map, so the one-earbud
 /// rule and the LDAC rule are the shared ones and not a client copy.
-pub(super) fn catalog_from_state(state: &DeviceState) -> Vec<ModularCatalogEntry> {
-    let readout = Readout::default();
+pub(super) fn catalog_from_state(
+    state: &DeviceState,
+    readout: &Readout,
+) -> Vec<ModularCatalogEntry> {
     let mut settings: SettingMap = SettingMap::new();
     let mut rows = Vec::new();
-    for (category, setting_ids) in catalog::categories(state, &readout) {
+    for (category, setting_ids) in catalog::categories(state, readout) {
         for setting_id in setting_ids {
-            let Some(setting) = catalog::setting(state, &readout, setting_id) else {
+            let Some(setting) = catalog::setting(state, readout, setting_id) else {
                 continue;
             };
             settings.insert(setting_id, setting.clone());

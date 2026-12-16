@@ -198,6 +198,137 @@ class ModularDeviceSettingsContentTest {
     }
 
     @Test
+    fun d1301SleepAndAlarmRowsKeepTheirTypesCategoriesAndBounds() {
+        val days = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+        val catalog = listOf(
+            entry(
+                "autoSwitchOnceAsleep",
+                "miscellaneous",
+                ModularPilotSettingKind.CONTROL,
+                Setting.SelectSetting(
+                    Select(
+                        listOf("KeepAudio", "PauseAudio", "PlayLocalAudio"),
+                        listOf("Keep audio", "Pause audio", "Play local audio"),
+                    ),
+                    "PauseAudio",
+                ),
+            ),
+            entry(
+                "autoStopTimer",
+                "miscellaneous",
+                ModularPilotSettingKind.CONTROL,
+                Setting.ToggleSetting(false),
+            ),
+            entry(
+                "autoStopTimerDuration",
+                "miscellaneous",
+                ModularPilotSettingKind.CONTROL,
+                Setting.I32RangeSetting(Range(1, 240, 1), 30),
+            ),
+            entry(
+                "createAlarm",
+                "alarms",
+                ModularPilotSettingKind.ACTION,
+                Setting.Action(),
+            ),
+            entry(
+                "alarm1Enabled",
+                "alarms",
+                ModularPilotSettingKind.CONTROL,
+                Setting.ToggleSetting(false),
+            ),
+            entry(
+                "alarm1Time",
+                "alarms",
+                ModularPilotSettingKind.CONTROL,
+                Setting.TimeOfDay(450),
+            ),
+            entry(
+                "alarm1Repeat",
+                "alarms",
+                ModularPilotSettingKind.CONTROL,
+                Setting.MultiSelectSetting(Select(days, days), listOf("Monday", "Friday")),
+            ),
+            entry(
+                "alarm1WakeUpTune",
+                "alarms",
+                ModularPilotSettingKind.CONTROL,
+                Setting.SelectSetting(
+                    Select(listOf("Nature", "Glow", "Rhythm", "Bloom"), listOf("Nature", "Glow", "Rhythm", "Bloom")),
+                    "Glow",
+                ),
+            ),
+            entry(
+                "alarm1Volume",
+                "alarms",
+                ModularPilotSettingKind.CONTROL,
+                Setting.I32RangeSetting(Range(0, 100, 1), 65),
+            ),
+            entry(
+                "alarm1SnoozeDuration",
+                "alarms",
+                ModularPilotSettingKind.CONTROL,
+                Setting.I32RangeSetting(Range(0, 10, 1), 7),
+            ),
+        )
+        val snapshot = snapshot(model = "D1301", firmware = "01.91", catalog = catalog)
+
+        val content = snapshot.toDeviceSettingsContent()
+
+        assertEquals("SoundcoreD1301", content.deviceModel)
+        assertEquals(setOf("miscellaneous", "alarms"), content.byCategory.keys)
+        assertEquals(
+            listOf("autoSwitchOnceAsleep", "autoStopTimer", "autoStopTimerDuration"),
+            content.byCategory.getValue("miscellaneous").map { it.first },
+        )
+        assertEquals(
+            listOf(
+                "createAlarm",
+                "alarm1Enabled",
+                "alarm1Time",
+                "alarm1Repeat",
+                "alarm1WakeUpTune",
+                "alarm1Volume",
+                "alarm1SnoozeDuration",
+            ),
+            content.byCategory.getValue("alarms").map { it.first },
+        )
+        assertEquals(
+            Setting.TimeOfDay(450),
+            content.byCategory.getValue("alarms").single { it.first == "alarm1Time" }.second,
+        )
+        val repeat = content.byCategory.getValue("alarms")
+            .single { it.first == "alarm1Repeat" }.second as Setting.MultiSelectSetting
+        assertEquals(listOf("Monday", "Friday"), repeat.values)
+        assertEquals(days, repeat.setting.options)
+        val duration = content.settings.single { it.first == "autoStopTimerDuration" }.second
+            as Setting.I32RangeSetting
+        assertEquals(Range(1, 240, 1), duration.setting)
+        assertEquals(30, duration.value)
+        val volume = content.settings.single { it.first == "alarm1Volume" }.second
+            as Setting.I32RangeSetting
+        assertEquals(Range(0, 100, 1), volume.setting)
+        assertEquals(65, volume.value)
+        val snooze = content.settings.single { it.first == "alarm1SnoozeDuration" }.second
+            as Setting.I32RangeSetting
+        assertEquals(Range(0, 10, 1), snooze.setting)
+        assertEquals(7, snooze.value)
+        assertTrue(content.settings.single { it.first == "createAlarm" }.second is Setting.Action)
+        assertEquals(
+            ClientSettingAvailability.Available,
+            content.availability.getValue("autoStopTimerDuration"),
+        )
+        // The D1301 catalog neither borrows foreign model rows nor exposes
+        // personal identifiers that the shared rule reserves.
+        assertNull(content.availability["noiseCancelingMode"])
+        assertNull(content.availability["ldac"])
+        assertNull(content.availability["serialNumber"])
+        assertNull(content.availability["alarm2Time"])
+        // Local profile actions stay with #426 and are not part of this model.
+        assertNull(content.availability["importCustomEqualizerProfiles"])
+    }
+
+    @Test
     fun sharedAvailabilityReasonsMapBackWithoutLosingTheReason() {
         assertEquals(
             ClientSettingAvailability.Available,

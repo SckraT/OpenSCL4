@@ -44,6 +44,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
+import com.oppzippy.openscq30.lib.bindings.translateCategoryId
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.Equalizer
@@ -184,6 +185,66 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             composeRule.onAllNodesWithText(translateSettingId("importCustomEqualizerProfiles"))
                 .fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test
+    fun d1301SleepAndAlarmsAreReachableFromTheStandardScreenAndSubmitCatalogWrites() {
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(d1301Snapshot()),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { written += it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions))
+            .performClick()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_all_settings)).performClick()
+        waitFor(hasText(getString(R.string.sound_overview_sleep)) and hasClickAction())
+        composeRule.onNode(hasText(getString(R.string.sound_overview_sleep)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("sound_setting_autoStopTimer"))
+        composeRule.onNodeWithTag("sound_setting_autoStopTimer").assertExists()
+        composeRule.onNodeWithTag("sound_setting_autoStopTimerDuration").assertExists()
+        composeRule.onNodeWithTag("sound_setting_autoSwitchOnceAsleep").assertExists()
+        composeRule.onNodeWithTag("sound_setting_autoStopTimerDuration").performScrollTo()
+        composeRule.onNodeWithText("1").assertExists()
+        composeRule.onNodeWithText("240").assertExists()
+        composeRule.onNode(hasText(translateSettingId("autoStopTimer")) and isToggleable())
+            .performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf("autoStopTimer" to Value.BoolValue(true)),
+            written.last(),
+        )
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+
+        waitFor(hasText(translateCategoryId("alarms")) and hasClickAction())
+        composeRule.onNode(hasText(translateCategoryId("alarms")) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("sound_setting_createAlarm"))
+        composeRule.onNodeWithTag("sound_setting_createAlarm").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm1Enabled").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm1Time").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm1Repeat").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm1WakeUpTune").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm1Volume").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm1SnoozeDuration").assertExists()
+        composeRule.onNodeWithTag("sound_setting_alarm2Time").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_setting_ldac").assertDoesNotExist()
+        composeRule.onNodeWithText(translateSettingId("createAlarm")).performScrollTo().performClick()
+        composeRule.onNodeWithText(getString(R.string.confirm)).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            written.any { it == listOf("createAlarm" to Value.BoolValue(true)) }
+        }
     }
 
     @Test
@@ -604,6 +665,64 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 info("isChargingRight", "deviceInformation", "No"),
                 info("twsStatus", "deviceInformation", "Connected"),
                 info("hostDevice", "deviceInformation", "Right"),
+            ),
+        )
+    }
+
+    private fun d1301Snapshot(): ModularPilotSnapshot {
+        val days = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+        return snapshot(
+            model = "D1301",
+            firmware = "01.91",
+            battery = ModularPilotBattery(device = null, left = 100, right = 100, case = null),
+            catalog = listOf(
+                info("firmwareVersionLeft", "deviceInformation", "01.91"),
+                info("firmwareVersionRight", "deviceInformation", "01.91"),
+                info("batteryLevelLeft", "deviceInformation", "100%"),
+                info("batteryLevelRight", "deviceInformation", "100%"),
+                select(
+                    "autoSwitchOnceAsleep",
+                    "miscellaneous",
+                    options = listOf("KeepAudio", "PauseAudio", "PlayLocalAudio"),
+                    labels = listOf("Keep audio", "Pause audio", "Play local audio"),
+                    value = "PauseAudio",
+                ),
+                toggle("autoStopTimer", "miscellaneous", false),
+                range("autoStopTimerDuration", "miscellaneous", min = 1, max = 240, step = 1, value = 30),
+                ModularPilotCatalogEntry(
+                    settingId = "createAlarm",
+                    category = "alarms",
+                    kind = ModularPilotSettingKind.ACTION,
+                    setting = Setting.Action(),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                toggle("alarm1Enabled", "alarms", false),
+                ModularPilotCatalogEntry(
+                    settingId = "alarm1Time",
+                    category = "alarms",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.TimeOfDay(450),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                ModularPilotCatalogEntry(
+                    settingId = "alarm1Repeat",
+                    category = "alarms",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.MultiSelectSetting(
+                        Select(days, days),
+                        listOf("Monday", "Friday"),
+                    ),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                select(
+                    "alarm1WakeUpTune",
+                    "alarms",
+                    options = listOf("Nature", "Glow", "Rhythm", "Bloom"),
+                    labels = listOf("Nature", "Glow", "Rhythm", "Bloom"),
+                    value = "Glow",
+                ),
+                range("alarm1Volume", "alarms", min = 0, max = 100, step = 1, value = 65),
+                range("alarm1SnoozeDuration", "alarms", min = 0, max = 10, step = 1, value = 7),
             ),
         )
     }

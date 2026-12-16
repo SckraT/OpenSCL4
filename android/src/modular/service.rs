@@ -52,9 +52,9 @@ use super::{
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
         ModularPostSleepAudio, ModularQuickPreset, ModularRejection, ModularServiceError,
-        ModularSessionView, ModularSleepAudio, ModularSoundModeSetting, ModularStoredPresetApply,
-        ModularWriteResult, quick_preset_values, session_failure, snapshot_from_state,
-        sound_mode_setting, view_from_session,
+        ModularSessionView, ModularSleepAudio, ModularSnapshot, ModularSoundModeSetting,
+        ModularStoredPresetApply, ModularWriteResult, quick_preset_values, session_failure,
+        snapshot_from_state_with_readout, sound_mode_setting, view_from_session,
     },
 };
 
@@ -145,6 +145,19 @@ struct ServiceState {
     /// Epoch whose revisions may still be published. It stays set while a close
     /// drains the mirror so the terminal revision reaches the listener.
     accepted_epoch: Option<u64>,
+    /// Last session revision represented by `view`.
+    ///
+    /// `view.revision` is the service's displayed revision and also advances
+    /// when a targeted D1301 write changes its timer or alarm report without a
+    /// new session state revision. This field is the raw session revision the
+    /// displayed snapshot was built from, used to detect a stale write.
+    raw_revision: u64,
+    /// Confirmed targeted report (D1301 timer and alarms) of this session.
+    ///
+    /// The report is bound to `raw_revision` and travels with the snapshot it
+    /// was read for. A new connection starts from an empty report rather than
+    /// inheriting values of the previous device.
+    readout: Readout,
     view: ModularSessionView,
 }
 
@@ -279,6 +292,8 @@ impl ModularSessionService {
                     next_subscription_id: 1,
                     next_session_epoch: 1,
                     accepted_epoch: None,
+                    raw_revision: 0,
+                    readout: Readout::default(),
                     view: closed_view(),
                 }),
                 callbacks: CallbackGate::new(),
@@ -385,15 +400,19 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle) = {
+        let (session_token, handle, readout) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.readout.clone(),
+            )
         };
         let original = confirmed_mode(&handle)?;
         let target = next_mode(original)?;
-        let changed = apply_mode(&runtime, &handle, target);
-        let restored = apply_mode(&runtime, &handle, original);
+        let changed = apply_mode(&runtime, &handle, target, &readout);
+        let restored = apply_mode(&runtime, &handle, original, &readout);
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(ModularModeCycle { changed, restored })
     }
@@ -467,10 +486,14 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle) = {
+        let (session_token, handle, readout) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.readout.clone(),
+            )
         };
         let confirmed = confirmed_state(&handle)?;
         let preset = profiles::stored_quick_preset(&store, &model, &name)
@@ -484,7 +507,12 @@ impl ModularSessionService {
             || values.ambient_sound_mode.is_some()
             || values.equalizer.is_some()
         {
-            dispatch_write(&runtime, &handle, SessionCommand::ApplyQuickPreset(values))
+            dispatch_write(
+                &runtime,
+                &handle,
+                SessionCommand::ApplyQuickPreset(values),
+                &readout,
+            )
         } else if omitted_fields > 0 {
             // Every enabled field is outside the pilot projection; reporting the
             // refusal is better than confirming the current state as if the
@@ -495,7 +523,12 @@ impl ModularSessionService {
         } else {
             // A preset without enabled fields confirms the current state without
             // a frame, exactly as the session contract defines.
-            dispatch_write(&runtime, &handle, SessionCommand::ApplyQuickPreset(values))
+            dispatch_write(
+                &runtime,
+                &handle,
+                SessionCommand::ApplyQuickPreset(values),
+                &readout,
+            )
         };
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(ModularStoredPresetApply {
@@ -553,41 +586,45 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (current_token, handle) = {
+        let (current_token, handle, presented_revision, based_on_raw_revision, mut readout) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
+            )
         };
         if session_token != current_token {
             return Ok(ModularWriteResult::Rejected {
                 reason: ModularRejection::StaleSession,
             });
         }
-        let state = {
-            let view = handle.subscribe();
-            let view = view.borrow();
-            if view.revision != revision {
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleRevision,
+            });
+        }
+        let state = match &raw.connection {
+            ConnectionState::Ready(state) => *state,
+            ConnectionState::Unidentified(_) => {
                 return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::StaleRevision,
+                    reason: ModularRejection::ReadOnly,
                 });
             }
-            match &view.connection {
-                ConnectionState::Ready(state) => *state,
-                ConnectionState::Unidentified(_) => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::ReadOnly,
-                    });
-                }
-                connection if connection.is_terminal() => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::Closed,
-                    });
-                }
-                _ => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::NotReady,
-                    });
-                }
+            connection if connection.is_terminal() => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::Closed,
+                });
+            }
+            _ => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::NotReady,
+                });
             }
         };
         let Ok(setting_id) = SettingId::from_str(&setting_id) else {
@@ -600,8 +637,7 @@ impl ModularSessionService {
                 reason: ModularRejection::InvalidValue,
             });
         };
-        let readout = Readout::default();
-        let entries = catalog_from_state(&state);
+        let entries = catalog_from_state(&state, &readout);
         let Some(entry) = entries
             .iter()
             .find(|entry| entry.setting_id.0 == setting_id)
@@ -635,7 +671,45 @@ impl ModularSessionService {
             }
         };
         let result = match command {
-            Command::Session(command) => dispatch_write(&runtime, &handle, command),
+            Command::Session(command) => {
+                let outcome = match dispatch_outcome(&runtime, &handle, command) {
+                    Ok(outcome) => outcome,
+                    Err(result) => {
+                        remember_confirmed_strengths(&self.inner, current_token, &handle);
+                        return Ok(*result);
+                    }
+                };
+                match outcome {
+                    CommandOutcome::AutoStopTimer(timer) => {
+                        readout.auto_stop_timer = Some(timer);
+                        readout.auto_stop_timer_error = None;
+                        let snapshot = confirm_targeted_write(
+                            &self.inner,
+                            current_token,
+                            &handle,
+                            &readout,
+                            &state,
+                        );
+                        ModularWriteResult::Applied { snapshot }
+                    }
+                    CommandOutcome::Alarms(alarms) => {
+                        readout.alarms = Some(alarms);
+                        readout.alarms_error = None;
+                        let snapshot = confirm_targeted_write(
+                            &self.inner,
+                            current_token,
+                            &handle,
+                            &readout,
+                            &state,
+                        );
+                        ModularWriteResult::Applied { snapshot }
+                    }
+                    // A diagnostic probe is not a catalog write. No catalog
+                    // command submits one, so an unexpected probe reports the
+                    // typed unsupported outcome instead of inventing a value.
+                    outcome => write_result_from_outcome(outcome, &readout),
+                }
+            }
             Command::SleepAudio(action) => {
                 let mut sleep_state = state;
                 match runtime.block_on(catalog::write_sleep_audio(
@@ -643,18 +717,7 @@ impl ModularSessionService {
                     &mut sleep_state,
                     action,
                 )) {
-                    Ok(CommandOutcome::Applied(state)) => ModularWriteResult::Applied {
-                        snapshot: snapshot_from_state(state),
-                    },
-                    Ok(CommandOutcome::AlreadyInState(state)) => {
-                        ModularWriteResult::AlreadyInState {
-                            snapshot: snapshot_from_state(state),
-                        }
-                    }
-                    Ok(CommandOutcome::Accepted(state)) => ModularWriteResult::Accepted {
-                        snapshot: snapshot_from_state(state),
-                    },
-                    Ok(_) => ModularWriteResult::UnsupportedOutcome,
+                    Ok(outcome) => write_result_from_outcome(outcome, &readout),
                     Err(SleepAudioWriteError::Failed(cause)) => {
                         write_result_from_catalog_failure(cause)
                     }
@@ -729,14 +792,15 @@ impl ModularSessionService {
         // (and a reopen's fresh session) strictly after the explicit close.
         let _write = lock(&self.inner.writes);
         drain_mirror(&runtime, mirror);
-        let final_view = {
+        let final_raw = {
             let view = handle.subscribe();
-            let view = view.borrow();
-            view_from_session(&view, session_token)
+            view.borrow().clone()
         };
         {
             let mut state = lock(&self.inner.state);
-            state.view = final_view;
+            state.raw_revision = final_raw.revision;
+            let revision = state.view.revision + 1;
+            state.view = view_from_session(&final_raw, session_token, revision, &state.readout);
             state.accepted_epoch = None;
             // Closing the service releases the subscription with the link.
             state.subscription = None;
@@ -778,12 +842,16 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle) = {
+        let (session_token, handle, readout) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.readout.clone(),
+            )
         };
-        let result = dispatch_write(&runtime, &handle, command);
+        let result = dispatch_write(&runtime, &handle, command, &readout);
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(result)
     }
@@ -818,6 +886,8 @@ impl ModularSessionService {
             state.accepted_epoch = Some(epoch);
             // A new session restarts its revision count, so the cached revision
             // of the previous session must not gate the first one of this one.
+            state.raw_revision = 0;
+            state.readout = Readout::default();
             state.view = opening_view(epoch);
             epoch
         };
@@ -828,6 +898,7 @@ impl ModularSessionService {
             epoch,
             watcher,
             wait_for_start,
+            handle.clone(),
         ));
         {
             let mut state = lock(&self.inner.state);
@@ -890,20 +961,124 @@ async fn mirror_views(
     epoch: u64,
     mut watcher: watch::Receiver<Arc<SessionView>>,
     wait_for_start: oneshot::Receiver<()>,
+    handle: SessionHandle,
 ) {
     if wait_for_start.await.is_err() {
         return;
     }
     loop {
         let view = Arc::clone(&watcher.borrow_and_update());
-        publish(&inner, epoch, &view);
+        publish_if_new(&inner, epoch, &view, &handle, &watcher).await;
         if watcher.changed().await.is_err() {
             break;
         }
     }
     // A final revision can be published in the same step the sender is dropped;
     // deliver it before the mirror ends so the terminal state is never skipped.
-    publish(&inner, epoch, &Arc::clone(&watcher.borrow()));
+    let view = Arc::clone(&watcher.borrow());
+    publish_if_new(&inner, epoch, &view, &handle, &watcher).await;
+}
+
+/// Reads the targeted reports of one confirmed D1301 state.
+///
+/// The timer (`15 03`) and alarm list (`14 01`) are separate reads from the
+/// bulk state response. Their results travel with the same session revision as
+/// the state that caused the read; a failed report leaves its rows absent
+/// rather than guessing a value or reusing a previous connection's report.
+async fn read_targeted(handle: &SessionHandle, state: &DeviceState) -> Readout {
+    let mut readout = Readout::default();
+    let capabilities = state.model.capabilities();
+    if capabilities.auto_stop_timer {
+        match read_targeted_command(handle, SessionCommand::ReadAutoStopTimer).await {
+            Ok(CommandOutcome::AutoStopTimer(timer)) => {
+                readout.auto_stop_timer = Some(timer);
+            }
+            Ok(_) => {
+                readout.auto_stop_timer_error =
+                    Some("unexpected auto-stop timer response".to_owned());
+            }
+            Err(error) => readout.auto_stop_timer_error = Some(error),
+        }
+    }
+    if capabilities.alarms {
+        match read_targeted_command(handle, SessionCommand::ReadAlarms).await {
+            Ok(CommandOutcome::Alarms(alarms)) => {
+                readout.alarms = Some(alarms);
+            }
+            Ok(_) => {
+                readout.alarms_error = Some("unexpected alarm list response".to_owned());
+            }
+            Err(error) => readout.alarms_error = Some(error),
+        }
+    }
+    readout
+}
+
+async fn read_targeted_command(
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> Result<CommandOutcome, String> {
+    let pending = handle
+        .dispatch(command)
+        .map_err(|error| error.to_string())?;
+    pending.wait().await.map_err(|error| error.to_string())
+}
+
+/// Publishes a new raw session view after reading its targeted reports.
+///
+/// If the session moved to another revision while the targeted reports were
+/// being read, the older view is skipped; the mirror loop then reads and
+/// publishes the latest one. This keeps every published snapshot, its catalog
+/// and its targeted rows on one revision.
+async fn publish_if_new(
+    inner: &Inner,
+    epoch: u64,
+    view: &SessionView,
+    handle: &SessionHandle,
+    watcher: &watch::Receiver<Arc<SessionView>>,
+) {
+    let needs_publication = {
+        let state = lock(&inner.state);
+        state.accepted_epoch == Some(epoch) && view.revision > state.raw_revision
+    };
+    if !needs_publication {
+        return;
+    }
+    let readout = match &view.connection {
+        ConnectionState::Ready(state) => read_targeted(handle, state).await,
+        _ => lock(&inner.state).readout.clone(),
+    };
+    if watcher.borrow().revision != view.revision {
+        return;
+    }
+    publish(inner, epoch, view, &readout);
+}
+
+/// Confirms a targeted D1301 write with its own fresh report.
+///
+/// Targeted writes do not change the bulk state revision. The report returned
+/// by the session is applied to a copy of the current readout and published as
+/// a new displayed revision, so the screen sees the confirmed timer or alarm
+/// list without waiting for a state write that will never happen.
+fn confirm_targeted_write(
+    inner: &Inner,
+    session_token: u64,
+    handle: &SessionHandle,
+    readout: &Readout,
+    fallback: &DeviceState,
+) -> ModularSnapshot {
+    let raw = {
+        let view = handle.subscribe();
+        view.borrow().clone()
+    };
+    let snapshot = match &raw.connection {
+        ConnectionState::Ready(state) => snapshot_from_state_with_readout(*state, readout),
+        _ => snapshot_from_state_with_readout(*fallback, readout),
+    };
+    if matches!(raw.connection, ConnectionState::Ready(_)) {
+        publish_targeted_readout(inner, session_token, &raw, readout);
+    }
+    snapshot
 }
 
 /// Caches one revision and delivers it to the registration that is active now.
@@ -917,25 +1092,31 @@ async fn mirror_views(
 /// Every confirmed snapshot also refreshes the session's remembered sound-mode
 /// strengths, so a strength changed outside a service write (on the device or
 /// by an adaptive mode) is remembered when the state is next published.
-fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
-    let mapped = view_from_session(view, epoch);
+fn publish(inner: &Inner, epoch: u64, view: &SessionView, readout: &Readout) {
     let _callbacks = inner.callbacks.enter();
-    let listener = {
+    let (listener, mapped) = {
         let mut state = lock(&inner.state);
         if state.accepted_epoch != Some(epoch) {
             // A revision of a session that has already been replaced or closed.
             return;
         }
-        if mapped.revision <= state.view.revision {
-            // Revisions of one session only move forward; a repeated or stale
-            // value must not overwrite the cached one or reach the listener.
+        if view.revision <= state.raw_revision {
+            // Raw revisions of one session only move forward; a repeated or
+            // stale value must not overwrite the cached one or reach the listener.
             return;
         }
+        state.raw_revision = view.revision;
+        state.readout = readout.clone();
+        let revision = state.view.revision + 1;
+        let mapped = view_from_session(view, epoch, revision, readout);
         state.view = mapped.clone();
-        state
-            .subscription
-            .as_ref()
-            .map(|subscription| Arc::clone(&subscription.listener))
+        (
+            state
+                .subscription
+                .as_ref()
+                .map(|subscription| Arc::clone(&subscription.listener)),
+            mapped,
+        )
     };
     if let ConnectionState::Ready(device) = &view.connection {
         remember_strengths(inner, epoch, device);
@@ -946,6 +1127,45 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
         warn!(
             ?error,
             "the foreign modular session listener rejected an update"
+        );
+    }
+}
+
+/// Publishes a targeted report update on the displayed revision.
+///
+/// The bulk state revision did not change, so the service assigns the next
+/// displayed revision. A newer raw revision already observed by the mirror is
+/// never overwritten: the caller's update applies only to its own confirmed
+/// session state.
+fn publish_targeted_readout(inner: &Inner, epoch: u64, view: &SessionView, readout: &Readout) {
+    if !matches!(view.connection, ConnectionState::Ready(_)) {
+        return;
+    }
+    let _callbacks = inner.callbacks.enter();
+    let (listener, mapped) = {
+        let mut state = lock(&inner.state);
+        if state.accepted_epoch != Some(epoch) || view.revision < state.raw_revision {
+            return;
+        }
+        state.raw_revision = view.revision;
+        state.readout = readout.clone();
+        let revision = state.view.revision + 1;
+        let mapped = view_from_session(view, epoch, revision, readout);
+        state.view = mapped.clone();
+        (
+            state
+                .subscription
+                .as_ref()
+                .map(|subscription| Arc::clone(&subscription.listener)),
+            mapped,
+        )
+    };
+    if let Some(listener) = listener
+        && let Err(error) = listener.on_view(mapped)
+    {
+        warn!(
+            ?error,
+            "the foreign modular session listener rejected a targeted update"
         );
     }
 }
@@ -1031,24 +1251,58 @@ fn confirmed_state(handle: &SessionHandle) -> Result<DeviceState, ModularService
 }
 
 /// Dispatches one command and maps its typed outcome.
+fn dispatch_outcome(
+    runtime: &Runtime,
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> Result<CommandOutcome, Box<ModularWriteResult>> {
+    let pending = match handle.dispatch(command) {
+        Ok(pending) => pending,
+        Err(error) => {
+            return Err(Box::new(ModularWriteResult::Rejected {
+                reason: ModularRejection::from(error),
+            }));
+        }
+    };
+    match runtime.block_on(pending.wait()) {
+        Ok(outcome) => Ok(outcome),
+        Err(error) => Err(Box::new(ModularWriteResult::Failed {
+            failure: ModularCommandFailure::from(error),
+        })),
+    }
+}
+
+/// Maps one confirmed command outcome onto the boundary result.
+fn write_result_from_outcome(outcome: CommandOutcome, readout: &Readout) -> ModularWriteResult {
+    match outcome {
+        CommandOutcome::Applied(state) => ModularWriteResult::Applied {
+            snapshot: snapshot_from_state_with_readout(state, readout),
+        },
+        CommandOutcome::AlreadyInState(state) => ModularWriteResult::AlreadyInState {
+            snapshot: snapshot_from_state_with_readout(state, readout),
+        },
+        CommandOutcome::Accepted(state) => ModularWriteResult::Accepted {
+            snapshot: snapshot_from_state_with_readout(state, readout),
+        },
+        // Targeted outcomes are interpreted by `write_setting` with the
+        // current state and cached read-out; a diagnostic probe is not a
+        // catalog write. Neither can carry a state snapshot on its own.
+        CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) | CommandOutcome::Probe(_) => {
+            ModularWriteResult::UnsupportedOutcome
+        }
+    }
+}
+
+/// Dispatches one command that writes the bulk state and maps its typed result.
 fn dispatch_write(
     runtime: &Runtime,
     handle: &SessionHandle,
     command: SessionCommand,
+    readout: &Readout,
 ) -> ModularWriteResult {
-    let pending = match handle.dispatch(command) {
-        Ok(pending) => pending,
-        Err(error) => {
-            return ModularWriteResult::Rejected {
-                reason: ModularRejection::from(error),
-            };
-        }
-    };
-    match runtime.block_on(pending.wait()) {
-        Ok(outcome) => ModularWriteResult::from(outcome),
-        Err(error) => ModularWriteResult::Failed {
-            failure: ModularCommandFailure::from(error),
-        },
+    match dispatch_outcome(runtime, handle, command) {
+        Ok(outcome) => write_result_from_outcome(outcome, readout),
+        Err(result) => *result,
     }
 }
 
@@ -1106,6 +1360,12 @@ fn apply_mode(
     runtime: &Runtime,
     handle: &SessionHandle,
     setting: SoundModeSetting,
+    readout: &Readout,
 ) -> ModularWriteResult {
-    dispatch_write(runtime, handle, SessionCommand::SetSoundMode(setting))
+    dispatch_write(
+        runtime,
+        handle,
+        SessionCommand::SetSoundMode(setting),
+        readout,
+    )
 }

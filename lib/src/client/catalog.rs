@@ -1452,11 +1452,11 @@ impl std::error::Error for CommandTranslationError {}
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::ModelDriver;
+    use openscl4_models::{Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimer, ModelDriver, d1301};
     use openscl4_protocol::FrameDecoder;
 
     use super::*;
-    use crate::settings::{Setting, SettingId};
+    use crate::settings::{Range, Setting, SettingId};
 
     /// A measured virtual state from `core/data`, decoded by its own driver.
     fn measured_state(model: ModelDriver, bytes: &[u8]) -> DeviceState {
@@ -1479,6 +1479,97 @@ mod tests {
                 "/../core/data/a3954-pilot-state.bin"
             )),
         )
+    }
+
+    fn d1301_state() -> DeviceState {
+        measured_state(
+            ModelDriver::D1301,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/d1301-post-sleep-pause.bin"
+            )),
+        )
+    }
+
+    #[test]
+    fn d1301_timer_and_alarm_rows_respect_confirmed_definitions_and_limits() {
+        let state = d1301_state();
+        let timer = AutoStopTimer {
+            enabled: Some(false),
+            duration_minutes: 30,
+            unknown: 1,
+            time_left_seconds: 60,
+        };
+        let alarm = |id| Alarm {
+            id,
+            enabled: false,
+            time: 405,
+            repeat: AlarmRepeat::from_bits_truncate(0),
+            wake_up_tune: AlarmWakeUpTune::Bloom,
+            volume: 50,
+            snooze_duration_in_minutes: 10,
+        };
+        let two_alarms = Readout {
+            auto_stop_timer: Some(timer),
+            alarms: Some(vec![alarm(0), alarm(1)]),
+            ..Readout::default()
+        };
+
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::AutoStopTimerDuration),
+            Some(Setting::I32Range {
+                setting: Range {
+                    range: 1..=i32::from(d1301::AUTO_STOP_TIMER_MAX_MINUTES),
+                    step: 1,
+                },
+                value: 30,
+            }),
+            "the duration preserves minutes and the legacy 1..=240 bounds"
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::CreateAlarm),
+            Some(Setting::Action),
+            "the create action is offered while the list has a free slot"
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::Alarm1Time),
+            Some(Setting::TimeOfDay {
+                minutes_after_midnight: 405
+            })
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::Alarm3Time),
+            None,
+            "no row exists for an alarm the confirmed list does not report"
+        );
+
+        let full = Readout {
+            alarms: Some((0..MAX_ALARMS as u8).map(alarm).collect()),
+            ..two_alarms.clone()
+        };
+        assert_eq!(
+            setting(&state, &full, SettingId::CreateAlarm),
+            None,
+            "a full five-alarm list does not offer an action the core would refuse"
+        );
+
+        let unknown_timer = Readout {
+            auto_stop_timer: Some(AutoStopTimer {
+                enabled: None,
+                ..timer
+            }),
+            ..two_alarms
+        };
+        assert_eq!(
+            setting(&state, &unknown_timer, SettingId::AutoStopTimer),
+            None,
+            "an unrecognized timer enable byte is not a confirmed off value"
+        );
+        assert_eq!(
+            setting(&state, &unknown_timer, SettingId::AutoStopTimerDuration),
+            None,
+            "the duration write repeats the enable flag, so it is not offered when that flag is unknown"
+        );
     }
 
     /// The stable codes and the displayed values of a select setting.

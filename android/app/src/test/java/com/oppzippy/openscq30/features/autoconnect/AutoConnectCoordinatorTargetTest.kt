@@ -524,6 +524,42 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals(D1202C_UUID, target.serviceUuid)
     }
 
+    @Test
+    fun recoveryReResolvesTheCurrentRealServiceUuidInsteadOfReusingTheOldOne() = runTest {
+        var reported = listOf(D1202C_UUID)
+        val discovery = FixedDiscovery { RfcommServiceDiscovery.Discovered(reported) }
+        val fixture = fixture(
+            listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)),
+            discovery = discovery,
+        )
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val first = fixture.bridges.last()
+        assertEquals(D1202C_UUID, first.openRealTargets.single().serviceUuid)
+        first.emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        // On recovery the device now reports the other family UUID. The
+        // attempt must use the current metadata, never the previous UUID.
+        reported = listOf(D1202_UUID)
+        fixture.bridges.emitFailure()
+        runCurrent()
+
+        assertEquals(2, fixture.bridges.created.size)
+        val recovery = fixture.bridges.last()
+        assertEquals(1, recovery.openRealCount)
+        assertEquals(0, recovery.openDemoCount)
+        assertEquals(ADDRESS.lowercase(), recovery.openRealTargets.single().macAddress)
+        assertEquals(D1202_UUID, recovery.openRealTargets.single().serviceUuid)
+        assertEquals(listOf(ADDRESS.lowercase(), ADDRESS.lowercase()), discovery.requested)
+
+        recovery.emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+    }
+
     private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)
 
     private fun TestScope.fixture(
@@ -588,6 +624,7 @@ class AutoConnectCoordinatorTargetTest {
         const val ADDRESS = "AA:BB:CC:DD:EE:FF"
         const val OTHER_ADDRESS = "AA:BB:CC:DD:EE:11"
 
+        val D1202_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202")
         val SERVICE_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202")
         val D1202C_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e71202c")
 

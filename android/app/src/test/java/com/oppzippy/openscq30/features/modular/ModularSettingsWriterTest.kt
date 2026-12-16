@@ -320,6 +320,39 @@ class ModularSettingsWriterTest {
         assertNull(writer.feedback.value)
     }
 
+    @Test
+    fun aD1301AlarmActionIsBoundToTheDisplayedSessionAndConfirmedResult() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        var call: WriteArgs? = null
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { settingId, value, revision, session ->
+                call = WriteArgs(settingId, value, revision, session)
+                ModularPilotWriteOutcome.Applied(confirmed)
+            },
+        )
+
+        writer.submit(displayed, listOf("createAlarm" to Value.BoolValue(true)))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(
+            WriteArgs(
+                "createAlarm",
+                Value.BoolValue(true),
+                displayed.view.revision,
+                displayed.sessionToken,
+            ),
+            call,
+        )
+        assertEquals("createAlarm", feedback.settingId)
+        assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
+        assertNull(feedback.failure)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
     private data class WriteArgs(
         val settingId: String,
         val value: Value,

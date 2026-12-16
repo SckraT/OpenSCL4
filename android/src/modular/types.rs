@@ -14,6 +14,7 @@ use openscl4_session::{
     QuickPresetValues, SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
+use openscq30_lib::client::catalog::Readout;
 
 use super::catalog::{ModularCatalogEntry, catalog_from_state};
 
@@ -681,7 +682,17 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
-    let catalog = catalog_from_state(&state);
+    snapshot_from_state_with_readout(state, &Readout::default())
+}
+
+/// Maps a confirmed device state and its targeted report onto the boundary snapshot.
+///
+/// The shared catalog rows for both the state and the targeted read-out (the
+/// D1301 auto-stop timer and alarms) are built from this one pairing and one
+/// revision. A missing targeted report leaves its rows absent; it never
+/// invents a value or borrows one from another connection.
+pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -> ModularSnapshot {
+    let catalog = catalog_from_state(&state, readout);
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -874,7 +885,17 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
 }
 
 /// Maps one published session revision onto the boundary view.
-pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessionView {
+///
+/// `revision` is the service's monotonically increasing displayed revision and
+/// `readout` is the targeted report of the same confirmed connection. Both are
+/// applied together so every catalog row, availability reason and targeted
+/// setting of one snapshot belong to the same displayed revision.
+pub fn view_from_session(
+    view: &SessionView,
+    session_token: u64,
+    revision: u64,
+    readout: &Readout,
+) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
     };
@@ -886,31 +907,35 @@ pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessi
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => Connecting,
         ConnectionState::Ready(state) => Ready {
-            snapshot: snapshot_from_state(state),
+            snapshot: snapshot_from_state_with_readout(state, readout),
         },
         ConnectionState::Reconnecting {
             last_confirmed,
             reason,
         } => Reconnecting {
-            last_confirmed: snapshot_from_state(last_confirmed),
+            last_confirmed: snapshot_from_state_with_readout(last_confirmed, readout),
             failure: session_failure(reason),
         },
         ConnectionState::Unidentified(state) => ReadOnly {
             reason: read_only_reason(state.reason),
             model: state.model.map(|model| model.code().to_owned()),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view
+                .last_confirmed
+                .map(|state| snapshot_from_state_with_readout(state, readout)),
         },
         ConnectionState::PoweringOff => PoweringOff,
         ConnectionState::PoweredOff => PoweredOff,
         ConnectionState::Closed => Closed,
         ConnectionState::Failed(failure) => Failed {
             failure: session_failure(failure),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view
+                .last_confirmed
+                .map(|state| snapshot_from_state_with_readout(state, readout)),
         },
     };
     ModularSessionView {
         session_token,
-        revision: view.revision,
+        revision,
         generation: view.generation,
         connection,
     }
