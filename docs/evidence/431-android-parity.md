@@ -290,12 +290,14 @@ Default backend остаётся legacy. Закрытый режим включ�
 ## Ссылки CI
 
 - PR: https://github.com/SckraT/OpenSCL4/pull/464
-- `test android`: https://github.com/SckraT/OpenSCL4/actions/runs/49835824876
-- `lint`: https://github.com/SckraT/OpenSCL4/actions/runs/49835825330
-- `test`: https://github.com/SckraT/OpenSCL4/actions/runs/49835824984
-- `test windows`: https://github.com/SckraT/OpenSCL4/actions/runs/49835824851
+- Checks PR: https://github.com/SckraT/OpenSCL4/pull/464/checks
+- Запуски ветки: https://github.com/SckraT/OpenSCL4/actions?query=branch%3Acodex%2Fandroid-431-parity
 
-CI-статус на проверенной ревизии: проверяется координатором/PR checks (см.
-вкладку Checks PR #464). История workflow хранит точные job-логи для
-`d8f3e1f88e3794e8fcdc1c137a6c9534388c0e43`; doc-only коммит этого отчёта
-запускает те же workflow повторно.
+В workflow включён `cancel-in-progress: true` по workflow/PR, поэтому каждый
+новый push (включая doc-only коммит этого отчёта) отменяет предыдущие запуски
+той же ветки. Стабильные ссылки — Checks PR #464 и список запусков ветки;
+итоговый статус на последнем SHA фиксируется в Checks/отчёте координатору.
+На проверенной ревизии `d8f3e1f88e3794e8fcdc1c137a6c9534388c0e43` шаги
+`test-android` «Check the Android parity inventory» и «Run Python script tests»
+прошли; остальные шаги и workflow были отменены последующим doc-only push,
+поэтому итоговый CI-статус — в Checks PR #464 на последнем SHA.
