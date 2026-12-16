@@ -11,12 +11,15 @@
 //! panel.height;`), then create that wrapper before the event loop or pass it to
 //! [`TrayWindow::new`] on the first click. The controller owns a strong handle to the component,
 //! so keeping the controller alive keeps the window alive; W7 may keep only the controller.
+//! Dropping the last controller hides an open panel before it releases the component.
 //!
 //! Call [`TrayWindow::new`] with the wrapper and a hide callback. Keep the returned controller
 //! (it is `Clone`) in the tray's click handler and call [`TrayWindow::toggle_at_cursor`] with the
-//! panel's logical size: its `376px` width and adaptive height. Slint lengths already include
-//! `Theme.content-scale`; do not multiply by the system DPI. The size is converted to physical
-//! pixels once, using the DPI of the monitor that contains the anchor. Any [`Err`] is the managed
+//! panel's logical size read at click time (the wrapper's out properties or the current
+//! `TrayPanel` width/height): its `376px` width and adaptive height, not a cached startup
+//! constant. Slint lengths already include `Theme.content-scale`; do not multiply by the system
+//! DPI. The size is converted to physical pixels once, using the DPI of the monitor that
+//! contains the anchor. Any [`Err`] is the managed
 //! fallback signal: open the main window. [`TrayToggle::IgnoredFocusRace`] is not an error; it
 //! means the click was the release of the click whose focus loss already hid the panel.
 //!
@@ -25,12 +28,16 @@
 //! keeps the native window hidden, positions it, waits for Slint's scale and size to catch up,
 //! then shows it and activates it. `Ok(Shown(placement))` may therefore finish on a later event
 //! loop turn; a deferred failure hides the window and reports [`TrayHideReason::LayoutFailed`]
-//! through the callback. W7 can also hide/toggle while the show is pending.
+//! through the callback. W7 can also hide/toggle while the show is pending. Register
+//! [`TrayWindow::on_placement`] to receive the confirmed placement after the deferred scale/size
+//! wait (and after resize reflows); the placement returned by `Shown` on a deferred call is only
+//! the initial estimate when the actual window DPI differs from the anchor-monitor hint.
 //!
-//! If the placement has `size_clamped`, W7 must set `TrayPanel.available-height` to
+//! If the confirmed placement has `size_clamped`, W7 must set `TrayPanel.available-height` to
 //! `placement.logical_size().height` (`0px` is the default natural height; a positive value
 //! clamps the height and enables W3's internal `ScrollArea`) or fall back to the main window.
-//! W2 does not clip panel content itself.
+//! W2 does not clip panel content itself; use the final placement from `on_placement` or
+//! [`TrayWindow::placement`] after a deferred show.
 //!
 //! The controller installs that panel window's single winit event filter and never touches the main
 //! window or registers another icon. Slint 1.18's `SystemTrayIcon` exposes no icon rectangle, so
@@ -102,7 +109,9 @@ pub enum TrayHideReason {
 /// [`TrayToggle::Shown`] carries the physical placement. When `placement.size_clamped` is true,
 /// W7 must set `TrayPanel.available-height` to `placement.logical_size().height` (`0px` means
 /// natural height; a positive value clamps the panel height and W3's internal `ScrollArea` owns
-/// the overflow) or fall back to the main window.
+/// the overflow) or fall back to the main window. For a deferred show, register
+/// [`TrayWindow::on_placement`] and use the confirmed placement it delivers, because the value
+/// returned in `Shown` may be an initial estimate when the hint and actual DPI differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayToggle {
     Shown(TrayPlacement),
@@ -168,6 +177,8 @@ trait TrayPlatform {
     fn native_window_ready(&self, window: &slint::Window) -> bool;
     /// The authoritative per-monitor DPI of the native window, once it exists.
     fn window_dpi(&self, window: &slint::Window) -> Option<u32>;
+    /// Whether the native window already belongs to the monitor containing `anchor`.
+    fn window_on_anchor_monitor(&self, window: &slint::Window, anchor: TrayAnchor) -> bool;
     /// Applies the tray style and places the window while it is still hidden; never shows it.
     fn prepare_hidden(
         &self,
@@ -207,6 +218,10 @@ impl TrayPlatform for UnsupportedPlatform {
 
     fn window_dpi(&self, _window: &slint::Window) -> Option<u32> {
         None
+    }
+
+    fn window_on_anchor_monitor(&self, _window: &slint::Window, _anchor: TrayAnchor) -> bool {
+        true
     }
 
     fn prepare_hidden(
@@ -291,6 +306,7 @@ struct TrayWindowState {
 }
 
 type HiddenCallback = Rc<dyn Fn(TrayHideReason)>;
+type PlacementCallback = Rc<dyn Fn(TrayPlacement)>;
 
 struct TrayWindowShared<C: ComponentHandle + 'static> {
     /// The controller owns the component, so keeping it alive keeps the panel window alive.
@@ -299,11 +315,17 @@ struct TrayWindowShared<C: ComponentHandle + 'static> {
     scheduler: Rc<dyn TrayScheduler>,
     state: RefCell<TrayWindowState>,
     on_hidden: RefCell<Option<HiddenCallback>>,
+    on_placement: RefCell<Option<PlacementCallback>>,
 }
 
 impl<C: ComponentHandle + 'static> Drop for TrayWindowShared<C> {
     fn drop(&mut self) {
-        self.platform.release_window(self.component.window());
+        // Window::show() keeps Slint's own strong reference to the component until hide() is
+        // called. Hide first while this component handle is still alive, then release the native
+        // style guard; otherwise an open panel would outlive its controller without an event filter.
+        let window = self.component.window();
+        let _ = window.hide();
+        self.platform.release_window(window);
     }
 }
 
@@ -331,6 +353,14 @@ impl<C: ComponentHandle + 'static> TrayWindow<C> {
         Self::with_platform(component, system_platform(), Rc::new(on_hidden))
     }
 
+    /// Registers a callback for confirmed placement changes: a direct show, a deferred show when
+    /// the native scale/size have settled, and a resize reflow. W7 uses this confirmed placement
+    /// for `TrayPanel.available-height` when `size_clamped` is true. The callback replaces a
+    /// previously registered one.
+    pub fn on_placement(&self, callback: impl Fn(TrayPlacement) + 'static) {
+        *self.shared.on_placement.borrow_mut() = Some(Rc::new(callback));
+    }
+
     fn with_platform(
         component: &C,
         platform: Rc<dyn TrayPlatform>,
@@ -351,6 +381,7 @@ impl<C: ComponentHandle + 'static> TrayWindow<C> {
             scheduler,
             state: RefCell::new(TrayWindowState::default()),
             on_hidden: RefCell::new(Some(on_hidden)),
+            on_placement: RefCell::new(None),
         });
         let weak = Rc::downgrade(&shared);
         component.window().on_winit_window_event(move |_, event| {
@@ -367,7 +398,9 @@ impl<C: ComponentHandle + 'static> TrayWindow<C> {
         self.shared.state.borrow().open
     }
 
-    /// The last physical placement, while the panel is open.
+    /// The last known physical placement while the panel is open. During a deferred show this is
+    /// the initial estimate until the native scale/size settle and [`Self::on_placement`] reports
+    /// the confirmed placement.
     pub fn placement(&self) -> Option<TrayPlacement> {
         self.shared.state.borrow().placement
     }
@@ -502,9 +535,23 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
         now: Instant,
     ) -> Result<TrayPlacement, TrayWindowError> {
         let window = self.component.window();
-        let monitor = self.platform.monitor_for(anchor)?;
+        let hint_monitor = self.platform.monitor_for(anchor)?;
         let requested_size = TrayPanelSize::new(panel_size.width, panel_size.height);
-        let placement = place_tray_panel(anchor, requested_size, monitor)
+        let native_ready = self.platform.native_window_ready(window);
+        // When the HWND already exists on the anchor's monitor, GetDpiForWindow (through winit's
+        // scale factor) is authoritative over GetDpiForMonitor's hint. When it is on another
+        // monitor, keep the anchor-monitor hint for the hidden move; the deferred step will read
+        // the authoritative DPI again after the move.
+        let effective_monitor =
+            if native_ready && self.platform.window_on_anchor_monitor(window, anchor) {
+                TrayMonitor::new(
+                    hint_monitor.work_area,
+                    self.platform.window_dpi(window).unwrap_or(hint_monitor.dpi),
+                )
+            } else {
+                hint_monitor
+            };
+        let placement = place_tray_panel(anchor, requested_size, effective_monitor)
             .map_err(TrayWindowError::Placement)?;
         let target_size = PhysicalSize::new(placement.size.width, placement.size.height);
 
@@ -520,8 +567,7 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
         }
         let was_open = was_open && !was_pending;
 
-        let native_ready = self.platform.native_window_ready(window);
-        let target_scale = scale_for_dpi(monitor.dpi);
+        let target_scale = scale_for_dpi(effective_monitor.dpi);
         let geometry_ready = native_ready
             && scale_matches(window.scale_factor(), target_scale)
             && window.size() == target_size;
@@ -541,6 +587,7 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
                 return Err(error);
             }
             self.note_shown(anchor, placement);
+            self.notify_placement(placement);
             window.request_redraw();
             return Ok(placement);
         }
@@ -571,6 +618,7 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
                 return Err(error);
             }
             self.note_shown(anchor, placement);
+            self.notify_placement(placement);
             window.request_redraw();
             return Ok(placement);
         }
@@ -646,6 +694,13 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
         state.focus_hidden = None;
         state.retry_scheduled = false;
         state.generation = state.generation.wrapping_add(1);
+    }
+
+    fn notify_placement(&self, placement: TrayPlacement) {
+        let callback = self.on_placement.borrow().clone();
+        if let Some(callback) = callback {
+            callback(placement);
+        }
     }
 
     fn clear_closed_state(&self) {
@@ -885,6 +940,7 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
                 state.retry_scheduled = false;
                 state.generation = state.generation.wrapping_add(1);
                 drop(state);
+                self.notify_placement(placement);
                 window.request_redraw();
             }
         }
@@ -992,9 +1048,17 @@ impl<C: ComponentHandle + 'static> TrayWindowShared<C> {
             window.set_size(target_size);
         }
         self.platform.apply(window, &placement)?;
-        let mut state = self.state.borrow_mut();
-        if state.open {
-            state.placement = Some(placement);
+        let updated = {
+            let mut state = self.state.borrow_mut();
+            if state.open {
+                state.placement = Some(placement);
+                true
+            } else {
+                false
+            }
+        };
+        if updated {
+            self.notify_placement(placement);
             Ok(Some(placement))
         } else {
             Ok(None)

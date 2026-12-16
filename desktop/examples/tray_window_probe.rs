@@ -12,7 +12,7 @@ use openscq30_desktop::{
     Tray,
     tray_window::{TrayToggle, TrayWindow},
 };
-use slint::LogicalSize;
+use slint::{ComponentHandle, LogicalSize};
 
 slint::slint! {
     component ProbePanelContent inherits Rectangle {
@@ -136,19 +136,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let panel = ProbePanelWindow::new()?;
     let tray = Tray::new()?;
-    // Logical Slint pixels, including Theme.content-scale; never multiply by the system DPI here.
-    let initial_size = LogicalSize::new(panel.get_panel_width(), panel.get_panel_height());
     let controller = TrayWindow::new(&panel, |reason| {
         eprintln!("PROBE hidden: {reason:?}");
     });
 
     let tray_controller = controller.clone();
-    tray.on_open(
-        move || match tray_controller.toggle_at_cursor(initial_size) {
+    let panel_weak = panel.as_weak();
+    tray.on_open(move || {
+        let Some(panel) = panel_weak.upgrade() else {
+            return;
+        };
+        // Read the wrapper's logical size at click time (including Theme.content-scale); never
+        // cache a startup height or multiply by the system DPI here.
+        let size = LogicalSize::new(panel.get_panel_width(), panel.get_panel_height());
+        match tray_controller.toggle_at_cursor(size) {
             Ok(outcome) => log_placement(outcome),
             Err(error) => eprintln!("PROBE fallback main: {error}"),
-        },
-    );
+        }
+    });
 
     let quit_controller = controller.clone();
     tray.on_quit(move || {

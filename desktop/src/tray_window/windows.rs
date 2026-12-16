@@ -24,7 +24,9 @@ use slint::{
 };
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+    Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+    },
     UI::{
         HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
@@ -107,6 +109,27 @@ impl TrayPlatform for WindowsPlatform {
         // documented per-monitor-DPI-aware query (unlike GetDpiForMonitor's initial hint).
         let dpi = unsafe { GetDpiForWindow(hwnd) };
         (dpi != 0).then_some(dpi)
+    }
+
+    fn window_on_anchor_monitor(&self, window: &Window, anchor: TrayAnchor) -> bool {
+        let Ok(hwnd) = native_hwnd(window) else {
+            return false;
+        };
+        let probe = probe_point(anchor);
+        // SAFETY: both calls return monitor handles for live window/point data on this thread.
+        let window_monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        let anchor_monitor = unsafe {
+            MonitorFromPoint(
+                POINT {
+                    x: probe.x,
+                    y: probe.y,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            )
+        };
+        !window_monitor.is_invalid()
+            && !anchor_monitor.is_invalid()
+            && window_monitor.0 == anchor_monitor.0
     }
 
     fn prepare_hidden(
@@ -208,8 +231,12 @@ impl TrayPlatform for WindowsPlatform {
     }
 
     fn release_window(&self, window: &Window) {
-        if let Ok(hwnd) = native_hwnd(window) {
-            release_style_guard(hwnd);
+        if let Ok(hwnd) = native_hwnd(window)
+            && !release_style_guard(hwnd)
+        {
+            tracing::warn!(
+                "could not verify restoration of the tray panel window procedure; keeping the original procedure for fallback"
+            );
         }
     }
 }
@@ -246,7 +273,13 @@ unsafe extern "system" fn tray_panel_wnd_proc(
             unsafe { CallWindowProcW(Some(original), hwnd, msg, wparam, lparam) }
         }
         _ => {
-            // SAFETY: fallback for a window whose original procedure is unavailable.
+            // The map entry is kept until restoration is verified or the window is destroyed,
+            // so a guard that is still installed must still find its original procedure.
+            // Reaching here means that invariant was broken; make it loud and fall back safely.
+            tracing::error!(
+                "tray panel window procedure has no saved original procedure; using DefWindowProcW"
+            );
+            // SAFETY: last-resort fallback for an already broken subclass chain.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
     }
@@ -260,12 +293,24 @@ fn ensure_style_guard(hwnd: HWND) -> Result<(), TrayWindowError> {
     // SAFETY: GWLP_WNDPROC is readable for a live window on this thread.
     let current = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) };
     if current == guard_pointer() {
-        return Ok(());
+        return ORIGINAL_WNDPROCS.with(|procs| {
+            if procs.borrow().contains_key(&(hwnd.0 as isize)) {
+                Ok(())
+            } else {
+                Err(platform_error(TrayPlatformError::WindowStyleFailed))
+            }
+        });
+    }
+    if current == 0 {
+        return Err(platform_error(TrayPlatformError::WindowStyleFailed));
     }
     // If an HWND is reused after an earlier window was destroyed, the stale entry is replaced.
     let original: WNDPROC =
         // SAFETY: GWLP_WNDPROC stores a WNDPROC function pointer value.
         unsafe { std::mem::transmute::<isize, WNDPROC>(current) };
+    if original.is_none() {
+        return Err(platform_error(TrayPlatformError::WindowStyleFailed));
+    }
     ORIGINAL_WNDPROCS.with(|procs| {
         procs.borrow_mut().insert(hwnd.0 as isize, original);
     });
@@ -281,18 +326,43 @@ fn ensure_style_guard(hwnd: HWND) -> Result<(), TrayWindowError> {
     Ok(())
 }
 
-fn release_style_guard(hwnd: HWND) {
-    let original = ORIGINAL_WNDPROCS.with(|procs| procs.borrow_mut().remove(&(hwnd.0 as isize)));
-    let Some(original) = original else {
-        return;
+/// Restores the original window procedure and verifies the read-back before removing the saved
+/// entry. If restoration fails or another subclass is currently on top of ours, the entry stays
+/// in the map so an installed guard never loses the original winit procedure.
+fn release_style_guard(hwnd: HWND) -> bool {
+    let key = hwnd.0 as isize;
+    let Some(original) = ORIGINAL_WNDPROCS.with(|procs| procs.borrow().get(&key).copied()) else {
+        return true;
     };
     // SAFETY: IsWindow and GWLP_WNDPROC are read for the handle that owns the guard.
     let alive = unsafe { IsWindow(Some(hwnd)).as_bool() };
-    if alive && unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) } == guard_pointer() {
-        let pointer = original.map_or(0, |procedure| procedure as usize as isize);
-        // SAFETY: restore only with the original procedure captured at installation time.
-        unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, pointer) };
+    if !alive {
+        ORIGINAL_WNDPROCS.with(|procs| {
+            procs.borrow_mut().remove(&key);
+        });
+        return true;
     }
+    // SAFETY: reading the window procedure of the live HWND on this thread.
+    let current = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) };
+    if current != guard_pointer() {
+        // Someone else subclassed on top or replaced the procedure. Our guard may still be in the
+        // chain, so keep its original procedure; removing the entry could orphan it.
+        return false;
+    }
+    let Some(original) = original else {
+        return false;
+    };
+    let pointer = original as *const () as isize;
+    // SAFETY: restore only with the original procedure captured at installation time.
+    unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, pointer) };
+    // SAFETY: read back to verify the Win32 call really restored the original procedure.
+    let restored = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) } == pointer;
+    if restored {
+        ORIGINAL_WNDPROCS.with(|procs| {
+            procs.borrow_mut().remove(&key);
+        });
+    }
+    restored
 }
 
 fn apply_tool_window_style(hwnd: HWND) -> Result<(), TrayWindowError> {
@@ -337,4 +407,64 @@ fn native_hwnd(window: &Window) -> Result<HWND, TrayWindowError> {
         })
         .flatten()
         .ok_or_else(|| platform_error(TrayPlatformError::NoNativeWindow))
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::{
+        Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GWLP_WNDPROC, GetWindowLongPtrW, WINDOW_EX_STYLE,
+            WINDOW_STYLE,
+        },
+        core::w,
+    };
+
+    use super::{ensure_style_guard, guard_pointer, release_style_guard};
+
+    #[test]
+    fn style_guard_is_removed_and_the_original_procedure_is_restored() {
+        // A built-in STATIC window gives a real HWND with a non-zero original WNDPROC without
+        // creating a Slint/winit window in the headless unit-test process.
+        // SAFETY: all arguments are valid for a hidden STATIC window on the test thread.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("tray440_style_guard_probe"),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("the STATIC probe window is created");
+        // SAFETY: live probe HWND on this thread.
+        let before = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) };
+        assert_ne!(0, before);
+
+        ensure_style_guard(hwnd).expect("the style guard is installed");
+        // SAFETY: live probe HWND on this thread.
+        assert_eq!(guard_pointer(), unsafe {
+            GetWindowLongPtrW(hwnd, GWLP_WNDPROC)
+        });
+
+        assert!(release_style_guard(hwnd), "restoration is read back");
+        // SAFETY: live probe HWND on this thread.
+        assert_eq!(
+            before,
+            unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) },
+            "the original window procedure is restored"
+        );
+        assert!(
+            release_style_guard(hwnd),
+            "releasing an already restored guard is a safe no-op"
+        );
+        // SAFETY: the probe window is no longer used.
+        let _ = unsafe { DestroyWindow(hwnd) };
+    }
 }

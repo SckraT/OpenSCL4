@@ -50,6 +50,7 @@ struct FakePlatform {
     monitor: RefCell<Option<TrayMonitor>>,
     native_ready: Cell<bool>,
     window_dpi: Cell<Option<u32>>,
+    on_anchor_monitor: Cell<bool>,
     fail_monitor: Cell<bool>,
     fail_prepare: Cell<bool>,
     fail_apply: Cell<bool>,
@@ -58,6 +59,8 @@ struct FakePlatform {
     prepared_while_visible: Cell<u32>,
     applied: RefCell<Vec<TrayPlacement>>,
     activations: Cell<u32>,
+    released_visible: RefCell<Vec<bool>>,
+    releases: Cell<u32>,
 }
 
 impl FakePlatform {
@@ -65,6 +68,7 @@ impl FakePlatform {
         Rc::new(Self {
             monitor: RefCell::new(Some(TrayMonitor::new(WORK_AREA, 96))),
             native_ready: Cell::new(true),
+            on_anchor_monitor: Cell::new(true),
             ..Self::default()
         })
     }
@@ -94,6 +98,10 @@ impl TrayPlatform for FakePlatform {
 
     fn window_dpi(&self, _window: &slint::Window) -> Option<u32> {
         self.window_dpi.get()
+    }
+
+    fn window_on_anchor_monitor(&self, _window: &slint::Window, _anchor: TrayAnchor) -> bool {
+        self.on_anchor_monitor.get()
     }
 
     fn prepare_hidden(
@@ -136,6 +144,11 @@ impl TrayPlatform for FakePlatform {
         }
         self.activations.set(self.activations.get() + 1);
         Ok(())
+    }
+
+    fn release_window(&self, window: &slint::Window) {
+        self.releases.set(self.releases.get() + 1);
+        self.released_visible.borrow_mut().push(window.is_visible());
     }
 }
 
@@ -856,6 +869,11 @@ fn a_clamped_placement_is_returned_with_the_logical_height_w7_needs_for_scrollin
         .window
         .window()
         .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    let confirmed = Rc::new(RefCell::new(Vec::new()));
+    let confirmed_sink = confirmed.clone();
+    fixture
+        .controller
+        .on_placement(move |placement| confirmed_sink.borrow_mut().push(placement));
 
     let shown = fixture
         .controller
@@ -872,6 +890,11 @@ fn a_clamped_placement_is_returned_with_the_logical_height_w7_needs_for_scrollin
     assert_eq!(
         super::TrayPanelSize::new(376.0, 340.0),
         shown.logical_size()
+    );
+    assert_eq!(
+        vec![placement],
+        *confirmed.borrow(),
+        "W7 receives the confirmed clamped placement through on_placement"
     );
 }
 
@@ -1066,4 +1089,195 @@ fn winit_key_filter_handles_escape_and_propagates_everything_else() {
     assert!(!fixture.controller.is_open());
     assert!(!fixture.window.window().is_visible());
     assert_eq!([TrayHideReason::Escape], fixture.hidden.borrow().as_slice());
+}
+
+#[test]
+fn dropping_the_last_controller_hides_an_open_panel_before_releasing_the_guard() {
+    let Fixture {
+        controller,
+        window,
+        platform,
+        scheduler: _,
+        hidden: _,
+    } = fixture();
+    controller.show(ICON, PANEL_SIZE).expect("open");
+    assert!(window.window().is_visible());
+
+    drop(controller);
+
+    assert!(
+        !window.window().is_visible(),
+        "Drop hides the visible panel while the component handle is still alive"
+    );
+    assert_eq!(1, platform.releases.get());
+    assert_eq!([false], platform.released_visible.borrow().as_slice());
+    window
+        .hide()
+        .expect("hiding the already hidden component again is safe");
+}
+
+#[test]
+fn dropping_the_controller_releases_an_open_owned_component_after_hiding_it() {
+    let Fixture {
+        controller,
+        window,
+        platform,
+        scheduler: _,
+        hidden: _,
+    } = fixture();
+    let weak = window.as_weak();
+    drop(window);
+    controller.show(ICON, PANEL_SIZE).expect("open");
+    assert!(weak.upgrade().is_some());
+
+    drop(controller);
+
+    assert!(
+        weak.upgrade().is_none(),
+        "hiding in Drop releases Slint's show keepalive before the controller's owned handle"
+    );
+    assert_eq!([false], platform.released_visible.borrow().as_slice());
+}
+
+#[test]
+fn the_fast_show_uses_authoritative_window_dpi_over_the_monitor_hint() {
+    let fixture = fixture();
+    *fixture.platform.monitor.borrow_mut() = Some(TrayMonitor::new(WORK_AREA, 96)); // stale hint (100%)
+    fixture.platform.window_dpi.set(Some(144)); // authoritative (150%)
+    fixture.platform.on_anchor_monitor.set(true);
+    fixture
+        .window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    fixture
+        .window
+        .window()
+        .set_size(slint::PhysicalSize::new(450, 300));
+    let confirmed = Rc::new(RefCell::new(Vec::new()));
+    let confirmed_sink = confirmed.clone();
+    fixture
+        .controller
+        .on_placement(move |placement| confirmed_sink.borrow_mut().push(placement));
+
+    let shown = fixture
+        .controller
+        .show(ICON, PANEL_SIZE)
+        .expect("fast show uses window_dpi");
+    assert_eq!(144, shown.dpi);
+    assert_eq!(TraySize::new(450, 300), shown.size);
+    assert_eq!(TrayPoint::new(590, 82), shown.position);
+    assert_eq!(
+        super::TrayPanelSize::new(300.0, 200.0),
+        shown.logical_size()
+    );
+    assert!(!shown.size_clamped);
+    assert_eq!(Some(shown), fixture.controller.placement());
+    assert!(fixture.window.window().is_visible());
+    assert_eq!(vec![shown], *confirmed.borrow());
+}
+
+#[test]
+fn a_deferred_show_reports_the_confirmed_clamped_placement_to_w7() {
+    let fixture = fixture();
+    *fixture.platform.monitor.borrow_mut() =
+        Some(TrayMonitor::new(TrayRect::new(0, 0, 1366, 728), 144)); // stale hint 150%
+    fixture.platform.window_dpi.set(None);
+    fixture
+        .window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    let confirmed = Rc::new(RefCell::new(Vec::new()));
+    let confirmed_sink = confirmed.clone();
+    fixture
+        .controller
+        .on_placement(move |placement| confirmed_sink.borrow_mut().push(placement));
+
+    let initial = fixture
+        .controller
+        .show(TrayAnchor::point(1300, 750), LogicalSize::new(376.0, 420.0))
+        .expect("deferred show initial estimate");
+    assert_eq!(144, initial.dpi);
+    assert_eq!(TraySize::new(564, 630), initial.size);
+    assert!(!initial.size_clamped);
+    assert!(!fixture.window.window().is_visible());
+
+    // The native window is actually 200%; the final clamped height is what W7 needs for
+    // TrayPanel.available-height.
+    fixture.platform.window_dpi.set(Some(192));
+    fixture
+        .window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    fixture
+        .window
+        .window()
+        .set_size(slint::PhysicalSize::new(752, 680));
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::Resized(
+                slint::winit_030::winit::dpi::PhysicalSize::new(752, 680)
+            ))
+    );
+    fixture.run_scheduled();
+
+    assert!(fixture.window.window().is_visible());
+    let final_placement = fixture.controller.placement().expect("confirmed placement");
+    assert_eq!(192, final_placement.dpi);
+    assert_eq!(TraySize::new(752, 680), final_placement.size);
+    assert_eq!(TrayPoint::new(548, 24), final_placement.position);
+    assert!(final_placement.size_clamped);
+    assert_eq!(
+        super::TrayPanelSize::new(376.0, 340.0),
+        final_placement.logical_size()
+    );
+    assert_eq!(
+        vec![final_placement],
+        *confirmed.borrow(),
+        "on_placement reports the final confirmed clamped placement, not the stale hint"
+    );
+}
+
+#[test]
+fn a_window_on_another_monitor_uses_the_anchor_hint_until_the_hidden_move() {
+    let fixture = fixture();
+    *fixture.platform.monitor.borrow_mut() = Some(TrayMonitor::new(WORK_AREA, 144));
+    fixture.platform.window_dpi.set(Some(96));
+    fixture.platform.on_anchor_monitor.set(false);
+
+    let initial = fixture
+        .controller
+        .show(ICON, PANEL_SIZE)
+        .expect("deferred show while the window is on another monitor");
+    assert_eq!(144, initial.dpi);
+    assert_eq!(TraySize::new(450, 300), initial.size);
+    assert_eq!(TrayPoint::new(590, 82), initial.position);
+    assert!(!fixture.window.window().is_visible());
+
+    fixture.platform.on_anchor_monitor.set(true);
+    fixture.platform.window_dpi.set(Some(144));
+    fixture
+        .window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    fixture
+        .window
+        .window()
+        .set_size(slint::PhysicalSize::new(450, 300));
+    assert_eq!(
+        EventResult::Propagate,
+        fixture
+            .controller
+            .dispatch_winit_event(&WinitWindowEvent::Resized(
+                slint::winit_030::winit::dpi::PhysicalSize::new(450, 300)
+            ))
+    );
+    fixture.run_scheduled();
+
+    assert!(fixture.window.window().is_visible());
+    let final_placement = fixture.controller.placement().expect("confirmed placement");
+    assert_eq!(144, final_placement.dpi);
+    assert_eq!(TraySize::new(450, 300), final_placement.size);
+    assert_eq!(TrayPoint::new(590, 82), final_placement.position);
 }

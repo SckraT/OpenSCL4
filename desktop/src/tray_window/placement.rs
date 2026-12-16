@@ -115,10 +115,11 @@ pub struct TrayPlacement {
 impl TrayPlacement {
     /// The logical size the clamped window actually has.
     ///
-    /// When [`Self::size_clamped`] is true, W7 must set `TrayPanel.available-height` to this
-    /// logical height (`0px` is natural height; a positive value clamps the panel height and W3's
-    /// internal `ScrollArea` owns the overflow), or fall back to the main window. Otherwise the
-    /// window would clip the content.
+    /// When the confirmed [`Self::size_clamped`] is true, W7 must set
+    /// `TrayPanel.available-height` to this logical height (`0px` is natural height; a positive
+    /// value clamps the panel height and W3's internal `ScrollArea` owns the overflow), or fall
+    /// back to the main window. Use the final placement delivered by `TrayWindow::on_placement`
+    /// after a deferred show. Otherwise the window would clip the content.
     pub fn logical_size(self) -> TrayPanelSize {
         let scale = f64::from(self.dpi) / 96.0;
         if scale <= 0.0 || !scale.is_finite() {
