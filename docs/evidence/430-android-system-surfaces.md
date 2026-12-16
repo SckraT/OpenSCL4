@@ -43,9 +43,12 @@
   Disconnect проходит через `disconnectSurfaceSession`: `AutoConnectCoordinator.disconnectSession`
   возвращает `DisconnectOutcome` (`DISCONNECTED`/`STALE_REVISION`/`STALE_SESSION`, проверки
   ревизии и поколения сессии до закрытия), и только `DISCONNECTED` останавливает closed-mode
-  `DeviceService` (broadcast `ACTION_DISCONNECT` + `stopService`). Устаревший Disconnect не
-  закрывает новую сессию и не останавливает службу. `OpenSCQ30RootViewModel` отпускает binding,
-  когда координатор явно опубликовал `Closed`, поэтому остановленный сервис доходит до `onDestroy`.
+  `DeviceService` (broadcast `ACTION_DISCONNECT` + `stopService`). `DeviceService` при
+  `ACTION_DISCONNECT` публикует `isRunning=false` до `stopSelf()`, поэтому
+  `OpenSCQ30RootViewModel` отпускает binding только по фактической остановке службы, а не по
+  `Closed`-ревизии: штатный переход closed→legacy на живом сервисе (`switchToLegacy`) освобождает
+  modular-сессию и подключает legacy на той же службе, оставляя UI привязанным. Устаревший
+  Disconnect не закрывает новую сессию и не останавливает службу.
 - **Виджет.** `SettingWidgetState.Modular` хранит `viewRevision` и `rows`. `modularWidgetRows`
   строит строки из каталога того же снимка по сохранённым `settingIds` конкретного виджета
   (`settingIdsKey` с прежним legacy-ключом модели), применяет общие правила
@@ -75,9 +78,9 @@
   исключения не менялись; A0 зелёный, A6 strict по-прежнему 281 блокирующий элемент
   (194 row gap + 87 open capabilityGap).
 
-## Эмуляторный прогон (#430) — head `4f84e070e`
+## Эмуляторный прогон (#430) — head `4f84e070e`, до unbind-фикса
 
-Прогон выполнен после исправлений ревью на `4f84e070e4ceb24acc4f01934e67427f86aea39e`.
+Прогон выполнен после исправлений первого ревью на `4f84e070e4ceb24acc4f01934e67427f86aea39e`, до последующего P2-фикса unbind при closed→legacy. Повторный `connectedX86_64DebugAndroidTest` для нового head нужен в выделенном слоте.
 `ModularSystemSurfacesInstrumentedTest` усилен (ожидание записи `Ignored` по logcat вместо
 fixed sleep, проверка канала и обновления уведомления, read-only строки и попытка записи в
 `Reconnecting`, типизированные исходы Disconnect и privacy с реальным адресом/серийником).
@@ -146,7 +149,7 @@ expectedRevision, expectedSession)` (тот же вызов, который де
    уведомление остаётся; после `RESUMED` токен/sequence/подписка прежние; после
    `scenario.recreate()` — тот же токен/sequence/подписка и одно уведомление.
 
-После review-фиксов на head `4f84e070e` полный `connectedX86_64DebugAndroidTest` прошёл:
+После review-фиксов первого раунда на head `4f84e070e` полный `connectedX86_64DebugAndroidTest` прошёл:
 **48/48** (41 прежний + 7 усиленных новых), 0 failures/errors/skipped, 5m54s; эмулятор остановлен
 после прогона. В усиленных тестах проверены: ожидание записи `ignored a stale pilot action:
 STALE_REVISION`/`STALE_SESSION` в logcat вместо `Thread.sleep`; канал уведомления, один активный
@@ -179,6 +182,12 @@ STALE_REVISION`/`STALE_SESSION` в logcat вместо `Thread.sleep`; кана�
   `aStoredPresetWhoseRevisionMovedOnSendsNoFrame`,
   `aRecoveringWidgetShowsReadOnlyRowsFromTheLastConfirmedCatalog`,
   `privacyProjectionDoesNotCarryUnselectedSensitiveCatalogValues`; `ModularPilotActionTest`.
+  Переход closed→legacy на живом сервисе —
+  `OpenSCQ30RootViewModelTest.aClosedToLegacyHandoverKeepsTheBoundServiceAndShowsTheLegacyConnection`
+  (closed active, `modularSession=false`, `Closed` + `wasExplicitlyDisconnected=true`, затем
+  legacy Connecting/Connected: binding не снимается, UI видит legacy settings manager, сервис не
+  останавливается); явная остановка службы —
+  `aServiceStopStillUnbindsTheClosedModeScreen` (`isRunning=false` освобождает binding).
   Явное отключение/повтор orchestration — существующие
   `DeviceServiceConnectionsTest.explicitDisconnectReleasesTheModularSessionSubscriptionQueueAndSocket`,
   `AutoConnectCoordinatorRecoveryTest`, `ModularPilotSessionReplacementTest`,
@@ -226,27 +235,31 @@ BOOT_COMPLETED/MY_PACKAGE_REPLACED и отзыв разрешений на ле�
 
 ## Проверки
 
-| Команда                                                                                                     | Результат                                                                                                |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                                   | PASS                                                                                                     |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 98 + 4                                                                                             |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                     |
-| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                 |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                  |
-| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                     |
-| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                                |
-| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                             |
-| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                     |
-| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                            |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                     |
-| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                     |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (сигнатура `apply_stored_quick_preset` изменена, Kotlin bindings перегенерированы)                  |
-| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 584 JVM (19 новых в `ModularSystemSurfacesTest`) + 6 Robolectric (1 прежний + 5 новых); buildSrc 4 |
-| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                     |
-| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS на head `4f84e070e`: 48/48 (41 прежний + 7 новых), 5m54s, `Pixel_8_Pro` x86_64 API 37               |
+| Команда                                                                                                     | Результат                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                   | PASS                                                                                                                      |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 98 + 4                                                                                                              |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                                      |
+| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                                  |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                                   |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                                      |
+| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                                                 |
+| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                                              |
+| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                                      |
+| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                                             |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                                      |
+| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                                      |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (сигнатура `apply_stored_quick_preset` изменена, Kotlin bindings перегенерированы)                                   |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 586 JVM (21 новый: 19 в `ModularSystemSurfacesTest` + 2 в `OpenSCQ30RootViewModelTest`) + 6 Robolectric; buildSrc 4 |
+| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                                      |
+| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS на `4f84e070e` (до unbind-фикса): 48/48, 5m54s, `Pixel_8_Pro` x86_64 API 37; новый head ждёт слота                   |
 
 ## Ограничения и что остаётся ручным/непроверяемым на эмуляторе
 
+- P2-фикс unbind (binding остаётся при закрытом переходе closed→legacy, снимается только по
+  остановке службы) после эмуляторного прогона `4f84e070e` проверен JVM-тестами
+  `OpenSCQ30RootViewModelTest`; повторный полный `connectedX86_64DebugAndroidTest` на новом head
+  ожидает выделенного слота.
 - Реальный RFCOMM, потеря связи при активном ACL, 30-секундное окно восстановления и запись после
   свежей синхронизации на устройстве — только #276; на эмуляторе Reconnecting/ReadOnly проверены
   через реальный presenter/sink с синтетической проекцией, без реального транспорта.

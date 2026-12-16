@@ -415,7 +415,7 @@ foreground-`DeviceService`, одно модульное уведомление �
 а также `Reconnecting`/read-only через реальный presenter/sink. Остальные коды, реальный RFCOMM
 и ручные системные нажатия остаются #431/#276; статусы строк не менялись.
 
-После независимого ревью (эмуляторный прогон выше — уже на исправленном head `4f84e070e`):
+После первого независимого ревью (эмуляторный прогон выше — на исправленном head `4f84e070e`):
 Disconnect получил типизированный `DisconnectOutcome` и останавливает службу только после
 подтверждённого разрыва своей ревизии/сессии; `applyStoredQuickPreset`/Rust
 `apply_stored_quick_preset` повторно проверяют токен и `expectedRevision` до кадра
@@ -425,3 +425,12 @@ Disconnect получил типизированный `DisconnectOutcome` и о
 BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-подмены. Усиленный
 `ModularSystemSurfacesInstrumentedTest` прошёл на эмуляторе 48/48 на head `4f84e070e`. Статусы
 строк по-прежнему не менялись.
+
+Повторное ревью P2: `OpenSCQ30RootViewModel` больше не снимает binding по `Closed` +
+`wasExplicitlyDisconnected()` — на живом сервисе `switchToLegacy` освобождает modular-сессию и
+подключает legacy, не отцепляя UI. `DeviceService` при `ACTION_DISCONNECT` публикует
+`isRunning=false` до `stopSelf()`, поэтому явный Disconnect из уведомления/виджета по-прежнему
+освобождает binding и даёт сервису дойти до `onDestroy`. JVM-тесты:
+`aClosedToLegacyHandoverKeepsTheBoundServiceAndShowsTheLegacyConnection` и
+`aServiceStopStillUnbindsTheClosedModeScreen`. Эмуляторный прогон 48/48 относится к head
+`4f84e070e` до этого фикса; новый head ждёт слота.

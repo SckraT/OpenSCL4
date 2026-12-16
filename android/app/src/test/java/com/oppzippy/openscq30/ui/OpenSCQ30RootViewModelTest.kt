@@ -26,11 +26,14 @@ import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -56,6 +59,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var modularState: MutableStateFlow<ModularPilotState>
     private lateinit var modularTarget: MutableStateFlow<String?>
     private lateinit var modularSession: MutableStateFlow<Boolean>
+    private lateinit var serviceRunning: MutableStateFlow<Boolean>
     private val binding = slot<ServiceConnection>()
 
     @Before
@@ -76,6 +80,9 @@ class OpenSCQ30RootViewModelTest {
         modularCoordinator = mockk(relaxed = true)
         every { modularCoordinator.pilotState } returns modularState
         modularService = mockk(relaxed = true)
+        serviceRunning = MutableStateFlow(false)
+        mockkObject(DeviceService.Companion)
+        every { DeviceService.isRunning } returns serviceRunning.asStateFlow()
         viewModel = OpenSCQ30RootViewModel(
             session = mockk(relaxed = true),
             quickPresetSlotDao = mockk(relaxed = true),
@@ -119,7 +126,11 @@ class OpenSCQ30RootViewModelTest {
 
     @After
     fun tearDown() {
-        store.clear()
+        try {
+            store.clear()
+        } finally {
+            unmockkObject(DeviceService.Companion)
+        }
     }
 
     @Test
@@ -368,6 +379,75 @@ class OpenSCQ30RootViewModelTest {
         assertEquals("A3954", ready?.pilotState?.snapshot()?.model)
         assertNull(viewModel.deviceSettingsManager.value)
         verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun aClosedToLegacyHandoverKeepsTheBoundServiceAndShowsTheLegacyConnection() {
+        serviceRunning.value = true
+        modularSession.value = true
+        val prior = "AA:BB:CC:DD:EE:FF"
+        val next = "11:22:33:44:55:66"
+        val legacyStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection)
+        viewModel.selectDevice(prior)
+        attachService(legacyStatus)
+        modularTarget.value = prior
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals(prior, viewModel.modularScreenState.value?.address)
+        verify(exactly = 1) { application.bindService(any(), any(), any<Int>()) }
+
+        // The preference is off and another saved device is selected. DeviceServiceConnections.switchToLegacy
+        // releases the modular session on the same live service and then connects the legacy path.
+        modularSession.value = false
+        every { modularCoordinator.wasExplicitlyDisconnected() } returns true
+        viewModel.selectDevice(next)
+        modularTarget.value = null
+        modularState.value = closedPilotState(sequence = 3)
+
+        assertTrue(
+            "the handover's Closed revision must not unbind the live service",
+            viewModel.connectionStatusFlow.value is ConnectionStatus.Connecting,
+        )
+        verify(exactly = 0) { application.unbindService(any()) }
+
+        legacyStatus.value = ConnectionStatus.Connecting(next)
+        assertTrue(viewModel.connectionStatusFlow.value is ConnectionStatus.Connecting)
+        val manager = mockDeviceManager()
+        legacyStatus.value = ConnectionStatus.Connected(manager, next)
+        assertEquals(next, viewModel.connectionStatusFlow.value.macAddress)
+        assertSame(manager, viewModel.connectionStatusFlow.value.deviceManager)
+        assertNotNull("the screen sees the legacy settings manager", viewModel.deviceSettingsManager.value)
+        assertNull(viewModel.modularScreenState.value)
+        verify(exactly = 0) { application.unbindService(any()) }
+        verify(exactly = 0) { application.stopService(any()) }
+        store.clear()
+    }
+
+    @Test
+    fun aServiceStopStillUnbindsTheClosedModeScreen() {
+        serviceRunning.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals(mac, viewModel.modularScreenState.value?.address)
+
+        // The receiver's explicit Disconnect stops the service; DeviceService publishes isRunning=false.
+        serviceRunning.value = false
+
+        verify(exactly = 1) { application.unbindService(any()) }
+        assertEquals(ConnectionStatus.Disconnected, viewModel.connectionStatusFlow.value)
+        assertNull(viewModel.modularScreenState.value)
     }
 
     @Test

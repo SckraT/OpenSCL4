@@ -202,15 +202,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
         viewModelScope.launch {
             modularCoordinator.pilotState.collect { state ->
                 lastObservedModularState = state
-                // A Disconnect from the notification or widget closes the session in the coordinator, not
-                // through the screen's stopDeviceService. Releasing this binding lets the stopped service
-                // finish its destroy and returns the screen to the disconnected state.
-                if (isDeviceServiceBound &&
-                    state.view.connection is ModularPilotConnection.Closed &&
-                    modularCoordinator.wasExplicitlyDisconnected()
-                ) {
-                    unbindDeviceService()
-                }
+                // A Closed revision is not by itself a service stop: switching the preference off while a
+                // session is active releases the modular session on the same running service, which then
+                // connects legacy (#424). A real stop is observed through DeviceService.isRunning below.
             }
         }
     }

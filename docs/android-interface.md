@@ -124,14 +124,18 @@ the stored `settingIdsKey(model)` and notification slots are unchanged. An expli
 the notification or widget closes the session through the coordinator (`DisconnectOutcome`:
 `DISCONNECTED`, `STALE_REVISION` or `STALE_SESSION`) and stops the closed-mode service only after
 this exact revision/session was released; a stale Disconnect leaves the newer session and service
-untouched. The screen observes the explicit Closed state and releases its binding. The channel label
-is the shared `modular_pilot_notification_channel` resource.
+untouched. The screen releases its binding only when `DeviceService` reports that it is no longer
+running: a `Closed` revision from the live service's switch back to legacy (with
+`modularSession=false`) keeps the surface bound and follows the legacy connection, while
+`DeviceService` publishes `isRunning=false` on `ACTION_DISCONNECT` before `stopSelf()` so an
+explicit surface Disconnect still releases the binding and lets the bound-only service finish
+`onDestroy`. The channel label is the shared `modular_pilot_notification_channel` resource.
 
 On the emulator (`Pixel_8_Pro`, x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` covers the
 closed-mode foreground notification, its `PendingIntent` actions and refusal of a stale
 sequence/viewRevision/session token, the Glance widget state/configuration source and
 revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle; the
-the strengthened tests pass on head `4f84e070e` (48/48 after review fixes).
+the strengthened tests passed on head `4f84e070e` (48/48 after the first review fixes); the later closed→legacy unbind fix is covered by JVM tests and awaits an emulator slot.
 Host-JVM Robolectric checks cover the closed-mode notification builder/channel, the
 POST_NOTIFICATIONS gate of BOOT_COMPLETED/MY_PACKAGE_REPLACED starts and the BLUETOOTH_CONNECT
 refusal without simulator fallback. Real RFCOMM loss, real process/system restarts, live permission

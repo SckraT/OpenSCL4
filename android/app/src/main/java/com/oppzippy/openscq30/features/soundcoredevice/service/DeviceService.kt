@@ -238,6 +238,10 @@ class DeviceService : LifecycleService() {
             when (intent?.action) {
                 ACTION_DISCONNECT -> {
                     Log.i(TAG, "got disconnect request, initiating stop service")
+                    // The requested disconnect stops this service; it is not a backend switch (#424).
+                    // Publishing the stop before stopSelf lets a still-bound screen release its binding,
+                    // so the bound-only service can reach onDestroy (notification/widget Disconnect path).
+                    _isRunning.value = false
                     connectionsScope.launch { connections.disconnect() }
                     stopSelf()
                 }
