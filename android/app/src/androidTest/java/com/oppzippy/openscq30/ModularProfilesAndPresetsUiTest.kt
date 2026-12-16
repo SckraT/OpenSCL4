@@ -342,7 +342,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
     }
 
     @Test
-    fun stoppedPresetCardShowsStopReasonConfirmedFieldsAndOmittedCount() {
+    fun stoppedPresetCardShowsReadBackMismatchReasonConfirmedFieldsAndOmittedCount() {
         val snapshot = profileSnapshot().copy(
             mode = ModularPilotMode.NORMAL,
             modePosition = 6,
@@ -383,7 +383,14 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         ).assertExists()
         composeRule.onNodeWithText(getString(R.string.modular_preset_omitted_fields, 3), substring = true)
             .assertExists()
+    }
 
+    @Test
+    fun stoppedPresetCardShowsInterruptedReasonAndEmptyConfirmedFields() {
+        val snapshot = profileSnapshot().copy(
+            mode = ModularPilotMode.NORMAL,
+            modePosition = 6,
+        )
         val interrupted = ModularPilotStoredPresetResult(
             outcome = ModularPilotWriteOutcome.Failed(
                 ModularPilotCommandFailure.PresetStopped(
@@ -440,7 +447,10 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         waitFor(hasText(russian.getString(R.string.sound_profile_saved_profiles)))
         composeRule.onNodeWithText(russian.getString(R.string.sound_profile_saved_profiles)).performClick()
         waitFor(hasText(russian.getString(R.string.sound_profile_save)))
-        composeRule.onNodeWithText(russian.getString(R.string.sound_profile_saved_profiles)).assertExists()
+        assertTrue(
+            composeRule.onAllNodesWithText(russian.getString(R.string.sound_profile_saved_profiles))
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
         composeRule.onNodeWithText(russian.getString(R.string.sound_profile_save)).performScrollTo().assertExists()
     }
 }

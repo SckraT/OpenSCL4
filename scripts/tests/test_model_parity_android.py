@@ -368,9 +368,9 @@ class ValidDocumentTest(unittest.TestCase):
             report["rows"], sum(report["byStatus"].values())
         )
         self.assertEqual(0, report["blockingA0"])
-        self.assertEqual(276, report["blockingA6"])
-        self.assertEqual(189, len(report["gaps"]))
-        self.assertEqual(5, report["byStatus"]["verified"])
+        self.assertEqual(268, report["blockingA6"])
+        self.assertEqual(181, len(report["gaps"]))
+        self.assertEqual(13, report["byStatus"]["verified"])
         self.assertEqual(0, report["byStatus"]["exception"])
 
     def test_owner_approved_exception_is_accepted_when_its_scope_matches(self):
@@ -860,7 +860,7 @@ class DriverTest(unittest.TestCase):
         self.assertIn("40 models", result.stdout)
         self.assertIn("1131 capabilities", result.stdout)
         self.assertIn("160 model rows + 34 application rows = 194", result.stdout)
-        self.assertIn("blocking:    A0 0, A6 strict 276", result.stdout)
+        self.assertIn("blocking:    A0 0, A6 strict 268", result.stdout)
         self.assertIn("87 open, 0 resolved", result.stdout)
         self.assertIn("Desktop/CLI exceptions are not inherited", result.stdout)
 
@@ -868,14 +868,14 @@ class DriverTest(unittest.TestCase):
         result = self.run_script("--check")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("green in A0 mode", result.stdout)
-        self.assertIn("276 blocking item(s) remain for A6", result.stdout)
-        self.assertIn("189 row gap(s), 87 open capabilityGap(s)", result.stdout)
+        self.assertIn("268 blocking item(s) remain for A6", result.stdout)
+        self.assertIn("181 row gap(s), 87 open capabilityGap(s)", result.stdout)
 
     def test_a6_strict_check_blocks_gaps(self):
         result = self.run_script("--check", "--strict")
         self.assertEqual(1, result.returncode)
-        self.assertIn("276 blocking item(s) in A6 strict mode", result.stderr)
-        self.assertIn("189 row(s), 87 open capabilityGap(s)", result.stderr)
+        self.assertIn("268 blocking item(s) in A6 strict mode", result.stderr)
+        self.assertIn("181 row(s), 87 open capabilityGap(s)", result.stderr)
         self.assertIn("#431", result.stderr)
 
     def test_json_report_contains_the_counts(self):
@@ -890,9 +890,9 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(87, payload["openCapabilityGaps"])
         self.assertEqual(0, payload["resolvedCapabilityGaps"])
         self.assertEqual(1131, payload["coveredCapabilities"])
-        self.assertEqual(276, payload["blockingA6"])
+        self.assertEqual(268, payload["blockingA6"])
         self.assertEqual(0, payload["blockingA0"])
-        self.assertEqual(189, len(payload["gaps"]))
+        self.assertEqual(181, len(payload["gaps"]))
 
     def make_root(self, directory, mutate=None, corrupt_json=False):
         root = Path(directory)

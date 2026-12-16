@@ -399,18 +399,18 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 удалённое. Штатный экран получил страницу «Мои профили» (импорт/экспорт, ручной перенос Room-профилей,
 сохранение/удаление/применение) и страницу/редактор быстрых пресетов; частичная остановка пресета
 возвращает `PresetStopped` с подтверждённым снимком и причиной. Обновлены только 14 прикладных строк
-#426. Пять backend/storage-строк переведены в `verified` с Rust/JVM-доказательствами
-(`local-profile.storage`, `profiles.migration`, `storage.quick-presets`,
-`storage.equalizer-profiles`, `storage.profile-backup`). Восемь UI-строк
-(`quick-preset.activate`, `quick-preset.save`, `quick-preset.delete`,
-`quick-preset.toggle-field`, `quick-preset.load-current`, `local-profile.import`,
-`local-profile.export`, `local-profile.legacy-migrate`) остаются `gap` с тикетом #426: код и
-новые Compose-тесты (`ModularProfilesAndPresetsUiTest`, `ModularDeviceSettingsScreenUiTest`)
-подготовлены, но до исполненного instrumentation-прогона на эмуляторе UI-строка не объявляется
-`verified`. Строка `quick-preset.slot-config` остаётся `gap` с тикетом #430 (настройка слотов
-уведомлений относится к системным поверхностям; сохранение Room-слотов, их разрешение по модели и
-имени и очистка обоих написаний при удалении покрыты #426). Открытых строк-пробелов стало 189,
-`capabilityGaps` — 87 (276 блокирующих элементов для A6 strict). Строки моделей, Desktop/CLI и
+#426: 13 переведены в `verified` с Rust/JVM/Compose-доказательствами (`local-profile.storage`,
+`profiles.migration`, `storage.quick-presets`, `storage.equalizer-profiles`,
+`storage.profile-backup`, а также UI-строки `quick-preset.activate`, `quick-preset.save`,
+`quick-preset.delete`, `quick-preset.toggle-field`, `quick-preset.load-current`,
+`local-profile.import`, `local-profile.export`, `local-profile.legacy-migrate` — после исполненного
+полного `connectedX86_64DebugAndroidTest` на `Pixel_8_Pro` API 37 с
+`ModularProfilesAndPresetsUiTest`: меню/маршруты, импорт/экспорт, legacy-баннер, создание/редактор/
+load-current/удаление пресета, `PresetStopped`, RU и крупный шрифт). Строка
+`quick-preset.slot-config` остаётся `gap` с тикетом #430 (настройка слотов уведомлений относится к
+системным поверхностям; сохранение Room-слотов, их разрешение по модели и имени и очистка обоих
+написаний при удалении покрыты #426). Открытых строк-пробелов стало 181, `capabilityGaps` — 87
+(268 блокирующих элементов для A6 strict). Строки моделей, Desktop/CLI и
 `model-parity-surfaces.json` не менялись; аппаратная приёмка и подписанное обновление остаются в
-#276. Подробный протокол до/после, владельцы записей и план возврата UI-строк в `verified` после
-слота AVD — [`docs/evidence/426-android-profiles.md`](evidence/426-android-profiles.md).
+#276. Подробный протокол до/после и владельцы записей —
+[`docs/evidence/426-android-profiles.md`](evidence/426-android-profiles.md).

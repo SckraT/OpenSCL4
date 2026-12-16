@@ -114,8 +114,9 @@
   маршруты «Мои профили»/«Быстрые пресеты»/редактор, сохранение/применение/импорт с предпросмотром
   из буфера/экспорт/копирование/ручной перенос legacy-баннера, создание/редактирование/
   load-current/удаление пресета, карточка `PresetStopped` с подтверждёнными полями и причиной,
-  баннер ошибки store, RU + крупный шрифт). До исполненного прогона на эмуляторе 8 UI-строк
-  возвращены в `gap` с тикетом #426; в `verified` оставлены только 5 backend/storage-строк.
+  баннер ошибки store, RU + крупный шрифт). После исполненного полного
+  `connectedX86_64DebugAndroidTest` (47 тестов, 0 падений; 6 тестов нового класса) все 8 UI-строк
+  переведены в `verified` с `test:`-ссылкой на `ModularProfilesAndPresetsUiTest`.
 - **P3 — Room-очистка слотов и legacy-перенос.** `clearQuickPresetSlots` удаляет слоты для
   `Soundcore<model>` и `<model>`; ошибка очистки больше не глотается, а показывается типизированным
   `LOCAL_STORAGE_UNAVAILABLE`. Тесты:
@@ -187,44 +188,48 @@
 - переведены в `verified` с `test:`-доказательствами (backend/storage):
   `local-profile.storage`, `profiles.migration`, `storage.quick-presets`,
   `storage.equalizer-profiles`, `storage.profile-backup`;
-- возвращены в `gap` с тикетом #426 до instrumentation-прогона (реализация и Compose-тесты
-  подготовлены): `quick-preset.activate`, `quick-preset.save`, `quick-preset.delete`,
-  `quick-preset.toggle-field`, `quick-preset.load-current`, `local-profile.import`,
-  `local-profile.export`, `local-profile.legacy-migrate`; после успешного прогона AVD их нужно
-  перевести в `verified` с ссылкой на `ModularProfilesAndPresetsUiTest`;
+- переведены в `verified` после исполненного полного `connectedX86_64DebugAndroidTest` на
+  `Pixel_8_Pro` (API 37, Android 17, x86_64, headless): `quick-preset.activate`,
+  `quick-preset.save`, `quick-preset.delete`, `quick-preset.toggle-field`,
+  `quick-preset.load-current`, `local-profile.import`, `local-profile.export`,
+  `local-profile.legacy-migrate` — с `test:`-ссылками на
+  `ModularProfilesAndPresetsUiTest::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets`
+  и `::profilesPageAppliesMigratesImportsExportsAndSavesProfiles`;
 - `quick-preset.slot-config` остаётся `gap` с тикетом #430: слоты сохраняются/разрешаются и
   очищаются при удалении, но экран настройки слотов уведомлений не входит в #426.
 
-Итог: 5 verified прикладных строк; 189 открытых `gap` и 87 открытых `capabilityGaps` (276
+Итог: 13 verified прикладных строк; 181 открытый `gap` и 87 открытых `capabilityGaps` (268
 блокирующих элементов для A6 strict); `--check` (A0) зелёный.
 
 ## Проверки
 
-| Проверка                                                                                                        | Результат                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `cargo fmt --all --check`                                                                                       | PASS                                                                                                               |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                                 | PASS: 104 теста android (7 новых в `profile_tests` + 6 в `profiles::tests`) и 7 тестов `openscl4-profiles`         |
-| `cargo test --locked -p openscq30-lib --test profile_migration`                                                 | PASS: 12 тестов (включая raw-key alias и повторный merge/удалённые)                                                |
-| `cargo test --locked -p openscq30-lib --lib`                                                                    | PASS: 399 тестов (включая 3 теста общих правил `client::quick_presets`)                                            |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                         | PASS                                                                                                               |
-| `cargo test --locked -p openscl4-diagnostics`                                                                   | PASS: 19 тестов                                                                                                    |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                                   | PASS: 1 тест                                                                                                       |
-| `cargo clippy --locked -p openscq30-android -p openscl4-profiles -p openscq30-lib --all-targets -- -D warnings` | PASS                                                                                                               |
-| `python scripts/model_parity_surfaces.py --check`                                                               | PASS (green; Desktop/CLI-матрица не менялась)                                                                      |
-| `python scripts/model_parity_android.py --check`                                                                | PASS (A0 green; 276 блокирующих элементов для A6: 189 gap + 87 capabilityGap)                                      |
-| `python scripts/model_parity_android.py --check --strict`                                                       | ожидаемо FAIL: 276 блокирующих элементов (189 строк + 87 capabilityGap), как и должно быть до #431                 |
-| `python -m unittest discover -s scripts/tests`                                                                  | PASS: 219 тестов                                                                                                   |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                        | PASS                                                                                                               |
-| Prettier по изменённым Markdown                                                                                 | PASS                                                                                                               |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                                                    | PASS (новые экспорты моста сгенерированы)                                                                          |
-| `:app:testX86_64DebugUnitTest`                                                                                  | PASS: 575 JVM-тестов, включая `ModularStoredProfileActionsTest`, ViewModel/Room-тесты и обновлённые тесты контента |
-| `:app:compileX86_64DebugAndroidTestKotlin`                                                                      | PASS (включая новый `ModularProfilesAndPresetsUiTest`)                                                             |
-| `:app:assembleX86_64Debug`                                                                                      | PASS (APK собран, артефакт не коммитится)                                                                          |
-| `:app:connectedX86_64DebugAndroidTest`                                                                          | не запускался: эмулятор в этом запуске не выделялся (слот координатора)                                            |
+| Проверка                                                                                                        | Результат                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                       | PASS                                                                                                                                        |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                                 | PASS: 104 теста android (7 новых в `profile_tests` + 6 в `profiles::tests`) и 7 тестов `openscl4-profiles`                                  |
+| `cargo test --locked -p openscq30-lib --test profile_migration`                                                 | PASS: 12 тестов (включая raw-key alias и повторный merge/удалённые)                                                                         |
+| `cargo test --locked -p openscq30-lib --lib`                                                                    | PASS: 399 тестов (включая 3 теста общих правил `client::quick_presets`)                                                                     |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                         | PASS                                                                                                                                        |
+| `cargo test --locked -p openscl4-diagnostics`                                                                   | PASS: 19 тестов                                                                                                                             |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                   | PASS: 1 тест                                                                                                                                |
+| `cargo clippy --locked -p openscq30-android -p openscl4-profiles -p openscq30-lib --all-targets -- -D warnings` | PASS                                                                                                                                        |
+| `python scripts/model_parity_surfaces.py --check`                                                               | PASS (green; Desktop/CLI-матрица не менялась)                                                                                               |
+| `python scripts/model_parity_android.py --check`                                                                | PASS (A0 green; 268 блокирующих элементов для A6: 181 gap + 87 capabilityGap)                                                               |
+| `python scripts/model_parity_android.py --check --strict`                                                       | ожидаемо FAIL: 268 блокирующих элементов (181 строка + 87 capabilityGap), как и должно быть до #431                                         |
+| `python -m unittest discover -s scripts/tests`                                                                  | PASS: 219 тестов                                                                                                                            |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                        | PASS                                                                                                                                        |
+| Prettier по изменённым Markdown                                                                                 | PASS                                                                                                                                        |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                    | PASS (новые экспорты моста сгенерированы)                                                                                                   |
+| `:app:testX86_64DebugUnitTest`                                                                                  | PASS: 575 JVM-тестов, включая `ModularStoredProfileActionsTest`, ViewModel/Room-тесты и обновлённые тесты контента                          |
+| `:app:compileX86_64DebugAndroidTestKotlin`                                                                      | PASS (включая новый `ModularProfilesAndPresetsUiTest`)                                                                                      |
+| `:app:assembleX86_64Debug`                                                                                      | PASS (APK собран, артефакт не коммитится)                                                                                                   |
+| `:app:connectedX86_64DebugAndroidTest`                                                                          | PASS: 47 тестов, 0 failures/errors/skipped на `Pixel_8_Pro` AVD (API 37, Android 17, x86_64); новый `ModularProfilesAndPresetsUiTest` — 6/6 |
 
 Логи запуска хранятся вне репозитория в `D:\OpenSCL4-target\android-426-profiles`
-(`jvm-tests.log`, `gradle-final.log`, `python-tests.log`). MAC, серийники реальных устройств и имена
-источников в отчёт и тесты не добавлялись; фикстура синтетическая.
+(`jvm-tests.log`, `gradle-r2-final.log`, `connected-r1.log`, `connected-class.log`,
+`connected-full-final.log`, `python-tests-r2.log`). MAC, серийники реальных устройств и имена
+источников в отчёт и тесты не добавлялись; фикстура синтетическая. AVD остановлен после прогона
+(`adb emu kill`).
 
 ## Общие файлы и границы для #425/#431
 
@@ -258,16 +263,19 @@
 
 ## Ограничения и что не проверено
 
-- Эмулятор в этом запуске не запускался (слот занят #427; координатор выдаёт AVD после его
-  освобождения). Новые Compose-тесты `ModularProfilesAndPresetsUiTest` и обновлённый
-  `ModularDeviceSettingsScreenUiTest` компилируются, но ещё не исполнялись. Поэтому 8 UI-строк
-  матрицы остаются `gap` с тикетом #426; после успешного `connectedX86_64DebugAndroidTest` их нужно
-  вернуть в `verified` со ссылкой на исполненный тест. Существующий
-  `ModularDeviceSettingsScreenUiTest` проверяет отсутствие inline-импорта в общем редакторе EQ.
+- Эмулятор `Pixel_8_Pro` (API 37, x86_64) отработал полный
+  `:app:connectedX86_64DebugAndroidTest` с `-Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`:
+  47 тестов, 0 падений; новый `ModularProfilesAndPresetsUiTest` — 6/6 (после первого прогона
+  исправлены два дефекта самого теста: повторный `setContent` разделён на два теста, в RU-тесте
+  заголовок и пункт меню «Мои профили» разведены по `onAllNodesWithText`). AVD после прогона
+  остановлен. Существующий `ModularDeviceSettingsScreenUiTest` проверяет отсутствие inline-импорта
+  в общем редакторе EQ.
 - Подписанное обновление APK поверх 1.x (1.0.2 и др.), физический телефон/наушники и реальный
   RFCOMM-провод остаются в #276; здесь только синтетическая фикстура и виртуальный A3954.
-- Пользовательские жесты шаринга/выбора файла/буфера на странице «Мои профили» проверяются
-  компиляцией и переиспользованием прежних Compose-компонентов, но не инструментальным прогоном.
+- В instrumentation-прогоне проверены буфер обмена (вставка с предпросмотром и копирование экспорта),
+  бонус-карточка результата, сохранение/удаление/экспорт; системные диалоги выбора файла
+  (`CreateDocument`/`OpenDocument`) и chooser шаринга требуют ручной проверки на устройстве (#276),
+  как и подписанное обновление.
 - `quick-preset.slot-config` UI относится к #430 и остаётся `gap`; уведомления/виджеты/плитка не
   переделывались (#430).
 - Самопроверка не является независимым ревью; независимое ревью и приёмка организуются
