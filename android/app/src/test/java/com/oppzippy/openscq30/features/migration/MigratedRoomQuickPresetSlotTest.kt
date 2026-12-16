@@ -112,6 +112,7 @@ class MigratedRoomQuickPresetSlotTest {
                 slot.deviceModel,
                 slot.name,
                 requireNotNull(ready.token),
+                ready.view.revision.toLong(),
             )
             assertTrue(
                 "the migrated preset is confirmed: ${applied.outcome}",

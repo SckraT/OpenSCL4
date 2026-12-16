@@ -516,3 +516,48 @@ state-записи, а устаревшая ревизия отклоняетс�
 красным с 281 блокирующим элементом. Строки A3949/A3951 не переписывались в
 JSON, чтобы не дублировать изменения #425–#428; их различение и владельцы
 зафиксированы здесь и в [отчёте #429](evidence/429-android-sleep.md).
+
+## Состояние после #430
+
+#430 согласовал системные поверхности закрытого режима с одной сессией: уведомление, виджет и
+плитка LDAC читают тот же `AutoConnectCoordinator.pilotState`, что и штатный экран, а
+`DeviceService` в closed mode больше не публикует legacy-уведомление. Обновлены причины `gap` у
+всех 80 модельных строк `read-settings-notification`/`read-settings-widget` (общий механизм по
+`ModularSnapshot.catalog`; доказательства — `ModularSystemSurfacesTest`, `ModularPilotActionTest`)
+и 11 прикладных строк `quick-preset.activate`/`notification-action`, `featured-setting.*`,
+`widget.*`, `ldac-tile.*`, `storage.preferences`, `storage.widget-state`,
+`storage.whats-new`. Тикет `gap` этих строк — `#431`: построчное подтверждение на границе
+клиента для всех 40 кодов остаётся обязательной приёмкой A6. Статусы строк, `verified`,
+`capabilityGaps`, исключения и Desktop/CLI-матрица не менялись; A0 по-прежнему зелёный
+(194 row gap + 87 open capabilityGap), A6 strict остаётся ожидаемо красным с 281 блокирующим
+элементом. Для `ldac-tile.write` обновлена ссылка на `modularService.writeSetting` вместо
+прежнего `setLdac`: клик плитки теперь передаёт ревизию снимка вместе с токеном сессии.
+
+На эмуляторе `Pixel_8_Pro` (x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` (8 тестов;
+полный набор 49/49, базовый прогон до них 41/41) проверил на виртуальном A3954 закрытый
+foreground-`DeviceService`, одно модульное уведомление и его смену с новой ревизией, избранный
+заряд из каталога, `PendingIntent` уведомления (включая отказ устаревшим sequence/viewRevision/
+поколению сессии), остановку службы по Disconnect и повторный выбор устройства, Glance-строки
+из каталога и запись `settingIntent`→`writeSetting`, состояние плитки LDAC и запись с ревизией,
+а также `Reconnecting`/read-only через реальный presenter/sink. Остальные коды, реальный RFCOMM
+и ручные системные нажатия остаются #431/#276; статусы строк не менялись.
+
+После первого независимого ревью (эмуляторный прогон выше — на исправленном head `4f84e070e`):
+Disconnect получил типизированный `DisconnectOutcome` и останавливает службу только после
+подтверждённого разрыва своей ревизии/сессии; `applyStoredQuickPreset`/Rust
+`apply_stored_quick_preset` повторно проверяют токен и `expectedRevision` до кадра
+(`StaleRevision`); recovering-виджет показывает read-only строки последнего каталога, а
+`INFORMATION`-строки всегда являются значением без контроля; неизвестная библиотека пресетов
+скрывает кнопки. Добавлены Robolectric-тесты на канал/уведомление, гейты POST_NOTIFICATIONS для
+BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-подмены. Усиленный
+`ModularSystemSurfacesInstrumentedTest` прошёл на эмуляторе 48/48 на head `4f84e070e`, а после
+P2-фикса и добавления теста closed→legacy — 49/49. Статусы строк по-прежнему не менялись.
+
+Повторное ревью P2: `OpenSCQ30RootViewModel` больше не снимает binding по `Closed` +
+`wasExplicitlyDisconnected()` — на живом сервисе `switchToLegacy` освобождает modular-сессию и
+подключает legacy, не отцепляя UI. `DeviceService` при `ACTION_DISCONNECT` публикует
+`isRunning=false` до `stopSelf()`, поэтому явный Disconnect из уведомления/виджета по-прежнему
+освобождает binding и даёт сервису дойти до `onDestroy`. JVM-тесты:
+`aClosedToLegacyHandoverKeepsTheBoundServiceAndShowsTheLegacyConnection` и
+`aServiceStopStillUnbindsTheClosedModeScreen`, а на эмуляторе —
+`closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection` (49/49 после P2-фикса).

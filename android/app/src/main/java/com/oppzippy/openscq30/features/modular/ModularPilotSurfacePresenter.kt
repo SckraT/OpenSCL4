@@ -27,7 +27,12 @@ import kotlinx.coroutines.sync.withLock
  * The sequence orders revisions across session replacements; the token is the session that published the
  * revision. An action is built from both, so it is bound to the snapshot the user saw.
  */
-data class ModularPilotSurfaceRevision(val sequence: Long, val sessionToken: ModularSessionToken?)
+data class ModularPilotSurfaceRevision(
+    val sequence: Long,
+    val sessionToken: ModularSessionToken?,
+    /** The session revision of the snapshot; a system-surface write is bound to it as well as the token. */
+    val viewRevision: Long = 0L,
+)
 
 /** Receives the surface projection of the one shared pilot state flow with its published revision. */
 interface ModularPilotSurfaceSink {
@@ -162,7 +167,7 @@ class ModularPilotSurfacePresenter internal constructor(
             publishLegacy()
             return@withLock true
         }
-        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
+        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
         deliverLocked(surface, revision, publish)
     }
 
@@ -180,11 +185,18 @@ class ModularPilotSurfacePresenter internal constructor(
         false
     }
 
-    private suspend fun publishLocked(state: ModularPilotState, ownership: LegacySurfaceOwnership.Snapshot): Boolean {
-        if (pending == null && state.sequence == lastSequence && ownership == lastOwnership) {
+    private suspend fun publishLocked(state: ModularPilotState, ownership: LegacySurfaceOwnership.Snapshot): Boolean =
+        publishLocked(state, ownership, force = false)
+
+    private suspend fun publishLocked(
+        state: ModularPilotState,
+        ownership: LegacySurfaceOwnership.Snapshot,
+        force: Boolean,
+    ): Boolean {
+        if (!force && pending == null && state.sequence == lastSequence && ownership == lastOwnership) {
             return true
         }
-        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
+        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
         val surface = if (ownership.held) ModularPilotSurface.Suppressed else state.view.toSurface()
         if (!deliverLocked(surface, revision)) {
             return false
@@ -192,6 +204,30 @@ class ModularPilotSurfacePresenter internal constructor(
         lastSequence = state.sequence
         lastOwnership = ownership
         return true
+    }
+
+    /**
+     * Re-delivers the current revision after a surface replaced its rendered state without a new revision.
+     *
+     * A closed-mode `DeviceService` calls this after it has posted its foreground notification, so the
+     * notification and the widget return to the full projection (including the configured slots) without
+     * opening a session or subscribing again. An inactive state is left to the regular flow.
+     */
+    fun refresh() {
+        scope.launch {
+            updates.withLock {
+                val state = readPilotState()
+                if (state.sequence == 0L || state.view.toSurface() is ModularPilotSurface.Inactive) {
+                    return@withLock
+                }
+                if (publishLocked(state, readLegacyOwnership(), force = true)) {
+                    pending = null
+                } else {
+                    pending = PendingRevision(state.sequence, readPilotState, readLegacyOwnership)
+                    ensureRetryLoopLocked()
+                }
+            }
+        }
     }
 
     /**

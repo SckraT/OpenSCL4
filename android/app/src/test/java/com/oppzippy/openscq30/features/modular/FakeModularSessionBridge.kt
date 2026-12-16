@@ -47,6 +47,15 @@ internal data class PeerWriteCall(
     val action: ModularPeerAction,
 )
 
+/** One stored quick preset submitted to the fake bridge with its revision contract. */
+internal data class StoredPresetApplyCall(
+    val sessionToken: ULong,
+    val revision: ULong,
+    val store: String,
+    val model: String,
+    val name: String,
+)
+
 /**
  * A controllable stand-in for the generated UniFFI session service.
  *
@@ -113,6 +122,9 @@ internal class FakeModularSessionBridge(
     val storedPresetSaves = mutableListOf<Pair<ULong, String>>()
     val storedPresetToggles = mutableListOf<Triple<String, String, Boolean>>()
     val storedPresetDeletes = mutableListOf<Pair<String, String>>()
+
+    /** Every stored preset call with its token/revision, including the refused ones. */
+    val storedPresetApplyCalls = mutableListOf<StoredPresetApplyCall>()
 
     /** Result the next stored-preset application returns. */
     var nextStoredPresetResult: ModularStoredPresetApply? = null
@@ -285,7 +297,26 @@ internal class FakeModularSessionBridge(
         return nextWriteResult ?: confirmedWrite(readyMode(), readyPosition())
     }
 
-    override fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply {
+    override fun applyStoredQuickPreset(
+        sessionToken: ULong,
+        revision: ULong,
+        store: String,
+        model: String,
+        name: String,
+    ): ModularStoredPresetApply {
+        storedPresetApplyCalls += StoredPresetApplyCall(sessionToken, revision, store, model, name)
+        if (revision != current.revision) {
+            return ModularStoredPresetApply(
+                result = ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
+                omittedFields = 0u,
+            )
+        }
+        if (sessionToken != current.sessionToken) {
+            return ModularStoredPresetApply(
+                result = ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
+                omittedFields = 0u,
+            )
+        }
         storedPresetApplies += model to name
         awaitWriteGate()
         return nextStoredPresetResult ?: ModularStoredPresetApply(

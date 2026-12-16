@@ -35,6 +35,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
+ * The typed result of an explicit session disconnect request.
+ *
+ * A request names the surface revision it was built from and, when the surface had one, the session token
+ * that owned that revision. Only [DISCONNECTED] means the coordinator actually released the shown
+ * session; a stale request leaves the current session and its service untouched.
+ */
+enum class DisconnectOutcome {
+    DISCONNECTED,
+    STALE_REVISION,
+    STALE_SESSION,
+}
+
+/**
  * The single owner of opening and reopening connections.
  *
  * The legacy autoconnect path decides which associated and saved devices an OS event may connect and
@@ -218,8 +231,10 @@ class AutoConnectCoordinator private constructor(
      * The call returns after the socket is released, so the screen cannot show a closed session while the
      * next open still waits for the previous link.
      */
-    suspend fun disconnectSession(expectedSession: ModularSessionToken? = null, expectedRevision: Long? = null) =
-        pilotSession().disconnect(expectedSession, expectedRevision)
+    suspend fun disconnectSession(
+        expectedSession: ModularSessionToken? = null,
+        expectedRevision: Long? = null,
+    ): DisconnectOutcome = pilotSession().disconnect(expectedSession, expectedRevision)
 
     /**
      * Whether the last session ended because the user explicitly disconnected it.
@@ -344,10 +359,13 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.SystemOpen(address))
         }
 
-        suspend fun disconnect(expectedSession: ModularSessionToken? = null, expectedRevision: Long? = null) {
-            val done = CompletableDeferred<Unit>()
+        suspend fun disconnect(
+            expectedSession: ModularSessionToken? = null,
+            expectedRevision: Long? = null,
+        ): DisconnectOutcome {
+            val done = CompletableDeferred<DisconnectOutcome>()
             events.send(Event.Disconnect(done, expectedSession, expectedRevision))
-            done.await()
+            return done.await()
         }
 
         private suspend fun process(event: Event) {
@@ -387,7 +405,14 @@ class AutoConnectCoordinator private constructor(
                     // A stale action that was already queued when a newer revision was published is dropped
                     // before it can change the state the newer revision shows.
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
-                        event.done.complete(Unit)
+                        event.done.complete(DisconnectOutcome.STALE_REVISION)
+                        return
+                    }
+                    // A request that names another session than the one that owns the shown state is
+                    // refused before any close. This closes the gap between the handler's snapshot check
+                    // and the coordinator's serialized event processing.
+                    if (event.expectedSession != null && event.expectedSession != currentToken) {
+                        event.done.complete(DisconnectOutcome.STALE_SESSION)
                         return
                     }
                     onDisconnect(event.done, event.expectedSession)
@@ -745,7 +770,10 @@ class AutoConnectCoordinator private constructor(
             )
         }
 
-        private suspend fun onDisconnect(done: CompletableDeferred<Unit>, expectedSession: ModularSessionToken?) {
+        private suspend fun onDisconnect(
+            done: CompletableDeferred<DisconnectOutcome>,
+            expectedSession: ModularSessionToken?,
+        ) {
             try {
                 // The new epoch rejects every outcome of an attempt that is still finishing.
                 nextEpoch()
@@ -780,7 +808,7 @@ class AutoConnectCoordinator private constructor(
                     publishServiceView(remaining.view, remaining.token)
                 }
             } finally {
-                done.complete(Unit)
+                done.complete(DisconnectOutcome.DISCONNECTED)
             }
         }
 
@@ -965,7 +993,7 @@ class AutoConnectCoordinator private constructor(
             data class RetryDue(val attempt: Long) : Event
             data class WindowExpired(val attempt: Long) : Event
             data class Disconnect(
-                val done: CompletableDeferred<Unit>,
+                val done: CompletableDeferred<DisconnectOutcome>,
                 val expectedSession: ModularSessionToken?,
                 val expectedRevision: Long?,
             ) : Event

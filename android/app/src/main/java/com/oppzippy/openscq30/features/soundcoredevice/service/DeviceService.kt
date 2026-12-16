@@ -21,8 +21,13 @@ import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.BuildConfig
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotSurface
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
+import com.oppzippy.openscq30.features.modular.toSurface
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
@@ -133,6 +138,10 @@ class DeviceService : LifecycleService() {
     @Inject
     lateinit var modularCoordinator: AutoConnectCoordinator
 
+    /** Re-publishes the shared surface state after the foreground notification was rebuilt. */
+    @Inject
+    lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+
     /** Process-wide gate that awaits this service's legacy release before a presence event opens modular. */
     @Inject
     lateinit var legacyGate: LegacyConnectionGate
@@ -229,6 +238,10 @@ class DeviceService : LifecycleService() {
             when (intent?.action) {
                 ACTION_DISCONNECT -> {
                     Log.i(TAG, "got disconnect request, initiating stop service")
+                    // The requested disconnect stops this service; it is not a backend switch (#424).
+                    // Publishing the stop before stopSelf lets a still-bound screen release its binding,
+                    // so the bound-only service can reach onDestroy (notification/widget Disconnect path).
+                    _isRunning.value = false
                     connectionsScope.launch { connections.disconnect() }
                     stopSelf()
                 }
@@ -493,8 +506,9 @@ class DeviceService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
-        val notification = buildNotification()
+        val notification = if (usesModularSurfaces()) modularForegroundNotification() else buildNotification()
         startForeground(NOTIFICATION_ID, notification)
+        if (usesModularSurfaces()) modularPilotSurfacePresenter.refresh()
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
@@ -532,6 +546,7 @@ class DeviceService : LifecycleService() {
         unregisterReceiver(broadcastReceiver)
         unregisterReceiver(linkReceiver)
         cancelNotification()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         lostRetentionJob?.cancel()
         connectionsScope.launch {
             connections.stop()
@@ -575,7 +590,7 @@ class DeviceService : LifecycleService() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             NOTIFICATION_CHANNEL_ID,
-            "Device Connection Service",
+            getString(R.string.modular_pilot_notification_channel),
             NotificationManager.IMPORTANCE_LOW,
         )
         channel.enableVibration(false)
@@ -586,11 +601,41 @@ class DeviceService : LifecycleService() {
     }
 
     private fun sendNotification() {
+        // The closed mode has one notification publisher: the shared modular surface sink.
+        if (usesModularSurfaces()) return
         // Slot collectors may still emit while a stopped service has bound clients.
         if (connectionStatusFlow.value == ConnectionStatus.Disconnected) return
         val notificationManager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    /**
+     * Whether the device notification, widget and tile belong to the shared modular surface state.
+     *
+     * The closed mode turns them over from the moment the service starts; the two paths must never post the
+     * same device notification id. `connections.modularActive` also covers a session that stays owned by the
+     * modular path after the closed-mode preference is switched off mid-session.
+     */
+    private fun usesModularSurfaces(): Boolean = preferences.modularSession || connections.modularActive
+
+    /**
+     * The foreground notification of the closed-mode service, built from the one shared surface state.
+     *
+     * The modular surface sink posts the same builder's output (with the configured slots) on every
+     * revision. Before the first revision - or after an explicit disconnect - a connecting placeholder keeps
+     * the foreground service contract until the service stops.
+     */
+    private fun modularForegroundNotification(): Notification {
+        val state = modularCoordinator.pilotState.value
+        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
+        return ModularDeviceNotification.build(applicationContext, state.view.toSurface(), revision)
+            ?: ModularDeviceNotification.build(
+                applicationContext,
+                ModularPilotSurface.Connecting(null),
+                revision,
+            )
+            ?: error("the connecting notification is always present")
     }
 
     private fun cancelNotification() {

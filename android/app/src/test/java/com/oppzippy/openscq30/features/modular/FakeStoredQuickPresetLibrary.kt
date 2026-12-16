@@ -22,6 +22,9 @@ internal class FakeStoredQuickPresetLibrary(
     var nextWriteResult: ModularWriteResult? = null
     var writeFailure: Exception? = null
 
+    /** The expected revision of every application, in order. */
+    val appliedRevisions = mutableListOf<Long>()
+
     /** The failure `names` throws instead of returning [namesResult]. */
     var namesFailure: Exception? = null
 
@@ -43,8 +46,10 @@ internal class FakeStoredQuickPresetLibrary(
         model: String,
         name: String,
         expectedSession: ModularSessionToken?,
+        expectedRevision: Long,
     ): ModularPilotStoredPresetResult {
         applied += model to name
+        appliedRevisions += expectedRevision
         return result
     }
 

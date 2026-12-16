@@ -685,6 +685,8 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
 
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "SoundcoreA3954".to_owned(),
             PRESET.to_owned(),
@@ -749,6 +751,8 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
     // After #273 the store carries the public model code; a Room slot still\n    // stores the 1.x model name, and the base-revision store keeps that name too.
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
@@ -758,6 +762,102 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
         panic!("the preset should be confirmed: {:?}", applied.result);
     };
     assert_eq!(snapshot.mode, Some(super::types::ModularSoundMode::Normal));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET)],
+        })
+        .expect("the store is published");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let store_path = paths.destination.display().to_string();
+
+    // The surface action was accepted against this revision.
+    let applied = service
+        .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
+            store_path.clone(),
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("the preset applies at the displayed revision");
+    let ModularWriteResult::Applied {
+        snapshot: applied_snapshot,
+    } = &applied.result
+    else {
+        panic!("the preset should be confirmed: {:?}", applied.result);
+    };
+    // The result returns at the final confirmation; wait for the mirrored view to settle on it
+    // before treating its revision as the one the stale requests must not change.
+    let after_apply = wait_for(&updates, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.mode == applied_snapshot.mode
+                    && snapshot.mode_position == applied_snapshot.mode_position
+                    && snapshot.equalizer == applied_snapshot.equalizer
+        )
+    });
+    assert!(after_apply.revision > ready.revision);
+
+    // The revision changes before the queued preset action reaches the service.
+    let stale = service
+        .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
+            store_path,
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("a stale revision is a typed result");
+    assert_eq!(stale.omitted_fields, 0);
+    assert!(matches!(
+        stale.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        }
+    ));
+    assert_eq!(
+        service.current_view().revision,
+        after_apply.revision,
+        "a stale stored preset action sends no frame and publishes no revision"
+    );
+
+    let wrong_token = service
+        .apply_stored_quick_preset(
+            after_apply.session_token + 1,
+            after_apply.revision,
+            paths.destination.display().to_string(),
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("a stale token is a typed result");
+    assert!(matches!(
+        wrong_token.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleSession,
+        }
+    ));
+    assert_eq!(
+        service.current_view().revision,
+        after_apply.revision,
+        "a stale session token sends no frame and publishes no revision"
+    );
 
     subscription.unsubscribe();
     let _ = service.close_session();
@@ -812,11 +912,11 @@ fn a_stored_strength_sets_the_shared_scale_position() {
     service
         .open_demo()
         .expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    let mut current = wait_for_ready(&updates);
 
     // The shared client scale owns the position: noise canceling at strength 3
     // is 6 + 3, transparency at strength 3 is 6 - 3.
-    for (name, mode, position) in [
+    for (index, (name, mode, position)) in [
         (
             "Ночной",
             super::types::ModularSoundMode::NoiseCanceling,
@@ -827,9 +927,14 @@ fn a_stored_strength_sets_the_shared_scale_position() {
             super::types::ModularSoundMode::Transparency,
             3_i32,
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let applied = service
             .apply_stored_quick_preset(
+                current.session_token,
+                current.revision,
                 paths.destination.display().to_string(),
                 "A3954".to_owned(),
                 name.to_owned(),
@@ -844,6 +949,17 @@ fn a_stored_strength_sets_the_shared_scale_position() {
         assert_eq!(snapshot.mode, Some(mode));
         assert_eq!(snapshot.mode_position, Some(position));
         assert_eq!(applied.omitted_fields, 0);
+        if index == 0 {
+            // The next write binds to the mirrored view, so wait until it settles on this confirmation.
+            current = wait_for(&updates, |view| {
+                matches!(
+                    &view.connection,
+                    ModularConnection::Ready { snapshot }
+                        if snapshot.mode.as_ref() == Some(&mode)
+                            && snapshot.mode_position == Some(position)
+                )
+            });
+        }
     }
 
     subscription.unsubscribe();
@@ -866,6 +982,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
 
     let mismatch = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "SoundcoreA3062".to_owned(),
             PRESET.to_owned(),
@@ -877,6 +995,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     ));
     let missing = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "missing".to_owned(),
@@ -885,6 +1005,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
     let missing_store = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths
                 .directory
                 .path()
@@ -903,6 +1025,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     std::fs::write(&corrupt_store, b"{not a profile store}").expect("the store is corrupt");
     let unreadable = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             corrupt_store.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
@@ -945,10 +1069,12 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
     service
         .open_demo()
         .expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    let ready = wait_for_ready(&updates);
 
     let refused = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "Только детекция".to_owned(),
@@ -1105,6 +1231,8 @@ fn a_strength_without_its_mode_is_a_typed_refusal() {
 
     let refused = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Только сила".to_owned(),
@@ -1162,10 +1290,12 @@ fn a_strength_of_another_mode_is_counted_as_omitted() {
     service
         .open_demo()
         .expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    let ready = wait_for_ready(&updates);
 
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Нормальный с чужой силой".to_owned(),
@@ -1743,7 +1873,13 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     );
     let after_normal = settled_view(&service, ready.revision);
     let applied = service
-        .apply_stored_quick_preset(store.clone(), MODEL.to_owned(), "Новый".to_owned())
+        .apply_stored_quick_preset(
+            after_normal.session_token,
+            after_normal.revision,
+            store.clone(),
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+        )
         .expect("the stored preset applies");
     let ModularWriteResult::Applied { snapshot } = applied.result else {
         panic!(
@@ -2048,6 +2184,8 @@ fn a_partial_preset_reports_confirmed_fields_and_its_stop_reason() {
     let _ready = wait_for_ready(&updates);
     let applied = service
         .apply_stored_quick_preset(
+            _ready.session_token,
+            _ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "Стоп".to_owned(),

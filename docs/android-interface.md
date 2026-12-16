@@ -93,6 +93,54 @@ quick presets with stored slots remain the existing storage path and the 1.x
 migration (#274). The notification is built by the pilot itself because the legacy builder belongs to the legacy foreground service and its connection model, and the modular pilot has no foreground service before #276/#278; it reuses the same channel and id. At process start the presenter publishes the inactive surface, so a Ready widget state cached by the previous process cannot survive without a live session. A notification or widget action carries the surface revision and the process identity it was built for; an action of a replaced session or of a previous process is ignored, and a slow action ends at the broadcast budget. Reopening the pilot screen after a typed loss does not start another attempt; Retry remains the explicit action. The settings projection keeps the model's measured band count in the quick preset while the session's shared equalizer setting is padded to ten bands by the core rule. Each action carries the session token and surface revision of the snapshot it was built from: a write decided from snapshot A is refused when session B replaced it, a disconnect or retry of a replaced revision is ignored even when it was already queued, and a displayed snapshot without a session is a typed refusal. The legacy service retains the shared surfaces until its final widget write completes, including when a replacement service starts during cleanup. A failed or skipped publication keeps the latest pending revision and retries it; the selection of the pending pair, its owner and the delivery share one lock, so a late retry cannot publish over a newer revision. Cancelling a recovery attempt releases the socket the attempt opened, and an explicit Disconnect is preserved when the screen is re-entered, with Connect remaining the explicit way out. A process start clears only a stale modular widget state so the legacy widget keeps its paired-device list. The LDAC tile submits the typed setting write through the
 service while a modular session is open and keeps the legacy path otherwise.
 
+### Closed mode: one service state for Compose, notification, widget and tile (#430)
+
+In the closed mode the standard screen, the device notification, the settings widget and the LDAC
+tile all read the one `AutoConnectCoordinator.pilotState` that the service's single UniFFI
+subscription publishes. `ModularPilotSurfacePresenter` maps each monotonic surface revision once and
+hands it to `AndroidModularPilotSurfaceSink`: the notification is built by `ModularDeviceNotification`
+from the confirmed snapshot (mode, LDAC and the configured featured settings of
+`ModularSnapshot.catalog`, plus quick-preset buttons from the stored slots of the model); the widget
+state gains the session revision and, per placed widget, the configured rows `modularWidgetRows`
+from the same catalog; the LDAC tile state carries the session revision. A notification or widget
+action carries the surface sequence, session generation and session revision
+(`ModularPilotActionRequest`): a disconnect, retry, quick preset or setting write is ignored when its
+sequence or revision is no longer the displayed one, and `writeSetting`/`applyStoredQuickPreset`
+re-check the token and revision before any frame; the Rust stored-preset command takes the session
+token and expected revision and refuses `StaleSession`/`StaleRevision` before it reads the store or
+dispatches a write. Quick presets are offered only on a fresh writable Ready revision, only for
+existing stored presets and never when the preset library cannot be read; a recovering or read-only
+snapshot keeps the last confirmed values without write controls, and a recovering widget shows its
+configured rows from the last confirmed catalog as read-only. `INFORMATION` rows are always values
+without controls (`WidgetSetting.Information`); unavailable or read-only actions are blocked.
+
+In the closed mode the `DeviceService` foreground notification is built from the same projection and
+the legacy `NotificationBuilder`/`sendNotification` path is suppressed, so the two publishers no
+longer race for the same notification id; starting the service reconstructs the notification and
+re-delivers the current revision via `ModularPilotSurfacePresenter.refresh()` without a new
+subscription. The widget configuration screen reads the same `ModularSnapshot.catalog` while the
+modular surfaces own the session (and keeps the legacy device when the legacy service owns them);
+the stored `settingIdsKey(model)` and notification slots are unchanged. An explicit Disconnect from
+the notification or widget closes the session through the coordinator (`DisconnectOutcome`:
+`DISCONNECTED`, `STALE_REVISION` or `STALE_SESSION`) and stops the closed-mode service only after
+this exact revision/session was released; a stale Disconnect leaves the newer session and service
+untouched. The screen releases its binding only when `DeviceService` reports that it is no longer
+running: a `Closed` revision from the live service's switch back to legacy (with
+`modularSession=false`) keeps the surface bound and follows the legacy connection, while
+`DeviceService` publishes `isRunning=false` on `ACTION_DISCONNECT` before `stopSelf()` so an
+explicit surface Disconnect still releases the binding and lets the bound-only service finish
+`onDestroy`. The channel label is the shared `modular_pilot_notification_channel` resource.
+
+On the emulator (`Pixel_8_Pro`, x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` covers the
+closed-mode foreground notification, its `PendingIntent` actions and refusal of a stale
+sequence/viewRevision/session token, the Glance widget state/configuration source and
+revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle; the
+the strengthened tests passed after the P2 unbind fix (49/49, including the live closed→legacy handover test).
+Host-JVM Robolectric checks cover the closed-mode notification builder/channel, the
+POST_NOTIFICATIONS gate of BOOT_COMPLETED/MY_PACKAGE_REPLACED starts and the BLUETOOTH_CONNECT
+refusal without simulator fallback. Real RFCOMM loss, real process/system restarts, live permission
+revocation and manual SystemUI clicks remain for #276/#431.
+
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
 is retained, the versioned store is published atomically, and the 1.x profiles and
@@ -304,7 +352,8 @@ stored preset and its Room quick-preset slots. Applying a saved preset keeps the
 a multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
 and stop cause. The editor's "load current settings" keeps the existing overwrite path
 (`saveStoredQuickPreset`) and introduces no separate load-current command. Notification-slot
-configuration UI remains #430.
+configuration UI remains #430; the closed-mode notification renders the configured slots from
+the same shared snapshot (#430).
 The equalizer page (#425) uses the catalog's `presetEqualizerProfile` and `volumeAdjustments` rows: the
 factory profile chips come from the preset table and its localized labels (the stable option code stays
 the write), the band count, frequencies, range, precision and read-only state from the equalizer value.

@@ -618,8 +618,18 @@ impl ModularSessionService {
     /// A preset of another model than the confirmed connection is refused before
     /// any frame. The dispatch shares the execution right with every other
     /// write, so two submitted writes never interleave.
+    ///
+    /// The request carries the session token and the confirmed revision the
+    /// surface was built from. Both are checked again under the write lock
+    /// before the store is read or any frame can leave: a token naming another
+    /// session is [`ModularRejection::StaleSession`], and a revision that is no
+    /// longer the current confirmed revision is
+    /// [`ModularRejection::StaleRevision`], in both cases reported as a typed
+    /// rejection with no omitted fields.
     pub fn apply_stored_quick_preset(
         &self,
+        session_token: u64,
+        revision: u64,
         store: String,
         model: String,
         name: String,
@@ -629,17 +639,49 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle, readout, profile_failure) = {
+        let (
+            current_token,
+            handle,
+            presented_revision,
+            based_on_raw_revision,
+            readout,
+            profile_failure,
+        ) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
+                state.view.revision,
+                state.raw_revision,
                 state.readout.clone(),
                 state.profile_store_failure,
             )
         };
-        let confirmed = confirmed_state(&handle)?;
+        if session_token != current_token {
+            return Ok(ModularStoredPresetApply {
+                result: ModularWriteResult::Rejected {
+                    reason: ModularRejection::StaleSession,
+                },
+                omitted_fields: 0,
+            });
+        }
+        let confirmed = {
+            let raw_view = handle.subscribe();
+            let raw = raw_view.borrow().clone();
+            if revision != presented_revision || raw.revision != based_on_raw_revision {
+                return Ok(ModularStoredPresetApply {
+                    result: ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleRevision,
+                    },
+                    omitted_fields: 0,
+                });
+            }
+            match &raw.connection {
+                ConnectionState::Ready(state) => *state,
+                _ => return Err(ModularServiceError::NotReady),
+            }
+        };
         let preset = profiles::stored_quick_preset(&store, &model, &name)
             .map_err(|_| ModularServiceError::ProfileStoreUnavailable)?
             .ok_or(ModularServiceError::StoredPresetNotFound)?;
@@ -676,7 +718,7 @@ impl ModularSessionService {
                 profile_failure,
             )
         };
-        remember_confirmed_strengths(&self.inner, session_token, &handle);
+        remember_confirmed_strengths(&self.inner, current_token, &handle);
         Ok(ModularStoredPresetApply {
             result,
             omitted_fields,
@@ -2186,20 +2228,6 @@ fn remember_strengths(inner: &Inner, session_token: u64, state: &DeviceState) {
         *strengths = (session_token, RememberedStrengths::from_state(state));
     }
     strengths.1.remember_state(state);
-}
-
-/// Reads the confirmed device state of the active connection.
-///
-/// The profile store projection needs the model's measured band count, its
-/// write capabilities and the model code, so a session that has not confirmed a
-/// state yet cannot apply a stored preset.
-fn confirmed_state(handle: &SessionHandle) -> Result<DeviceState, ModularServiceError> {
-    let view = handle.subscribe();
-    let view = view.borrow();
-    match &view.connection {
-        ConnectionState::Ready(state) => Ok(*state),
-        _ => Err(ModularServiceError::NotReady),
-    }
 }
 
 /// Dispatches one command and maps its typed outcome.

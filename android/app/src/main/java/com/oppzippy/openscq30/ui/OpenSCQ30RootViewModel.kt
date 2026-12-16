@@ -264,7 +264,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            modularCoordinator.pilotState.collect { lastObservedModularState = it }
+            modularCoordinator.pilotState.collect { state ->
+                lastObservedModularState = state
+                // A Closed revision is not by itself a service stop: switching the preference off while a
+                // session is active releases the modular session on the same running service, which then
+                // connects legacy (#424). A real stop is observed through DeviceService.isRunning below.
+            }
         }
     }
 

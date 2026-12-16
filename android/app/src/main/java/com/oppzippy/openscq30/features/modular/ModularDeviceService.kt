@@ -207,9 +207,17 @@ class ModularDeviceService internal constructor(
         store: String,
         model: String,
         name: String,
+        expectedRevision: Long,
         expectedSession: ModularSessionToken? = null,
     ): ModularStoredPresetApply = withContext(NonCancellable + dispatcher) {
-        requireActiveSession(expectedSession).bridge.applyStoredQuickPreset(store, model, name)
+        val active = requireActiveSession(expectedSession)
+        active.bridge.applyStoredQuickPreset(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            store = store,
+            model = model,
+            name = name,
+        )
     }
 
     /**
