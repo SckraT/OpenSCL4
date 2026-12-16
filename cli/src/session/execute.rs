@@ -978,7 +978,7 @@ mod tests {
             Readout::default(),
             vec![ExecCommand::Set(
                 SettingId::VolumeAdjustments,
-                Some("10,20,30,40,50,60,70,80".to_owned()),
+                Some("6,3,0,-3,-6,1,-1,-2".to_owned()),
             )],
             None,
         )

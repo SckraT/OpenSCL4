@@ -286,6 +286,7 @@ private fun DeviceScreen(
                 onRetry = { viewModel.retryConnection() },
                 onDisconnect = disconnect,
                 setSettingValues = { viewModel.setModularSettingValues(it) },
+                setLiveEqualizer = { viewModel.setModularLiveEqualizer(it) },
             )
         }
         return

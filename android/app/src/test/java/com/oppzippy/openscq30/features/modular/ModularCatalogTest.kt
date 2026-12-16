@@ -4,6 +4,7 @@ import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
@@ -344,6 +345,99 @@ class ModularCatalogTest {
             expectedSession = requireNotNull(service.activeSessionToken),
         )
         assertTrue("the public wrapper's action value is accepted: $result", result is ModularWriteResult.Accepted)
+    }
+
+    @Test
+    fun theLiveEqualizerOutcomeMapsQueuedAndRejected() {
+        assertEquals(
+            ModularPilotLiveEqualizerOutcome.Queued,
+            ModularLiveEqualizerOutcome.Queued.toPilotLiveEqualizerOutcome(),
+        )
+        assertEquals(
+            ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.INVALID_VALUE),
+            ModularLiveEqualizerOutcome.Rejected(ModularRejection.INVALID_VALUE).toPilotLiveEqualizerOutcome(),
+        )
+    }
+
+    @Test
+    fun aLiveEqualizerValueOverTheGeneratedBridgeIsConfirmedByAFreshSnapshot() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val snapshot = (ready.connection as ModularConnection.Ready).snapshot
+        val entry = snapshot.catalog.single { it.settingId == "volumeAdjustments" }
+        val confirmed = (entry.setting as Setting.EqualizerSetting).value
+        val changed = confirmed.toMutableList().also { it[0] = if (it[0] == 30.toShort()) 60 else 30 }
+        val token = requireNotNull(service.activeSessionToken)
+
+        assertEquals(
+            ModularLiveEqualizerOutcome.Queued,
+            service.setEqualizerLive(Value.I16VecValue(changed), ready.revision.toLong(), token),
+        )
+        val fresh = awaitView { view ->
+            view.revision > ready.revision &&
+                (
+                    (view.connection as? ModularConnection.Ready)?.snapshot?.catalog
+                        ?.singleOrNull { it.settingId == "volumeAdjustments" }
+                        ?.setting as? Setting.EqualizerSetting
+                    )?.value == changed
+        }
+        assertTrue(fresh.revision > ready.revision)
+
+        val restored = service.writeSetting(
+            "volumeAdjustments",
+            Value.I16VecValue(confirmed),
+            fresh.revision.toLong(),
+            token,
+        )
+        assertTrue(
+            "restoring the confirmed curve is applied by read-back: $restored",
+            restored is ModularWriteResult.Applied,
+        )
+    }
+
+    @Test
+    fun aLiveEqualizerPublicationUsesTheShownTokenRevisionAndJsonAndRefusesAReplacedSession() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        val fakeService = ModularDeviceService(Dispatchers.IO) { bridge }
+        try {
+            fakeService.openSession()
+            bridge.emitReady()
+            val ready = fakeService.sessionView.value
+            val oldToken = requireNotNull(fakeService.activeSessionToken)
+            fakeService.closeSession()
+            fakeService.openSession()
+            bridge.emitReady()
+            val current = fakeService.sessionView.value
+            val currentToken = requireNotNull(fakeService.activeSessionToken)
+
+            val replaced = try {
+                fakeService.setEqualizerLive(
+                    Value.I16VecValue(listOf(30, 0, 0, 0, 0, 0, 0, 0)),
+                    current.revision.toLong(),
+                    oldToken,
+                )
+                null
+            } catch (failure: ModularSessionReplacedException) {
+                failure
+            }
+            assertNotNull("a live value of a replaced session is refused before the bridge", replaced)
+            assertTrue(bridge.liveEqualizerWrites.isEmpty())
+
+            bridge.nextLiveEqualizerResult = ModularLiveEqualizerOutcome.Rejected(ModularRejection.STALE_REVISION)
+            val result = fakeService.setEqualizerLive(
+                Value.I16VecValue(listOf(30, 0, 0, 0, 0, 0, 0, 0)),
+                current.revision.toLong(),
+                currentToken,
+            )
+            assertEquals(ModularLiveEqualizerOutcome.Rejected(ModularRejection.STALE_REVISION), result)
+            val call = bridge.liveEqualizerWrites.single()
+            assertEquals(current.sessionToken, call.sessionToken)
+            assertEquals(current.revision, call.revision)
+            assertEquals("volumeAdjustments", call.settingId)
+            assertEquals("""{"type":"i16Vec","value":[30,0,0,0,0,0,0,0]}""", call.valueJson)
+        } finally {
+            runCatching { runBlocking { fakeService.closeSession() } }
+        }
     }
 
     private fun ModularSessionView.currentLdac(): Boolean? =

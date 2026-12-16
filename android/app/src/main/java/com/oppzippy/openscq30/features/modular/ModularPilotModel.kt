@@ -10,6 +10,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizerWrite
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
@@ -153,6 +154,13 @@ data class ModularPilotQuickPreset(val mode: ModularPilotModeOption?, val equali
 
 /** One equalizer curve a quick preset writes. */
 data class ModularPilotEqualizerCurve(val presetId: Int, val gainsTenths: List<Int>)
+
+/** Result of publishing one live equalizer position; [Queued] never confirms the curve. */
+sealed interface ModularPilotLiveEqualizerOutcome {
+    data object Queued : ModularPilotLiveEqualizerOutcome
+
+    data class Rejected(val reason: ModularPilotRejection) : ModularPilotLiveEqualizerOutcome
+}
 
 /** Battery percentages reported by the device. */
 data class ModularPilotBattery(val device: Int?, val left: Int?, val right: Int?, val case: Int?)
@@ -541,6 +549,13 @@ internal fun ModularWriteResult.toPilotWriteOutcome(): ModularPilotWriteOutcome 
     )
 
     is ModularWriteResult.UnsupportedOutcome -> ModularPilotWriteOutcome.UnsupportedOutcome
+}
+
+internal fun ModularLiveEqualizerOutcome.toPilotLiveEqualizerOutcome(): ModularPilotLiveEqualizerOutcome = when (this) {
+    ModularLiveEqualizerOutcome.Queued -> ModularPilotLiveEqualizerOutcome.Queued
+
+    is ModularLiveEqualizerOutcome.Rejected ->
+        ModularPilotLiveEqualizerOutcome.Rejected(reason.toPilotRejection())
 }
 
 internal fun ModularPostSleepAudio.toPilotPostSleepAudio(): ModularPilotPostSleepAudio = when (this) {

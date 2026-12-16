@@ -1471,7 +1471,7 @@ mod tests {
                 &mac,
                 "setting",
                 "--set",
-                "volumeAdjustments=10,20,30,40,50,60,70,80",
+                "volumeAdjustments=6,3,0,-3,-6,1,-1,-2",
             ],
         );
         assert!(
@@ -3254,7 +3254,7 @@ mod tests {
                 "the Liberty 2 Pro reads its confirmed {id}"
             );
         }
-        let write_curve = format!("volumeAdjustments={curve}");
+        let write_curve = "volumeAdjustments=6,-6,3,-3,0,12,-12,1".to_owned();
         let output = run(
             dir.path(),
             &[
@@ -7149,9 +7149,22 @@ mod tests {
                     .collect::<Vec<_>>(),
                 "{model} lists the legacy table in its own order"
             );
+            let localized_options = entry["setting"]["localizedOptions"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{model} lists localized preset options"));
             assert_eq!(
-                entry["setting"]["localizedOptions"], entry["setting"]["options"],
-                "{model} localizes the legacy identifiers to themselves"
+                expected
+                    .iter()
+                    .map(
+                        |name| openscq30_lib::client::equalizer::factory_preset_label(name)
+                            .unwrap_or_else(|| (*name).to_owned())
+                    )
+                    .collect::<Vec<_>>(),
+                localized_options
+                    .iter()
+                    .map(|label| label.as_str().expect("a localized preset label").to_owned())
+                    .collect::<Vec<_>>(),
+                "{model} shows the localized labels of its factory preset table"
             );
             // The demo states differ in what the captured curve reports; a factory name is accepted only
             // when the model's own table names it, never a foreign one.

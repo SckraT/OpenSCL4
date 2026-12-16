@@ -9,6 +9,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
@@ -89,6 +90,12 @@ internal class FakeModularSessionBridge(
     val quickPresetWrites = mutableListOf<ModularQuickPreset>()
     val ldacWrites = mutableListOf<Boolean>()
     val settingWrites = mutableListOf<SettingWriteCall>()
+
+    /** Live equalizer publications the screen submitted, in order. */
+    val liveEqualizerWrites = mutableListOf<SettingWriteCall>()
+
+    /** Result the next live equalizer publication returns. */
+    var nextLiveEqualizerResult: ModularLiveEqualizerOutcome = ModularLiveEqualizerOutcome.Queued
 
     /** Stored presets applied by model and name, in order. */
     val storedPresetApplies = mutableListOf<Pair<String, String>>()
@@ -288,6 +295,15 @@ internal class FakeModularSessionBridge(
         settingWrites += SettingWriteCall(sessionToken, revision, settingId, valueJson)
         awaitWriteGate()
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
+    }
+
+    override fun setEqualizerLive(
+        sessionToken: ULong,
+        revision: ULong,
+        valueJson: String,
+    ): ModularLiveEqualizerOutcome {
+        liveEqualizerWrites += SettingWriteCall(sessionToken, revision, "volumeAdjustments", valueJson)
+        return nextLiveEqualizerResult
     }
 
     private fun awaitWriteGate() {

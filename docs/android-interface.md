@@ -279,8 +279,21 @@ absent from the screen. Shared presentation controls still hide or disable depen
 as spatial-audio details. A3062 sub-modes and the A3949 read-only custom equalizer come from their
 own catalogs; the A3949 screen has no sound-mode, LDAC or other model's rows. Local equalizer-profile
 import/export actions are hidden until #426 connects the local command path. Quick presets and
-notification-slot configuration are not offered here yet (#426 and #430), and the equalizer group
-uses the generic catalog editors until #425. The default backend remains legacy until #278.
+notification-slot configuration are not offered here yet (#426 and #430). The equalizer page (#425)
+uses the catalog's `presetEqualizerProfile` and `volumeAdjustments` rows: the factory profile chips
+come from the preset table and its localized labels (the stable option code stays the write), the
+band count, frequencies, range, precision and read-only state from the equalizer value. The published
+scale is the one the validator and the command enforce: whole decibels -6..6 for the A3116 and -12..12
+for the A3909, tenths of a decibel for the measured layouts. A profile chip is one typed catalog write. A band change is published
+through the session's live equalizer channel as it moves (no Kotlin debounce; the session coalesces
+and orders the values), and the release commits the same curve as one typed catalog write whose
+typed result the write feedback shows. The confirmed bands stay the confirmed snapshot; a local drag
+and the pending requested value are overlays only. A pending value only disables the controls and
+shows the pending marker and banner; the connection read-only wording is reserved for a snapshot
+that is not from a Ready connection. An A3949 curve stays read-only with its shared reason; the
+A3116 page shows its nine whole-decibel bands and the A3909 page its eight bands in whole decibels
+-12..12. The default backend remains legacy until
+#278.
 
 A setting action is sent only through the service's `writeSetting`, with the session token and
 revision of the displayed snapshot. While the request is outstanding, the row shows a disabled
@@ -318,14 +331,23 @@ both the grouped and flat settings lists; the Rust `catalog_tests` cover the exa
 ranges and values and the full A3949 row list. The emulator Compose tests cover the existing overview and editor
 with A3954/A3062/A3949 snapshots, A3062 sub-mode visibility, the read-only A3949 curve, recovery,
 lost and permission-denied states, Retry, light/dark themes, 2x font scale, Russian resources and
-the telephone semantics. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
+the telephone semantics. The equalizer-page Compose tests (`#425`) cover the factory preset chips,
+the live slider publication and typed commit, numeric entry and reset, the pending corner and the
+distinction between an acknowledged value and a confirmed curve, the shared unavailable reason with
+disabled preset chips, and the read-only curve. They also cover the Russian localized preset labels
+(while the stable option code stays the write), 2x font scale, the band and chart content
+descriptions, and the distinction between a pending write (disabled controls and pending marker,
+no connection wording) and a snapshot that is not from a Ready connection. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
 rows and mode options confirmed by the virtual Rust `open_with` tests, not a production open for
 those models; they cover UI behavior only, and exhaustive row, value and availability claims stay
 at the Rust boundary. `ModularDeviceScreenLifecycleTest` runs the real Android service with the
 virtual A3954, switches NoiseCanceling → Normal → NoiseCanceling, rotates the Activity both ways,
 recreates it, stops and resumes it, publishes a confirmed mode change while the Activity is stopped,
 and returns to the list while asserting one session token, one service listener registration
-(`subscriptionCount`) and advancing confirmed revisions.
+(`subscriptionCount`) and advancing confirmed revisions. Its equalizer flow drives the real
+service through the standard screen: a factory preset is confirmed by fresh state, a slider move
+publishes the live curve and commits the typed write, a later preset applies last, and a mode
+change keeps the confirmed curve on the same session.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
@@ -394,6 +416,33 @@ state-backed equalizer and factory-profile rows already published (`volumeAdjust
 `AutoStopTimer`/`Alarms` outcomes, while the sleep-audio choice is already a two-command catalog
 write. #430 consumes the same `ModularSnapshot.catalog` through the service flow. None of these
 paths adds raw frames or device identifiers to the UI.
+
+`ModularSessionService.setEqualizerLive(sessionToken, revision, valueJson)` publishes the shared
+catalog `volumeAdjustments` value (the `i16Vec` JSON the snapshot carried) for the displayed token
+and revision. The same shared catalog translation decides the model's band count, whole/tenths scale,
+bounds, discreteness and custom-curve rule; the measured `EqualizerSetting` goes to the session's own
+live equalizer channel (`SessionHandle::set_eq_live_in_generation`), so the session coalesces rapid
+values and orders them against the accepted commands. `ModularLiveEqualizerOutcome::Queued` is an
+admission and never a confirmation: the confirmed result is a later confirmed snapshot reporting the
+curve. A stale token or revision, a read-only or absent curve, malformed JSON and out-of-range or
+wrong-band-count values are typed `Rejected` outcomes before a frame. The Rust bridge tests
+`a3062_custom_equalizer_body_is_the_captured_frame_and_a_fresh_state_confirms_it`,
+`a3062_live_equalizer_positions_coalesce_into_one_confirmed_curve`,
+`a_live_equalizer_value_submitted_after_a_preset_applies_last`,
+`a_factory_preset_submitted_after_a_pending_live_value_supersedes_it`,
+`a3949_offers_22_factory_presets_and_refuses_a_custom_or_split_pair_curve_before_a_frame`,
+`a3909_acknowledges_a_custom_equalizer_curve_while_a_factory_preset_confirms_from_state`,
+`a3116_offers_nine_whole_decibel_bands_and_refuses_other_shapes_before_a_frame`,
+`a_custom_curve_survives_a_mode_change_on_a3954_and_a3062`,
+`a_lost_equalizer_confirmation_is_typed_and_a_reconnect_does_not_repeat_the_write` and
+`a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curve` cover the shared
+rules, both live/preset orders, the captured A3062 write body, the A3949/A3909/A3116 cases, the
+curve's survival across a mode change and a reconnect that does not replay the write. The A3909
+captured fixture reports the earbuds disconnected from each other, so the shared one-earbud
+availability rule refuses both equalizer rows before a frame; the ACK/preset test runs on a state
+whose TWS flag says the pair is connected. The Kotlin live path is covered by
+`ModularSettingsWriterTest` and the real-binding JVM test
+`ModularCatalogTest.aLiveEqualizerValueOverTheGeneratedBridgeIsConfirmedByAFreshSnapshot`.
 
 The stock path's capability inventory is recorded separately in the
 [Android model parity matrix](model-parity-android.md): 40 registry codes, the

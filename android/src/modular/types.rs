@@ -393,6 +393,24 @@ impl From<DispatchError> for ModularRejection {
     }
 }
 
+/// Result of publishing one live equalizer position from the displayed curve.
+///
+/// `Queued` is the admission of the shared rule and the session's own live
+/// equalizer publication, not a confirmation of the write: the confirmed curve
+/// is the one a later confirmed snapshot reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularLiveEqualizerOutcome {
+    /// The shared rule admitted the curve and the session queued it; the
+    /// session coalesces rapid positions and writes the latest after its own
+    /// live-equalizer interval and any earlier accepted command.
+    Queued,
+    /// The shared rule refused the curve before any frame was sent.
+    Rejected {
+        /// Why the curve was refused.
+        reason: ModularRejection,
+    },
+}
+
 /// Typed failure of an accepted command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ModularCommandFailure {
