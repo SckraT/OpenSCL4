@@ -62,6 +62,7 @@ fn target(octets: [u8; 6], service: &str) -> ModularRfcommTarget {
     ModularRfcommTarget {
         mac_address: serializable_mac(octets),
         service_uuid: serializable_uuid(service),
+        ambiguous_model: false,
     }
 }
 
@@ -72,7 +73,7 @@ fn a3954_target(octets: [u8; 6]) -> ModularRfcommTarget {
 fn connect_target(target: &ModularRfcommTarget) -> ConnectTarget {
     ConnectTarget {
         mac: RedactedMac::from_octets(target.mac_address.0.into_array()),
-        service: Some(target.service_uuid.0.into_bytes()),
+        service: (!target.ambiguous_model).then(|| target.service_uuid.0.into_bytes()),
     }
 }
 
@@ -956,6 +957,7 @@ fn the_service_uuid_metadata_selects_the_d1202_family_code() {
     let target = ModularRfcommTarget {
         mac_address: serializable_mac([0x10, 0x20, 0x30, 0x40, 0x50, 0x04]),
         service_uuid: service_uuid(d1202),
+        ambiguous_model: false,
     };
     service
         .open_real(target.clone(), connector.clone())
@@ -972,6 +974,7 @@ fn the_service_uuid_metadata_selects_the_d1202_family_code() {
     let target = ModularRfcommTarget {
         mac_address: serializable_mac([0x10, 0x20, 0x30, 0x40, 0x50, 0x05]),
         service_uuid: service_uuid(d1202c),
+        ambiguous_model: false,
     };
     service
         .open_real(target.clone(), connector.clone())
@@ -980,6 +983,134 @@ fn the_service_uuid_metadata_selects_the_d1202_family_code() {
     assert_eq!(snapshot.model, "D1202C");
     assert_eq!(connector.targets(), vec![target]);
     service.close_session().expect("close D1202C");
+}
+
+#[test]
+fn a_contradictory_family_target_opens_read_only_through_its_real_service_without_spp() {
+    let d1202 = registry::service_id(ModelDriver::D1202).expect("the D1202 service UUID");
+    let service = ModularSessionService::new();
+    let connector = VirtualConnector::new(Arc::new(VirtualD1202));
+    // No SPP or unrelated vendor service is present: the contradictory pair
+    // opens the real D1202 service but suppresses the model hint.
+    let ambiguous = ModularRfcommTarget {
+        mac_address: serializable_mac([0x10, 0x20, 0x30, 0x40, 0x50, 0x07]),
+        service_uuid: serializable::Uuid(uuid::Uuid::from_bytes(d1202)),
+        ambiguous_model: true,
+    };
+    service
+        .open_real(ambiguous, connector.clone())
+        .expect("the contradictory family target opens its read-only session");
+    let view = wait_for_view(
+        &service,
+        "the contradictory family read-only view",
+        |view| matches!(view.connection, ModularConnection::ReadOnly { .. }),
+    );
+    let ModularConnection::ReadOnly {
+        reason,
+        last_confirmed,
+        ..
+    } = &view.connection
+    else {
+        unreachable!("the predicate only accepts a read-only connection");
+    };
+    assert_eq!(
+        *reason,
+        super::types::ModularReadOnlyReason::AmbiguousModel,
+        "the shared identity rule refuses to select D1202 or D1202C without its UUID"
+    );
+    assert!(
+        last_confirmed.is_none(),
+        "the read-only view does not publish a writable snapshot"
+    );
+    let targets = connector.targets();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(
+        targets[0].service_uuid.0,
+        uuid::Uuid::from_bytes(d1202),
+        "the platform connector still opens the real discovered service without SPP"
+    );
+    let before = connector.writes().len();
+    let result = service
+        .write_setting(
+            view.session_token,
+            view.revision,
+            "dualConnections".to_owned(),
+            "{\"type\":\"bool\",\"value\":true}".to_owned(),
+        )
+        .expect("a typed read-only refusal");
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::ReadOnly,
+        }
+    );
+    assert_eq!(
+        connector.writes().len(),
+        before,
+        "the contradictory family connection sends no write frame"
+    );
+    service
+        .close_session()
+        .expect("close the ambiguous session");
+}
+
+#[test]
+fn a_non_discriminating_family_service_stays_read_only_without_any_write() {
+    let service = ModularSessionService::new();
+    let connector = VirtualConnector::new(Arc::new(VirtualD1202));
+    // A caller that opens a service with no recorded D1202-family hint (for
+    // example the serial-port profile) also stays read-only.
+    let ambiguous = target(
+        [0x10, 0x20, 0x30, 0x40, 0x50, 0x06],
+        "00001101-0000-1000-8000-00805f9b34fb",
+    );
+    service
+        .open_real(ambiguous, connector.clone())
+        .expect("the ambiguous target opens its read-only session");
+    let view = wait_for_view(&service, "the ambiguous family read-only view", |view| {
+        matches!(view.connection, ModularConnection::ReadOnly { .. })
+    });
+    let ModularConnection::ReadOnly {
+        reason,
+        last_confirmed,
+        ..
+    } = &view.connection
+    else {
+        unreachable!("the predicate only accepts a read-only connection");
+    };
+    assert_eq!(
+        *reason,
+        super::types::ModularReadOnlyReason::AmbiguousModel,
+        "the shared identity rule refuses to select D1202 or D1202C without its UUID"
+    );
+    assert!(
+        last_confirmed.is_none(),
+        "the read-only view does not publish a writable snapshot"
+    );
+
+    let before = connector.writes().len();
+    let result = service
+        .write_setting(
+            view.session_token,
+            view.revision,
+            "dualConnections".to_owned(),
+            "{\"type\":\"bool\",\"value\":true}".to_owned(),
+        )
+        .expect("a typed read-only refusal");
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::ReadOnly,
+        }
+    );
+    assert_eq!(
+        connector.writes().len(),
+        before,
+        "the ambiguous family connection sends no write frame"
+    );
+    service
+        .close_session()
+        .expect("close the ambiguous session");
 }
 
 #[test]

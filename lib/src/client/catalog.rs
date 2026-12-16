@@ -9,12 +9,11 @@
 //! rather than a cached client copy.
 //!
 //! The module lives in `lib/src/client` because the mapping is shared behavior:
-//! the command line's `device` command and the closed desktop pilot
-//! (`openscl4 --desktop-pilot`) both read and write settings through this one
-//! table, so they cannot disagree about a setting id, an option code or the
-//! command a choice sends. The Android Compose pilot does not consume it; its
-//! module talks to the modular session through its own UniFFI projection, so
-//! this module has no Android caller.
+//! the command line's `device` command, the closed desktop pilot
+//! (`openscl4 --desktop-pilot`) and the Android standard modular screen
+//! (`android/src/modular/catalog.rs`) all read and write settings through this
+//! one table, so they cannot disagree about a setting id, an option code, a
+//! range or the command a choice sends.
 //!
 //! The JSON envelope and value types are the ones the CLI contract has always
 //! used ([`Setting`], [`Value`], [`CategoryId`]); what changed is the source of
@@ -1453,12 +1452,14 @@ impl std::error::Error for CommandTranslationError {}
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{HostDevice, ModelDriver};
+    use openscl4_models::{
+        Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimer, HostDevice, ModelDriver, d1301,
+    };
     use openscl4_protocol::FrameDecoder;
 
     use super::*;
     use crate::client::SettingMap;
-    use crate::settings::{Setting, SettingId};
+    use crate::settings::{Range, Setting, SettingId};
 
     /// A measured virtual state from `core/data`, decoded by its own driver.
     fn measured_state(model: ModelDriver, bytes: &[u8]) -> DeviceState {
@@ -1544,6 +1545,97 @@ mod tests {
         assert_eq!(
             crate::client::availability::SettingAvailability::Available,
             crate::client::availability::setting_availability(&settings, "rightSinglePress")
+        );
+    }
+
+    fn d1301_state() -> DeviceState {
+        measured_state(
+            ModelDriver::D1301,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/d1301-post-sleep-pause.bin"
+            )),
+        )
+    }
+
+    #[test]
+    fn d1301_timer_and_alarm_rows_respect_confirmed_definitions_and_limits() {
+        let state = d1301_state();
+        let timer = AutoStopTimer {
+            enabled: Some(false),
+            duration_minutes: 30,
+            unknown: 1,
+            time_left_seconds: 60,
+        };
+        let alarm = |id| Alarm {
+            id,
+            enabled: false,
+            time: 405,
+            repeat: AlarmRepeat::from_bits_truncate(0),
+            wake_up_tune: AlarmWakeUpTune::Bloom,
+            volume: 50,
+            snooze_duration_in_minutes: 10,
+        };
+        let two_alarms = Readout {
+            auto_stop_timer: Some(timer),
+            alarms: Some(vec![alarm(0), alarm(1)]),
+            ..Readout::default()
+        };
+
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::AutoStopTimerDuration),
+            Some(Setting::I32Range {
+                setting: Range {
+                    range: 1..=i32::from(d1301::AUTO_STOP_TIMER_MAX_MINUTES),
+                    step: 1,
+                },
+                value: 30,
+            }),
+            "the duration preserves minutes and the legacy 1..=240 bounds"
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::CreateAlarm),
+            Some(Setting::Action),
+            "the create action is offered while the list has a free slot"
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::Alarm1Time),
+            Some(Setting::TimeOfDay {
+                minutes_after_midnight: 405
+            })
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::Alarm3Time),
+            None,
+            "no row exists for an alarm the confirmed list does not report"
+        );
+
+        let full = Readout {
+            alarms: Some((0..MAX_ALARMS as u8).map(alarm).collect()),
+            ..two_alarms.clone()
+        };
+        assert_eq!(
+            setting(&state, &full, SettingId::CreateAlarm),
+            None,
+            "a full five-alarm list does not offer an action the core would refuse"
+        );
+
+        let unknown_timer = Readout {
+            auto_stop_timer: Some(AutoStopTimer {
+                enabled: None,
+                ..timer
+            }),
+            ..two_alarms
+        };
+        assert_eq!(
+            setting(&state, &unknown_timer, SettingId::AutoStopTimer),
+            None,
+            "an unrecognized timer enable byte is not a confirmed off value"
+        );
+        assert_eq!(
+            setting(&state, &unknown_timer, SettingId::AutoStopTimerDuration),
+            None,
+            "the duration write repeats the enable flag, so it is not offered when that flag is unknown"
         );
     }
 

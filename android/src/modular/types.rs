@@ -10,13 +10,13 @@ use openscl4_models::{
     PostSleepAudio, SleepAudio, SoundModeSetting,
 };
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage,
-    QuickPresetValues, SessionError, SessionView, SoundMode, UnidentifiedReason,
+    CommandError, ConnectionState, DeviceState, DispatchError, IoStage, QuickPresetValues,
+    SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
 use openscq30_lib::client::catalog::Readout;
 
-use super::catalog::{ModularCatalogEntry, catalog_from_state_with_readout};
+use super::catalog::{ModularCatalogEntry, catalog_from_state};
 
 /// Battery percentages reported by the device.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -722,27 +722,6 @@ pub enum ModularWriteResult {
     UnsupportedOutcome,
 }
 
-impl From<CommandOutcome> for ModularWriteResult {
-    fn from(outcome: CommandOutcome) -> Self {
-        match outcome {
-            CommandOutcome::Applied(state) => Self::Applied {
-                snapshot: snapshot_from_state(state),
-            },
-            CommandOutcome::AlreadyInState(state) => Self::AlreadyInState {
-                snapshot: snapshot_from_state(state),
-            },
-            CommandOutcome::Accepted(state) => Self::Accepted {
-                snapshot: snapshot_from_state(state),
-            },
-            // The mode write never produces a targeted read, a preset outcome
-            // or a diagnostic probe result.
-            CommandOutcome::AutoStopTimer(_)
-            | CommandOutcome::Alarms(_)
-            | CommandOutcome::Probe(_) => Self::UnsupportedOutcome,
-        }
-    }
-}
-
 /// Result of applying one quick preset loaded from the migrated profile store.
 ///
 /// The pilot projection writes the stored sound mode and equalizer; every other
@@ -817,11 +796,12 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
     }
 }
 
-/// Maps a confirmed device state onto the boundary snapshot.
+/// Maps a confirmed device state and its targeted report onto the boundary snapshot.
 ///
 /// All setting values and their write admission come from the shared core's
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
+#[allow(dead_code)]
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
     snapshot_from_state_with_readout(state, &Readout::default())
 }
@@ -842,13 +822,13 @@ pub fn snapshot_from_state_with_readout_and_failure(
 }
 
 /// Maps a confirmed state, its local profile read-out, typed failure and projected remembered sources.
-fn snapshot_from_state_with_readout_failure_and_peers(
+pub fn snapshot_from_state_with_readout_failure_and_peers(
     state: DeviceState,
     readout: &Readout,
     profile_store_failure: Option<ModularProfileStoreFailure>,
     peers: Option<Vec<ModularPeer>>,
 ) -> ModularSnapshot {
-    let catalog = catalog_from_state_with_readout(&state, readout);
+    let catalog = catalog_from_state(&state, readout);
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -1048,9 +1028,27 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
 }
 
 /// Maps one published session revision onto the boundary view.
+///
+/// `revision` is the service's monotonically increasing displayed revision and
+/// `readout` is the local profile and targeted report of the same confirmed
+/// connection. Both are applied together so every catalog row, availability
+/// reason and targeted setting of one snapshot belong to the same displayed
+/// revision.
 #[allow(dead_code)]
-pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessionView {
-    view_from_session_with_readout(view, session_token, &Readout::default())
+pub fn view_from_session(
+    view: &SessionView,
+    session_token: u64,
+    revision: u64,
+    readout: &Readout,
+) -> ModularSessionView {
+    view_from_session_with_readout_failure_and_peers(
+        view,
+        session_token,
+        revision,
+        readout,
+        None,
+        None,
+    )
 }
 
 /// Maps a published session revision together with the local profile read-out.
@@ -1074,6 +1072,7 @@ pub fn view_from_session_with_readout_and_failure(
     view_from_session_with_readout_failure_and_peers(
         view,
         session_token,
+        view.revision,
         readout,
         profile_store_failure,
         None,
@@ -1084,6 +1083,7 @@ pub fn view_from_session_with_readout_and_failure(
 pub fn view_from_session_with_readout_failure_and_peers(
     view: &SessionView,
     session_token: u64,
+    revision: u64,
     readout: &Readout,
     profile_store_failure: Option<ModularProfileStoreFailure>,
     peers: Option<Vec<ModularPeer>>,
@@ -1131,7 +1131,7 @@ pub fn view_from_session_with_readout_failure_and_peers(
     };
     ModularSessionView {
         session_token,
-        revision: view.revision,
+        revision,
         generation: view.generation,
         connection,
     }

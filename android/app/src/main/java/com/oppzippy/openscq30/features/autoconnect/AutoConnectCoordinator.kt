@@ -490,7 +490,8 @@ class AutoConnectCoordinator private constructor(
          * [Phase.Lost]; a live session is released and its socket awaited first.
          */
         private suspend fun startResolvedCampaign(target: CampaignTarget, resolved: ModularSessionTarget): Boolean {
-            if (target == campaignTarget && resolved == resolvedTarget) {
+            val reusedResolved = target == campaignTarget && resolved == resolvedTarget
+            if (reusedResolved) {
                 if (isInProgress()) return false
             } else {
                 if (isInProgress()) {
@@ -501,7 +502,11 @@ class AutoConnectCoordinator private constructor(
                 campaignTarget = target
                 resolvedTarget = resolved
             }
-            beginCampaign(target, resolved)
+            beginCampaign(
+                target,
+                resolved,
+                refreshRealTarget = reusedResolved && resolved is ModularSessionTarget.Rfcomm,
+            )
             return true
         }
 
@@ -535,7 +540,7 @@ class AutoConnectCoordinator private constructor(
             selectedAddress = null
         }
 
-        private fun beginCampaign(target: CampaignTarget, resolved: ModularSessionTarget) {
+        private fun beginCampaign(target: CampaignTarget, resolved: ModularSessionTarget, refreshRealTarget: Boolean) {
             targetKey += 1
             campaignTarget = target
             resolvedTarget = resolved
@@ -546,7 +551,7 @@ class AutoConnectCoordinator private constructor(
             lastFailure = null
             publish(ModularConnection.Connecting)
             val attempt = nextEpoch()
-            startAttempt(attempt)
+            startAttempt(attempt, refreshRealTarget)
             startWindow(attempt)
         }
 
@@ -587,7 +592,7 @@ class AutoConnectCoordinator private constructor(
             retryIndex = 0
             publishRecovering(connection.failure)
             val attempt = nextEpoch()
-            startAttempt(attempt)
+            startAttempt(attempt, refreshRealTarget = true)
             startWindow(attempt)
         }
 
@@ -706,7 +711,7 @@ class AutoConnectCoordinator private constructor(
 
         private fun onRetryDue(attempt: Long) {
             if (attempt != epoch || phase != Phase.Recovering) return
-            startAttempt(attempt)
+            startAttempt(attempt, refreshRealTarget = true)
         }
 
         private fun onWindowExpired(attempt: Long) {
@@ -779,13 +784,13 @@ class AutoConnectCoordinator private constructor(
             }
         }
 
-        private fun startAttempt(attempt: Long) {
+        private fun startAttempt(attempt: Long, refreshRealTarget: Boolean = false) {
             val previousAttempt = attemptJob
             val cleanup = cleanupJob
             attemptJob = scope.launch {
                 previousAttempt?.join()
                 cleanup?.join()
-                events.send(Event.AttemptFinished(attempt, runAttempt()))
+                events.send(Event.AttemptFinished(attempt, runAttempt(refreshRealTarget)))
             }
         }
 
@@ -806,11 +811,20 @@ class AutoConnectCoordinator private constructor(
          * kept for a failure of the attempt itself, so the original disconnect cause is never replaced by
          * the generic connect cause.
          */
-        private suspend fun runAttempt(): AttemptOutcome {
+        private suspend fun runAttempt(refreshRealTarget: Boolean): AttemptOutcome {
             var releaseFailure: ModularSessionFailure? = null
             return try {
                 releaseFailure = releasePreviousSession()
-                val target = resolvedTarget ?: return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
+                val base = resolvedTarget ?: return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
+                val target = if (refreshRealTarget && base is ModularSessionTarget.Rfcomm) {
+                    when (val resolution = targetResolver?.refreshRfcommTarget(base.macAddress)) {
+                        is ModularTargetResolution.Selected -> resolution.target
+                        is ModularTargetResolution.Failed -> return AttemptOutcome.Failed(resolution.failure)
+                        null -> return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
+                    }
+                } else {
+                    base
+                }
                 service.openSession(target)
                 val settled = withTimeoutOrNull(attemptTimeout) {
                     // The published pair is atomic: the attempt never observes a settled view before the

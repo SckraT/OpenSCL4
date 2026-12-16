@@ -60,6 +60,12 @@ internal object RfcommServiceUuid {
     private val VENDOR: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e700000")
     private val VENDOR_MASK: UUID = UUID.fromString("ffffffff-ffff-ffff-ffff-fffffff00000")
 
+    /** Recorded service ID of the P31i (`D1202_SERVICE_ID` in the shared core). */
+    private val D1202_SERVICE: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202")
+
+    /** Recorded service ID of the R60i NC (`D1202C_SERVICE_ID` in the shared core). */
+    private val D1202C_SERVICE: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e71202c")
+
     /** Whether [serviceUuid] carries the Soundcore vendor RFCOMM prefix. */
     fun isSoundcoreVendor(serviceUuid: UUID): Boolean =
         (serviceUuid.mostSignificantBits and VENDOR_MASK.mostSignificantBits) ==
@@ -72,8 +78,25 @@ internal object RfcommServiceUuid {
      * vendor RFCOMM service when the device exposes one, otherwise the serial-port profile. The D1202
      * and D1202C records are preserved verbatim, so the session identifies its public code from the
      * UUID instead of the saved model.
+     *
+     * When both recorded D1202-family service UUIDs are reported, the device is contradictory: no
+     * single public code can be selected from its connection metadata. The real family service is
+     * still opened, while [isAmbiguousFamily] makes the resolver mark the target ambiguous so the
+     * session carries no model hint and the shared Rust identity rule keeps it read-only. The saved
+     * model never breaks that ambiguity.
      */
-    fun select(discovered: List<UUID>): UUID = discovered.firstOrNull(::isSoundcoreVendor) ?: SERIAL_PORT
+    fun select(discovered: List<UUID>): UUID = discovered
+        .filter { it == D1202_SERVICE || it == D1202C_SERVICE }
+        .distinct()
+        .firstOrNull()
+        ?: discovered.firstOrNull(::isSoundcoreVendor)
+        ?: SERIAL_PORT
+
+    /** Whether discovery reported both contradictory recorded D1202-family service UUIDs. */
+    fun isAmbiguousFamily(discovered: List<UUID>): Boolean = discovered
+        .filter { it == D1202_SERVICE || it == D1202C_SERVICE }
+        .distinct()
+        .size > 1
 }
 
 /** What reading the paired device's `BluetoothDevice.uuids` yielded. */
@@ -142,12 +165,24 @@ internal class ModularTargetResolver(
         }
     }
 
+    /**
+     * Re-resolves the current RFCOMM service UUID for an already-selected saved device.
+     *
+     * Recovery attempts call this instead of reusing the UUID of a previous connection: the
+     * device's current discovered services decide D1202 versus D1202C on every new socket, and a
+     * now-contradictory device marks its real target ambiguous so Rust keeps it read-only.
+     * This only refreshes the real RFCOMM target; it never chooses the legacy backend or the demo.
+     */
+    suspend fun refreshRfcommTarget(macAddress: String): ModularTargetResolution =
+        resolveRfcomm(canonicalMacAddress(macAddress))
+
     private suspend fun resolveRfcomm(macAddress: String): ModularTargetResolution =
         when (val discovered = discovery.serviceUuids(macAddress)) {
             is RfcommServiceDiscovery.Discovered -> ModularTargetResolution.Selected(
                 ModularSessionTarget.Rfcomm(
                     canonicalMacAddress(macAddress),
                     RfcommServiceUuid.select(discovered.serviceUuids),
+                    RfcommServiceUuid.isAmbiguousFamily(discovered.serviceUuids),
                 ),
             )
 

@@ -14,10 +14,9 @@
 //! `kind` names which of the three a screen should expect without flattening
 //! the value into one generic shape.
 //!
-//! Only the confirmed state is read here. Targeted reads (the D1301 timer and
-//! alarms) and the local profile store have their own read-out in the shared
-//! CLI executor and belong to their child tasks; with an empty read-out those
-//! rows are absent rather than guessed.
+//! The confirmed state and the read-out of the same connection (local profiles
+//! and the targeted D1301 timer/alarm report) are read here. A report that was
+//! not read successfully has no value: its rows are absent instead of guessed.
 
 use openscl4_models::DeviceState;
 use openscq30_lib::{
@@ -68,21 +67,12 @@ pub struct ModularCatalogEntry {
     pub availability: ClientSettingAvailability,
 }
 
-/// Reads the state-backed rows of the shared catalog for one confirmed state.
+/// Reads the shared catalog for one confirmed state and its targeted report.
 ///
 /// The rows follow `catalog::categories` order. Availability is decided by
 /// `availability::setting_availability` over the same map, so the one-earbud
 /// rule and the LDAC rule are the shared ones and not a client copy.
-#[allow(dead_code)]
-pub(super) fn catalog_from_state(state: &DeviceState) -> Vec<ModularCatalogEntry> {
-    catalog_from_state_with_readout(state, &Readout::default())
-}
-
-/// Reads the shared catalog rows for one confirmed state and read-out.
-///
-/// The read-out supplies the local profile rows and the selected export output;
-/// device rows keep coming from the same confirmed state.
-pub(super) fn catalog_from_state_with_readout(
+pub(super) fn catalog_from_state(
     state: &DeviceState,
     readout: &Readout,
 ) -> Vec<ModularCatalogEntry> {

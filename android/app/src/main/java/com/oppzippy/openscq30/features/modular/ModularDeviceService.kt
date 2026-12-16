@@ -433,7 +433,11 @@ class ModularDeviceService internal constructor(
                     val connector = createConnector?.invoke()
                         ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
                     opened.openReal(
-                        ModularRfcommTarget(macAddress = target.macAddress, serviceUuid = target.serviceUuid),
+                        ModularRfcommTarget(
+                            macAddress = target.macAddress,
+                            serviceUuid = target.serviceUuid,
+                            ambiguousModel = target.ambiguousModel,
+                        ),
                         connector,
                     )
                 }

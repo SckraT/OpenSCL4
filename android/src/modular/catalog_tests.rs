@@ -320,6 +320,80 @@ impl LinkRx for RewriteRx {
     }
 }
 
+/// Rewrites one body byte of any inbound frame and recomputes its checksum.
+fn rewrite_frame_body_byte(bytes: &mut [u8], command: [u8; 2], body_offset: usize, value: u8) {
+    if bytes.len() < 10 || bytes.get(5..7) != Some(command.as_slice()) {
+        return;
+    }
+    let length = usize::from(u16::from_le_bytes([bytes[7], bytes[8]]));
+    if length < 10 || length > bytes.len() || 9 + body_offset >= length - 1 {
+        return;
+    }
+    bytes[9 + body_offset] = value;
+    let checksum = bytes[..length - 1]
+        .iter()
+        .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    bytes[length - 1] = checksum;
+}
+
+/// A provider that suppresses the reply to one command so its read times out.
+///
+/// Other replies and the link itself stay usable. A targeted report whose read
+/// timed out has no confirmed value and therefore no catalog rows.
+struct DropInboundCommand<P> {
+    inner: P,
+    command: [u8; 2],
+}
+
+#[async_trait]
+impl<P: TransportProvider> TransportProvider for DropInboundCommand<P> {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = self.inner.connect(target).await?;
+        Ok(Box::new(DropInboundCommandLink {
+            inner: link,
+            command: self.command,
+        }))
+    }
+}
+
+struct DropInboundCommandLink {
+    inner: Box<dyn TransportLink>,
+    command: [u8; 2],
+}
+
+impl TransportLink for DropInboundCommandLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            tx,
+            Box::new(DropInboundCommandRx {
+                inner: rx,
+                command: self.command,
+            }),
+        )
+    }
+}
+
+struct DropInboundCommandRx {
+    inner: Box<dyn LinkRx>,
+    command: [u8; 2],
+}
+
+#[async_trait]
+impl LinkRx for DropInboundCommandRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        loop {
+            let data = self.inner.recv().await?;
+            if data.get(5..7) != Some(self.command.as_slice()) {
+                return Ok(data);
+            }
+        }
+    }
+}
+
 /// Rewrites one body byte of an inbound A3954 state frame and fixes its checksum.
 ///
 /// The offsets are the literal measured state layout of the fixture
@@ -511,6 +585,10 @@ fn string_json(value: &str) -> String {
 
 fn i32_json(value: i32) -> String {
     format!("{{\"type\":\"i32\",\"value\":{value}}}")
+}
+
+fn string_vec_json(values: &[&str]) -> String {
+    serde_json::json!({"type": "stringVec", "value": values}).to_string()
 }
 
 /// Submits a catalog write bound to the snapshot's token and revision.
@@ -5188,4 +5266,782 @@ fn a3062_remembered_source_tokens_shrink_with_the_list_and_clear_on_close() {
         0,
         "closing clears the remaining opaque-token mapping"
     );
+}
+
+#[test]
+fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
+    let (service, frames) = open_recorded(VirtualD1301, model_target());
+    let ready = wait_for_ready(&service);
+    let snapshot = snapshot_of(&ready);
+    assert_eq!(snapshot.model, "D1301");
+
+    let timer =
+        catalog_entry(&ready, "autoStopTimer").expect("the D1301 reports the auto-stop timer");
+    assert_eq!(timer.category.0.to_string(), "miscellaneous");
+    assert_eq!(timer.kind, ModularSettingKind::Control);
+    assert_eq!(timer.setting.0, Setting::Toggle { value: false });
+    assert_eq!(timer.availability, ClientSettingAvailability::Available);
+
+    let duration = catalog_entry(&ready, "autoStopTimerDuration")
+        .expect("the D1301 reports the timer duration beside its enable flag");
+    assert_eq!(duration.kind, ModularSettingKind::Control);
+    assert_eq!(
+        duration.setting.0,
+        Setting::I32Range {
+            setting: openscq30_lib::settings::Range {
+                range: 1..=240,
+                step: 1,
+            },
+            value: 30,
+        },
+        "the duration keeps the legacy minutes and 1..=240 bounds"
+    );
+
+    let create = catalog_entry(&ready, "createAlarm").expect("the D1301 offers createAlarm");
+    assert_eq!(create.category.0.to_string(), "alarms");
+    assert_eq!(create.kind, ModularSettingKind::Action);
+    assert_eq!(create.setting.0, Setting::Action);
+    assert_eq!(
+        catalog_entry(&ready, "deleteAlarm1").map(|entry| &entry.kind),
+        Some(&ModularSettingKind::Action)
+    );
+    assert_eq!(
+        catalog_entry(&ready, "alarm1Enabled").map(|entry| &entry.setting.0),
+        Some(&Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        catalog_entry(&ready, "alarm1Time").map(|entry| &entry.setting.0),
+        Some(&Setting::TimeOfDay {
+            minutes_after_midnight: 405,
+        })
+    );
+    assert_eq!(
+        catalog_entry(&ready, "alarm1Repeat").map(|entry| &entry.setting.0),
+        Some(&Setting::MultiSelect {
+            setting: openscq30_lib::settings::Select {
+                options: [
+                    "Sunday",
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday"
+                ]
+                .into_iter()
+                .map(std::borrow::Cow::Borrowed)
+                .collect(),
+                localized_options: [
+                    "Sunday",
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday"
+                ]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            },
+            values: Vec::new(),
+        })
+    );
+    let tune = catalog_entry(&ready, "alarm1WakeUpTune").expect("the alarm reports its tune");
+    let Setting::Select { setting, value } = &tune.setting.0 else {
+        panic!("the wake-up tune is a select: {:?}", tune.setting.0);
+    };
+    assert_eq!(
+        setting
+            .options
+            .iter()
+            .map(std::borrow::Cow::as_ref)
+            .collect::<Vec<_>>(),
+        vec!["Nature", "Glow", "Rhythm", "Bloom"]
+    );
+    assert_eq!(value.as_ref(), "Bloom");
+    assert_eq!(
+        catalog_entry(&ready, "alarm1Volume").map(|entry| &entry.setting.0),
+        Some(&Setting::I32Range {
+            setting: openscq30_lib::settings::Range {
+                range: 0..=100,
+                step: 1,
+            },
+            value: 50,
+        })
+    );
+    assert_eq!(
+        catalog_entry(&ready, "alarm1SnoozeDuration").map(|entry| &entry.setting.0),
+        Some(&Setting::I32Range {
+            setting: openscq30_lib::settings::Range {
+                range: 0..=10,
+                step: 1,
+            },
+            value: 10,
+        })
+    );
+    assert!(
+        catalog_entry(&ready, "alarm2Time").is_some(),
+        "the captured second alarm is listed"
+    );
+    assert!(
+        catalog_entry(&ready, "alarm3Time").is_none()
+            && catalog_entry(&ready, "deleteAlarm3").is_none(),
+        "no rows exist for an alarm the confirmed list does not report"
+    );
+    assert!(
+        catalog_entry(&ready, "serialNumber").is_none(),
+        "the privacy-reserved identifier is not part of the catalog"
+    );
+    assert_eq!(
+        frames.with_command([0x15, 0x03]).len(),
+        1,
+        "the timer report is read once beside the confirmed state"
+    );
+    assert_eq!(
+        frames.with_command([0x14, 0x01]).len(),
+        1,
+        "the alarm list is read once beside the confirmed state"
+    );
+    let before = frames.count();
+    for (id, value, reason) in [
+        (
+            "autoStopTimerDuration",
+            i32_json(0),
+            ModularRejection::InvalidValue,
+        ),
+        (
+            "autoStopTimerDuration",
+            i32_json(241),
+            ModularRejection::InvalidValue,
+        ),
+        ("alarm1Time", i32_json(-1), ModularRejection::InvalidValue),
+        ("alarm1Time", i32_json(1440), ModularRejection::InvalidValue),
+        (
+            "alarm1Volume",
+            i32_json(101),
+            ModularRejection::InvalidValue,
+        ),
+        (
+            "alarm1SnoozeDuration",
+            i32_json(11),
+            ModularRejection::InvalidValue,
+        ),
+        (
+            "alarm3Time",
+            i32_json(0),
+            ModularRejection::UnsupportedSetting,
+        ),
+        (
+            "serialNumber",
+            string_json("redacted"),
+            ModularRejection::UnsupportedSetting,
+        ),
+    ] {
+        assert_eq!(
+            write_setting(&service, &ready, id, &value),
+            ModularWriteResult::Rejected { reason },
+            "{id} with {value} is refused before a frame"
+        );
+    }
+    assert_eq!(
+        frames.count(),
+        before,
+        "out-of-range or absent D1301 rows send no frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_timer_writes_publish_confirmed_revisions_and_stay_reversible() {
+    let (service, frames) = open_recorded(VirtualD1301, model_target());
+    let ready = wait_for_ready(&service);
+    assert_eq!(
+        catalog_entry(&ready, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+
+    let stopped = expect_applied(write_setting(
+        &service,
+        &ready,
+        "autoStopTimer",
+        &bool_json(true),
+    ));
+    assert_eq!(
+        stopped
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "autoStopTimer")
+            .map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true }),
+        "the write result carries the fresh timer report"
+    );
+    assert_eq!(
+        frames.bodies(SLEEP_CONTROL_COMMAND),
+        vec![vec![1, 30, 0, 1]],
+        "the timer write repeats the confirmed flag, minutes and unidentified byte"
+    );
+    let enabled = wait_for(&service, |view| view.revision > ready.revision);
+    assert_eq!(
+        enabled.session_token, ready.session_token,
+        "a targeted write advances the displayed revision of the same session"
+    );
+    assert_eq!(
+        catalog_entry(&enabled, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        write_setting(&service, &ready, "autoStopTimer", &bool_json(false),),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        },
+        "the revision before the targeted report update is stale"
+    );
+
+    let longer = expect_applied(write_setting(
+        &service,
+        &enabled,
+        "autoStopTimerDuration",
+        &i32_json(45),
+    ));
+    assert_eq!(
+        longer
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "autoStopTimerDuration")
+            .map(|entry| entry.setting.0.clone()),
+        Some(Setting::I32Range {
+            setting: openscq30_lib::settings::Range {
+                range: 1..=240,
+                step: 1,
+            },
+            value: 45,
+        })
+    );
+    let longer_view = wait_for(&service, |view| view.revision > enabled.revision);
+    assert_eq!(longer_view.session_token, ready.session_token);
+
+    let restored = expect_applied(write_setting(
+        &service,
+        &longer_view,
+        "autoStopTimer",
+        &bool_json(false),
+    ));
+    assert_eq!(
+        restored
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "autoStopTimer")
+            .map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        frames.bodies(SLEEP_CONTROL_COMMAND),
+        vec![vec![1, 30, 0, 1], vec![1, 45, 0, 1], vec![0, 45, 0, 1]],
+        "the duration write preserves the enabled flag and restoring keeps the new minutes"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
+    let (service, frames) = open_recorded(VirtualD1301, model_target());
+    let mut current = wait_for_ready(&service);
+    for id in [
+        "autoSwitchOnceAsleep",
+        "noiseCanceling",
+        "listeningMode",
+        "defaultListeningMode",
+        "listeningModePrompt",
+        "noiseCancelingPrompt",
+        "incomingCallsDuringBluetoothMode",
+        "autoPowerOffPrompt",
+        "lowBatteryPrompt",
+        "buttonsEnabled",
+        "leftDoublePress",
+        "resetButtonsToDefault",
+    ] {
+        assert!(
+            catalog_entry(&current, id).is_some(),
+            "the D1301 catalog reports {id}"
+        );
+    }
+    assert!(catalog_entry(&current, "noiseCanceling").is_some());
+    assert_eq!(
+        catalog_entry(&current, "noiseCanceling").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        catalog_entry(&current, "lowBatteryPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        catalog_entry(&current, "noiseCancelingPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        catalog_entry(&current, "buttonsEnabled").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        catalog_entry(&current, "resetButtonsToDefault").map(|entry| entry.kind),
+        Some(ModularSettingKind::Action)
+    );
+    assert_eq!(
+        catalog_entry(&current, "listeningMode").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Select {
+            setting: openscq30_lib::settings::Select {
+                options: vec![
+                    std::borrow::Cow::Borrowed("Bluetooth"),
+                    std::borrow::Cow::Borrowed("Local"),
+                ],
+                localized_options: vec!["Bluetooth".to_owned(), "Stored on the earbuds".to_owned(),],
+            },
+            value: std::borrow::Cow::Borrowed("Bluetooth"),
+        })
+    );
+
+    // The same state-backed rows resolve the measured commands that the
+    // legacy D1301 registration uses, and a fresh state read confirms each.
+    let cases = [
+        ("noiseCanceling", bool_json(true), [0x06, 0x87], vec![1]),
+        (
+            "incomingCallsDuringBluetoothMode",
+            bool_json(true),
+            [0x10, 0x75],
+            vec![1],
+        ),
+        ("autoPowerOffPrompt", bool_json(true), [0x10, 0x9E], vec![1]),
+        (
+            "listeningModePrompt",
+            bool_json(false),
+            [0x10, 0x9F],
+            vec![0],
+        ),
+        ("listeningMode", string_json("Local"), [0x01, 0xA9], vec![1]),
+        (
+            "defaultListeningMode",
+            string_json("Local"),
+            [0x10, 0x95],
+            vec![1],
+        ),
+        ("lowBatteryPrompt", bool_json(true), [0x10, 0x82], vec![1]),
+        (
+            "noiseCancelingPrompt",
+            bool_json(false),
+            [0x10, 0x77],
+            vec![0],
+        ),
+        (
+            "leftDoublePress",
+            string_json("PlayPause"),
+            [0x04, 0x81],
+            vec![0, 0, 0xD6],
+        ),
+        ("buttonsEnabled", bool_json(false), [0x10, 0x94], vec![1]),
+    ];
+    for (id, value, command, body) in cases {
+        let previous = current.revision;
+        let snapshot = expect_applied(write_setting(&service, &current, id, &value));
+        assert!(
+            snapshot
+                .catalog
+                .iter()
+                .any(|entry| entry.setting_id.0.to_string() == id),
+            "the fresh snapshot keeps {id}"
+        );
+        assert_eq!(
+            frames.bodies(command),
+            vec![body],
+            "{id} writes its measured command body"
+        );
+        current = wait_for(&service, |view| view.revision > previous);
+    }
+    assert_eq!(
+        catalog_entry(&current, "buttonsEnabled").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    assert_eq!(
+        catalog_entry(&current, "lowBatteryPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    assert_eq!(
+        catalog_entry(&current, "noiseCancelingPrompt").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    for (id, expected) in [
+        ("defaultListeningMode", "Local"),
+        ("leftDoublePress", "PlayPause"),
+    ] {
+        let entry = catalog_entry(&current, id).expect("the updated select row");
+        let actual = match &entry.setting.0 {
+            Setting::Select { value, .. } => Some(value.as_ref()),
+            Setting::OptionalSelect { value, .. } => value.as_deref(),
+            other => panic!("{id} is a select: {other:?}"),
+        };
+        assert_eq!(actual, Some(expected), "{id} shows the confirmed option");
+    }
+    let reset = write_setting(
+        &service,
+        &current,
+        "resetButtonsToDefault",
+        &bool_json(true),
+    );
+    assert!(
+        matches!(reset, ModularWriteResult::Accepted { .. }),
+        "the acknowledged D1301 button reset is Accepted: {reset:?}"
+    );
+    assert_eq!(
+        frames.bodies(BUTTON_RESET_WRITE),
+        vec![Vec::<u8>::new()],
+        "the D1301 reset sends one empty acknowledgement body"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_alarms_are_created_edited_confirmed_and_deleted() {
+    let (service, frames) = open_recorded(VirtualD1301, model_target());
+    let ready = wait_for_ready(&service);
+
+    let created = expect_applied(write_setting(
+        &service,
+        &ready,
+        "createAlarm",
+        &bool_json(true),
+    ));
+    assert_eq!(
+        frames.bodies([0x14, 0x81]).last(),
+        Some(&vec![0x02, 0x00, 0, 0, 0, 0, 50, 10]),
+        "creating the third alarm sends the legacy default record for id 2"
+    );
+    assert_eq!(
+        created
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "alarm3Time")
+            .map(|entry| entry.setting.0.clone()),
+        Some(Setting::TimeOfDay {
+            minutes_after_midnight: 0
+        })
+    );
+    let mut current = wait_for(&service, |view| view.revision > ready.revision);
+
+    for (id, value, check) in [
+        ("alarm3Enabled", bool_json(true), "enabled"),
+        ("alarm3Time", i32_json(450), "time"),
+        (
+            "alarm3Repeat",
+            string_vec_json(&["Monday", "Friday"]),
+            "repeat",
+        ),
+        ("alarm3WakeUpTune", string_json("Glow"), "tune"),
+        ("alarm3Volume", i32_json(65), "volume"),
+        ("alarm3SnoozeDuration", i32_json(7), "snooze"),
+    ] {
+        let previous = current.revision;
+        let snapshot = expect_applied(write_setting(&service, &current, id, &value));
+        let entry = snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == id)
+            .unwrap_or_else(|| panic!("the applied snapshot still reports {id}"));
+        match check {
+            "enabled" => assert_eq!(entry.setting.0, Setting::Toggle { value: true }),
+            "time" => assert_eq!(
+                entry.setting.0,
+                Setting::TimeOfDay {
+                    minutes_after_midnight: 450
+                }
+            ),
+            "repeat" => assert!(matches!(
+                &entry.setting.0,
+                Setting::MultiSelect { values, .. }
+                    if values.iter().map(AsRef::as_ref).collect::<Vec<_>>()
+                        == vec!["Monday", "Friday"]
+            )),
+            "tune" => assert!(matches!(
+                &entry.setting.0,
+                Setting::Select { value, .. } if value.as_ref() == "Glow"
+            )),
+            "volume" => assert!(matches!(
+                &entry.setting.0,
+                Setting::I32Range { value: 65, .. }
+            )),
+            "snooze" => assert!(matches!(
+                &entry.setting.0,
+                Setting::I32Range { value: 7, .. }
+            )),
+            _ => unreachable!(),
+        }
+        assert!(frames.with_command([0x14, 0x01]).last().is_some());
+        current = wait_for(&service, |view| view.revision > previous);
+    }
+    assert_eq!(
+        frames.bodies([0x14, 0x81]).last(),
+        Some(&vec![0x02, 0x01, 0xC2, 0x01, 0x44, 0x01, 0x41, 0x07]),
+        "the final edit encodes the confirmed alarm fields in the measured body"
+    );
+    assert_ne!(
+        current.revision, ready.revision,
+        "every targeted write publishes its confirmed report"
+    );
+
+    // Two more creates fill the five-record legacy list. The create action
+    // disappears and a submitted create is refused before a frame.
+    for _ in 0..2 {
+        let previous = current.revision;
+        expect_applied(write_setting(
+            &service,
+            &current,
+            "createAlarm",
+            &bool_json(true),
+        ));
+        current = wait_for(&service, |view| view.revision > previous);
+    }
+    assert!(catalog_entry(&current, "alarm5Time").is_some());
+    assert!(
+        catalog_entry(&current, "createAlarm").is_none(),
+        "a full list offers no create action that the core would refuse"
+    );
+    let before = frames.count();
+    assert_eq!(
+        write_setting(&service, &current, "createAlarm", &bool_json(true)),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnsupportedSetting,
+        }
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "a full-list create refusal sends no frame"
+    );
+
+    let deleted = expect_applied(write_setting(
+        &service,
+        &current,
+        "deleteAlarm5",
+        &bool_json(true),
+    ));
+    assert_eq!(
+        frames.bodies([0x14, 0x82]).last(),
+        Some(&vec![4]),
+        "deleting the fifth alarm carries its position id"
+    );
+    assert!(
+        deleted
+            .catalog
+            .iter()
+            .all(|entry| !entry.setting_id.0.to_string().starts_with("alarm5")),
+        "the confirmed list no longer publishes the deleted record"
+    );
+    assert!(
+        deleted
+            .catalog
+            .iter()
+            .any(|entry| entry.setting_id.0.to_string() == "createAlarm"),
+        "a freed slot makes the create action available again"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_unknown_timer_enable_hides_timer_and_duration_before_a_frame() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| {
+        rewrite_frame_body_byte(bytes, [0x15, 0x03], 0, 2);
+    });
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualD1301,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    assert!(
+        catalog_entry(&ready, "autoStopTimer").is_none()
+            && catalog_entry(&ready, "autoStopTimerDuration").is_none(),
+        "an unknown timer enable byte exposes neither control nor duration"
+    );
+    assert!(
+        catalog_entry(&ready, "createAlarm").is_some(),
+        "the independent alarm report remains available"
+    );
+    let before = frames.count();
+    for (id, value) in [
+        ("autoStopTimer", bool_json(true)),
+        ("autoStopTimerDuration", i32_json(45)),
+    ] {
+        assert_eq!(
+            write_setting(&service, &ready, id, &value),
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            },
+            "{id} has no confirmed row for an unknown timer flag"
+        );
+    }
+    assert_eq!(
+        frames.count(),
+        before,
+        "the missing timer rows are refused before a frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_unanswered_targeted_report_times_out_to_absent_rows_and_a_new_session_has_no_stale_readout()
+ {
+    let service = ModularSessionService::new();
+    service
+        .open_with(VirtualD1301, model_target())
+        .expect("open the first D1301 session");
+    let ready = wait_for_ready(&service);
+    assert_eq!(
+        catalog_entry(&ready, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false })
+    );
+    expect_applied(write_setting(
+        &service,
+        &ready,
+        "autoStopTimer",
+        &bool_json(true),
+    ));
+    let updated = wait_for(&service, |view| view.revision > ready.revision);
+    assert_eq!(
+        catalog_entry(&updated, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: true })
+    );
+    service
+        .close_session()
+        .expect("close the first D1301 session");
+
+    // The timer reply is withheld. The read times out; no old timer value
+    // from the previous session may survive, while the alarms still arrive.
+    service
+        .open_with(
+            DropInboundCommand {
+                inner: VirtualD1301,
+                command: [0x15, 0x03],
+            },
+            model_target(),
+        )
+        .expect("open the D1301 session with an unanswered timer report");
+    let without_timer = wait_for_ready(&service);
+    assert!(
+        without_timer.session_token > ready.session_token,
+        "the reopened session has a fresh token"
+    );
+    assert!(
+        catalog_entry(&without_timer, "autoStopTimer").is_none()
+            && catalog_entry(&without_timer, "autoStopTimerDuration").is_none(),
+        "a timed-out timer report has no value and does not inherit the previous session's readout"
+    );
+    assert!(catalog_entry(&without_timer, "createAlarm").is_some());
+    service
+        .close_session()
+        .expect("close the unanswered-timer session");
+
+    // The next fresh session resets the readout before reading its own reports.
+    service
+        .open_with(VirtualD1301, model_target())
+        .expect("open the fresh D1301 session");
+    let fresh = wait_for_ready(&service);
+    assert_eq!(
+        catalog_entry(&fresh, "autoStopTimer").map(|entry| entry.setting.0.clone()),
+        Some(Setting::Toggle { value: false }),
+        "a new session starts from its own empty readout and confirmed timer"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_sleep_audio_mismatch_is_reported_by_the_service() {
+    // Once the post-sleep action reports PlayLocal, corrupt the enable byte of
+    // the same state frame to an unknown value. The action write itself matches
+    // its own field (and therefore succeeds), but the two-field sleep choice no
+    // longer matches the request: the shared orchestration must report Mismatch.
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| {
+        if bytes.get(5..7) == Some([0x01, 0x01].as_slice()) && bytes.get(9 + 144) == Some(&1) {
+            rewrite_frame_body_byte(bytes, [0x01, 0x01], 148, 2);
+        }
+    });
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualD1301,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let result = write_setting(
+        &service,
+        &ready,
+        "autoSwitchOnceAsleep",
+        &string_json("PlayLocalAudio"),
+    );
+    assert_eq!(
+        result,
+        ModularWriteResult::SleepAudioMismatch {
+            requested: Some(ModularPostSleepAudio::PlayLocal),
+            observed: Some(ModularSleepAudio {
+                enabled: None,
+                action: ModularPostSleepAudio::PlayLocal,
+            }),
+        }
+    );
+    assert_eq!(
+        frames.bodies(SLEEP_CONTROL_COMMAND),
+        vec![vec![0xFF, 0xFF, 0xFF, 1]],
+        "the post-sleep action frame was sent before the contradictory report"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3951_is_distinct_from_a3949_and_publishes_only_its_shared_catalog() {
+    let (service, _frames) = open_recorded(VirtualA3951, model_target());
+    let ready = wait_for_ready(&service);
+    let snapshot = snapshot_of(&ready);
+    assert_eq!(
+        snapshot.model, "A3951",
+        "the separate identity response selects A3951, not the 88-byte A3949 overlap"
+    );
+    for present in [
+        "ambientSoundMode",
+        "ldac",
+        "wearingDetection",
+        "touchTone",
+        "resetButtonsToDefault",
+        "volumeAdjustments",
+    ] {
+        assert!(
+            catalog_entry(&ready, present).is_some(),
+            "the A3951 catalog contains {present}"
+        );
+    }
+    for absent in [
+        "gamingMode",
+        "noiseCanceling",
+        "noiseCancelingMode",
+        "transparencyMode",
+        "customNoiseCanceling",
+        "serialNumber",
+    ] {
+        assert!(
+            catalog_entry(&ready, absent).is_none(),
+            "the A3951 must not inherit the A3949/A3954 row {absent}"
+        );
+    }
+    let curve = catalog_entry(&ready, "volumeAdjustments").expect("the A3951 curve");
+    assert!(
+        matches!(
+            &curve.setting.0,
+            Setting::Equalizer {
+                read_only: false,
+                ..
+            }
+        ),
+        "the A3951 supports a custom equalizer write"
+    );
+    let _ = service.close_session();
 }

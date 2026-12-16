@@ -48,25 +48,21 @@ use tracing::warn;
 
 use openscl4_models::{DeviceState, DualConnectionsPeer, PeerId};
 
+#[cfg(test)]
+use super::types::view_from_session;
 use super::{
-    catalog::ModularSettingKind,
-    profiles,
+    catalog::{ModularSettingKind, catalog_from_state},
+    profiles::{self, ProfileWriteError},
     rfcomm::{AndroidRfcommConnector, AndroidRfcommTransportProvider, ModularRfcommTarget},
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError,
         ModularLiveEqualizerOutcome, ModularModeCycle, ModularPeer, ModularPeerAction,
-        ModularPostSleepAudio, ModularQuickPreset, ModularRejection, ModularServiceError,
-        ModularSessionView, ModularSleepAudio, ModularSoundModeSetting, ModularStoredPresetApply,
-        ModularWriteResult, quick_preset_values, session_failure, sound_mode_setting,
-    },
-};
-use super::{
-    catalog::catalog_from_state_with_readout,
-    profiles::ProfileWriteError,
-    types::{
-        ModularProfileStoreFailure, command_failure_with_readout_and_failure,
+        ModularPostSleepAudio, ModularProfileStoreFailure, ModularQuickPreset, ModularRejection,
+        ModularServiceError, ModularSessionView, ModularSleepAudio, ModularSnapshot,
+        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult,
+        command_failure_with_readout_and_failure, quick_preset_values, session_failure,
         snapshot_from_state_with_readout_and_failure,
-        snapshot_from_state_with_readout_failure_and_peers,
+        snapshot_from_state_with_readout_failure_and_peers, sound_mode_setting,
         view_from_session_with_readout_failure_and_peers,
     },
 };
@@ -272,18 +268,29 @@ struct ServiceState {
     /// Epoch whose revisions may still be published. It stays set while a close
     /// drains the mirror so the terminal revision reaches the listener.
     accepted_epoch: Option<u64>,
+    /// Last raw session revision represented by `view`.
+    ///
+    /// `view.revision` is the service's displayed revision and advances when a
+    /// local profile publication or a targeted D1301 write changes the catalog
+    /// without a new raw session state revision. This field is the raw session
+    /// revision the displayed snapshot was built from, used to detect a stale
+    /// write.
+    raw_revision: u64,
+    /// Confirmed local profile and targeted D1301 timer/alarm read-out.
+    ///
+    /// The targeted report is bound to `raw_revision` and travels with the
+    /// snapshot it was read for. The profile fields are refreshed from the
+    /// configured versioned store for the confirmed model. A new connection
+    /// starts from an empty report rather than inheriting values of the
+    /// previous device.
+    readout: Readout,
     view: ModularSessionView,
     /// The migrated profile store the local profile commands operate on.
     profile_store: Option<String>,
-    /// The local profile read-out of the confirmed model on the published view.
-    profile_readout: Readout,
     /// Why the configured store exists but its read-out is unavailable.
     profile_store_failure: Option<ModularProfileStoreFailure>,
-    /// The model `profile_readout` was read for.
+    /// The model the profile fields of `readout` were read for.
     profile_model: Option<ModelDriver>,
-    /// Added to the session revision by local profile publications, keeping the
-    /// boundary revision strictly increasing while device state is unchanged.
-    revision_offset: u64,
     /// The last confirmed device state of the active session.
     last_confirmed: Option<DeviceState>,
 }
@@ -419,12 +426,12 @@ impl ModularSessionService {
                     next_subscription_id: 1,
                     next_session_epoch: 1,
                     accepted_epoch: None,
+                    raw_revision: 0,
+                    readout: Readout::default(),
                     view: closed_view(),
                     profile_store: None,
-                    profile_readout: Readout::default(),
                     profile_store_failure: None,
                     profile_model: None,
-                    revision_offset: 0,
                     last_confirmed: None,
                 }),
                 callbacks: CallbackGate::new(),
@@ -463,11 +470,14 @@ impl ModularSessionService {
         target: ModularRfcommTarget,
         connector: Arc<dyn AndroidRfcommConnector>,
     ) -> Result<(), ModularServiceError> {
+        let service_bytes = target.service_uuid.0.into_bytes();
         let connect_target = target.connect_target();
-        self.open_with(
-            AndroidRfcommTransportProvider::new(connector),
-            connect_target,
-        )
+        let provider = if target.ambiguous_model {
+            AndroidRfcommTransportProvider::with_pinned_service(connector, service_bytes)
+        } else {
+            AndroidRfcommTransportProvider::new(connector)
+        };
+        self.open_with(provider, connect_target)
     }
 
     /// Returns the latest published revision without waiting.
@@ -538,7 +548,7 @@ impl ModularSessionService {
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
-                state.profile_readout.clone(),
+                state.readout.clone(),
                 state.profile_store_failure,
             )
         };
@@ -625,7 +635,7 @@ impl ModularSessionService {
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
-                state.profile_readout.clone(),
+                state.readout.clone(),
                 state.profile_store_failure,
             )
         };
@@ -701,41 +711,53 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (current_token, handle) = {
+        let (
+            current_token,
+            handle,
+            presented_revision,
+            based_on_raw_revision,
+            readout,
+            profile_failure,
+        ) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
+                state.profile_store_failure,
+            )
         };
         if session_token != current_token {
             return Ok(ModularWriteResult::Rejected {
                 reason: ModularRejection::StaleSession,
             });
         }
-        {
-            let view = handle.subscribe();
-            let view = view.borrow();
-            if view.revision != revision {
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleRevision,
+            });
+        }
+        match &raw.connection {
+            ConnectionState::Ready(_) => {}
+            ConnectionState::Unidentified(_) => {
                 return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::StaleRevision,
+                    reason: ModularRejection::ReadOnly,
                 });
             }
-            match &view.connection {
-                ConnectionState::Ready(_) => {}
-                ConnectionState::Unidentified(_) => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::ReadOnly,
-                    });
-                }
-                connection if connection.is_terminal() => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::Closed,
-                    });
-                }
-                _ => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::NotReady,
-                    });
-                }
+            connection if connection.is_terminal() => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::Closed,
+                });
+            }
+            _ => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::NotReady,
+                });
             }
         }
         let Some(peer) = self.inner.peer_id_for_token(peer_id) else {
@@ -748,7 +770,13 @@ impl ModularSessionService {
             ModularPeerAction::Connect => SessionCommand::ConnectPeer { id: peer },
             ModularPeerAction::Disconnect => SessionCommand::DisconnectPeer { id: peer },
         };
-        Ok(dispatch_write(&runtime, &handle, command))
+        Ok(dispatch_write(
+            &runtime,
+            &handle,
+            command,
+            &readout,
+            profile_failure,
+        ))
     }
 
     /// Writes one setting from the confirmed catalog against its snapshot.
@@ -772,8 +800,11 @@ impl ModularSessionService {
     /// `SleepAudioPartial` and `SleepAudioMismatch` results as themselves. A
     /// JSON value that cannot be decoded is a typed
     /// [`ModularRejection::InvalidValue`] before any frame, never a panic.
-    /// Targeted reads and local profile operations belong to their child tasks
-    /// and are refused with [`ModularRejection::UnsupportedSetting`] here.
+    /// Local profile operations remain with #426 and are refused with
+    /// [`ModularRejection::UnsupportedSetting`] here until connected. The
+    /// targeted D1301 timer/alarm reads and writes use the same shared catalog
+    /// above; their confirmed outcomes publish a new displayed revision of this
+    /// session even when the link drops after the report was read.
     ///
     /// A stale token is [`ModularRejection::StaleSession`] while another
     /// session is open in this service, and a stale revision is
@@ -795,14 +826,22 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (current_token, handle, offset, readout, profile_failure) = {
+        let (
+            current_token,
+            handle,
+            presented_revision,
+            based_on_raw_revision,
+            mut readout,
+            profile_failure,
+        ) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
-                state.revision_offset,
-                state.profile_readout.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
                 state.profile_store_failure,
             )
         };
@@ -811,31 +850,29 @@ impl ModularSessionService {
                 reason: ModularRejection::StaleSession,
             });
         }
-        let state = {
-            let view = handle.subscribe();
-            let view = view.borrow();
-            if view.revision.checked_add(offset) != Some(revision) {
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleRevision,
+            });
+        }
+        let state = match &raw.connection {
+            ConnectionState::Ready(state) => *state,
+            ConnectionState::Unidentified(_) => {
                 return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::StaleRevision,
+                    reason: ModularRejection::ReadOnly,
                 });
             }
-            match &view.connection {
-                ConnectionState::Ready(state) => *state,
-                ConnectionState::Unidentified(_) => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::ReadOnly,
-                    });
-                }
-                connection if connection.is_terminal() => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::Closed,
-                    });
-                }
-                _ => {
-                    return Ok(ModularWriteResult::Rejected {
-                        reason: ModularRejection::NotReady,
-                    });
-                }
+            connection if connection.is_terminal() => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::Closed,
+                });
+            }
+            _ => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::NotReady,
+                });
             }
         };
         let Ok(setting_id) = SettingId::from_str(&setting_id) else {
@@ -848,7 +885,7 @@ impl ModularSessionService {
                 reason: ModularRejection::InvalidValue,
             });
         };
-        let entries = catalog_from_state_with_readout(&state, &readout);
+        let entries = catalog_from_state(&state, &readout);
         let Some(entry) = entries
             .iter()
             .find(|entry| entry.setting_id.0 == setting_id)
@@ -883,7 +920,44 @@ impl ModularSessionService {
         };
         let result = match command {
             Command::Session(command) => {
-                dispatch_write(&runtime, &handle, command, &readout, profile_failure)
+                let outcome =
+                    match dispatch_outcome(&runtime, &handle, command, &readout, profile_failure) {
+                        Ok(outcome) => outcome,
+                        Err(result) => {
+                            remember_confirmed_strengths(&self.inner, current_token, &handle);
+                            return Ok(*result);
+                        }
+                    };
+                match outcome {
+                    CommandOutcome::AutoStopTimer(timer) => {
+                        readout.auto_stop_timer = Some(timer);
+                        readout.auto_stop_timer_error = None;
+                        let snapshot = confirm_targeted_write(
+                            &self.inner,
+                            current_token,
+                            &handle,
+                            &readout,
+                            &state,
+                        );
+                        ModularWriteResult::Applied { snapshot }
+                    }
+                    CommandOutcome::Alarms(alarms) => {
+                        readout.alarms = Some(alarms);
+                        readout.alarms_error = None;
+                        let snapshot = confirm_targeted_write(
+                            &self.inner,
+                            current_token,
+                            &handle,
+                            &readout,
+                            &state,
+                        );
+                        ModularWriteResult::Applied { snapshot }
+                    }
+                    // A diagnostic probe is not a catalog write. No catalog
+                    // command submits one, so an unexpected probe reports the
+                    // typed unsupported outcome instead of inventing a value.
+                    outcome => write_result_from_outcome(outcome, &readout, profile_failure),
+                }
             }
             Command::SleepAudio(action) => {
                 let mut sleep_state = state;
@@ -892,30 +966,7 @@ impl ModularSessionService {
                     &mut sleep_state,
                     action,
                 )) {
-                    Ok(CommandOutcome::Applied(state)) => ModularWriteResult::Applied {
-                        snapshot: snapshot_from_state_with_readout_and_failure(
-                            state,
-                            &readout,
-                            profile_failure,
-                        ),
-                    },
-                    Ok(CommandOutcome::AlreadyInState(state)) => {
-                        ModularWriteResult::AlreadyInState {
-                            snapshot: snapshot_from_state_with_readout_and_failure(
-                                state,
-                                &readout,
-                                profile_failure,
-                            ),
-                        }
-                    }
-                    Ok(CommandOutcome::Accepted(state)) => ModularWriteResult::Accepted {
-                        snapshot: snapshot_from_state_with_readout_and_failure(
-                            state,
-                            &readout,
-                            profile_failure,
-                        ),
-                    },
-                    Ok(_) => ModularWriteResult::UnsupportedOutcome,
+                    Ok(outcome) => write_result_from_outcome(outcome, &readout, profile_failure),
                     Err(SleepAudioWriteError::Failed(cause)) => {
                         write_result_from_catalog_failure(cause, &readout, profile_failure)
                     }
@@ -963,24 +1014,30 @@ impl ModularSessionService {
         value_json: String,
     ) -> Result<ModularLiveEqualizerOutcome, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (current_token, handle) = {
+        let (current_token, handle, presented_revision, based_on_raw_revision, readout) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
+            )
         };
         if session_token != current_token {
             return Ok(ModularLiveEqualizerOutcome::Rejected {
                 reason: ModularRejection::StaleSession,
             });
         }
-        let view = handle.subscribe();
-        let view = view.borrow();
-        if view.revision != revision {
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
             return Ok(ModularLiveEqualizerOutcome::Rejected {
                 reason: ModularRejection::StaleRevision,
             });
         }
-        let state = match &view.connection {
+        let state = match &raw.connection {
             ConnectionState::Ready(state) => *state,
             ConnectionState::Unidentified(_) => {
                 return Ok(ModularLiveEqualizerOutcome::Rejected {
@@ -998,15 +1055,13 @@ impl ModularSessionService {
                 });
             }
         };
-        let generation = view.generation;
-        drop(view);
+        let generation = raw.generation;
         let Ok(value) = serde_json::from_str::<Value>(&value_json) else {
             return Ok(ModularLiveEqualizerOutcome::Rejected {
                 reason: ModularRejection::InvalidValue,
             });
         };
-        let readout = Readout::default();
-        let entries = catalog_from_state(&state);
+        let entries = catalog_from_state(&state, &readout);
         let Some(entry) = entries
             .iter()
             .find(|entry| entry.setting_id.0 == SettingId::VolumeAdjustments)
@@ -1103,20 +1158,25 @@ impl ModularSessionService {
         // (and a reopen's fresh session) strictly after the explicit close.
         let _write = lock(&self.inner.writes);
         drain_mirror(&runtime, mirror);
-        let final_view = {
+        let (readout, profile_failure) = {
             let state = lock(&self.inner.state);
-            let readout = state.profile_readout.clone();
-            let profile_failure = state.profile_store_failure;
-            let offset = state.revision_offset;
-            drop(state);
+            (state.readout.clone(), state.profile_store_failure)
+        };
+        let final_raw = {
             let view = handle.subscribe();
-            let view = view.borrow();
-            self.inner
-                .mapped_view(&view, session_token, &readout, profile_failure, offset)
+            view.borrow().clone()
         };
         {
             let mut state = lock(&self.inner.state);
-            state.view = final_view;
+            state.raw_revision = final_raw.revision;
+            let revision = state.view.revision.saturating_add(1);
+            state.view = self.inner.mapped_view(
+                &final_raw,
+                session_token,
+                revision,
+                &readout,
+                profile_failure,
+            );
             state.accepted_epoch = None;
             // Closing the service releases the subscription with the link.
             state.subscription = None;
@@ -1173,14 +1233,22 @@ impl ModularSessionService {
         >,
         ModularServiceError,
     > {
-        let (current_token, handle, offset, readout, profile_failure) = {
+        let (
+            current_token,
+            handle,
+            presented_revision,
+            based_on_raw_revision,
+            readout,
+            profile_failure,
+        ) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
-                state.revision_offset,
-                state.profile_readout.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
                 state.profile_store_failure,
             )
         };
@@ -1189,31 +1257,29 @@ impl ModularSessionService {
                 reason: ModularRejection::StaleSession,
             }));
         }
-        let device = {
-            let view = handle.subscribe();
-            let view = view.borrow();
-            if view.revision.checked_add(offset) != Some(revision) {
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
+            return Ok(Err(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleRevision,
+            }));
+        }
+        let device = match &raw.connection {
+            ConnectionState::Ready(device) => *device,
+            ConnectionState::Unidentified(_) => {
                 return Ok(Err(ModularWriteResult::Rejected {
-                    reason: ModularRejection::StaleRevision,
+                    reason: ModularRejection::ReadOnly,
                 }));
             }
-            match &view.connection {
-                ConnectionState::Ready(device) => *device,
-                ConnectionState::Unidentified(_) => {
-                    return Ok(Err(ModularWriteResult::Rejected {
-                        reason: ModularRejection::ReadOnly,
-                    }));
-                }
-                connection if connection.is_terminal() => {
-                    return Ok(Err(ModularWriteResult::Rejected {
-                        reason: ModularRejection::Closed,
-                    }));
-                }
-                _ => {
-                    return Ok(Err(ModularWriteResult::Rejected {
-                        reason: ModularRejection::NotReady,
-                    }));
-                }
+            connection if connection.is_terminal() => {
+                return Ok(Err(ModularWriteResult::Rejected {
+                    reason: ModularRejection::Closed,
+                }));
+            }
+            _ => {
+                return Ok(Err(ModularWriteResult::Rejected {
+                    reason: ModularRejection::NotReady,
+                }));
             }
         };
         Ok(Ok((
@@ -1264,7 +1330,7 @@ impl ModularSessionService {
             }
             LocalWrite::SelectExportProfiles(names) => {
                 let mut service_state = lock(&self.inner.state);
-                let Some(profiles) = service_state.profile_readout.profiles.as_ref() else {
+                let Some(profiles) = service_state.readout.profiles.as_ref() else {
                     return Err(ModularServiceError::ProfileStoreUnavailable);
                 };
                 if names
@@ -1275,12 +1341,12 @@ impl ModularSessionService {
                         reason: ModularRejection::InvalidValue,
                     });
                 }
-                service_state.profile_readout.export_selection = names;
+                service_state.readout.export_selection = names;
             }
         }
         {
             let mut service_state = lock(&self.inner.state);
-            refresh_profile_readout_locked(&mut service_state, state.model);
+            refresh_readout_locked(&mut service_state, state.model);
         }
         let snapshot =
             publish_local_revision(&self.inner, epoch).ok_or(ModularServiceError::NotReady)?;
@@ -1313,7 +1379,7 @@ impl ModularSessionService {
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
-                state.profile_readout.clone(),
+                state.readout.clone(),
                 state.profile_store_failure,
             )
         };
@@ -1353,11 +1419,11 @@ impl ModularSessionService {
             state.accepted_epoch = Some(epoch);
             // A new session restarts its revision count, so the cached revision
             // of the previous session must not gate the first one of this one.
+            state.raw_revision = 0;
+            state.readout = Readout::default();
             state.view = opening_view(epoch);
-            state.profile_readout = Readout::default();
             state.profile_store_failure = None;
             state.profile_model = None;
-            state.revision_offset = 0;
             state.last_confirmed = None;
             epoch
         };
@@ -1368,6 +1434,7 @@ impl ModularSessionService {
             epoch,
             watcher,
             wait_for_start,
+            handle.clone(),
         ));
         {
             let mut state = lock(&self.inner.state);
@@ -1422,11 +1489,12 @@ impl ModularSessionService {
         let publish = {
             let mut state = lock(&self.inner.state);
             state.profile_store = if store.is_empty() { None } else { Some(store) };
-            state.profile_readout = Readout::default();
+            state.readout.profiles = None;
+            state.readout.export_selection.clear();
             state.profile_store_failure = None;
             state.profile_model = None;
             if let Some(confirmed) = state.last_confirmed {
-                refresh_profile_readout_locked(&mut state, confirmed.model);
+                refresh_readout_locked(&mut state, confirmed.model);
             }
             let has_confirmed = state.last_confirmed.is_some();
             state
@@ -1457,7 +1525,7 @@ impl ModularSessionService {
                 Ok(state) => state,
                 Err(rejected) => return Ok(rejected),
             };
-        let entries = catalog_from_state_with_readout(&device, &readout);
+        let entries = catalog_from_state(&device, &readout);
         let fields = profiles::quick_preset_fields_from_catalog(&entries);
         if let Err(error) = profiles::save_quick_preset(&store, device.model.code(), &name, fields)
         {
@@ -1556,9 +1624,9 @@ impl Inner {
         &self,
         view: &SessionView,
         session_token: u64,
+        revision: u64,
         readout: &Readout,
         profile_store_failure: Option<ModularProfileStoreFailure>,
-        revision_offset: u64,
     ) -> ModularSessionView {
         let (ready, multipoint_enabled) = match &view.connection {
             ConnectionState::Ready(state) => (true, state.dual_connections_enabled() == Some(true)),
@@ -1569,15 +1637,14 @@ impl Inner {
             multipoint_enabled,
             view.peers.as_deref(),
         );
-        let mut mapped = view_from_session_with_readout_failure_and_peers(
+        view_from_session_with_readout_failure_and_peers(
             view,
             session_token,
+            revision,
             readout,
             profile_store_failure,
             peers,
-        );
-        mapped.revision = mapped.revision.saturating_add(revision_offset);
-        mapped
+        )
     }
 
     fn peer_id_for_token(&self, token: u64) -> Option<PeerId> {
@@ -1622,20 +1689,246 @@ async fn mirror_views(
     epoch: u64,
     mut watcher: watch::Receiver<Arc<SessionView>>,
     wait_for_start: oneshot::Receiver<()>,
+    handle: SessionHandle,
 ) {
     if wait_for_start.await.is_err() {
         return;
     }
     loop {
         let view = Arc::clone(&watcher.borrow_and_update());
-        publish(&inner, epoch, &view);
+        publish_if_new(&inner, epoch, &view, &handle, &watcher).await;
         if watcher.changed().await.is_err() {
             break;
         }
     }
     // A final revision can be published in the same step the sender is dropped;
     // deliver it before the mirror ends so the terminal state is never skipped.
-    publish(&inner, epoch, &Arc::clone(&watcher.borrow()));
+    let view = Arc::clone(&watcher.borrow());
+    publish_if_new(&inner, epoch, &view, &handle, &watcher).await;
+}
+
+/// Reads the targeted reports of one confirmed D1301 state.
+///
+/// The timer (`15 03`) and alarm list (`14 01`) are separate reads from the
+/// bulk state response. Their results travel with the same session revision as
+/// the state that caused the read; a failed report leaves its rows absent
+/// rather than guessing a value or reusing a previous connection's report.
+async fn read_targeted(handle: &SessionHandle, state: &DeviceState) -> Readout {
+    let mut readout = Readout::default();
+    let capabilities = state.model.capabilities();
+    if capabilities.auto_stop_timer {
+        match read_targeted_command(handle, SessionCommand::ReadAutoStopTimer).await {
+            Ok(CommandOutcome::AutoStopTimer(timer)) => {
+                readout.auto_stop_timer = Some(timer);
+            }
+            Ok(_) => {
+                readout.auto_stop_timer_error =
+                    Some("unexpected auto-stop timer response".to_owned());
+            }
+            Err(error) => readout.auto_stop_timer_error = Some(error),
+        }
+    }
+    if capabilities.alarms {
+        match read_targeted_command(handle, SessionCommand::ReadAlarms).await {
+            Ok(CommandOutcome::Alarms(alarms)) => {
+                readout.alarms = Some(alarms);
+            }
+            Ok(_) => {
+                readout.alarms_error = Some("unexpected alarm list response".to_owned());
+            }
+            Err(error) => readout.alarms_error = Some(error),
+        }
+    }
+    readout
+}
+
+async fn read_targeted_command(
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> Result<CommandOutcome, String> {
+    let pending = handle
+        .dispatch(command)
+        .map_err(|error| error.to_string())?;
+    pending.wait().await.map_err(|error| error.to_string())
+}
+
+/// Publishes a new raw session view after reading its targeted reports.
+///
+/// If the session moved to another revision while the targeted reports were
+/// being read, the older view is skipped; the mirror loop then reads and
+/// publishes the latest one. This keeps every published snapshot, its catalog
+/// and its targeted rows on one revision.
+async fn publish_if_new(
+    inner: &Inner,
+    epoch: u64,
+    view: &SessionView,
+    handle: &SessionHandle,
+    watcher: &watch::Receiver<Arc<SessionView>>,
+) {
+    let needs_publication = {
+        let state = lock(&inner.state);
+        state.accepted_epoch == Some(epoch) && view.revision > state.raw_revision
+    };
+    if !needs_publication {
+        return;
+    }
+    let readout = match &view.connection {
+        ConnectionState::Ready(state) => read_targeted(handle, state).await,
+        _ => lock(&inner.state).readout.clone(),
+    };
+    if watcher.borrow().revision != view.revision {
+        return;
+    }
+    publish(inner, epoch, view, &readout);
+}
+
+/// Completes a raw session view with the fallback state for a targeted
+/// confirmation that raced a link loss.
+///
+/// The session normally keeps `last_confirmed` on `Reconnecting`/`Failed`.
+/// The fallback covers the narrow case where the loss precedes that retention;
+/// it is the confirmed state the targeted write was admitted from.
+fn targeted_confirmation_view(raw: &SessionView, fallback: &DeviceState) -> SessionView {
+    let mut view = raw.clone();
+    if !matches!(view.connection, ConnectionState::Ready(_)) && view.last_confirmed.is_none() {
+        view.last_confirmed = Some(*fallback);
+    }
+    view
+}
+
+/// Maps the confirmed state and targeted report of one confirmation view.
+///
+/// A targeted outcome is confirmed even when the link dropped immediately
+/// after its report read. The `last_confirmed` state is still the state the
+/// report belongs to, so it receives the new readout instead of reviving the
+/// previous timer or alarm list.
+fn targeted_confirmation_snapshot(
+    view: &SessionView,
+    readout: &Readout,
+    fallback: &DeviceState,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularSnapshot {
+    match &view.connection {
+        ConnectionState::Ready(state) => {
+            snapshot_from_state_with_readout_and_failure(*state, readout, profile_store_failure)
+        }
+        ConnectionState::Reconnecting { last_confirmed, .. } => {
+            snapshot_from_state_with_readout_and_failure(
+                *last_confirmed,
+                readout,
+                profile_store_failure,
+            )
+        }
+        ConnectionState::Failed(_) => snapshot_from_state_with_readout_and_failure(
+            view.last_confirmed.unwrap_or(*fallback),
+            readout,
+            profile_store_failure,
+        ),
+        _ => snapshot_from_state_with_readout_and_failure(
+            view.last_confirmed.unwrap_or(*fallback),
+            readout,
+            profile_store_failure,
+        ),
+    }
+}
+
+/// Applies one confirmed targeted report to the service's cached session state.
+///
+/// This is the state transition used both when the link is still `Ready` and
+/// when it already dropped to `Reconnecting`/`Failed` after the report read.
+/// The displayed revision advances on the same session token while the bulk
+/// raw revision follows the view actually confirmed.
+fn apply_targeted_confirmation(
+    state: &mut ServiceState,
+    raw: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+    fallback: &DeviceState,
+) -> (Option<ModularSessionView>, ModularSnapshot) {
+    let view = targeted_confirmation_view(raw, fallback);
+    let snapshot =
+        targeted_confirmation_snapshot(&view, readout, fallback, state.profile_store_failure);
+    if state.accepted_epoch != Some(session_token) {
+        return (None, snapshot);
+    }
+    let peers = match &state.view.connection {
+        ModularConnection::Ready { snapshot } => snapshot.peers.clone(),
+        ModularConnection::Reconnecting {
+            last_confirmed: snapshot,
+            ..
+        } => snapshot.peers.clone(),
+        ModularConnection::ReadOnly {
+            last_confirmed: Some(snapshot),
+            ..
+        }
+        | ModularConnection::Failed {
+            last_confirmed: Some(snapshot),
+            ..
+        } => snapshot.peers.clone(),
+        _ => None,
+    };
+    state.raw_revision = view.revision;
+    state.readout = readout.clone();
+    state.last_confirmed = match &view.connection {
+        ConnectionState::Ready(device) => Some(*device),
+        ConnectionState::Reconnecting { last_confirmed, .. } => Some(*last_confirmed),
+        _ => view.last_confirmed.or(state.last_confirmed),
+    };
+    let revision = state.view.revision.saturating_add(1);
+    let mapped = view_from_session_with_readout_failure_and_peers(
+        &view,
+        session_token,
+        revision,
+        readout,
+        state.profile_store_failure,
+        peers,
+    );
+    state.view = mapped.clone();
+    (Some(mapped), snapshot)
+}
+
+/// Confirms a targeted D1301 write with its own fresh report.
+///
+/// Targeted writes do not change the bulk state revision. The report returned
+/// by the session is applied to the cached readout and published as a new
+/// displayed revision of the same session, so the screen sees the confirmed
+/// timer or alarm list without waiting for a state write that will never
+/// happen. If the link dropped after the report was read, the update is
+/// attached to the retained last-confirmed state of that same revision rather
+/// than lost with a Ready-only check.
+fn confirm_targeted_write(
+    inner: &Inner,
+    session_token: u64,
+    handle: &SessionHandle,
+    readout: &Readout,
+    fallback: &DeviceState,
+) -> ModularSnapshot {
+    let _callbacks = inner.callbacks.enter();
+    let (listener, mapped, snapshot) = {
+        let mut state = lock(&inner.state);
+        let raw = {
+            let view = handle.subscribe();
+            view.borrow().clone()
+        };
+        let (mapped, snapshot) =
+            apply_targeted_confirmation(&mut state, &raw, session_token, readout, fallback);
+        let listener = mapped.as_ref().and_then(|_| {
+            state
+                .subscription
+                .as_ref()
+                .map(|subscription| Arc::clone(&subscription.listener))
+        });
+        (listener, mapped, snapshot)
+    };
+    if let (Some(listener), Some(mapped)) = (listener, mapped)
+        && let Err(error) = listener.on_view(mapped)
+    {
+        warn!(
+            ?error,
+            "the foreign modular session listener rejected a targeted update"
+        );
+    }
+    snapshot
 }
 
 /// Caches one revision and delivers it to the registration that is active now.
@@ -1649,7 +1942,7 @@ async fn mirror_views(
 /// Every confirmed snapshot also refreshes the session's remembered sound-mode
 /// strengths, so a strength changed outside a service write (on the device or
 /// by an adaptive mode) is remembered when the state is next published.
-fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
+fn publish(inner: &Inner, epoch: u64, view: &SessionView, readout: &Readout) {
     let _callbacks = inner.callbacks.enter();
     let (mapped, listener) = {
         let mut state = lock(&inner.state);
@@ -1657,29 +1950,34 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
             // A revision of a session that has already been replaced or closed.
             return;
         }
+        if view.revision <= state.raw_revision {
+            // Raw revisions of one session only move forward; a repeated or
+            // stale value must not overwrite the cached one or reach the listener.
+            return;
+        }
         let model = match &view.connection {
             ConnectionState::Ready(device) => Some(device.model),
             ConnectionState::Reconnecting { last_confirmed, .. } => Some(last_confirmed.model),
             _ => view.last_confirmed.map(|device| device.model),
         };
+        state.readout.auto_stop_timer = readout.auto_stop_timer;
+        state.readout.auto_stop_timer_error = readout.auto_stop_timer_error.clone();
+        state.readout.alarms = readout.alarms.clone();
+        state.readout.alarms_error = readout.alarms_error.clone();
         if let Some(model) = model {
-            refresh_profile_readout_locked(&mut state, model);
+            refresh_readout_locked(&mut state, model);
         }
-        let displayed_revision = view.revision.saturating_add(state.revision_offset);
-        if displayed_revision <= state.view.revision {
-            // Revisions of one session only move forward; a repeated or stale
-            // value must not overwrite the cached one or reach the listener.
-            return;
-        }
+        state.raw_revision = view.revision;
+        let revision = state.view.revision.saturating_add(1);
         // Project peers only for a revision this service accepts, so a late
         // revision of a replaced session cannot replace the last confirmed
         // source projection or allocate tokens in the new session.
         let mapped = inner.mapped_view(
             view,
             epoch,
-            &state.profile_readout,
+            revision,
+            &state.readout,
             state.profile_store_failure,
-            state.revision_offset,
         );
         state.view = mapped.clone();
         state.last_confirmed = match &view.connection {
@@ -1706,29 +2004,29 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
 }
 
 /// Refreshes the local profile read-out of one confirmed model from the profile store.
-fn refresh_profile_readout_locked(state: &mut ServiceState, model: ModelDriver) {
+fn refresh_readout_locked(state: &mut ServiceState, model: ModelDriver) {
     let Some(store) = state.profile_store.clone() else {
-        state.profile_readout.profiles = None;
+        state.readout.profiles = None;
         state.profile_store_failure = None;
-        state.profile_readout.export_selection.clear();
+        state.readout.export_selection.clear();
         state.profile_model = None;
         return;
     };
     if state.profile_model != Some(model) {
-        state.profile_readout.export_selection.clear();
+        state.readout.export_selection.clear();
         state.profile_model = Some(model);
     }
     match profiles::load_profile_readout(&store, model.code()) {
         Ok(profiles) => {
             state
-                .profile_readout
+                .readout
                 .export_selection
                 .retain(|name| profiles.iter().any(|(stored, _)| stored == name));
-            state.profile_readout.profiles = Some(profiles);
+            state.readout.profiles = Some(profiles);
             state.profile_store_failure = None;
         }
         Err(error) => {
-            state.profile_readout.profiles = None;
+            state.readout.profiles = None;
             state.profile_store_failure = Some(match error {
                 profiles::ModularProfileStoreError::UnsupportedVersion { .. } => {
                     ModularProfileStoreFailure::UnsupportedVersion
@@ -1741,15 +2039,15 @@ fn refresh_profile_readout_locked(state: &mut ServiceState, model: ModelDriver) 
                     ModularProfileStoreFailure::Unreadable
                 }
             });
-            state.profile_readout.export_selection.clear();
+            state.readout.export_selection.clear();
         }
     }
 }
 
-/// Publishes a new revision for a local profile change without touching the device.
+/// Publishes a new displayed revision for a local profile change without touching the device.
 ///
-/// The device state is unchanged, so the boundary revision advances through the
-/// service's local offset; later device revisions stay strictly newer.
+/// The device state is unchanged, so the displayed revision advances on the same
+/// session token; later device revisions stay strictly newer.
 fn publish_local_revision(inner: &Inner, epoch: u64) -> Option<super::types::ModularSnapshot> {
     let _callbacks = inner.callbacks.enter();
     let (mapped, snapshot, listener) = {
@@ -1759,10 +2057,27 @@ fn publish_local_revision(inner: &Inner, epoch: u64) -> Option<super::types::Mod
         }
         let confirmed = state.last_confirmed?;
         let next_revision = state.view.revision.checked_add(1)?;
-        let snapshot = snapshot_from_state_with_readout_and_failure(
+        let peers = match &state.view.connection {
+            ModularConnection::Ready { snapshot } => snapshot.peers.clone(),
+            ModularConnection::Reconnecting {
+                last_confirmed: snapshot,
+                ..
+            } => snapshot.peers.clone(),
+            ModularConnection::ReadOnly {
+                last_confirmed: Some(snapshot),
+                ..
+            }
+            | ModularConnection::Failed {
+                last_confirmed: Some(snapshot),
+                ..
+            } => snapshot.peers.clone(),
+            _ => None,
+        };
+        let snapshot = snapshot_from_state_with_readout_failure_and_peers(
             confirmed,
-            &state.profile_readout,
+            &state.readout,
             state.profile_store_failure,
+            peers,
         );
         let connection = match &state.view.connection {
             ModularConnection::Ready { .. } => ModularConnection::Ready {
@@ -1789,7 +2104,6 @@ fn publish_local_revision(inner: &Inner, epoch: u64) -> Option<super::types::Mod
             generation: state.view.generation,
             connection,
         };
-        state.revision_offset = state.revision_offset.saturating_add(1);
         state.view = mapped.clone();
         let listener = state
             .subscription
@@ -1889,6 +2203,34 @@ fn confirmed_state(handle: &SessionHandle) -> Result<DeviceState, ModularService
 }
 
 /// Dispatches one command and maps its typed outcome.
+fn dispatch_outcome(
+    runtime: &Runtime,
+    handle: &SessionHandle,
+    command: SessionCommand,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> Result<CommandOutcome, Box<ModularWriteResult>> {
+    let pending = match handle.dispatch(command) {
+        Ok(pending) => pending,
+        Err(error) => {
+            return Err(Box::new(ModularWriteResult::Rejected {
+                reason: ModularRejection::from(error),
+            }));
+        }
+    };
+    match runtime.block_on(pending.wait()) {
+        Ok(outcome) => Ok(outcome),
+        Err(error) => Err(Box::new(ModularWriteResult::Failed {
+            failure: command_failure_with_readout_and_failure(
+                error,
+                readout,
+                profile_store_failure,
+            ),
+        })),
+    }
+}
+
+/// Dispatches one command that writes the bulk state and maps its typed result.
 fn dispatch_write(
     runtime: &Runtime,
     handle: &SessionHandle,
@@ -1896,23 +2238,9 @@ fn dispatch_write(
     readout: &Readout,
     profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularWriteResult {
-    let pending = match handle.dispatch(command) {
-        Ok(pending) => pending,
-        Err(error) => {
-            return ModularWriteResult::Rejected {
-                reason: ModularRejection::from(error),
-            };
-        }
-    };
-    match runtime.block_on(pending.wait()) {
+    match dispatch_outcome(runtime, handle, command, readout, profile_store_failure) {
         Ok(outcome) => write_result_from_outcome(outcome, readout, profile_store_failure),
-        Err(error) => ModularWriteResult::Failed {
-            failure: command_failure_with_readout_and_failure(
-                error,
-                readout,
-                profile_store_failure,
-            ),
-        },
+        Err(result) => *result,
     }
 }
 
@@ -2032,9 +2360,204 @@ fn apply_mode(
 
 #[cfg(test)]
 mod tests {
+    use openscl4_models::{Alarm, AlarmWakeUpTune, AutoStopTimer, ModelDriver};
+    use openscl4_protocol::FrameDecoder;
+    use openscl4_session::{IoStage, SessionError};
+
+    use super::*;
+    use super::{ModularPeer, PeerProjection};
     use openscl4_models::decode_dual_connections_page;
 
-    use super::{ModularPeer, PeerProjection};
+    fn d1301_state() -> DeviceState {
+        let bytes = include_bytes!("../../../core/data/d1301-post-sleep-pause.bin");
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the D1301 fixture decodes")
+            .expect("a complete frame");
+        ModelDriver::D1301
+            .decode_state(&frame.body)
+            .expect("the D1301 state fixture is valid")
+    }
+
+    fn timer(enabled: bool, duration_minutes: i16) -> AutoStopTimer {
+        AutoStopTimer {
+            enabled: Some(enabled),
+            duration_minutes,
+            unknown: 1,
+            time_left_seconds: 60,
+        }
+    }
+
+    fn alarm(id: u8) -> Alarm {
+        let mut alarm = Alarm::default_with_id(id);
+        alarm.enabled = true;
+        alarm.time = 450;
+        alarm.wake_up_tune = AlarmWakeUpTune::Glow;
+        alarm
+    }
+
+    fn old_readout() -> Readout {
+        Readout {
+            auto_stop_timer: Some(timer(false, 30)),
+            alarms: Some(vec![alarm(0), alarm(1)]),
+            ..Readout::default()
+        }
+    }
+
+    fn service_state_with_old_ready(state: DeviceState) -> ServiceState {
+        let readout = old_readout();
+        let ready = SessionView {
+            revision: 2,
+            generation: 1,
+            connection: ConnectionState::Ready(state),
+            last_confirmed: Some(state),
+            peers: None,
+        };
+        let view = view_from_session(&ready, 7, 5, &readout);
+        ServiceState {
+            session: None,
+            subscription: None,
+            next_subscription_id: 1,
+            next_session_epoch: 1,
+            accepted_epoch: Some(7),
+            raw_revision: 2,
+            readout,
+            view,
+            profile_store: None,
+            profile_store_failure: None,
+            profile_model: None,
+            last_confirmed: Some(state),
+        }
+    }
+
+    fn catalog_toggle(snapshot: &ModularSnapshot, id: &str) -> Option<bool> {
+        let entry = snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == id)?;
+        let openscq30_lib::settings::Setting::Toggle { value } = entry.setting.0 else {
+            return None;
+        };
+        Some(value)
+    }
+
+    #[test]
+    fn confirmed_timer_readout_survives_a_link_loss_after_the_15_03_report() {
+        let state = d1301_state();
+        let mut service_state = service_state_with_old_ready(state);
+        let updated = Readout {
+            auto_stop_timer: Some(timer(true, 45)),
+            ..old_readout()
+        };
+        let raw = SessionView {
+            revision: 3,
+            generation: 1,
+            connection: ConnectionState::Reconnecting {
+                last_confirmed: state,
+                reason: SessionError::Timeout(IoStage::Receive),
+            },
+            last_confirmed: Some(state),
+            peers: None,
+        };
+
+        let (mapped, snapshot) =
+            apply_targeted_confirmation(&mut service_state, &raw, 7, &updated, &state);
+        let mapped = mapped.expect("the same session token accepts the confirmation");
+
+        assert_eq!(service_state.raw_revision, 3);
+        assert_eq!(service_state.readout.auto_stop_timer, Some(timer(true, 45)));
+        assert_eq!(mapped.revision, 6);
+        assert_eq!(mapped.session_token, 7);
+        assert_eq!(service_state.view, mapped);
+        assert_eq!(catalog_toggle(&snapshot, "autoStopTimer"), Some(true));
+        assert_eq!(
+            catalog_toggle(&service_state.view.snapshot(), "autoStopTimer"),
+            Some(true),
+            "the cached displayed snapshot retains the confirmed timer"
+        );
+        let ModularConnection::Reconnecting {
+            last_confirmed: last,
+            ..
+        } = &mapped.connection
+        else {
+            panic!("the display remains Reconnecting with its last confirmed snapshot");
+        };
+        assert_eq!(catalog_toggle(last, "autoStopTimer"), Some(true));
+        assert_eq!(
+            service_state
+                .readout
+                .auto_stop_timer
+                .map(|timer| timer.duration_minutes),
+            Some(45)
+        );
+    }
+
+    #[test]
+    fn confirmed_alarm_list_survives_a_failed_link_after_the_14_01_report() {
+        let state = d1301_state();
+        let mut service_state = service_state_with_old_ready(state);
+        let updated = Readout {
+            alarms: Some(vec![alarm(0), alarm(1), alarm(2)]),
+            ..old_readout()
+        };
+        let raw = SessionView {
+            revision: 3,
+            generation: 1,
+            connection: ConnectionState::Failed(SessionError::Closed),
+            // Exercise the fallback: the link report arrived before the session
+            // retained its last confirmed state on the view.
+            last_confirmed: None,
+            peers: None,
+        };
+
+        let (mapped, snapshot) =
+            apply_targeted_confirmation(&mut service_state, &raw, 7, &updated, &state);
+        let mapped = mapped.expect("the same session token accepts the confirmation");
+
+        assert_eq!(service_state.raw_revision, 3);
+        assert_eq!(service_state.readout.alarms.as_ref().map(Vec::len), Some(3));
+        assert_eq!(mapped.revision, 6);
+        assert_eq!(service_state.view, mapped);
+        assert!(
+            snapshot
+                .catalog
+                .iter()
+                .any(|entry| entry.setting_id.0.to_string() == "alarm3Time")
+        );
+        let ModularConnection::Failed {
+            last_confirmed: Some(last),
+            ..
+        } = &mapped.connection
+        else {
+            panic!("the failed view retains the last confirmed snapshot");
+        };
+        assert!(
+            last.catalog
+                .iter()
+                .any(|entry| entry.setting_id.0.to_string() == "alarm3Time"),
+            "the failed last-confirmed snapshot carries the newly confirmed alarm"
+        );
+        assert_eq!(catalog_toggle(last, "autoStopTimer"), Some(false));
+    }
+
+    trait SnapshotOf {
+        fn snapshot(&self) -> ModularSnapshot;
+    }
+
+    impl SnapshotOf for ModularSessionView {
+        fn snapshot(&self) -> ModularSnapshot {
+            match &self.connection {
+                ModularConnection::Ready { snapshot } => snapshot.clone(),
+                ModularConnection::Reconnecting {
+                    last_confirmed: snapshot,
+                    ..
+                } => snapshot.clone(),
+                other => panic!("no confirmed snapshot in {other:?}"),
+            }
+        }
+    }
 
     fn remembered_peers() -> Vec<openscl4_models::DualConnectionsPeer> {
         decode_dual_connections_page(&[

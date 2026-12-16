@@ -162,6 +162,64 @@ class ModularConnectionSelectionTest {
     }
 
     @Test
+    fun contradictoryD1202FamilyUuidsUseTheRealServiceButMarkTheModelAmbiguous() = runTest {
+        val discovered = listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, SERIAL_PORT_UUID)
+
+        assertTrue(RfcommServiceUuid.isAmbiguousFamily(discovered))
+        assertEquals(D1202_SERVICE_UUID, RfcommServiceUuid.select(discovered))
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)) },
+            discoveryOf(*discovered.toTypedArray()),
+        )
+        assertEquals(
+            "the saved D1202 model must not break contradictory connection metadata",
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID, ambiguousModel = true),
+            ),
+            resolver.resolve(ADDRESS),
+        )
+    }
+
+    @Test
+    fun contradictoryFamilyUuidsWithoutAnyOtherServiceStillSelectTheRealService() {
+        assertTrue(RfcommServiceUuid.isAmbiguousFamily(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID)))
+        assertTrue(
+            RfcommServiceUuid.isAmbiguousFamily(listOf(D1202_SERVICE_UUID, D1202C_SERVICE_UUID, D1202_SERVICE_UUID)),
+        )
+        assertFalse(RfcommServiceUuid.isAmbiguousFamily(listOf(D1202C_SERVICE_UUID, SERIAL_PORT_UUID)))
+        // No SPP or unrelated vendor service exists to open instead: the real family service is used,
+        // and the ambiguity flag suppresses the model hint in Rust so the session stays read-only.
+        assertEquals(
+            D1202C_SERVICE_UUID,
+            RfcommServiceUuid.select(listOf(D1202C_SERVICE_UUID, D1202_SERVICE_UUID)),
+        )
+    }
+
+    @Test
+    fun refreshingARealTargetReadsTheCurrentServiceUuidAgain() = runTest {
+        var reported = listOf(D1202C_SERVICE_UUID)
+        val resolver = ModularTargetResolver(
+            { listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)) },
+            { RfcommServiceDiscovery.Discovered(reported) },
+        )
+
+        assertEquals(
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202C_SERVICE_UUID),
+            ),
+            resolver.refreshRfcommTarget(ADDRESS),
+        )
+        reported = listOf(D1202_SERVICE_UUID)
+        assertEquals(
+            "a refreshed real target uses the current connection metadata, not the old UUID",
+            ModularTargetResolution.Selected(
+                ModularSessionTarget.Rfcomm(ADDRESS.lowercase(), D1202_SERVICE_UUID),
+            ),
+            resolver.refreshRfcommTarget(ADDRESS),
+        )
+    }
+
+    @Test
     fun twoDevicesOfOneModelResolveToTheirOwnAddresses() = runTest {
         val devices = listOf(
             PairedDevice(ADDRESS, "SoundcoreA3954", false),

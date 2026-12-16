@@ -4063,10 +4063,11 @@ impl DeviceResponder {
         }
     }
 
-    /// Applies one of the confirmed D1301 sleep settings to the virtual state.
+    /// Applies one of the confirmed D1301 sleep, prompt or button settings to the virtual state.
     ///
     /// The captured state carries the sleep action, its enable flag, both
-    /// listening modes, the noise canceling flag and the four prompt flags. The
+    /// listening modes, the noise canceling flag, the prompts and the four
+    /// packed button entries. The
     /// other `15 85` body (the auto-stop timer) is not modelled and is left
     /// unacknowledged.
     fn d1301_setting_applied(&self, command: [u8; 2], body: &[u8]) -> bool {
@@ -4096,12 +4097,25 @@ impl DeviceResponder {
             (d1301::LOW_BATTERY_PROMPT_COMMAND, [enabled @ 0..=1]) => {
                 (d1301::LOW_BATTERY_PROMPT, *enabled)
             }
-            (d1301::TAP_CONTROLS_DISABLED_COMMAND, [disabled @ 0..=1]) => {
-                (d1301::TAP_CONTROLS_DISABLED, *disabled)
-            }
             (d1301::INCOMING_CALLS_DURING_BLUETOOTH_MODE_COMMAND, [enabled @ 0..=1]) => {
                 (d1301::INCOMING_CALLS_DURING_BLUETOOTH_MODE, *enabled)
             }
+            // The tap-controls flag is inverted on the wire: the paired write
+            // stores the reported disabled byte verbatim.
+            (d1301::TAP_CONTROLS_DISABLED_COMMAND, [disabled @ 0..=1]) => {
+                (d1301::TAP_CONTROLS_DISABLED, *disabled)
+            }
+            (d1301::BUTTON_ACTION_COMMAND, [side @ 0..=1, wire_id, packed]) => {
+                let index = match (*side, *wire_id) {
+                    (0, 0) => 0,
+                    (1, 0) => 1,
+                    (0, 5) => 2,
+                    (1, 5) => 3,
+                    _ => return false,
+                };
+                (d1301::BUTTONS.start + index, *packed)
+            }
+            (d1301::BUTTON_RESET_COMMAND, []) => return true,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");

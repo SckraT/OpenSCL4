@@ -197,14 +197,23 @@ and in closed mode the saved record decides between the real RFCOMM target and t
 explicit virtual A3954 demo. The real target is resolved from the saved address and
 the RFCOMM service UUID of `BluetoothDevice.uuids` — the Soundcore vendor service when
 present, otherwise the serial-port profile — so D1202 and D1202C are selected by the
-reported UUID, never by the saved model or the device name. A demonstration record of
+reported UUID, never by the saved model or the device name. When both recorded
+D1202-family service UUIDs are present, the selector still opens the real discovered
+family service and marks the target `ambiguousModel`; the Rust RFCOMM target opens and
+validates that real socket service while leaving the session's model hint empty, so
+the shared Rust identity rule reports `AmbiguousModel` and keeps the session read-only
+with no catalog or write. This works without an SPP or unrelated vendor service in
+discovery; the pinned service is passed only to the platform socket path and is not a
+model hint. A demonstration record of
 another model is refused instead of opening the A3954 simulator or the legacy path,
 and a missing or unreadable saved record, a denied permission or an unavailable
 device is a typed cause before any socket opens. Only a saved record is a
 closed-mode target: a presence event for an associated address without a saved
-record ends in the typed `DEVICE_NOT_FOUND` and opens nothing. The target is
-resolved once per selection and kept for every recovery attempt of that campaign,
-so a record that changes meanwhile cannot turn a demo selection into a real target. Manual
+record ends in the typed `DEVICE_NOT_FOUND` and opens nothing. The selected backend
+and device address are kept for the campaign, so a record that changes meanwhile
+cannot turn a demo selection into a real target. A recovery or retry attempt of a
+real RFCOMM target re-reads the current discovered service UUID and never reuses the
+UUID of the previous connection; the demo target reads no Bluetooth UUID. Manual
 selections from the device list, presence events and the session's
 typed RFCOMM loss all enter the one `AutoConnectCoordinator` queue: coinciding
 requests share one attempt, selecting another device releases the previous
@@ -285,8 +294,8 @@ store). Applying a saved profile, saving the current curve, deleting a profile a
 profile document go through the same catalog setting path (`customEqualizerProfile`,
 `importCustomEqualizerProfiles`) and `Command::Local`; export selection (`exportCustomEqualizerProfiles`)
 updates the read-out and republishes `exportCustomEqualizerProfilesOutput`. Each local profile write is
-session-token and revision bound and publishes a fresh boundary revision without touching device state
-(the service's local `revision_offset` keeps device revisions strictly newer). Legacy Room profiles keep
+session-token and revision bound and publishes the next displayed revision on the same session token
+without touching device state; later device revisions stay strictly newer. Legacy Room profiles keep
 the existing manual import banner and submit the same validated import document. The same menu opens
 `SoundPresetsPage` and its editor for the migrated quick presets: saving captures the writable readable
 catalog controls as disabled 1.x fields (overwriting a preset keeps its enabled flags and stored
@@ -310,6 +319,15 @@ wording is reserved for a snapshot that is not from a Ready connection. An A3949
 with its shared reason; the A3116 page shows its nine whole-decibel bands and the A3909 page its eight
 bands in whole decibels -12..12.
 The default backend remains legacy until #278.
+The D1301 catalog also contains its confirmed targeted timer and alarm rows from the service's
+`Readout`: Sleep groups `autoSwitchOnceAsleep`, `autoStopTimer` and `autoStopTimerDuration`
+(1..240 minutes), and Alarms lists `createAlarm` and the records of the confirmed list with
+time-of-day, repeat days, wake-up tune, volume (0..100) and snooze (0..10) editors. A report that
+was not confirmed leaves its rows absent; a full five-record list omits `createAlarm`, and an
+unrecognized timer enable byte omits both the timer toggle and its duration. The standard `All
+device settings` menu reaches both groups on the existing group page, with no model table in
+Kotlin. The A3951 catalog is its own shared row set: the separate `01 05` identity selects it,
+never the 88-byte A3949 overlap, and the unexposed A3951 sub-mode selects are not synthesized.
 
 A setting action is sent only through the service's `writeSetting`, with the session token and
 revision of the displayed snapshot. While the request is outstanding, the row shows a disabled
@@ -329,6 +347,16 @@ revision. A new selection, Activity recreation or a replaced session token clear
 and feedback, and a late result of the old session is dropped. No address, serial number or source
 name crosses into the screen; the in-process target address is used only to attribute navigation
 and state.
+The targeted D1301 writes (`autoStopTimer`, `autoStopTimerDuration`, alarm fields, create and delete)
+use the same catalog `writeSetting` path. Their fresh `AutoStopTimer`/`Alarms` result changes the
+read-out without a bulk state revision, so the service applies it to the cached read-out and
+publishes the next displayed revision of the same session token; the earlier revision becomes
+`StaleRevision`. This keeps the screen's confirmed timer/alarm rows on the report the device
+actually returned, while sleep-audio remains the shared two-command choice with its partial and
+mismatch outcomes. If the link drops after the `15 03`/`14 01` report was confirmed but before the
+service subscription observes it, the update is applied to the same session's retained
+last-confirmed state on the new `Reconnecting` or `Failed` revision instead of being lost; both
+bulk and targeted state keep the new read-out, and a fresh session starts from an empty read-out.
 
 The closed-mode screen uses the existing Material theme, layouts and localization resources. The new
 firmware line, pending banner, typed result and read-only/reconnecting/lost banners use the existing
@@ -397,6 +425,14 @@ and returns to the list while asserting one session token, one service listener 
 service through the standard screen: a factory preset is confirmed by fresh state, a slider move
 publishes the live curve and commits the typed write, a later preset applies last, and a mode
 change keeps the confirmed curve on the same session.
+The sleep/variant tests add the virtual D1301 catalog, timer/alarm write and confirmation-revision
+Rust boundary cases, the A3951 separate-identity catalog, the D1202/D1202C ambiguity and recovery
+UUID refresh cases, and the D1301 button/prompt/mismatch/timeout boundary cases. JVM real-binding
+tests in `ModularSleepEndToEndTest` drive the generated `ModularSessionService.openReal` surface
+with a scripted Android connector: D1301 catalog read/timer/alarm writes via real UniFFI and a real
+`ModularDeviceService`/coordinator recovery from D1202C to D1202 after changing the current UUID.
+The D1301 Compose flow is compiled and covered by instrumentation; it is not a production D1301
+connection.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
@@ -416,8 +452,9 @@ remain unchanged on regular devices.
 
 ## Settings catalog
 
-The modular snapshot publishes the state-backed rows of the shared settings catalog on its
-confirmed revision. Each entry keeps the legacy camelCase `SettingId` and category, the shared
+The modular snapshot publishes the state-backed rows of the shared settings catalog and the
+targeted D1301 report rows on its confirmed revision. Each entry keeps the legacy camelCase
+`SettingId` and category, the shared
 `Setting` value (type, confirmed value, range or options and localized labels), its
 `ModularSettingKind` and the availability reason the shared `availability` rule derives from the
 same state map: controls, read-only information and actions are not mixed into one value shape.
@@ -426,6 +463,12 @@ keep the types of a toggle and a range. The UniFFI boundary therefore carries th
 and its rules instead of a Kotlin copy. A read-only equalizer (`Setting.Equalizer { read_only:
 true }`, the A3949 custom curve) reports `ReadOnly { reason: ModelWithoutWrite }` from the shared
 rule and accepts no typed value; the same reason is used by the legacy client and its text.
+For D1301 the service reads the timer (`15 03`) and alarm list (`14 01`) after each confirmed
+state revision and before publishing it, so the snapshot's catalog, bulk state and targeted rows
+belong to the same revision. A failed or missing report leaves its rows absent; a timer report
+whose enable byte is unknown exposes neither the timer toggle nor its duration, and a full list of
+five alarms exposes no `createAlarm` row. The shared catalog functions keep those limits, so the
+CLI/desktop and Android surfaces read the same rules.
 
 `ModularSessionService.writeSetting(sessionToken, revision, settingId, valueJson)` requires the
 service session token and snapshot revision the action was decided from. A stale token, a stale
@@ -457,9 +500,14 @@ service's configured profile store (`setProfileStore`; the Android context const
 configured the local rows stay absent, while a configured store publishes the model's saved profiles
 (or an empty library before the first save). Local profile operations (`Command::Local`) execute
 against the versioned store, record deletion markers in the same atomic store file so a repeated
-1.x merge does not resurrect a deleted profile or preset, and publish the refreshed catalog on a new
-boundary revision. The targeted D1301 timer/alarm reads (#429) connect their own read-out and commands
-in that task; with the empty targeted read-out those rows are absent from the catalog. The Rust bridge tests are
+1.x merge does not resurrect a deleted profile or preset, and publish the refreshed catalog on a new displayed
+revision of the same session token. The
+targeted D1301 timer/alarm reads (#429) are connected: `Readout` is cached for the active session
+and travels with every snapshot, and `SetAutoStopTimer`/`SetAlarm`/`DeleteAlarm` writes update it
+from the session's typed `AutoStopTimer`/`Alarms` outcome, publish a new displayed revision of the
+same session token without waiting for a bulk state revision, and reject the previous revision as
+stale. A diagnostic `Probe` outcome is not a catalog setting and never invents a value. The Rust
+bridge tests are
 `android/src/modular/catalog_tests.rs` and the real-binding JVM tests `ModularCatalogTest.kt`.
 
 The child tasks connect the remaining families without a second command path: #425 uses the
@@ -494,9 +542,10 @@ enable/fresh-read/disable sequence, confirmed with the retained disabled profile
 actions through UniFFI, and `docs/evidence/428-android-modes.md` records the checks.
 #426 adds the profile read-out (`Readout.profiles`), the `Command::Local` profile operations and the
 stored quick-preset lifecycle (save/toggle/delete, apply, partial `PresetStopped` outcome);
-#429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list) and the typed
-`AutoStopTimer`/`Alarms` outcomes, while the sleep-audio choice is already a two-command catalog
-write. #430 consumes the same `ModularSnapshot.catalog` through the service flow. None of these
+#429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list), the typed
+`AutoStopTimer`/`Alarms` outcomes and the D1202/D1202C metadata selection; the sleep-audio
+choice remains the shared two-command catalog write. #430 consumes the same
+`ModularSnapshot.catalog` through the service flow. None of these
 paths adds raw frames or device identifiers to the UI.
 
 `ModularSessionService.setEqualizerLive(sessionToken, revision, valueJson)` publishes the shared
