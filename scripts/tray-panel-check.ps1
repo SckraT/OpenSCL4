@@ -198,6 +198,10 @@ public class TrayNative {
         mouse_event(up, 0, 0, 0, UIntPtr.Zero);
     }
 
+    public static void Move(int x, int y) {
+        SetCursorPos(x, y);
+    }
+
     public static void Wheel(int x, int y, int delta) {
         SetCursorPos(x, y);
         System.Threading.Thread.Sleep(120);
@@ -547,6 +551,16 @@ function Get-ContentRects([long]$panelHwnd) {
     return $rects.ToArray()
 }
 
+function Park-PanelCursor([long]$panelHwnd) {
+    $rect = [TrayNative]::Rect($panelHwnd)
+    if ($rect.Width -gt 16 -and $rect.Height -gt 16) {
+        # Move the pointer off the notification-area icon and into the panel's top margin, so the shell tooltip
+        # that follows the cursor does not overlap the footer in a screen-cropped panel screenshot.
+        [TrayNative]::Move([int]($rect.Left + 8), [int]($rect.Top + 8))
+        Start-Sleep -Milliseconds 300
+    }
+}
+
 function Read-MainSliderValue([long]$mainHwnd) {
     $slider = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider -and $e.Current.Name -match '^(Sound mode|Режим звука)' }
     if ($null -eq $slider) { return $null }
@@ -850,6 +864,7 @@ try {
     if ($null -eq $panelWindow) { throw 'the tray panel did not open on the first click' }
     $panelHwnd = [long]$panelWindow.Hwnd
     Start-Sleep -Milliseconds 700
+    Park-PanelCursor $panelHwnd
     $panelWindow = [TrayNative]::Info($panelHwnd)
     $panelRect = [TrayNative]::Rect($panelHwnd)
     $workArea = [TrayNative]::WorkArea($panelHwnd)
@@ -884,6 +899,7 @@ try {
         Start-Sleep -Milliseconds 500
         $visibleAgain = Show-PanelByTrayClick
         Start-Sleep -Milliseconds 700
+        Park-PanelCursor $panelHwnd
         $panelWindow = [TrayNative]::Info($panelHwnd)
         $panelRect = [TrayNative]::Rect($panelHwnd)
         $panelTree = Get-UiaTree $panelHwnd
@@ -943,6 +959,7 @@ try {
     $panelWindow = Get-PanelWindow $script:appPid $true
     if ($null -eq $panelWindow) { throw 'the panel could not be reopened for the interactive checks' }
     $panelHwnd = [long]$panelWindow.Hwnd
+    Park-PanelCursor $panelHwnd
     $panelRect = [TrayNative]::Rect($panelHwnd)
     $panelTree = Get-UiaTree $panelHwnd
     Add-Log 'panel reopened for interactive checks:'
@@ -1003,6 +1020,7 @@ try {
         Check "Space on the focused $firstMode tile switches the confirmed sound mode" $modeConfirmed
         $stillOpen = ($null -ne (Get-PanelWindow $script:appPid $true)) -and ([TrayNative]::Foreground() -eq $panelHwnd)
         Check 'the panel stays open and foreground after the keyboard mode change' $stillOpen
+        Park-PanelCursor $panelHwnd
         $modeShot = Save-ScreenCrop 'panel-mode-switched' ([TrayNative]::Rect($panelHwnd))
 
         $returnTile = Get-PanelButton $panelHwnd $returnMode
@@ -1017,6 +1035,7 @@ try {
             $normalClicked = if ($null -ne $normalTile) { Click-UiaElement $normalTile } else { $false }
             $normalAgain = Wait-Condition { (Get-PanelToggleState $panelHwnd $labels.Normal) -eq 'On' } 12 200
             Check 'the mode can be changed again before applying the preset' ($normalClicked -and $normalAgain)
+            Park-PanelCursor $panelHwnd
             $presetFocused = Focus-PanelButton $panelHwnd $profile.PresetName
             Check 'Tab reaches the saved quick preset in the panel' $presetFocused
             [TrayNative]::Key(0x0D)
@@ -1029,6 +1048,7 @@ try {
             $errorText = if ($Language -eq 'ru') { 'Не удалось применить команду' } else { 'The command could not be applied' }
             $appliedTree = Get-UiaTree $panelHwnd
             Check 'the preset application shows no failure notice in the panel' (-not ($appliedTree -match [regex]::Escape($errorText)))
+            Park-PanelCursor $panelHwnd
             $presetShot2 = Save-ScreenCrop 'panel-preset-applied' ([TrayNative]::Rect($panelHwnd))
             $appliedMode = Get-PanelToggleState $panelHwnd $labels.Noise
             Add-Log "panel confirmed mode after preset: Noise Canceling toggle=$appliedMode; preset toggle=$(Get-PanelToggleState $panelHwnd $profile.PresetName)"
@@ -1228,6 +1248,7 @@ try {
                 Check 'the panel opens after the sections were turned off' ($hiddenForDisabled -and $openedDisabled -and ($null -ne $disabledPanel))
                 if ($null -ne $disabledPanel) {
                     $disabledPanelHwnd = [long]$disabledPanel.Hwnd
+                    Park-PanelCursor $disabledPanelHwnd
                     $disabledTree = Get-UiaTree $disabledPanelHwnd
                     Add-Log 'panel tree with every tray section disabled:'
                     foreach ($line in ($disabledTree -split "`n")) { Add-Log "  $line" }

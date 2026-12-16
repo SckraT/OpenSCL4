@@ -322,6 +322,9 @@ $errors = $null
         self.assertIn("second launch", source.lower())
         self.assertIn("Open OpenSCL4", source)
         self.assertIn("Quit", source)
+        self.assertIn("turning the tray-item choices off removes the battery, sound mode and preset sections from the panel", source)
+        self.assertIn("turning the tray-item choices off removes the battery, sound mode and preset entries from the native menu without restart", source)
+        self.assertIn("Park-PanelCursor", source)
 
 
 if __name__ == "__main__":
