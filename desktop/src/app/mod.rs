@@ -140,6 +140,52 @@ fn failed_command_is_tray_mode(command: Option<&Command>, key: &str) -> bool {
     }
 }
 
+/// The safe log form of a setting write's outcomes: the stable setting id and the outcome kind only.
+///
+/// The derived `Debug` of `SettingWriteOutcome` prints `observed`/requested `Value`s, which can contain device
+/// multi-select strings such as Bluetooth addresses or source names. Logs must not carry those (nor any other
+/// setting value), so only the setting and a fixed kind word are named here; `observed`, `reason` and values are
+/// never formatted.
+fn outcome_summary(outcomes: &[SettingWriteOutcome]) -> String {
+    outcomes
+        .iter()
+        .map(|outcome| {
+            let kind = match &outcome.outcome {
+                WriteOutcome::Applied { .. } => "applied",
+                WriteOutcome::UnsupportedInState { .. } => "unsupported",
+                WriteOutcome::Rejected { .. } => "rejected",
+                WriteOutcome::TimedOut => "timed_out",
+                WriteOutcome::Disconnected => "disconnected",
+            };
+            format!("{}={kind}", outcome.setting_id)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The log line of a setting write the device did not confirm.
+///
+/// The command is represented only by its stable subject key (`Command::SetSettings` must not be printed with
+/// `Debug`, because it carries the requested setting values), and the outcomes only through [`outcome_summary`].
+fn settings_not_applied_log(command: &Command, outcomes: &[SettingWriteOutcome]) -> String {
+    format!(
+        "{} was not confirmed by the device: {} outcome(s): {}",
+        command_subject(command),
+        outcomes.len(),
+        outcome_summary(outcomes)
+    )
+}
+
+/// The log line of a preset the device did not confirm in full: the saved name, the outcome count and each stable
+/// setting id with its outcome kind. Observed setting values are deliberately left out (see [`outcome_summary`]).
+fn preset_incomplete_log(name: &str, outcomes: &[SettingWriteOutcome]) -> String {
+    format!(
+        "{name:?} was not confirmed by the device: {} outcome(s): {}",
+        outcomes.len(),
+        outcome_summary(outcomes)
+    )
+}
+
 #[derive(Default)]
 struct AddFlow {
     model: Option<DeviceModel>,
@@ -731,7 +777,7 @@ impl App {
             }
             Event::SettingsNotApplied { command, outcomes } => {
                 let mode_command = command_edits_ambient_mode(&command);
-                tracing::warn!("{command:?} was not confirmed by the device: {outcomes:?}");
+                tracing::warn!("{}", settings_not_applied_log(&command, &outcomes));
                 // A timeout is a write that may have reached the device without being confirmed; a rejection or an
                 // unsupported value was refused before any frame, so the device kept its previous value.
                 let unconfirmed = outcomes
@@ -778,7 +824,7 @@ impl App {
                 may_have_written,
             } => {
                 if self.current == Some(mac_address) {
-                    tracing::warn!("{name:?} was not confirmed by the device: {outcomes:?}");
+                    tracing::warn!("{}", preset_incomplete_log(&name, &outcomes));
                     self.equalizer_failed();
                     let may_have_written = may_have_written
                         || outcomes.iter().any(|outcome| {
@@ -2343,6 +2389,71 @@ mod tests {
                 assert!(app.tray_panel_view().preset_result.is_none());
             });
         });
+    }
+
+    #[test]
+    fn setting_outcome_logs_carry_no_observed_values_or_addresses() {
+        use openscq30_lib::client::availability::AvailabilityReason;
+
+        let address = "AA:BB:CC:DD:EE:FF";
+        let source = "Synthetic source";
+        let outcomes = vec![
+            SettingWriteOutcome {
+                setting_id: SettingId::DualConnectionsDevices,
+                outcome: WriteOutcome::Applied {
+                    observed: Value::StringVec(vec![address.into(), source.into()]),
+                },
+            },
+            SettingWriteOutcome {
+                setting_id: SettingId::WearingDetection,
+                outcome: WriteOutcome::Rejected {
+                    observed: Some(Value::StringVec(vec![address.into()])),
+                },
+            },
+            SettingWriteOutcome {
+                setting_id: SettingId::SpatialAudio,
+                outcome: WriteOutcome::TimedOut,
+            },
+            SettingWriteOutcome {
+                setting_id: SettingId::Ldac,
+                outcome: WriteOutcome::Disconnected,
+            },
+            SettingWriteOutcome {
+                setting_id: SettingId::DualConnections,
+                outcome: WriteOutcome::UnsupportedInState {
+                    reason: AvailabilityReason::RequiresBothEarbuds,
+                },
+            },
+        ];
+        let preset = super::preset_incomplete_log("Synthetic preset", &outcomes);
+        let write = super::settings_not_applied_log(
+            &Command::SetSettings(vec![(
+                SettingId::DualConnectionsDevices,
+                Value::StringVec(vec![address.into(), source.into()]),
+            )]),
+            &outcomes,
+        );
+        for log in [&preset, &write] {
+            assert!(log.contains("5 outcome(s)"), "{log}");
+            for (setting_id, kind) in [
+                (SettingId::DualConnectionsDevices, "applied"),
+                (SettingId::WearingDetection, "rejected"),
+                (SettingId::SpatialAudio, "timed_out"),
+                (SettingId::Ldac, "disconnected"),
+                (SettingId::DualConnections, "unsupported"),
+            ] {
+                assert!(
+                    log.contains(&format!("{setting_id}={kind}")),
+                    "the log keeps the stable setting id and the outcome kind: {log}"
+                );
+            }
+            assert!(!log.contains(address), "the log names no address: {log}");
+            assert!(!log.contains(source), "the log names no source: {log}");
+            assert!(!log.contains("StringVec"), "{log}");
+            assert!(!log.contains("observed"), "{log}");
+        }
+        assert!(preset.contains("Synthetic preset"));
+        assert!(!write.contains("SetSettings"), "{write}");
     }
 
     #[test]
