@@ -179,7 +179,12 @@ impl ProfileStore {
             Err(error) => return Err(error.into()),
         };
         let stored: StoredProfiles<serde_json::Value> =
-            serde_json::from_reader(BufReader::new(file))?;
+            serde_json::from_reader(BufReader::new(file)).map_err(|error| {
+                match error.io_error_kind() {
+                    Some(kind) => ProfileStoreError::Io(io::Error::new(kind, error)),
+                    None => ProfileStoreError::Json(error),
+                }
+            })?;
         if stored.schema_version != SCHEMA_VERSION {
             return Err(ProfileStoreError::UnsupportedVersion(stored.schema_version));
         }
