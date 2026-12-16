@@ -93,7 +93,10 @@ AEXC-001 — единственное исключение для всех read-
       existing extended-submode путь, сохраняя airplane/mode/position.
     - A3954/D1202/D1202C `windNoiseDetected`: бит 1 wind-noise байта сохранён в
       `A3954SoundModeControls` и читается из D1202 controls; Information-строка
-      публикуется и проверена boundary-тестом и A3954-тестом.
+      публикуется и проверена boundary-тестом и A3954-тестом. CLI integration
+      ожидания обновлены: D1202 catalog включает эту строку, а virtual A3936/A3968
+      теперь отдают shared synthetic masked peer pages (`dualConnectionsPeers`
+      `[true,true,false,false]` через добавленную поддержку в mock).
 - Остальные 60 capabilityGaps — только настоящие owner decisions:
   serialNumber×40 + caseSerialNumber (OD-001); A3931/A3935 buttons×12,
   A3028/A3029 autoPowerOff×2, A3951 submodes×3, A3955 immersiveExperience×1,
@@ -182,28 +185,28 @@ AEXC-001 — единственное исключение для всех read-
 `D:\Projects\OpenSCL4-toolchains\env.ps1` (JDK 21, Rust 1.99.1,
 Android SDK 37, NDK 29.0.14206865).
 
-| Команда                                                                                                     | Результат                                                                       |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `cargo fmt --all -- --check`                                                                                | PASS                                                                            |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: **165 + 7**, 0 failed                                                     |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS: **1477**, 0 failed                                                        |
-| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: **57**, 0 failed                                                          |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: **1/1** (503 кадра)                                                       |
-| `cargo test --locked -p openscq30-lib`                                                                      | PASS: **435**, 0 failed                                                         |
-| `cargo test --locked -p openscq30-cli --lib`                                                                | PASS: **79**, 0 failed                                                          |
-| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                            |
-| `python -m unittest discover -s scripts/tests`                                                              | PASS: **223** теста                                                             |
-| `python scripts/model_parity_android.py --check`                                                            | PASS (A0), `blockingA6=0`                                                       |
-| `python scripts/model_parity_android.py --check --strict`                                                   | PASS (A6 green): 68 verified, 126 exception, 87 capabilityGaps resolved, 0 gaps |
-| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green, 3403/3403)                                                         |
-| `ktlint --editorconfig=.editorconfig -F` по изменённым Kotlin                                               | PASS (exit 0)                                                                   |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS                                                                            |
-| `:buildSrc:test`                                                                                            | PASS: **4**                                                                     |
-| `:app:testX86_64DebugUnitTest`                                                                              | PASS: **624**, 0 failed (включая 2 новых `ModularParitySurfacesTest`)           |
-| Robolectric (`testX86_64DebugUnitTestRobolectric`)                                                          | PASS: **9**, 0 failed (новый 40-model notification тест)                        |
-| `:app:compileX86_64DebugAndroidTestKotlin`                                                                  | PASS                                                                            |
-| `:app:assembleX86_64Debug :app:assembleX86_64DebugAndroidTest`                                              | PASS                                                                            |
-| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS: **67/67**, 0 failed, 0 skipped; Pixel_8_Pro x86_64 API 37                 |
+| Команда                                                                                                     | Результат                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all -- --check`                                                                                | PASS                                                                                                                                  |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: **165 + 7**, 0 failed                                                                                                           |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS: **1477**, 0 failed                                                                                                              |
+| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: **57**, 0 failed                                                                                                                |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: **1/1** (503 кадра)                                                                                                             |
+| `cargo test --locked -p openscq30-lib`                                                                      | PASS: **435**, 0 failed                                                                                                               |
+| `cargo test --locked -p openscq30-cli` (lib + все integration-тесты, включая virtual pilot suite)           | PASS: **263** (79 lib + 63 device + 121 pilot), 0 failed; ожидания CLI обновлены под A3936/A3968 peer pages и D1202 windNoiseDetected |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                                                  |
+| `python -m unittest discover -s scripts/tests`                                                              | PASS: **223** теста                                                                                                                   |
+| `python scripts/model_parity_android.py --check`                                                            | PASS (A0), `blockingA6=0`                                                                                                             |
+| `python scripts/model_parity_android.py --check --strict`                                                   | PASS (A6 green): 68 verified, 126 exception, 87 capabilityGaps resolved, 0 gaps                                                       |
+| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green, 3403/3403)                                                                                                               |
+| `ktlint --editorconfig=.editorconfig -F` по изменённым Kotlin                                               | PASS (exit 0)                                                                                                                         |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS                                                                                                                                  |
+| `:buildSrc:test`                                                                                            | PASS: **4**                                                                                                                           |
+| `:app:testX86_64DebugUnitTest`                                                                              | PASS: **624**, 0 failed (включая 2 новых `ModularParitySurfacesTest`)                                                                 |
+| Robolectric (`testX86_64DebugUnitTestRobolectric`)                                                          | PASS: **9**, 0 failed (новый 40-model notification тест)                                                                              |
+| `:app:compileX86_64DebugAndroidTestKotlin`                                                                  | PASS                                                                                                                                  |
+| `:app:assembleX86_64Debug :app:assembleX86_64DebugAndroidTest`                                              | PASS                                                                                                                                  |
+| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS: **67/67**, 0 failed, 0 skipped; Pixel_8_Pro x86_64 API 37                                                                       |
 
 ## Эмулятор A6
 

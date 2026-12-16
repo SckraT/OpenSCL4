@@ -6733,6 +6733,7 @@ mod tests {
             "realTimeAdaptiveNoiseCanceling",
             "spatialAudioMode",
             "transparencyMode",
+            "windNoiseDetected",
             "windNoiseSuppression",
         ];
         wanted.sort_unstable();
