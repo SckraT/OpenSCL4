@@ -1491,3 +1491,6 @@ msgstr "確認を待っています"
 
 msgid "The command could not be applied. Try again."
 msgstr "コマンドを適用できませんでした。もう一度お試しください。"
+
+msgid "Could not change “{}”. {}."
+msgstr "「{}」を変更できませんでした。{}。"

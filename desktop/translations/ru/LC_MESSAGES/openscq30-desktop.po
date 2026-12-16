@@ -2021,3 +2021,6 @@ msgstr "Ожидание подтверждения"
 
 msgid "The command could not be applied. Try again."
 msgstr "Не удалось выполнить команду. Попробуйте ещё раз."
+
+msgid "Could not change “{}”. {}."
+msgstr "Не удалось изменить «{}». {}."

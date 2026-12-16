@@ -140,18 +140,21 @@ not an `AppWindow` page: it never references `AppState` or `Actions` (the shared
 Slint unit (`tray_panel_ui`), which exports `TrayPanel`, the four view types, `Theme` and `PaletteChoice`, and bundles
 the same 15 translation documents as the window. Its interface is the tray view contract agreed with the tray model:
 
-| Interface                                                                               | Meaning                                                                                                                                                                                                        |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                                                                             |
-| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action.                                               |
-| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                                                               |
-| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.                                                           |
-| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                                                                          |
-| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 command failed, 2 partial preset. Values added later show the generic failure wording.                                                                      |
-| `available-height: length`                                                              | `0px` keeps the natural height of the sections. A positive value caps the panel at that height and scrolls the whole content (header, devices, sections, notice, footer) inside an 8 px bar at the right edge. |
-| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                                                                      |
-| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                                                                             |
-| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                                                              |
+| Interface                                                                               | Meaning                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                                                                                                                          |
+| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action.                                                                                            |
+| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                                                                                                            |
+| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.                                                                                                        |
+| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                                                                                                                       |
+| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 command failed, 2 partial preset. Values added later show the generic failure wording.                                                                                                                   |
+| `preset-confirmed: string`, `preset-unconfirmed: string`                                | W7 additive detail of the saved-preset result that owns the shown notice: the confirmed fields joined in application order and the first unconfirmed field, each named by its localized setting label. Empty when a mode notice or no notice owns the slot. |
+| `preset-stop: TrayPanelPresetStop`, `preset-unavailable-reason: string`                 | Why the owned preset result stopped: `none`, `not-confirmed`, `failed`, `unavailable`, `interrupted` or `interrupted-may-have-written`. `preset-unavailable-reason` carries the localized availability cause for `unavailable`.                             |
+| `preset-skipped: int`                                                                   | How many enabled preset fields the application left out; a non-zero value keeps the existing “Settings not applied: {}.” note even after a success.                                                                                                         |
+| `available-height: length`                                                              | `0px` keeps the natural height of the sections. A positive value caps the panel at that height and scrolls the whole content (header, devices, sections, notice, footer) inside an 8 px bar at the right edge.                                              |
+| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                                                                                                                   |
+| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                                                                                                                          |
+| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                                                                                                           |
 
 The default size is `376px * Theme.content-scale` wide; with `available-height: 0px` the height is the natural height
 of the sections present. A positive `available-height` — the height W7 takes from the W2 work-area placement — caps
@@ -191,6 +194,21 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   stays enabled while busy. It uses the ghost `Button`: `text-weight: 600` for the accent action and
   `quiet: true; text-weight: 400` (muted foreground) for the secondary Quit action, following the mockup's
   hierarchy. There is no panel-local theme switch, no LDAC toggle, and no gaming, multipoint or ANC control.
+- W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
+  before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
+  `preset-stop` (`Could not change “{}”. {}.` with the localized availability cause for `unavailable`, the existing
+  kept-value sentence for `not-confirmed`/`interrupted`, and the existing unconfirmed-write sentence for
+  `interrupted-may-have-written`). `failed` keeps the generic command notice. The host passes empty detail fields
+  and `preset-stop: none` when a sound-mode notice or no notice owns the slot, so a stored earlier preset result
+  never reappears there; `preset-skipped` is independent of the notice owner.
+
+`ui/tray_panel_window.slint` is the separate Window compilation unit that wraps `TrayPanel` (#445): it is necessary
+because a Slint unit exporting a Window only generates code for its window components, so the standalone
+`TrayPanel` stays in `tray_panel_ui`. The wrapper has the same properties and callbacks, a transparent frameless
+`Window` with `default-font-family: "Onest"` and `default-font-size: Theme.font-body`, and `panel-width` /
+`panel-height` outputs for W2's `toggle_at_cursor`. It re-exports `Theme`/`PaletteChoice` from the panel source so
+the host sets the window unit's own globals. Its tests are the host mapping tests in `tray_panel_host.rs`; the
+standalone panel tests stay in `desktop/tests/tray_panel.rs`.
 
 ## 4. States and assistive technology
 
@@ -370,7 +388,9 @@ with Retry and Close, and the recovering-link banner quotes the typed reason.
 ### Windows tray panel (#441)
 
 `TrayPanel` (`ui/tray_panel.slint`) is the compact panel for the Windows notification area and is not an `AppWindow`
-page. It appears when #445 places it in its window; until then `ui/tray.slint` remains the existing notification-area
+page. #445 places it in the separate frameless `TrayPanelWindow` (`ui/tray_panel_window.slint`); `ui/tray.slint`
+remains the notification-area icon and system menu, whose left click toggles the panel on Windows and opens the main
+window on Linux.
 icon and menu. The panel shows the app icon and name; the device card (art, model, connection word, available
 batteries and Connect/Retry as offered); up to three sound-mode tiles and quick-preset pills per row, wrapped for
 more entries or long labels; the command notice; and the “Open OpenSCL4” / “Quit” footer. It is compiled as its own

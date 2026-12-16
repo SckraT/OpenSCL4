@@ -1491,3 +1491,6 @@ msgstr "Menunggu konfirmasi"
 
 msgid "The command could not be applied. Try again."
 msgstr "Perintah tidak dapat diterapkan. Coba lagi."
+
+msgid "Could not change “{}”. {}."
+msgstr "Tidak dapat mengubah “{}”. {}."

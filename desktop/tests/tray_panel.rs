@@ -14,7 +14,7 @@ mod tests {
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
     use openscq30_desktop::tray_panel_ui::{
         PaletteChoice, Theme, TrayPanel, TrayPanelBattery, TrayPanelConnection, TrayPanelMode,
-        TrayPanelPreset,
+        TrayPanelPreset, TrayPanelPresetStop,
     };
     use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -1588,6 +1588,96 @@ mod tests {
                 .iter()
                 .all(|label| label != "Work" && label != "Music"),
             "no preset is invented when the model sends none: {labels:?}"
+        );
+    }
+
+    /// W7 (#445) additive W6 detail: the panel names the confirmed fields, the first unconfirmed field, the stop
+    /// reason and the skipped count while a preset notice owns the notice slot; a sound-mode notice or no notice
+    /// never shows stale preset detail. The existing skipped count stays when a later notice does not own it.
+    #[test]
+    fn preset_result_detail_is_shown_only_for_the_preset_notice_that_owns_the_slot() {
+        let _lock = lock();
+        install_platform();
+        let harness = Harness::new("en", false, 1.0);
+        let panel = &harness.panel;
+        ready(&harness);
+
+        panel.set_notice(2);
+        panel.set_preset_confirmed("Sound mode, Equalizer".into());
+        panel.set_preset_unconfirmed("LDAC".into());
+        panel.set_preset_stop(TrayPanelPresetStop::Unavailable);
+        panel.set_preset_unavailable_reason(
+            "Changing is available when both earbuds are connected".into(),
+        );
+        panel.set_preset_skipped(2);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        for expected in [
+            "The device confirmed these settings before the application stopped: Sound mode, Equalizer.",
+            "Could not change “LDAC”. Changing is available when both earbuds are connected.",
+            "Settings not applied: 2.",
+        ] {
+            assert!(
+                texts.iter().any(|text| text == expected),
+                "missing {expected:?} in {texts:?}"
+            );
+        }
+
+        panel.set_preset_stop(TrayPanelPresetStop::NotConfirmed);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "Could not change “LDAC”. The device kept its previous value."
+            }),
+            "{texts:?}"
+        );
+
+        panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The change to “LDAC” was sent, but the device did not confirm it. Its current value is unknown."
+            }),
+            "{texts:?}"
+        );
+
+        // A plain failed preset has no field detail; the generic command notice remains, and the skipped count and
+        // confirmed fields it still reports are not dropped.
+        panel.set_notice(1);
+        panel.set_preset_unconfirmed("".into());
+        panel.set_preset_stop(TrayPanelPresetStop::Failed);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "The command could not be applied. Try again.")
+        );
+        assert!(texts.iter().any(|text| text == "Settings not applied: 2."));
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("Could not change"))
+        );
+
+        // The mode notice uses the same notice slot: W7 clears the preset detail, so no preset sentence is shown.
+        panel.set_notice(1);
+        panel.set_preset_confirmed("".into());
+        panel.set_preset_stop(TrayPanelPresetStop::None);
+        panel.set_preset_skipped(0);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("The device confirmed"))
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("Settings not applied"))
         );
     }
 }

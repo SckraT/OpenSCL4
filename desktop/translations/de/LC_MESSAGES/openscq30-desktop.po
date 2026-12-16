@@ -1494,3 +1494,6 @@ msgstr "Warten auf Bestätigung"
 
 msgid "The command could not be applied. Try again."
 msgstr "Der Befehl konnte nicht angewendet werden. Versuche es erneut."
+
+msgid "Could not change “{}”. {}."
+msgstr "„{}“ konnte nicht geändert werden. {}."

@@ -146,6 +146,16 @@ The panel's actions are only callbacks — `choose-mode(string key)`, `apply-pre
 `retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled
 component:
 
+W7 (#445) adds the additive preset-detail properties (`preset-confirmed`, `preset-unconfirmed`, `preset-stop`,
+`preset-unavailable-reason`, `preset-skipped`) and the frameless `TrayPanelWindow` wrapper in
+`desktop/ui/tray_panel_window.slint`, compiled as its own unit because a Slint unit exporting a Window only
+generates code for its window components. The wrapper forwards the panel's properties and callbacks, sets the
+application font, and exposes `panel-width` / `panel-height` for W2. Its window unit has its own `Theme` and
+`PaletteChoice` globals; the shared host (`desktop/src/app/tray_panel_host.rs`) sets them from the resolved
+presentation and passes only `TrayPanelView::preset_notice()` fields when a preset result owns the notice. The
+component tests for that detail are in `desktop/tests/tray_panel.rs`; the host mapping/placement tests are in
+`tray_panel_host.rs`.
+
 - `cargo test --locked -p openscq30-desktop --test tray_panel` — the headless accessibility suite through
   `i-slint-backend-testing`: identity, art, battery states, connection states, enabled/disabled and pending states,
   keys passed to callbacks, pending on selected/applied tiles, long lists, bounded-height scrolling through Tab,

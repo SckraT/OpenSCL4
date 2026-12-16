@@ -1494,3 +1494,6 @@ msgstr "নিশ্চিতকরণের অপেক্ষায়"
 
 msgid "The command could not be applied. Try again."
 msgstr "কমান্ড প্রয়োগ করা যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}” বদলানো যায়নি। {}।"

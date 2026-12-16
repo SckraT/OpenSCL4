@@ -1494,3 +1494,6 @@ msgstr "Onay bekleniyor"
 
 msgid "The command could not be applied. Try again."
 msgstr "Komut uygulanamadı. Yeniden deneyin."
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}” değiştirilemedi. {}."

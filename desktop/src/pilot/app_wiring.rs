@@ -103,7 +103,10 @@ use crate::{
     AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, DeviceCard,
     DeviceUnavailable, FailureKind, LayoutBlock, LocalizedText, OverviewBlockData, OverviewRow,
     Page, QuickToggle, SettingsPanel,
-    app::tray::{TrayBinding, TrayHandlers, TrayNoticeClock, TrayPanelConnection},
+    app::{
+        tray::{TrayBinding, TrayHandlers, TrayNoticeClock, TrayPanelConnection},
+        tray_panel_host::TrayPanelHost,
+    },
     config::Config,
     equalizer::Numbers,
     model::{device_art::EarbudsColor, overview::OverviewBlock},
@@ -216,8 +219,12 @@ pub(super) fn run() -> anyhow::Result<()> {
             settings,
             TrayHandlers {
                 open: Box::new(show_from_elsewhere),
+                toggle: Box::new(toggle_tray_from_click),
                 quit: Box::new(quit_from_tray),
                 connect: Some(Box::new(reconnect_from_tray)),
+                choose_mode: Some(Box::new(tray_choose_menu_mode)),
+                apply_preset: Some(Box::new(tray_apply_preset_menu)),
+                set_ldac: Some(Box::new(tray_set_ldac_menu)),
             },
         )
     });
@@ -411,6 +418,7 @@ fn start(
         hidden_to_tray: false,
         tray_connection: TrayPanelConnection::NoDevice,
         generation: 0,
+        tray_panel: None,
         epoch: 0,
         attempt_rejected: false,
         pending_forget: None,
@@ -455,7 +463,28 @@ fn quit_from_tray() {
 
 /// Opens the selected session again from the notification area's Connect item, after the link was lost.
 fn reconnect_from_tray() {
-    with_backend(Backend::reopen);
+    with_backend(Backend::tray_menu_connect);
+}
+
+/// A left click on the icon: the Windows panel toggle, or the previous open behaviour on every other platform.
+fn toggle_tray_from_click() {
+    if crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows {
+        with_backend(Backend::toggle_tray_panel);
+    } else {
+        with_backend(Backend::show_window);
+    }
+}
+
+fn tray_choose_menu_mode(index: i32) {
+    with_backend(|backend| backend.tray_menu_choose_mode(index));
+}
+
+fn tray_apply_preset_menu(name: &str) {
+    with_backend(|backend| backend.tray_menu_apply_preset(name));
+}
+
+fn tray_set_ldac_menu(on: bool) {
+    with_backend(|backend| backend.tray_menu_set_ldac(on));
 }
 
 /// Ends the Slint event loop once the app leaves: a close without a hosted notification area and the tray's Quit
@@ -778,6 +807,9 @@ struct Backend {
     /// The tray panel's connection stage of the active target; the confirmed data comes from
     /// [`AppDevices::confirmed`] and the presets from the library.
     tray_connection: TrayPanelConnection,
+    /// The one tray panel window host, created on the first Windows icon click and reused for the lifetime of the
+    /// backend. Tests inject a headless host.
+    tray_panel: Option<TrayPanelHost>,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
@@ -2659,8 +2691,9 @@ mod tests {
             state.get_app_tray_ldac_available(),
             "the settings list follows the platform rule while the saved LDAC value stays true"
         );
-        // The pilot has no tray-menu sections and no tiles/scale view: it does not offer choices it does not answer.
-        assert!(!state.get_app_tray_items_available());
+        // W7 wires the tray menu's sections to the session, so the page offers their switches; the tiles/scale
+        // choice still has no effect on this window.
+        assert!(state.get_app_tray_items_available());
         assert!(!state.get_app_mode_view_applies());
         assert!(
             state.get_one_earbud_badge_applies(),
@@ -3896,8 +3929,8 @@ mod tests {
             state.get_language_names().row_count()
         );
         assert!(
-            !state.get_app_tray_items_available(),
-            "the pilot has no tray menu sections, so it offers no choice checkboxes for them"
+            state.get_app_tray_items_available(),
+            "W7 wires the tray menu sections, so the page offers their choice checkboxes"
         );
         assert!(
             !state.get_app_mode_view_applies(),
@@ -12406,6 +12439,176 @@ mod tests {
             opener.opens(),
             "the one session served both families"
         );
+        super::stop();
+    }
+
+    /// Runs `f` with the backend and returns its value (the production `with_backend` returns unit).
+    fn backend_value<T>(f: impl FnOnce(&mut Backend) -> T) -> T {
+        let mut value = None;
+        with_backend(|backend| value = Some(f(backend)));
+        value.expect("the backend value was produced")
+    }
+
+    /// W7 (#445): a Windows left click toggles the one panel host at the cursor; a platform error falls back to the
+    /// main window; the panel's own callbacks run the same W5/W6 routes and Open/Quit; calling them opens no session.
+    #[test]
+    fn the_pilot_tray_panel_toggles_through_one_host_and_routes_its_callbacks_to_the_backend() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let setup = seams.setup(
+            TrayBinding::presence(false, false, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        use crate::app::tray::TrayStatus;
+
+        let surface = backend_value(|backend| backend.install_test_tray_panel());
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        assert!(backend_value(|backend| backend.preferences.tray().hosted()));
+        let opened = opener.opens();
+
+        if crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows {
+            with_backend(Backend::toggle_tray_panel);
+            assert_eq!(1, surface.toggles());
+            assert!(surface.is_fake_open(), "the first click shows the panel");
+            with_backend(Backend::toggle_tray_panel);
+            assert_eq!(2, surface.toggles());
+            assert!(!surface.is_fake_open(), "the repeated click hides it");
+            assert_eq!(opened, opener.opens(), "toggling opens no second session");
+            assert_eq!(
+                0,
+                seams.presentations(),
+                "showing the panel does not show the main window"
+            );
+
+            surface.fail_next_toggle();
+            with_backend(Backend::toggle_tray_panel);
+            assert_eq!(
+                1,
+                seams.presentations(),
+                "a platform error falls back to the main window"
+            );
+        } else {
+            with_backend(Backend::toggle_tray_panel);
+            assert_eq!(
+                0,
+                surface.toggles(),
+                "Linux keeps the previous open behaviour"
+            );
+            assert_eq!(1, seams.presentations());
+        }
+
+        // A user callback from the panel's own Slint unit reaches the backend through the host's dispatch.
+        let panel = backend_value(|backend| backend.tray_panel_window_for_test())
+            .expect("the injected panel window has a strong handle");
+        panel.invoke_choose_mode("Normal".into());
+        let pending = tray_panel_view();
+        assert_eq!(Some("Normal".to_owned()), pending.pending_mode);
+        let panel_after = backend_value(|backend| backend.tray_panel_window_for_test())
+            .expect("the injected panel window has a strong handle");
+        assert_eq!("Normal", panel_after.get_pending_mode().as_str());
+        assert!(panel_after.get_busy());
+        assert_eq!(
+            opened,
+            opener.opens(),
+            "a mode click reuses the open session"
+        );
+
+        panel.invoke_open();
+        assert_eq!(
+            2,
+            seams.presentations(),
+            "Open shows and raises the main window"
+        );
+        assert!(!surface.is_fake_open(), "Open hides the panel first");
+
+        panel.invoke_quit();
+        assert_eq!(1, seams.end_requests(), "Quit ends the event loop");
+        assert!(
+            backend_value(|backend| backend.tray_panel_window_for_test()).is_none(),
+            "Quit releases the panel host"
+        );
+        assert!(!surface.is_fake_open());
+        super::stop();
+    }
+
+    /// The pilot's native menu gets the same enabled modes and stable keys as the panel, its section switches are
+    /// live and saved, and LDAC obeys the platform visibility rule.
+    #[test]
+    fn the_pilot_native_menu_actions_use_fresh_views_and_live_visibility() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+        assert!(
+            state.get_app_tray_items_available(),
+            "W7 wires the menu sections, so the settings page offers their switches"
+        );
+        let initial = tray_panel_view();
+        let normal_index = initial
+            .modes
+            .iter()
+            .filter(|mode| mode.enabled)
+            .position(|mode| mode.key == "Normal")
+            .expect("the confirmed A3954 offers Normal") as i32;
+        with_backend(|backend| backend.tray_menu_choose_mode(normal_index));
+        assert_eq!(
+            Some("Normal".to_owned()),
+            tray_panel_view().pending_mode,
+            "the menu position resolved to the stable key and W5 admitted it"
+        );
+        wait(&window, &events, "the menu mode is confirmed", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none()
+                && view
+                    .mode_index
+                    .and_then(|index| view.modes.get(index))
+                    .is_some_and(|mode| mode.key == "Normal")
+        });
+
+        // The section switches are saved live and the visibility flags follow them and the platform rule.
+        window.global::<Actions>().invoke_set_tray_item(1, false);
+        assert!(!state.get_tray_modes());
+        use crate::app::tray::TrayStatus;
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        let view = tray_panel_view();
+        let visibility = backend_value(|backend| {
+            backend
+                .preferences
+                .tray_visibility(crate::app::tray::tray_menu_capabilities(&view, true))
+        });
+        assert!(
+            !visibility.modes,
+            "turning modes off hides the menu section"
+        );
+        assert!(visibility.battery && visibility.presets);
+        assert_eq!(
+            crate::config::TrayPlatform::current().offers_ldac(),
+            visibility.ldac,
+            "Windows keeps LDAC out of the tray even when the confirmed model reports it"
+        );
+        assert!(!backend_value(|backend| backend
+            .preferences
+            .settings()
+            .tray_items
+            .modes));
         super::stop();
     }
 }

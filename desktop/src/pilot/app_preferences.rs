@@ -21,7 +21,10 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::{
     AppState, AppWindow, ToastKind,
     app::tray::{TrayBinding, TrayStatus},
-    config::{Accent, AppTheme, Config, ContentScale, Settings, SoundModeView, TrayPlatform},
+    config::{
+        Accent, AppTheme, Config, ContentScale, Settings, SoundModeView, TrayCapabilities,
+        TrayPlatform, TrayVisibility,
+    },
     logs,
     model::{
         device_art::{EarbudsColor, art_color},
@@ -130,6 +133,25 @@ impl Preferences {
         &mut self.tray
     }
 
+    /// The saved settings, for the panel's shared visibility rule and device art colour.
+    pub(super) fn settings(&self) -> &Settings {
+        &self.config.settings
+    }
+
+    /// The resolved window appearance applied to the tray panel's own Slint theme globals.
+    pub(super) fn presentation(&self) -> &Presentation {
+        &self.presentation
+    }
+
+    /// The W4 visibility of the battery, modes, presets and LDAC sections for this window's tray state.
+    pub(super) fn tray_visibility(&self, capabilities: TrayCapabilities) -> TrayVisibility {
+        self.config.settings.tray_items.visibility(
+            TrayPlatform::current(),
+            self.tray.hosted(),
+            capabilities,
+        )
+    }
+
     /// Keeps the system title bar on the saved theme, for the platform that lets Slint set the desktop's own.
     pub(super) fn keep_title_bar(&mut self, window: &AppWindow) {
         self.title_bar.keep(window.window());
@@ -189,8 +211,9 @@ impl Preferences {
         state.set_tray_presets(settings.tray_items.presets);
         state.set_tray_ldac(settings.tray_items.ldac);
         state.set_app_tray_ldac_available(TrayPlatform::current().offers_ldac());
-        // The menu's sections stay with #268: the page does not offer choices the pilot has no menu for.
-        state.set_app_tray_items_available(false);
+        // W7 wires the menu's sections (mode, presets and LDAC on Linux) to the same session; the page now offers
+        // their switches. The platform rule still keeps LDAC out of the Windows list through its own flag.
+        state.set_app_tray_items_available(true);
         // The shared Toggle, CheckRow, Segmented option and Swatch controls are part of this window's keyboard
         // chain, as in the release window (#346). The comparison stand keeps the property at its default, false.
         state.set_app_controls_focusable(true);
@@ -277,6 +300,8 @@ impl Preferences {
             .map(|language| language.code.to_string());
         self.config.save();
         let language = crate::model::languages::apply(self.config.settings.language.as_deref());
+        // The tray panel is a separate Slint unit and re-evaluates its own @tr bindings with this update.
+        slint::update_all_translations();
         // The selected language's own names and the page's choice are published in it, without touching the
         // appearance or the session.
         self.publish(window);
@@ -495,8 +520,8 @@ mod tests {
         preferences.publish(&window);
         let state = window.global::<AppState>();
         assert!(
-            !state.get_app_tray_items_available(),
-            "the pilot must not offer tray section switches until W7 wires the sections"
+            state.get_app_tray_items_available(),
+            "W7 wires the tray menu sections, so their saved switches are offered"
         );
         assert_eq!(
             TrayPlatform::current().offers_ldac(),

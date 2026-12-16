@@ -59,6 +59,14 @@ pub use tray_panel_ui::{
     TrayPanel, TrayPanelBattery, TrayPanelConnection, TrayPanelMode, TrayPanelPreset,
 };
 
+// The frameless Window wrapper around the panel (#445): its own compilation unit because a Slint unit exporting
+// a Window only generates code for its window components. Its Theme/PaletteChoice globals are separate from both
+// the main window and the standalone panel unit.
+pub mod tray_panel_window_ui {
+    include!(concat!(env!("OUT_DIR"), "/tray_panel_window.rs"));
+}
+pub use tray_panel_window_ui::TrayPanelWindow;
+
 /// Where the app keeps its database, settings and logs. `OPENSCL4_CONFIG_DIR` overrides it.
 pub fn config_directory() -> anyhow::Result<std::path::PathBuf> {
     match std::env::var_os("OPENSCL4_CONFIG_DIR") {

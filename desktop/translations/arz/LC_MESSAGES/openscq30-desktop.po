@@ -1506,3 +1506,6 @@ msgstr "في انتظار التأكيد"
 
 msgid "The command could not be applied. Try again."
 msgstr "تعذر تنفيذ الأمر. حاول مرة أخرى."
+
+msgid "Could not change “{}”. {}."
+msgstr "مقدرناش نغيّر „{}“. {}."

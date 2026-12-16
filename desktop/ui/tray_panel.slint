@@ -10,7 +10,7 @@ import "fonts/onest.ttf";
 import { Theme, PaletteChoice } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Strings } from "strings.slint";
-import { Icon, Button, ButtonKind, Banner } from "components/basics.slint";
+import { Icon, Button, ButtonKind, Banner, Note } from "components/basics.slint";
 import { ScrollArea } from "components/scrollarea.slint";
 
 // The window that places the panel (or its own compiled unit) sets the same theme values as the main window.
@@ -38,6 +38,18 @@ export struct TrayPanelPreset {
     name: string,
     state: int,
     enabled: bool,
+}
+
+// W7 (#445) additive detail of the saved-preset result that owns the shown notice. W7 fills the fields only from
+// `TrayPanelView::preset_notice()`; a sound-mode notice passes empty fields and `none`. `interrupted` is a stop whose
+// unfinished write did not reach the device; `interrupted-may-have-written` is the one that may have.
+export enum TrayPanelPresetStop {
+    none,
+    not-confirmed,
+    failed,
+    unavailable,
+    interrupted,
+    interrupted-may-have-written,
 }
 
 // The words and small mappings the panel draws itself. Everything user-visible goes through `@tr`; a language
@@ -553,6 +565,15 @@ export component TrayPanel inherits Rectangle {
     in property <bool> busy: false;
     // 0 none, 1 command failed, 2 partial preset; the handlers may extend the values additively.
     in property <int> notice: 0;
+    // Additive W6 result detail (W7 maps it from `TrayPanelView::preset_notice()`): the confirmed fields joined in
+    // application order, the first unconfirmed field, why the application stopped and the availability cause when it
+    // stopped because a field is unavailable. These fields are empty and `preset-stop` is `none` when no preset
+    // result owns the notice; `preset-skipped` keeps the existing "Settings not applied" count even after a success.
+    in property <string> preset-confirmed: "";
+    in property <string> preset-unconfirmed: "";
+    in property <TrayPanelPresetStop> preset-stop: TrayPanelPresetStop.none;
+    in property <string> preset-unavailable-reason: "";
+    in property <int> preset-skipped: 0;
     in property <bool> can-connect: false;
     in property <bool> can-retry: false;
     in property <bool> show-battery: true;
@@ -670,6 +691,27 @@ export component TrayPanel inherits Rectangle {
                     icon: Icons.refresh;
                     clicked => { root.retry(); }
                 }
+            }
+            if root.notice != 0 && root.preset-confirmed != "": Note {
+                text: @tr("The device confirmed these settings before the application stopped: {}.", root.preset-confirmed);
+            }
+            if root.notice != 0 && root.preset-unconfirmed != "" && root.preset-stop != TrayPanelPresetStop.none: VerticalLayout {
+                spacing: Theme.space-2;
+                if root.preset-stop == TrayPanelPresetStop.unavailable: Note {
+                    warm: true;
+                    text: @tr("Could not change “{}”. {}.", root.preset-unconfirmed, root.preset-unavailable-reason);
+                }
+                if root.preset-stop == TrayPanelPresetStop.not-confirmed || root.preset-stop == TrayPanelPresetStop.interrupted: Note {
+                    warm: true;
+                    text: @tr("Could not change “{}”. The device kept its previous value.", root.preset-unconfirmed);
+                }
+                if root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
+                    warm: true;
+                    text: @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", root.preset-unconfirmed);
+                }
+            }
+            if root.preset-skipped > 0: Note {
+                text: @tr("Settings not applied: {}.", root.preset-skipped);
             }
             }
             Rectangle {

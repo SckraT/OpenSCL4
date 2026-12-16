@@ -1494,3 +1494,6 @@ msgstr "ממתין לאישור"
 
 msgid "The command could not be applied. Try again."
 msgstr "לא ניתן להחיל את הפקודה. נסו שוב."
+
+msgid "Could not change “{}”. {}."
+msgstr "לא ניתן לשנות את „{}”. {}."

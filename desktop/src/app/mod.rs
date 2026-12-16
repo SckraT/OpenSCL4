@@ -27,6 +27,7 @@ mod presets;
 mod settings;
 pub mod tray;
 pub mod tray_panel;
+pub mod tray_panel_host;
 
 pub use tray::show_from_elsewhere;
 
@@ -181,6 +182,12 @@ pub struct App {
     editing_preset: Option<String>,
     /// The icon in the notification area, while the settings have it.
     tray: Option<crate::Tray>,
+    /// The separate tray panel window, created at most once when the Windows tray icon is first clicked. It stays
+    /// alive across icon recreation and is only hidden when the tray goes away; tests inject a headless host.
+    tray_panel: Option<tray_panel_host::TrayPanelHost>,
+    /// Lets a headless test exercise the panel's visibility gate without a platform tray icon.
+    #[cfg(test)]
+    tray_hosted_override: Option<bool>,
     tray_host: bool,
     tray_registered: bool,
     /// The last confirmed snapshot of the current target, kept only for a stale tray view after link loss.
@@ -280,6 +287,9 @@ fn start_with_dispatch(
         equalizer: equalizer::EqualizerState::default(),
         editing_preset: None,
         tray: None,
+        tray_panel: None,
+        #[cfg(test)]
+        tray_hosted_override: None,
         tray_host: !cfg!(target_os = "linux"),
         tray_registered: false,
         tray_last_confirmed: None,
@@ -494,7 +504,7 @@ impl App {
                     tray::TrayReport::Unchanged => {}
                     tray::TrayReport::Changed { reopen } => {
                         if reopen {
-                            self.open_window();
+                            self.show_main_window();
                         }
                         self.tray_host = current.host;
                         self.tray_registered = current.registered;
@@ -1082,6 +1092,8 @@ impl App {
 
     fn apply_language(&mut self) {
         self.language = languages::apply(self.config.settings.language.as_deref());
+        // The tray panel is a second Slint compilation unit with its own copy of every @tr binding.
+        slint::update_all_translations();
     }
 
     /// The presentation the saved settings ask for: theme, accent, content scale and card order.
@@ -3947,6 +3959,160 @@ mod tests {
                 assert!(!preset_applied.accepts(&TrayPanelAction::Retry));
                 assert!(!app.tray_retry());
                 assert!(preset_applied.notice_sequence > after_later_mode_failure);
+            });
+        });
+    }
+
+    /// W7 (#445): the release window's left click uses the same panel host; a platform error or an unhosted tray
+    /// falls back to opening the main window.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_release_tray_panel_toggle_uses_the_one_host_and_falls_back_to_the_main_window() {
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface, _, _) = crate::app::tray_panel_host::test_support::headless_host();
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            with_app(App::toggle_tray_panel);
+            assert_eq!(1, surface.toggles());
+            assert!(surface.is_fake_open(), "the first click shows the panel");
+            with_app(App::toggle_tray_panel);
+            assert_eq!(2, surface.toggles());
+            assert!(!surface.is_fake_open(), "the repeated click hides it");
+
+            surface.fail_next_toggle();
+            with_app(App::toggle_tray_panel);
+            assert!(
+                window.window().is_visible(),
+                "a panel error falls back to the main window"
+            );
+            with_app(|app| {
+                assert!(
+                    app.tray_panel.is_some(),
+                    "the same host stays for the next click after a failed show"
+                );
+            });
+        });
+    }
+
+    /// W7 (#445): the panel's callbacks route through W5/W6 admission from a fresh view; disabled, busy or
+    /// unknown keys send nothing; Retry reaches only the failed mode; Open and Quit reach the app lifecycle.
+    #[test]
+    fn the_release_tray_panel_actions_are_admitted_from_a_fresh_view_and_reach_existing_paths() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::{
+            device::{SettingWriteOutcome, WriteOutcome},
+            settings::Value,
+        };
+
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::AmbientSoundMode,
+                        value: Value::String("Normal".into()),
+                        is_enabled: true,
+                    }],
+                });
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+
+                let before = app.sent_commands.len();
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("NoSuchMode".into()));
+                assert_eq!(
+                    before,
+                    app.sent_commands.len(),
+                    "an unknown key sends nothing"
+                );
+
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("Normal".into()));
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                assert_eq!(before + 1, app.sent_commands.len());
+                {
+                    let panel = app.tray_panel.as_ref().unwrap().panel();
+                    assert_eq!("Normal", panel.get_pending_mode().as_str());
+                    assert!(panel.get_busy());
+                }
+
+                // A busy view admits no second mode or preset write; a preset is not applied by an unknown name.
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("NoiseCanceling".into()));
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Work".into()));
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Missing".into()));
+                assert_eq!(before + 1, app.sent_commands.len());
+
+                // The failed mode owns the notice and can_retry; the panel's Retry repeats that mode only.
+                app.on_event(Event::SettingsNotApplied {
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("Normal".into()),
+                    )]),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                });
+                let failed = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+                assert!(failed.can_retry);
+                app.on_tray_panel_action(TrayPanelAction::Retry);
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                assert_eq!(before + 2, app.sent_commands.len());
+
+                let mut confirmed = (*snapshot).clone();
+                confirmed.settings = tray_settings(Some("Normal"));
+                app.on_event(Event::Changed(Box::new(confirmed)));
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+
+                let before_preset = app.sent_commands.len();
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Work".into()));
+                assert_eq!(Some("Work".into()), app.tray_panel_view().pending_preset);
+                assert_eq!(before_preset + 1, app.sent_commands.len());
+                {
+                    let panel = app.tray_panel.as_ref().unwrap().panel();
+                    assert_eq!("Work", panel.get_pending_preset().as_str());
+                }
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Work".into()));
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("Normal".into()));
+                assert_eq!(
+                    before_preset + 1,
+                    app.sent_commands.len(),
+                    "the busy view admits no second command"
+                );
+            });
+
+            // Invoke the wrapper's user callbacks outside the app borrow, as Slint does.
+            let panel = {
+                let mut panel = None;
+                with_app(|app| panel = app.tray_panel.as_ref().map(|host| host.panel()));
+                panel.expect("the release window keeps its panel host")
+            };
+            panel.invoke_open();
+            assert!(
+                window.window().is_visible(),
+                "the panel's Open restores the main window"
+            );
+            assert!(!surface.is_fake_open(), "Open hides the panel first");
+            panel.invoke_quit();
+            with_app(|app| {
+                assert!(app.tray_panel.is_none(), "Quit releases the panel host");
             });
         });
     }

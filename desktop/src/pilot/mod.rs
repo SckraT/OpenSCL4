@@ -362,8 +362,12 @@ fn launch(
         &config.settings,
         TrayHandlers {
             open: Box::new(show_from_elsewhere),
+            toggle: Box::new(show_from_elsewhere),
             quit: Box::new(quit_from_tray),
             connect: Some(Box::new(reconnect_from_tray)),
+            choose_mode: None,
+            apply_preset: None,
+            set_ldac: None,
         },
     );
     start(

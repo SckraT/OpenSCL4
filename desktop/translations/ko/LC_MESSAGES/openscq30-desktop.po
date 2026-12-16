@@ -1491,3 +1491,6 @@ msgstr "확인 대기 중"
 
 msgid "The command could not be applied. Try again."
 msgstr "명령을 적용할 수 없습니다. 다시 시도하세요."
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}”을(를) 바꿀 수 없습니다. {}."

@@ -10,16 +10,18 @@
 //! then its presence conversion ([`release_tray_presence`]) and report reaction ([`tray_report`]) are shared here
 //! and tested next to the rule.
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{App, Connection, TrayPendingMode, with_app};
 use crate::{
     Strings, Tray, TrayPreset,
+    app::tray_panel_host::TrayPanelHost,
     config::{Settings, TrayCapabilities, TrayPlatform, TrayVisibility},
     controller::Command,
     model::battery::is_only_one_earbud_connected,
     overview,
     rows::{self, Edit},
+    tray_window::TrayToggle,
 };
 use openscq30_lib::settings::{Setting, SettingId};
 
@@ -37,7 +39,8 @@ fn new_tray() -> Option<Tray> {
             return None;
         }
     };
-    tray.on_open(|| with_app(App::open_window));
+    tray.on_open(|| with_app(App::show_main_window));
+    tray.on_toggle(|| with_app(App::toggle_tray_panel));
     tray.on_quit(|| with_app(App::quit));
     tray.on_connect(|| {
         with_app(|app| {
@@ -130,13 +133,23 @@ pub fn platform_presence(icon: bool) -> TrayPresence {
 }
 
 /// What the icon's own menu asks the app to do.
+pub type TrayPresetHandler = Box<dyn Fn(&str)>;
+
 pub struct TrayHandlers {
-    /// Opens the window, for the icon's click and its Open item.
+    /// Opens the main window, for the menu's Open item.
     pub open: Box<dyn Fn()>,
+    /// A left click on the icon: the Windows panel toggle, or the platform's previous open behaviour.
+    pub toggle: Box<dyn Fn()>,
     /// Ends the app, for the icon's Quit item.
     pub quit: Box<dyn Fn()>,
     /// Connects the session again, for the menu's Connect item while the session is not connected.
     pub connect: Option<Box<dyn Fn()>>,
+    /// Selects the sound mode at a position of the menu's published mode list.
+    pub choose_mode: Option<Box<dyn Fn(i32)>>,
+    /// Applies the quick preset with the user's saved name from the menu.
+    pub apply_preset: Option<TrayPresetHandler>,
+    /// Switches LDAC from the Linux menu item.
+    pub set_ldac: Option<Box<dyn Fn(bool)>>,
 }
 
 /// The notification area as the pilot's window sees it: the icon, what the shell says about it, the settings that
@@ -167,9 +180,19 @@ impl TrayBinding {
             match Tray::new() {
                 Ok(icon) => {
                     icon.on_open(handlers.open);
+                    icon.on_toggle(handlers.toggle);
                     icon.on_quit(handlers.quit);
                     if let Some(connect) = handlers.connect {
                         icon.on_connect(connect);
+                    }
+                    if let Some(choose_mode) = handlers.choose_mode {
+                        icon.on_choose_mode(choose_mode);
+                    }
+                    if let Some(apply_preset) = handlers.apply_preset {
+                        icon.on_apply_preset(move |name| apply_preset(name.as_str()));
+                    }
+                    if let Some(set_ldac) = handlers.set_ldac {
+                        icon.on_set_ldac(set_ldac);
                     }
                     Some(icon)
                 }
@@ -248,6 +271,61 @@ impl TrayBinding {
     pub fn show_session(&mut self, session: TraySession) {
         self.session = session;
         self.render_session();
+    }
+
+    /// Publishes the shared tray-panel view to the native menu with the W4 visibility flags and the optional LDAC
+    /// state. The menu is rebuilt from the same view the panel shows: device and connection stage, batteries, the
+    /// enabled sound modes, the saved quick presets and their applied mark. `ldac` is `None` when the confirmed state
+    /// does not report LDAC.
+    pub fn show_menu(
+        &mut self,
+        view: &TrayPanelView,
+        visibility: TrayVisibility,
+        battery_line: &str,
+        ldac: Option<bool>,
+    ) {
+        self.session = TraySession::from_connection(
+            view.device_name.as_str(),
+            view.connection == TrayPanelConnection::Ready,
+            matches!(
+                view.connection,
+                TrayPanelConnection::Connecting | TrayPanelConnection::Recovering
+            ),
+        );
+        self.render_session();
+        let Some(icon) = &self.icon else {
+            return;
+        };
+        icon.set_battery(battery_line.into());
+        let mut modes: Vec<SharedString> = Vec::new();
+        let mut mode_index = -1;
+        for (position, mode) in view.modes.iter().enumerate() {
+            if !mode.enabled {
+                continue;
+            }
+            if view.mode_index == Some(position) {
+                mode_index = i32::try_from(modes.len()).unwrap_or(-1);
+            }
+            modes.push(SharedString::from(mode.label.as_str()));
+        }
+        icon.set_modes(ModelRc::new(VecModel::from(modes)));
+        icon.set_mode_index(mode_index);
+        let presets: Vec<TrayPreset> = view
+            .presets
+            .iter()
+            .map(|preset| TrayPreset {
+                name: preset.name.as_str().into(),
+                applied: preset.state == TrayPresetState::AppliedLast,
+                enabled: preset.enabled,
+            })
+            .collect();
+        icon.set_presets(ModelRc::new(VecModel::from(presets)));
+        icon.set_has_ldac(ldac.is_some());
+        icon.set_ldac(ldac == Some(true));
+        icon.set_show_battery(visibility.battery);
+        icon.set_show_modes(visibility.modes);
+        icon.set_show_presets(visibility.presets);
+        icon.set_show_ldac(visibility.ldac);
     }
 
     /// The session the menu currently shows.
@@ -340,6 +418,21 @@ fn release_tray_capabilities(
         modes: mode_count > 0,
         presets: true,
         ldac: ldac_reported,
+    }
+}
+
+/// What the shared tray-panel view can offer the panel and the pilot's native menu.
+///
+/// Capabilities follow the confirmed model and its data, not only the current link stage: a stale view after link
+/// loss keeps the sections the model offered, and the stage itself gates every write. The legacy menu's template
+/// still shows its optional sections only while connected, so this changes nothing it drew before.
+pub fn tray_menu_capabilities(view: &TrayPanelView, ldac_reported: bool) -> TrayCapabilities {
+    let known_model = !view.device_name.is_empty();
+    TrayCapabilities {
+        battery: !view.batteries.is_empty(),
+        modes: !view.modes.is_empty(),
+        presets: known_model,
+        ldac: known_model && ldac_reported,
     }
 }
 
@@ -682,6 +775,16 @@ impl App {
         // The icon may just have been created, removed, or reached a host that now registers it. Apply the current
         // settings and capabilities again, so a Linux icon registered after the last render gets the same menu as
         // one created on Windows instead of keeping stale flags.
+        //
+        // The Windows panel host is created before the event loop from the first hosted icon. Its layout has then
+        // settled before the first click reads the panel's adaptive height; the same host is reused when the icon
+        // is recreated and is only hidden when the tray is removed.
+        if TrayPlatform::current() == TrayPlatform::Windows
+            && self.tray.is_some()
+            && self.tray_panel.is_none()
+        {
+            let _ = self.ensure_tray_panel();
+        }
         self.render_tray();
     }
 
@@ -701,6 +804,164 @@ impl App {
             .keeps_app(self.config.settings.close_to_tray)
     }
 
+    /// Whether the panel may be shown: a hosted tray icon, or the headless test override.
+    fn tray_panel_hosted(&self) -> bool {
+        #[cfg(test)]
+        if let Some(hosted) = self.tray_hosted_override {
+            return hosted;
+        }
+        self.tray_presence().hosted()
+    }
+
+    /// Hides the tray panel if it is open. Used before an explicit Open or Quit.
+    fn hide_tray_panel(&mut self) {
+        if let Some(host) = &self.tray_panel
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel: {err}");
+        }
+    }
+
+    /// Releases the panel window at Quit or when the app stops. Dropping the host also hides an open window (W2).
+    fn release_tray_panel(&mut self) {
+        if let Some(host) = self.tray_panel.take()
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel on release: {err}");
+        }
+    }
+
+    /// The explicit Open item, the panel's Open button and a repeated launch: close the panel first, then show,
+    /// restore and focus the main window. The close rule of #268 stays in [`Self::closes_to_tray`].
+    pub(super) fn show_main_window(&mut self) {
+        self.hide_tray_panel();
+        self.open_window();
+    }
+
+    /// Creates the one tray panel host on first use. A second click reuses it; a failed creation falls back to the
+    /// main window in the caller.
+    fn ensure_tray_panel(&mut self) -> bool {
+        if self.tray_panel.is_some() {
+            return true;
+        }
+        match TrayPanelHost::new(
+            Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+            Box::new(|| with_app(Self::show_main_window)),
+        ) {
+            Ok(host) => {
+                self.tray_panel = Some(host);
+                true
+            }
+            Err(err) => {
+                tracing::warn!("could not create the tray panel: {err}");
+                false
+            }
+        }
+    }
+
+    /// A left click on the tray icon. On Windows it toggles the single panel at the cursor with its size read at
+    /// click time; every other platform keeps the previous behaviour of opening the main window. A missing hosted
+    /// tray or any panel error falls back to the main window, so the application is never unreachable.
+    pub(super) fn toggle_tray_panel(&mut self) {
+        if TrayPlatform::current() != TrayPlatform::Windows || !self.tray_panel_hosted() {
+            self.open_window();
+            return;
+        }
+        if !self.ensure_tray_panel() {
+            self.open_window();
+            return;
+        }
+        self.render_tray();
+        let outcome = self
+            .tray_panel
+            .as_ref()
+            .map(TrayPanelHost::toggle_at_cursor);
+        match outcome {
+            Some(Ok(
+                TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace,
+            )) => {}
+            Some(Err(err)) => {
+                tracing::warn!("could not toggle the tray panel: {err}");
+                self.open_window();
+            }
+            None => self.open_window(),
+        }
+    }
+
+    /// Routes one action from the panel's own Slint unit through the existing W5/W6 paths.
+    ///
+    /// Mode keys and preset keys are admitted from a fresh view at the moment of the click; Retry repeats only the
+    /// failed mode selection of a ready link or reconnects a failed one; Connect, Open and Quit stay in this app.
+    pub(super) fn on_tray_panel_action(&mut self, action: TrayPanelAction) {
+        match action {
+            TrayPanelAction::Open => {
+                self.show_main_window();
+                return;
+            }
+            TrayPanelAction::Quit => {
+                self.quit();
+                return;
+            }
+            TrayPanelAction::Connect => {
+                let view = self.tray_panel_view();
+                if view.accepts(&TrayPanelAction::Connect)
+                    && let Some(mac) = self.current
+                {
+                    self.connect(mac, false);
+                }
+            }
+            TrayPanelAction::Retry => {
+                let view = self.tray_panel_view();
+                if view.can_retry {
+                    match view.connection {
+                        TrayPanelConnection::Ready => {
+                            let _ = self.tray_retry();
+                        }
+                        TrayPanelConnection::Failed => {
+                            if let Some(mac) = self.current {
+                                self.connect(mac, false);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            TrayPanelAction::ChooseMode(key) => {
+                let view = self.tray_panel_view();
+                if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
+                    let _ = self.tray_choose_mode(request);
+                }
+            }
+            TrayPanelAction::ApplyPreset(key) => {
+                let _ = self.tray_apply_preset(&key);
+            }
+        }
+        self.render_tray();
+    }
+
+    /// Publishes the current view, the visibility flags and the resolved appearance to the panel window.
+    fn render_tray_panel(&self) {
+        let Some(host) = &self.tray_panel else {
+            return;
+        };
+        let hosted = self.tray_panel_hosted();
+        let view = self.tray_panel_view();
+        let ldac_reported = self
+            .snapshot()
+            .is_some_and(|snapshot| snapshot.settings.contains_key(&SettingId::Ldac));
+        let capabilities = tray_menu_capabilities(&view, ldac_reported);
+        let visibility = self.config.settings.tray_items.visibility(
+            TrayPlatform::current(),
+            hosted,
+            capabilities,
+        );
+        if !hosted && let Err(err) = host.hide() {
+            tracing::warn!("could not hide the tray panel without a hosted tray icon: {err}");
+        }
+        let presentation = self.presentation();
+        host.render(&view, visibility, &presentation, &self.config.settings);
+    }
+
     pub(super) fn open_window(&mut self) {
         let Some(window) = self.window() else { return };
         if let Err(err) = window.show() {
@@ -717,6 +978,7 @@ impl App {
     /// Ends the app: the tray icon and the window go, then the event loop, after which `stop` lets go of the device.
     pub(super) fn quit(&mut self) {
         self.tray = None;
+        self.release_tray_panel();
         if let Some(window) = self.window() {
             let _ = window.hide();
         }
@@ -748,6 +1010,7 @@ impl App {
     }
 
     pub(super) fn render_tray(&self) {
+        self.render_tray_panel();
         let Some(tray) = &self.tray else { return };
         let settings = &self.config.settings;
         let current = self
@@ -837,7 +1100,7 @@ impl App {
 
 /// Opens the window when another start of the app asks for it.
 pub fn show_from_elsewhere() {
-    with_app(App::open_window);
+    with_app(App::show_main_window);
 }
 
 #[cfg(test)]

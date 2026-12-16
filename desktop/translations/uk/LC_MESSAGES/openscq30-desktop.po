@@ -1497,3 +1497,6 @@ msgstr "Очікування підтвердження"
 
 msgid "The command could not be applied. Try again."
 msgstr "Не вдалося виконати команду. Спробуйте ще раз."
+
+msgid "Could not change “{}”. {}."
+msgstr "Не вдалося змінити «{}». {}."
