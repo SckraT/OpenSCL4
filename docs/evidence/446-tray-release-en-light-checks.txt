@@ -75,3 +75,4 @@ PASS the explicit Quit via panel was applied to a running process
 PASS the explicit Quit via panel ends the app naturally with exit code 0 (no forced termination)
 PASS the release log records the app version and no error
 PASS the release log records exactly one installed demo transport for the uninterrupted session
+PASS the release log records one session opened, the transport released and the session closed after the explicit Quit

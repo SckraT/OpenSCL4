@@ -1,7 +1,7 @@
 scenario: mode=pilot device=A3954 language=en theme=light contentScale=100 endWith=menu
 exe: openscl4.exe
-launch: openscl4.exe --desktop-pilot (modular window, virtual responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
-main window: hwnd=0x162EF2 1618x1072 at 128,128
+launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
+main window: hwnd=0xE72AB6 1618x1072 at 128,128
 main window tree after start:
   Button name='Liberty 4 Pro' enabled=True focusable=True rect=(152,188,417,255)
   Image name='' enabled=True focusable=False rect=(163,199,205,241)
@@ -98,6 +98,7 @@ main window tree after start:
   Text name='Add device' enabled=True focusable=False rect=(888,1012,1279,1033)
   Text name='A model, then its paired device' enabled=True focusable=False rect=(888,1046,1279,1064)
   Text name='Connected to Liberty 4 Pro' enabled=True focusable=False rect=(469,1154,645,1190)
+pilot session events after startup: opened
 preset editor opened=True checkboxes present=True sound mode field found=True
 preset editor tree:
   CheckBox name='Ambient Sound Mode' enabled=True focusable=True rect=(602,596,1272,661) toggle=On
@@ -147,19 +148,19 @@ panel tree evaluation:
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1759,819,2229,1365) size=470x546 foreground=14692024
+  rect=(1759,819,2229,1365) size=470x546 foreground=92212374
 saved 446-tray-pilot-en-light-panel-reopened.png (470x546 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Normal, Noise Canceling, Transparency, Tray 446, Open OpenSCL4, Quit
-tab 1 focus: Button 'Normal' pid=6352
+tab 1 focus: Button 'Normal' pid=22360
 saved 446-tray-pilot-en-light-panel-focus.png (470x546 physical crop of the app's own window)
-tab 2 focus: Button 'Noise Canceling' pid=6352
-tab 3 focus: Button 'Transparency' pid=6352
-tab 4 focus: Button 'Tray 446' pid=6352
-tab 5 focus: Button 'Open OpenSCL4' pid=6352
-tab 6 focus: Button 'Quit' pid=6352
-tab 7 focus: Button 'Normal' pid=6352
-tab 8 focus: Button 'Noise Canceling' pid=6352
+tab 2 focus: Button 'Noise Canceling' pid=22360
+tab 3 focus: Button 'Transparency' pid=22360
+tab 4 focus: Button 'Tray 446' pid=22360
+tab 5 focus: Button 'Open OpenSCL4' pid=22360
+tab 6 focus: Button 'Quit' pid=22360
+tab 7 focus: Button 'Normal' pid=22360
+tab 8 focus: Button 'Noise Canceling' pid=22360
 === panel mode selection by keyboard and real mouse click ===
 saved 446-tray-pilot-en-light-panel-mode-switched.png (470x546 physical crop of the app's own window)
 saved 446-tray-pilot-en-light-panel-preset-applied.png (470x546 physical crop of the app's own window)
@@ -176,7 +177,7 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 outside click target: main window title bar at 667,146 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x11B2E10 rect=(2229,1226,2559,1410) foreground=2633370
+native menu window: hwnd=0x1EB2A70 rect=(2229,1226,2559,1410) foreground=85791632
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='Liberty 4 Pro · Connected' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Left 96% · Right 98% · Case 100%' rect=True
@@ -190,7 +191,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=5 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=6 depth=0 enabled=True submenu=False id=0x106 title='Open OpenSCL4' rect=True
   i=7 depth=0 enabled=True submenu=False id=0x107 title='Quit' rect=True
-UIA view of native menu popup: process=6352 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=22360 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=12 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-pilot-en-light-menu.png (330x184 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -223,8 +224,8 @@ saved 446-tray-pilot-en-light-menu-sections-disabled.png (278x95 physical crop o
 === application log ===
 log file: logs/openscl4.log (4 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T14:45:36.180680Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-16T18:16:21.864769Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T14:46:16.637816Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-16T18:17:04.358839Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
 session events: opened,closed
 recovered from clipped first show: False

@@ -1,7 +1,7 @@
 scenario: mode=pilot device=A3949 language=ru theme=dark contentScale=100 endWith=panel
 exe: openscl4.exe
-launch: openscl4.exe --desktop-pilot (modular window, virtual responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
-main window: hwnd=0x1972E84 1618x1072 at 256,256
+launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
+main window: hwnd=0xE82FD2 1618x1072 at 256,256
 main window tree after start:
   Button name='Liberty 4 Pro' enabled=True focusable=True rect=(280,316,545,383)
   Image name='' enabled=True focusable=False rect=(291,327,333,369)
@@ -98,6 +98,8 @@ main window tree after start:
   Text name='Добавить устройство' enabled=True focusable=False rect=(1016,1140,1407,1161)
   Text name='Модель и сопряжённое устройство' enabled=True focusable=False rect=(1016,1174,1407,1192)
   Text name='Подключено к Liberty 4 Pro' enabled=True focusable=False rect=(597,1282,779,1318)
+pilot session events after startup: opened
+pilot session events after target switch: opened,closed,opened
 === hide main window into notification area ===
 === first real left click on the tray icon ===
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
@@ -127,15 +129,15 @@ panel tree evaluation:
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1759,1080,2229,1365) size=470x285 foreground=9055994
+  rect=(1759,1080,2229,1365) size=470x285 foreground=78320496
 saved 446-tray-pilot-a3949-ru-dark-panel-reopened.png (470x285 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Открыть OpenSCL4, Выйти
-tab 1 focus: Button 'Открыть OpenSCL4' pid=21956
+tab 1 focus: Button 'Открыть OpenSCL4' pid=18384
 saved 446-tray-pilot-a3949-ru-dark-panel-focus.png (470x285 physical crop of the app's own window)
-tab 2 focus: Button 'Выйти' pid=21956
-tab 3 focus: Button 'Открыть OpenSCL4' pid=21956
-tab 4 focus: Button 'Выйти' pid=21956
+tab 2 focus: Button 'Выйти' pid=18384
+tab 3 focus: Button 'Открыть OpenSCL4' pid=18384
+tab 4 focus: Button 'Выйти' pid=18384
 === panel Open button restores the main window ===
 saved 446-tray-pilot-a3949-ru-dark-main-after-open.png (1618x1072 PrintWindow capture of the app's own window)
 === outside click closes only the panel ===
@@ -143,7 +145,7 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 outside click target: main window title bar at 795,274 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x1C72ECA rect=(2229,1263,2555,1410) foreground=39071504
+native menu window: hwnd=0xF273E rect=(2229,1263,2555,1410) foreground=21702782
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='P20i / P25i / R50i · Подключено' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Левый 100% · Правый 80%' rect=True
@@ -152,7 +154,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=3 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=4 depth=0 enabled=True submenu=False id=0x103 title='Открыть OpenSCL4' rect=True
   i=5 depth=0 enabled=True submenu=False id=0x104 title='Выйти' rect=True
-UIA view of native menu popup: process=21956 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=18384 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=7 DeviceStatus=True BatteryLine=True ModesMenu=False ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-pilot-a3949-ru-dark-menu.png (326x147 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -162,10 +164,10 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 === application log ===
 log file: logs/openscl4.log (6 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T14:47:37.267159Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
-  2026-12-16T14:47:38.334530Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
-  2026-12-16T14:47:38.334832Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-16T18:18:33.439420Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-16T18:18:34.625176Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-16T18:18:34.627736Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T14:47:56.871249Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-16T18:18:53.340884Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
 session events: opened,closed,opened,closed
 recovered from clipped first show: False

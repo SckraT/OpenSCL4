@@ -1,4 +1,5 @@
 PASS the app connects its debug demo or virtual device without Bluetooth
+PASS the pilot log records the initial A3954 session opened before any target switch
 PASS the main window opens the Quick presets page
 PASS the Create preset dialog opens with its name field
 PASS the preset name can be written into the dialog
