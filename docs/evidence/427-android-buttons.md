@@ -31,7 +31,7 @@
   режимы/сцены, подсветку, сон, будильники и формы минут/секунд; английский контракт
   `localized_options` сохранён. `SoundSettingEditor` по-прежнему рисует
   `select.localizedOptions`, без таблицы переводов в Kotlin. Фабричные пресеты эквалайзера
-  используют существующий общий `factory_preset_label`.
+  остаются в зоне #425 и сохраняют прежний контракт стабильных legacy-идентификаторов.
 - `ModularSessionService::writeSetting` использует общий каталог и типизированные `SessionCommand`.
   Свежий pre-read может обнаружить изменившийся host/состояние кнопки; `ModelError::ButtonUnavailable`
   отображается в `ModularRejection::UnavailableSetting`, а не `InvalidValue`. Остальные исходы

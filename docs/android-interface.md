@@ -340,6 +340,7 @@ disabled A3945 button is the shared session's two-frame `04 81` + `04 83` operat
 a fresh state. The shared catalog also resolves the localized option labels (button actions, modes
 and ordinary selects) from the library's Fluent catalog; English preserves the existing display
 strings, and the UI continues to draw `localizedOptions` without a Kotlin translation table.
+Factory equalizer presets stay with #425 and keep their existing stable legacy identifiers.
 
 The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
 revision, pending marker, typed results, old-session result dropping and fresh-revision batches;

@@ -403,7 +403,7 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 неизвестным host). Kotlin не дублирует это правило: `SoundControlsPage` только группирует
 полученные строки. Опции общих селектов локализуются в общем каталоге через библиотечный Fluent
 (`catalog/labels.rs`), английские display-строки сохранены; UI по-прежнему рисует
-`localizedOptions`.
+`localizedOptions`. Фабричные пресеты эквалайзера остаются в зоне #425 и не менялись.
 
 Два подтверждённых state-ряда отсутствуют в legacy-инвентаре A0 (`docs/model-parity-1.2.json`):
 `voicePrompt` у A3116 (целевая команда) и `gamingMode` у A3959 (прошивка ≥1.60). Они явно
