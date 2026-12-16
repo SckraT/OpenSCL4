@@ -17,6 +17,8 @@ mod catalog;
 #[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
+mod parity_tests;
+#[cfg(test)]
 mod profile_tests;
 mod profiles;
 mod rfcomm;

@@ -85,6 +85,7 @@ import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.ModularStoredPresetAction
 import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
 import com.oppzippy.openscq30.ui.PendingSettingWrite
+import com.oppzippy.openscq30.ui.devicesettings.screens.StatusNotificationScreen
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.settings.soundModesViewApplies
 import com.oppzippy.openscq30.ui.sound.BOTH_EARBUDS_SETTING_IDS
@@ -129,6 +130,7 @@ private const val MODULAR_SPATIAL = "spatial"
 private const val MODULAR_POWER = "power"
 private const val MODULAR_ALL_SETTINGS = "allSettings"
 private const val MODULAR_APP_SETTINGS = "appSettings"
+private const val MODULAR_NOTIFICATIONS = "notifications"
 private const val MODULAR_OVERVIEW_LAYOUT = "overviewLayout"
 private const val MODULAR_GROUP = "group/{id}"
 private const val MODULAR_PRESETS = "presets"
@@ -164,6 +166,10 @@ fun ModularDeviceSettingsScreen(
     onDismissStoredPresetFeedback: () -> Unit = {},
     legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
     onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
+    featuredSettingSlots: List<String?> = emptyList(),
+    quickPresetSlots: List<String?> = emptyList(),
+    onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
+    onQuickPresetSlotChange: (Int, String?) -> Unit = { _, _ -> },
 ) {
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
@@ -538,11 +544,21 @@ fun ModularDeviceSettingsScreen(
                         SettingsPage(
                             onBackClick = { navController.popBackStack() },
                             embedded = true,
-                            onNotificationSettings = null,
+                            onNotificationSettings = { navController.navigate(MODULAR_NOTIFICATIONS) },
                             soundModesViewApplies = soundModesViewApplies(content.deviceModel, settingsById),
                             oneEarbudBadgeApplies = isTws(settingsById),
                             systemBatteryApplies = systemBatteryApplies(activeBatteryShape),
                             systemBatteryTwsApplies = systemBatteryTwsApplies(activeBatteryShape),
+                        )
+                    }
+                    composable(MODULAR_NOTIFICATIONS) {
+                        StatusNotificationScreen(
+                            settingIds = settings.map { it.first },
+                            featuredSettingSlots = featuredSettingSlots,
+                            onFeaturedSettingSlotChange = onFeaturedSettingSlotChange,
+                            quickPresets = storedPresets.map { it.name },
+                            quickPresetSlots = quickPresetSlots,
+                            onQuickPresetSlotChange = onQuickPresetSlotChange,
                         )
                     }
                     composable(MODULAR_ALL_SETTINGS) {

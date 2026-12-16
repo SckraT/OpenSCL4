@@ -110,6 +110,8 @@ const ACTION_NAMES: &[(u8, &str)] = &[
     (8, "NoiseCanceling"),
     (9, "GamingMode"),
     (13, "ChangeMode"),
+    // The A3876 legacy button table offers its own Lights action (wire id 14).
+    (14, "Lights"),
 ];
 
 /// The A3959 noise-canceling modes in the legacy enum order.

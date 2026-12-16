@@ -15,6 +15,13 @@ on:
       - i18n-macros/**
       - uniffi-bindgen/**
       - android/**
+      - scripts/**
+      - core/data/**
+      - docs/model-parity-android*.md
+      - docs/model-parity-android*.json
+      - docs/model-parity-1.2.json
+      - docs/model-parity-surfaces.json
+      - docs/evidence/**
       - .github/actions/install-android-build-tools/**
       - .github/workflows/test-android.yml
   pull_request:
@@ -43,6 +50,23 @@ jobs:
 
       - name: Install host library dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libsqlite3-dev
+
+      - name: Check the dedup parity gate still has its baseline denominator
+        run: python3 scripts/model_parity_surfaces.py --check
+
+      - name: Check the Android parity inventory (A0 structure and A6 strict)
+        run: |
+          python3 scripts/model_parity_android.py --check
+          python3 scripts/model_parity_android.py --check --strict
+
+      - name: Run Python script tests (including the A6 mutation tests)
+        run: python3 -m unittest discover -s scripts/tests -v
+
+      - name: Run Android Rust boundary tests
+        run: cargo test --locked -p openscq30-android -p openscl4-profiles
+
+      - name: Check the 503-frame protocol corpus
+        run: cargo test --locked -p openscl4-protocol --test conformance
 
       - name: Run android unit tests
         working-directory: android

@@ -4,8 +4,10 @@ import com.oppzippy.openscq30.features.modular.ModularSessionTarget
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import com.oppzippy.openscq30.lib.bindings.newSessionWithInMemoryDb
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +32,40 @@ class ModularConnectionSelectionTest {
             ConnectionBackend.LEGACY,
             selectConnectionBackend(closedMode = false, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", true)),
         )
+    }
+
+    @Test
+    fun pairingStorageDrivesClosedModeTargetSelectionAndUnpairingRemovesOnlyThatDevice() = runBlocking {
+        newSessionWithInMemoryDb().use { session ->
+            val model = "SoundcoreA3954"
+            val demo = session.listDemoDevices(model).single()
+            session.pair(PairedDevice(demo.macAddress, model, true))
+
+            val saved = session.pairedDevices().single()
+            assertEquals(demo.macAddress, saved.macAddress)
+            assertEquals("SoundcoreA3954", saved.model)
+            assertTrue(saved.isDemo)
+            assertEquals(
+                ConnectionBackend.MODULAR_DEMO,
+                selectConnectionBackend(closedMode = true, savedDevice = saved),
+            )
+
+            val resolver = ModularTargetResolver(
+                { session.pairedDevices() },
+                { error("the explicit demo target must not read a Bluetooth UUID") },
+            )
+            assertEquals(
+                ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954),
+                resolver.resolve(demo.macAddress),
+            )
+
+            session.unpair(demo.macAddress)
+            assertTrue("unpairing removes the saved record", session.pairedDevices().isEmpty())
+            assertTrue(
+                "the removed device no longer resolves",
+                resolver.resolve(demo.macAddress) is ModularTargetResolution.Failed,
+            )
+        }
     }
 
     @Test

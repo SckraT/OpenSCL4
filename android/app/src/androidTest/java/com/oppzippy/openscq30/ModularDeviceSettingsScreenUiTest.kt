@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30
 
+import android.Manifest
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -19,20 +20,24 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
+import androidx.test.rule.GrantPermissionRule
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
 import com.oppzippy.openscq30.features.modular.ModularPilotBattery
@@ -67,6 +72,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -82,6 +88,10 @@ import org.junit.Test
  */
 @HiltAndroidTest
 class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
+    @get:Rule
+    val notificationPermissionRule: GrantPermissionRule =
+        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+
     @Test
     fun a3954ShowsFirmwareBatteryAndItsCatalogModes() {
         val snapshot = a3954Snapshot()
@@ -1088,6 +1098,38 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             "the gesture sheet uses localized option labels instead of the English catalog fallback",
             composeRule.onAllNodesWithText("Previous song").fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test
+    fun notificationSlotConfigurationIsReachableFromTheStandardClosedModeScreen() {
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(a3954Snapshot()),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    featuredSettingSlots = listOf("batteryLevelLeft", null),
+                    quickPresetSlots = listOf("Travel", null),
+                )
+            }
+        }
+
+        composeRule.onAllNodesWithText(getString(R.string.settings)).onFirst().performClick()
+        waitFor(hasText(getString(R.string.sound_experimental)))
+        composeRule.onNode(hasScrollAction()).performScrollToNode(
+            hasText(getString(R.string.sound_notification_controls)),
+        )
+        waitFor(hasText(getString(R.string.sound_notification_controls)))
+        composeRule.onNodeWithText(getString(R.string.sound_notification_controls)).performClick()
+        waitFor(hasText(getString(R.string.featured_setting_x, 1)))
+        composeRule.onNodeWithText(getString(R.string.featured_setting_x, 1)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.featured_setting_x, 2)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.quick_preset_slot_x, 1)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.quick_preset_slot_x, 2)).assertExists()
     }
 
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {

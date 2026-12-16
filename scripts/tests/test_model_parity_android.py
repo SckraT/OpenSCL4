@@ -362,16 +362,25 @@ class ValidDocumentTest(unittest.TestCase):
         self.assertEqual(1131, report["capabilities"])
         self.assertEqual(1131, report["coveredCapabilities"])
         self.assertEqual(87, report["capabilityGaps"])
-        self.assertEqual(87, report["openCapabilityGaps"])
-        self.assertEqual(0, report["resolvedCapabilityGaps"])
+        self.assertEqual(0, report["openCapabilityGaps"])
+        self.assertEqual(87, report["resolvedCapabilityGaps"])
         self.assertEqual(
             report["rows"], sum(report["byStatus"].values())
         )
         self.assertEqual(0, report["blockingA0"])
-        self.assertEqual(268, report["blockingA6"])
-        self.assertEqual(181, len(report["gaps"]))
-        self.assertEqual(13, report["byStatus"]["verified"])
+        self.assertEqual(0, report["blockingA6"])
+        self.assertEqual(0, len(report["gaps"]))
+        self.assertEqual(194, report["byStatus"]["verified"])
+        self.assertEqual(0, report["byStatus"]["gap"])
         self.assertEqual(0, report["byStatus"]["exception"])
+        for model in self.gate.data["models"]:
+            for row in model["rows"]:
+                self.assertEqual("verified", row["status"], (model["code"], row["operation"]))
+        for row in self.gate.data["application"]:
+            self.assertEqual("verified", row["status"], row["operation"])
+        for model in self.gate.data["models"]:
+            for entry in model["capabilityGaps"]:
+                self.assertEqual("resolved", entry["status"], (model["code"], entry["capability"]))
 
     def test_owner_approved_exception_is_accepted_when_its_scope_matches(self):
         row = valid_exception_for(self.gate)
@@ -530,6 +539,7 @@ class InvalidDocumentTest(unittest.TestCase):
 
     def test_open_capability_gap_with_evidence_is_reported(self):
         entry = _model(self.gate.data, "A3004")["capabilityGaps"][0]
+        entry["status"] = "gap"
         entry["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
         self.assertIn("gap capabilityGap must not claim evidence", self.errors())
 
@@ -583,9 +593,15 @@ class InvalidDocumentTest(unittest.TestCase):
 
     # -- evidence and status -------------------------------------------
 
+    def reopen(self, row):
+        row["status"] = "gap"
+        row.pop("evidence", None)
+        row["gap"] = {"ticket": "#431", "reason": "a test-only tracked gap"}
+        return row
+
     def test_gap_without_ticket_or_reason_is_reported(self):
         model = _model(self.gate.data, "A3004")
-        row = _row(model, "read-settings", "device-settings-read")
+        row = self.reopen(_row(model, "read-settings", "device-settings-read"))
         row["gap"].pop("ticket")
         row["gap"]["reason"] = " "
         errors = self.errors()
@@ -594,13 +610,14 @@ class InvalidDocumentTest(unittest.TestCase):
 
     def test_gap_with_unknown_ticket_is_reported(self):
         model = _model(self.gate.data, "A3004")
-        _row(model, "read-settings", "device-settings-read")["gap"]["ticket"] = "#999"
+        row = self.reopen(_row(model, "read-settings", "device-settings-read"))
+        row["gap"]["ticket"] = "#999"
         self.assertIn("is not declared in tickets", self.errors())
 
     def test_verified_without_evidence_is_reported(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "verified"
         row.pop("evidence", None)
         errors = self.errors()
@@ -609,7 +626,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_verified_with_only_source_evidence_is_reported(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "verified"
         row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
         self.assertIn("verified needs test: or run: evidence", self.errors())
@@ -654,7 +671,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_run_evidence_must_be_a_run_log(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "verified"
         row["evidence"] = ["run:docs/development.md::PASS anything"]
         self.assertIn("committed run log", self.errors())
@@ -662,7 +679,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_run_evidence_needs_a_log_line(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "verified"
         row["evidence"] = ["run:docs/evidence/304-app-check-en-checks.txt"]
         self.assertIn("PASS/FAIL log line", self.errors())
@@ -670,7 +687,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_unknown_row_with_evidence_is_reported(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "unknown"
         row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
         self.assertIn("unknown must not claim evidence", self.errors())
@@ -680,7 +697,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_undeclared_exception_is_reported(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "exception"
         row["exception"] = "AEXC-999"
         row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
@@ -691,7 +708,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_desktop_exception_id_is_rejected(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row.pop("gap")
+        row.pop("gap", None)
         row["status"] = "exception"
         row["exception"] = "EXC-001"
         row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
@@ -860,23 +877,22 @@ class DriverTest(unittest.TestCase):
         self.assertIn("40 models", result.stdout)
         self.assertIn("1131 capabilities", result.stdout)
         self.assertIn("160 model rows + 34 application rows = 194", result.stdout)
-        self.assertIn("blocking:    A0 0, A6 strict 268", result.stdout)
-        self.assertIn("87 open, 0 resolved", result.stdout)
+        self.assertIn("blocking:    A0 0, A6 strict 0", result.stdout)
+        self.assertIn("87 shared-surface capability gaps (0 open, 87 resolved)", result.stdout)
+        self.assertIn("verified     194", result.stdout)
+        self.assertNotIn("Tracked gaps:", result.stdout)
         self.assertIn("Desktop/CLI exceptions are not inherited", result.stdout)
 
-    def test_a0_check_is_green_with_tracked_gaps(self):
+    def test_a0_check_is_green_on_the_complete_inventory(self):
         result = self.run_script("--check")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("green in A0 mode", result.stdout)
-        self.assertIn("268 blocking item(s) remain for A6", result.stdout)
-        self.assertIn("181 row gap(s), 87 open capabilityGap(s)", result.stdout)
+        self.assertIn("0 blocking item(s) remain for A6: 0 row gap(s), 0 open capabilityGap(s)", result.stdout)
 
-    def test_a6_strict_check_blocks_gaps(self):
+    def test_a6_strict_check_is_green_on_the_complete_inventory(self):
         result = self.run_script("--check", "--strict")
-        self.assertEqual(1, result.returncode)
-        self.assertIn("268 blocking item(s) in A6 strict mode", result.stderr)
-        self.assertIn("181 row(s), 87 open capabilityGap(s)", result.stderr)
-        self.assertIn("#431", result.stderr)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("green in A6 strict mode", result.stdout)
 
     def test_json_report_contains_the_counts(self):
         result = self.run_script("--report", "--json")
@@ -887,12 +903,12 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(160, payload["modelRows"])
         self.assertEqual(34, payload["applicationRows"])
         self.assertEqual(87, payload["capabilityGaps"])
-        self.assertEqual(87, payload["openCapabilityGaps"])
-        self.assertEqual(0, payload["resolvedCapabilityGaps"])
+        self.assertEqual(0, payload["openCapabilityGaps"])
+        self.assertEqual(87, payload["resolvedCapabilityGaps"])
         self.assertEqual(1131, payload["coveredCapabilities"])
-        self.assertEqual(268, payload["blockingA6"])
+        self.assertEqual(0, payload["blockingA6"])
         self.assertEqual(0, payload["blockingA0"])
-        self.assertEqual(181, len(payload["gaps"]))
+        self.assertEqual(0, len(payload["gaps"]))
 
     def make_root(self, directory, mutate=None, corrupt_json=False):
         root = Path(directory)
@@ -979,20 +995,56 @@ class DriverTest(unittest.TestCase):
                 self.assertIn("structural error", result.stderr)
                 self.assertNotIn("Traceback", result.stdout + result.stderr)
 
-    def test_strict_blocks_open_capability_gaps_even_when_rows_are_verified(self):
-        def verify_rows(data):
-            for model in data["models"]:
-                for row in model["rows"]:
-                    row.pop("gap", None)
-                    row["status"] = "verified"
-                    row["evidence"] = [TEST_REF]
-            for row in data["application"]:
-                row.pop("gap", None)
-                row["status"] = "verified"
-                row["evidence"] = [TEST_REF]
+    def test_a6_strict_copy_rejects_a_removed_row(self):
+        def drop_write_row(data):
+            model = next(model for model in data["models"] if model["code"] == "A3004")
+            model["rows"] = [
+                row for row in model["rows"] if row["operation"] != "write-settings"
+            ]
 
         with tempfile.TemporaryDirectory() as directory:
-            root = self.make_root(directory, mutate=verify_rows)
+            root = self.make_root(directory, mutate=drop_write_row)
+            result = self.run_script("--root", str(root), "--check", "--strict")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("structural error", result.stderr)
+        self.assertIn("A3004: missing required model operation(s): write-settings", result.stderr)
+
+    def test_a6_strict_copy_rejects_a_bad_test_reference(self):
+        def break_test_reference(data):
+            model = next(model for model in data["models"] if model["code"] == "A3004")
+            row = next(row for row in model["rows"] if row["operation"] == "read-settings")
+            row["evidence"] = [
+                "test:android/src/modular/parity_tests.rs::missingA6ParityTest"
+            ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, mutate=break_test_reference)
+            result = self.run_script("--root", str(root), "--check", "--strict")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("does not contain 'missingA6ParityTest'", result.stderr)
+
+    def test_a6_strict_copy_rejects_an_unknown_status(self):
+        def unknown_status(data):
+            model = next(model for model in data["models"] if model["code"] == "A3004")
+            row = next(row for row in model["rows"] if row["operation"] == "read-settings")
+            row["status"] = "mostly-verified"
+            row["evidence"] = []
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, mutate=unknown_status)
+            result = self.run_script("--root", str(root), "--check", "--strict")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("status 'mostly-verified' is not in", result.stderr)
+
+    def test_strict_blocks_open_capability_gaps_even_when_rows_are_verified(self):
+        def reopen_gaps(data):
+            for model in data["models"]:
+                for entry in model["capabilityGaps"]:
+                    entry["status"] = "gap"
+                    entry.pop("evidence", None)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, mutate=reopen_gaps)
             result = self.run_script("--root", str(root), "--check", "--strict")
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("0 row(s), 87 open capabilityGap(s)", result.stderr)
@@ -1017,6 +1069,20 @@ class DriverTest(unittest.TestCase):
             result = self.run_script("--root", str(root), "--check", "--strict")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("green in A6 strict mode", result.stdout)
+
+
+class AndroidWorkflowTest(unittest.TestCase):
+    def test_android_workflow_requires_the_strict_gate_and_native_script_tests(self):
+        text = (ROOT / ".github/workflows/test-android.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/model_parity_android.py --check --strict", text)
+        self.assertIn("scripts/model_parity_android.py --check", text)
+        self.assertIn("scripts/model_parity_surfaces.py --check", text)
+        self.assertIn("python3 -m unittest discover -s scripts/tests", text)
+        self.assertIn("cargo test --locked -p openscq30-android -p openscl4-profiles", text)
+        self.assertIn("cargo test --locked -p openscl4-protocol --test conformance", text)
+        self.assertIn("scripts/**", text)
+        self.assertIn("docs/model-parity-android*.json", text)
+        self.assertIn("docs/model-parity-1.2.json", text)
 
 
 if __name__ == "__main__":

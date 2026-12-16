@@ -24,6 +24,9 @@ import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
+import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
@@ -38,9 +41,13 @@ import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,6 +75,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var modularTarget: MutableStateFlow<String?>
     private lateinit var modularSession: MutableStateFlow<Boolean>
     private lateinit var quickPresetSlotDao: QuickPresetSlotDao
+    private lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
     private lateinit var storedPresets: FakeStoredQuickPresetLibrary
     private lateinit var serviceRunning: MutableStateFlow<Boolean>
     private val binding = slot<ServiceConnection>()
@@ -91,6 +99,7 @@ class OpenSCQ30RootViewModelTest {
         every { modularCoordinator.pilotState } returns modularState
         modularService = mockk(relaxed = true)
         quickPresetSlotDao = mockk(relaxed = true)
+        featuredSettingSlotDao = mockk(relaxed = true)
         storedPresets = FakeStoredQuickPresetLibrary()
         serviceRunning = MutableStateFlow(false)
         mockkObject(DeviceService.Companion)
@@ -101,7 +110,7 @@ class OpenSCQ30RootViewModelTest {
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
                 every { it.all() } returns emptyFlow()
             },
-            featuredSettingSlotDao = mockk(relaxed = true),
+            featuredSettingSlotDao = featuredSettingSlotDao,
             intentFactory = intentFactory,
             application = application,
             preferences = preferences,
@@ -655,6 +664,48 @@ class OpenSCQ30RootViewModelTest {
         sessionToken = token?.let(::ModularSessionToken),
         targetKey = targetKey,
     )
+
+    @Test
+    fun modularSlotConfigurationReadsAndWritesTheLegacyModelKeyedRoomRows() = runBlocking {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        val featuredSlots = MutableStateFlow(listOf<String?>("batteryLevelLeft", null))
+        val quickSlots = MutableStateFlow(listOf<String?>("Travel", null))
+        every { featuredSettingSlotDao.allSettingIds("SoundcoreA3954") } returns featuredSlots
+        every { quickPresetSlotDao.allNames("SoundcoreA3954") } returns quickSlots
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        val collectorScope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            collectorScope.launch { viewModel.modularFeaturedSettingSlots.collect {} }
+            collectorScope.launch { viewModel.modularQuickPresetSlots.collect {} }
+            assertEquals(listOf("batteryLevelLeft", null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf("Travel", null), viewModel.modularQuickPresetSlots.value)
+
+            viewModel.setModularFeaturedSettingSlot(1, "batteryLevelRight")
+            coVerify {
+                featuredSettingSlotDao.upsert(
+                    FeaturedSettingSlot("SoundcoreA3954", 1, "batteryLevelRight"),
+                )
+            }
+            viewModel.setModularFeaturedSettingSlot(0, null)
+            coVerify { featuredSettingSlotDao.delete("SoundcoreA3954", 0) }
+            viewModel.setModularQuickPresetSlot(0, "Night")
+            coVerify { quickPresetSlotDao.upsert(QuickPresetSlot("SoundcoreA3954", 0, "Night")) }
+            viewModel.setModularQuickPresetSlot(1, null)
+            coVerify { quickPresetSlotDao.delete("SoundcoreA3954", 1) }
+        } finally {
+            collectorScope.cancel()
+        }
+    }
 
     private fun readySnapshot(model: String) = fakeSnapshot(model = model).toPilotSnapshot()
 

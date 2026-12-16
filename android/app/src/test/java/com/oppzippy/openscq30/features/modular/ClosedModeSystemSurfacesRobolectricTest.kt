@@ -11,16 +11,21 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectService
 import com.oppzippy.openscq30.features.autoconnect.handleAutoStart
 import com.oppzippy.openscq30.features.autoconnect.turnOffAutoConnectWithoutNotifications
+import com.oppzippy.openscq30.features.battery.SystemBatteryMode
+import com.oppzippy.openscq30.features.preferences.EarbudsColor
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import com.oppzippy.openscq30.ui.theme.ThemeType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,6 +188,57 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 ),
             ),
             resolution,
+        )
+    }
+
+    @Test
+    fun preferencesAndWhatsNewKeepTheirKeysAndValuesAcrossReloadedStores() {
+        val preferences = Preferences(context)
+        preferences.autoConnect = true
+        preferences.modularSession = true
+        preferences.theme = ThemeType.Dark
+        preferences.dynamicColor = true
+        preferences.earbudsColor = EarbudsColor.Black
+        preferences.lastDeviceMacAddress = "00:00:00:00:00:01"
+        preferences.soundModesView = SoundModesView.Scale
+        preferences.showOneEarbudBadge = false
+        preferences.systemBatteryMode = SystemBatteryMode.Always
+
+        val whatsNew = WhatsNewStore(context)
+        whatsNew.setVersion2BreakingChangesMessageShown(true)
+
+        val reloaded = Preferences(context)
+        assertTrue(reloaded.autoConnect)
+        assertTrue(reloaded.modularSession)
+        assertEquals(ThemeType.Dark, reloaded.theme)
+        assertTrue(reloaded.dynamicColor)
+        assertEquals(EarbudsColor.Black, reloaded.earbudsColor)
+        assertEquals("00:00:00:00:00:01", reloaded.lastDeviceMacAddress)
+        assertEquals(SoundModesView.Scale, reloaded.soundModesView)
+        assertFalse(reloaded.showOneEarbudBadge)
+        assertEquals(SystemBatteryMode.Always, reloaded.systemBatteryMode)
+        assertTrue(WhatsNewStore(context).version2BreakingChangesMessageShown.value)
+
+        val raw = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
+        assertEquals(
+            setOf(
+                "autoConnect",
+                "modularSession",
+                "theme",
+                "dynamicColor",
+                "earbudsColor",
+                "lastDeviceMacAddress",
+                "soundModesView",
+                "showOneEarbudBadge",
+                "systemBatteryMode",
+            ),
+            raw.all.keys,
+        )
+        assertEquals(
+            "the whats-new flag keeps its existing store and key",
+            true,
+            context.getSharedPreferences("whats-new", Context.MODE_PRIVATE)
+                .getBoolean("version2BreakingChangesMessageShown", false),
         )
     }
 

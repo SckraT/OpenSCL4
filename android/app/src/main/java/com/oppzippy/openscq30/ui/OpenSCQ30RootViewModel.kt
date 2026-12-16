@@ -34,7 +34,9 @@ import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.isSameSession
+import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.features.whatsnew.Version2BreakingChangesMessage
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
@@ -52,6 +54,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -179,6 +185,50 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
         ModularDeviceScreenState(address, state)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private fun modularSlotModel(): String? =
+        modularScreenState.value?.pilotState?.view?.connection?.confirmedSnapshot()?.model
+            ?.let(::legacyDeviceModelKey)
+
+    /** Featured-setting slots of the displayed closed-mode model, in the same Room rows the notification uses. */
+    val modularFeaturedSettingSlots: StateFlow<List<String?>> = modularScreenState
+        .map { it?.pilotState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
+        .distinctUntilChanged()
+        .flatMapLatest { model ->
+            if (model == null) flowOf(emptyList()) else featuredSettingSlotDao.allSettingIds(model)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Quick-preset slots of the displayed closed-mode model, in the same Room rows the notification uses. */
+    val modularQuickPresetSlots: StateFlow<List<String?>> = modularScreenState
+        .map { it?.pilotState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
+        .distinctUntilChanged()
+        .flatMapLatest { model ->
+            if (model == null) flowOf(emptyList()) else quickPresetSlotDao.allNames(model)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setModularFeaturedSettingSlot(index: Int, settingId: String?) {
+        val model = modularSlotModel() ?: return
+        viewModelScope.launch {
+            if (settingId == null) {
+                featuredSettingSlotDao.delete(model, index)
+            } else {
+                featuredSettingSlotDao.upsert(FeaturedSettingSlot(model, index, settingId))
+            }
+        }
+    }
+
+    fun setModularQuickPresetSlot(index: Int, name: String?) {
+        val model = modularSlotModel() ?: return
+        viewModelScope.launch {
+            if (name == null) {
+                quickPresetSlotDao.delete(model, index)
+            } else {
+                quickPresetSlotDao.upsert(QuickPresetSlot(model, index, name))
+            }
+        }
+    }
 
     private data class ModularSelection(val address: String, val startSequence: Long, val startTargetKey: Long)
 

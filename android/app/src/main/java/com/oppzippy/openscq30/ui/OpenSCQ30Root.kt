@@ -265,6 +265,8 @@ private fun DeviceScreen(
     val modularWriteFeedback by viewModel.modularWriteFeedback.collectAsState()
     val modularStoredPresets by viewModel.modularStoredPresets.collectAsState()
     val modularLegacyProfiles by viewModel.modularLegacyEqualizerProfiles.collectAsState()
+    val modularFeaturedSettingSlots by viewModel.modularFeaturedSettingSlots.collectAsState()
+    val modularQuickPresetSlots by viewModel.modularQuickPresetSlots.collectAsState()
     val disconnect = {
         viewModel.stopDeviceService()
         onDisconnected()
@@ -304,6 +306,10 @@ private fun DeviceScreen(
                 onPeerAction = { displayed, peer, action ->
                     viewModel.setModularPeerAction(displayed, peer, action)
                 },
+                featuredSettingSlots = modularFeaturedSettingSlots,
+                quickPresetSlots = modularQuickPresetSlots,
+                onFeaturedSettingSlotChange = viewModel::setModularFeaturedSettingSlot,
+                onQuickPresetSlotChange = viewModel::setModularQuickPresetSlot,
             )
         }
         return
