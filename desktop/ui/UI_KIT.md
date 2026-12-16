@@ -390,8 +390,7 @@ with Retry and Close, and the recovering-link banner quotes the typed reason.
 `TrayPanel` (`ui/tray_panel.slint`) is the compact panel for the Windows notification area and is not an `AppWindow`
 page. #445 places it in the separate frameless `TrayPanelWindow` (`ui/tray_panel_window.slint`); `ui/tray.slint`
 remains the notification-area icon and system menu, whose left click toggles the panel on Windows and opens the main
-window on Linux.
-icon and menu. The panel shows the app icon and name; the device card (art, model, connection word, available
+window on Linux. The panel shows the app icon and name; the device card (art, model, connection word, available
 batteries and Connect/Retry as offered); up to three sound-mode tiles and quick-preset pills per row, wrapped for
 more entries or long labels; the command notice; and the “Open OpenSCL4” / “Quit” footer. It is compiled as its own
 Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translation documents as the window. The
