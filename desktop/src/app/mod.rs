@@ -192,11 +192,19 @@ pub struct App {
     tray_mode_pending: Option<TrayPendingMode>,
     /// The result the tray panel shows for the last mode selection; waiting is not a failure.
     tray_mode_notice: tray::TrayPanelNotice,
+    /// The sequence of the last sound-mode notice change from the shared [`tray::TrayNoticeClock`].
+    tray_mode_notice_sequence: u64,
     /// The stable key of the last failed tray mode selection the panel's Retry may repeat.
     tray_mode_retry: Option<String>,
     /// The confirmed mode key the last settled snapshot showed, so a mode changed from the main window clears an
     /// older failure notice.
     tray_mode_seen: Option<String>,
+    /// The tray panel's quick-preset progress: the preset waiting to confirm and its last typed failure or partial
+    /// stop. It follows the release window's existing `Command::ActivatePreset` path.
+    tray_presets: tray::TrayPresetProgress,
+    /// The one monotonic clock that stamps both producers' notice changes: the sound-mode notice and the preset
+    /// progress. The later sequence owns [`tray::TrayPanelView::notice`].
+    tray_notice_clock: tray::TrayNoticeClock,
     /// The commands the window sent, for the headless tests that assert a selection produced no command.
     #[cfg(test)]
     sent_commands: Vec<Command>,
@@ -250,6 +258,7 @@ fn start_with_dispatch(
         config_dir.to_path_buf(),
         dispatch,
     )?;
+    let tray_notice_clock = tray::TrayNoticeClock::default();
     let app = App {
         window: weak,
         controller,
@@ -277,8 +286,11 @@ fn start_with_dispatch(
         tray_epoch: 0,
         tray_mode_pending: None,
         tray_mode_notice: tray::TrayPanelNotice::None,
+        tray_mode_notice_sequence: 0,
         tray_mode_retry: None,
         tray_mode_seen: None,
+        tray_presets: tray::TrayPresetProgress::with_clock(tray_notice_clock.clone()),
+        tray_notice_clock,
         #[cfg(test)]
         sent_commands: Vec::new(),
     };
@@ -522,6 +534,7 @@ impl App {
                     self.tray_last_confirmed = None;
                     self.tray_epoch = self.tray_epoch.wrapping_add(1);
                     self.tray_mode_reset();
+                    self.tray_presets.reset();
                 }
                 // open the device used last when the app starts
                 if !self.started {
@@ -578,6 +591,7 @@ impl App {
                     self.pending_write = None;
                     self.tray_last_confirmed = None;
                     self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                    self.tray_presets.reset();
                     self.tray_mode_lost();
                 }
             }
@@ -591,6 +605,7 @@ impl App {
                         .is_some_and(|previous| previous.mac_address != snapshot.mac_address)
                     {
                         self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                        self.tray_presets.reset();
                     }
                     self.connection = Connection::Connected(snapshot);
                     // the snapshot is newer than any write cut off by the reconnect it followed
@@ -610,6 +625,7 @@ impl App {
                     self.pending_write = None;
                     self.tray_last_confirmed = None;
                     self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                    self.tray_presets.reset();
                     self.tray_mode_lost();
                 }
             }
@@ -629,6 +645,7 @@ impl App {
                     };
                     self.connection = Connection::Recovering(snapshot, reason);
                     self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                    self.tray_presets.connection_left_ready();
                     self.tray_mode_lost();
                 }
             }
@@ -643,6 +660,7 @@ impl App {
                         self.tray_last_confirmed = Some(snapshot.clone());
                     }
                     self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                    self.tray_presets.connection_left_ready();
                     self.equalizer_disconnected();
                     self.editing_preset = None;
                     self.connection = Connection::Lost(reason);
@@ -664,6 +682,7 @@ impl App {
                     self.pending_write = None;
                     self.tray_last_confirmed = None;
                     self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                    self.tray_presets.reset();
                     self.tray_mode_lost();
                 }
             }
@@ -671,6 +690,19 @@ impl App {
                 let mode_command = command_edits_ambient_mode(&command);
                 match command {
                     Command::Pair(_) => self.add.error = Some(failure),
+                    Command::ActivatePreset(ref name) => {
+                        tracing::warn!("{command:?} failed: {failure:?}");
+                        self.equalizer_failed();
+                        self.failed_command = Some(Command::ActivatePreset(name.clone()));
+                        self.failed_unconfirmed = false;
+                        self.tray_presets.finish(
+                            name,
+                            tray::TrayPanelNotice::CommandFailed,
+                            Vec::new(),
+                            None,
+                            tray::TrayPresetStopReason::Failed,
+                        );
+                    }
                     command => {
                         tracing::warn!("{command:?} failed: {failure:?}");
                         self.equalizer_failed();
@@ -721,6 +753,56 @@ impl App {
             Event::PresetApplied { mac_address, name } => {
                 if self.current == Some(mac_address) {
                     self.preset_applied(&name);
+                    self.tray_presets.succeed(&name);
+                }
+            }
+            Event::PresetIncomplete {
+                mac_address,
+                name,
+                outcomes,
+                may_have_written,
+            } => {
+                if self.current == Some(mac_address) {
+                    tracing::warn!("{name:?} was not confirmed by the device: {outcomes:?}");
+                    self.equalizer_failed();
+                    let may_have_written = may_have_written
+                        || outcomes.iter().any(|outcome| {
+                            matches!(
+                                outcome.outcome,
+                                WriteOutcome::TimedOut | WriteOutcome::Disconnected
+                            )
+                        });
+                    let confirmed: Vec<_> = outcomes
+                        .iter()
+                        .filter(|outcome| matches!(outcome.outcome, WriteOutcome::Applied { .. }))
+                        .map(|outcome| tray::TrayPresetField::new(outcome.setting_id))
+                        .collect();
+                    let first_unconfirmed = outcomes
+                        .iter()
+                        .find(|outcome| !matches!(outcome.outcome, WriteOutcome::Applied { .. }));
+                    let unconfirmed_field = first_unconfirmed
+                        .map(|outcome| tray::TrayPresetField::new(outcome.setting_id));
+                    let reason = match first_unconfirmed.map(|outcome| &outcome.outcome) {
+                        Some(WriteOutcome::UnsupportedInState { reason }) => {
+                            tray::TrayPresetStopReason::Unavailable { reason: *reason }
+                        }
+                        _ if may_have_written => tray::TrayPresetStopReason::Interrupted {
+                            may_have_written: true,
+                        },
+                        Some(_) => tray::TrayPresetStopReason::NotConfirmed,
+                        None => tray::TrayPresetStopReason::Failed,
+                    };
+                    self.failed_command = Some(Command::ActivatePreset(name.clone()));
+                    // A rejected or unavailable field alone kept its previous value: the banner says so. An applied
+                    // field, an interrupted write or a lost link makes the final state no longer "the previous one".
+                    self.failed_unconfirmed = may_have_written || !confirmed.is_empty();
+                    self.tray_presets.finish(
+                        &name,
+                        tray::TrayPanelNotice::PartialPreset,
+                        confirmed,
+                        unconfirmed_field,
+                        reason,
+                    );
                 }
             }
             Event::LegacyProfiles(profiles) => self.legacy = profiles,
@@ -780,11 +862,20 @@ impl App {
             tracing::debug!("ignored {command:?} while the device is not connected");
             return;
         }
+        if matches!(command, Command::ActivatePreset(_)) && self.tray_presets.pending().is_some() {
+            // The existing session already applies one preset at a time; a second click while the first waits
+            // for confirmation must not enqueue another write.
+            tracing::debug!("ignored {command:?} while another preset application is pending");
+            return;
+        }
         #[cfg(test)]
         self.sent_commands.push(command.clone());
         self.failed_command = None;
         self.failed_unconfirmed = false;
         self.pending_write = None;
+        if let Command::ActivatePreset(name) = &command {
+            self.tray_presets.begin(name);
+        }
         self.controller.send(command);
         self.render();
     }
@@ -853,6 +944,7 @@ impl App {
         self.tray_last_confirmed = None;
         self.tray_epoch = self.tray_epoch.wrapping_add(1);
         self.tray_mode_reset();
+        self.tray_presets.reset();
         self.connection = Connection::Connecting;
         self.current = Some(mac);
         self.open_on_connect = open;
@@ -890,6 +982,9 @@ impl App {
         }
         self.failed_unconfirmed = false;
         if let Some(command) = self.failed_command.take() {
+            if let Command::ActivatePreset(name) = &command {
+                self.tray_presets.begin(name);
+            }
             self.controller.send(command);
         } else if let Some(mac) = self.current {
             self.connect(mac, false);
@@ -1663,6 +1758,496 @@ mod tests {
                 card().expect("the saved preset survives reconnect").status,
                 APPLIED
             );
+        });
+    }
+
+    #[test]
+    fn the_release_tray_applies_a_saved_preset_and_follows_the_page_and_connection() {
+        use crate::app::tray::{
+            TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPresetState,
+        };
+        use std::time::Instant;
+
+        // The demo device is the release client's virtual device; its legacy write branch applies values without a
+        // read-back. This test proves the tray -> controller -> snapshot path and the page/view agreement, not an
+        // independent read-back; the modular transport tests and the lib activation tests cover independent
+        // confirmation.
+        const PRESET: &str = "Tray commute";
+        const WEARING: &str = "wearingDetection";
+
+        with_headless_window(|window, events| {
+            let actions = window.global::<Actions>();
+            let state = window.global::<AppState>();
+            let wait = |description: &str, ready: &dyn Fn() -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !ready() {
+                    let event = events
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .unwrap_or_else(|err| panic!("waiting for {description}: {err}"));
+                    with_app(|app| app.on_event(event));
+                }
+            };
+            let tray_view = || {
+                let mut view = None;
+                with_app(|app| view = Some(app.tray_panel_view()));
+                view.expect("the app runs")
+            };
+            let tray_apply = |key: &str| {
+                let mut applied = false;
+                with_app(|app| applied = app.tray_apply_preset(key));
+                applied
+            };
+            let tray_apply_request = |request: &crate::app::tray::TrayPanelRequest| {
+                let mut applied = false;
+                with_app(|app| applied = app.tray_apply_preset_request(request));
+                applied
+            };
+            let card_status = || {
+                state
+                    .get_preset_cards()
+                    .iter()
+                    .find(|card| card.name == PRESET)
+                    .map(|card| card.status)
+            };
+
+            actions.invoke_open_add_device();
+            actions.invoke_set_demo(true);
+            actions.invoke_choose_model("A3954".into());
+            wait("the demo device", &|| {
+                state.get_paired_options().row_count() > 0
+            });
+            let mac = state.get_paired_options().row_data(0).unwrap().mac;
+            actions.invoke_pair(mac.clone(), "".into());
+            wait("connection to the demo device", &|| {
+                state.get_connection() == ConnectionView::Connected
+            });
+            let empty = tray_view();
+            assert_eq!(TrayPanelConnection::Ready, empty.connection);
+            assert!(empty.presets.is_empty());
+            assert!(
+                !tray_apply("Missing"),
+                "an empty preset list admits no saved preset"
+            );
+
+            actions.invoke_navigate(Page::Presets);
+            actions.invoke_preset_create(PRESET.into(), false);
+            wait("the saved preset", &|| card_status().is_some());
+            actions.invoke_preset_toggle(PRESET.into(), WEARING.into(), true);
+            wait("the matching preset", &|| card_status() == Some(1));
+            actions.invoke_preset_edit("".into());
+
+            let before = tray_view();
+            let preset = before
+                .presets
+                .iter()
+                .find(|preset| preset.name == PRESET)
+                .expect("the saved preset is offered by the tray");
+            assert!(preset.enabled);
+            assert_eq!(
+                TrayPresetState::MatchesCurrent,
+                preset.state,
+                "the saved preset matches without being applied"
+            );
+            let admitted = before
+                .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+                .expect("the ready view admits the preset");
+
+            window.hide().expect("the headless window hides");
+            assert!(tray_apply(PRESET));
+            let pending = tray_view();
+            assert_eq!(Some(PRESET), pending.pending_preset.as_deref());
+            assert!(pending.busy());
+            assert_eq!(TrayPanelNotice::None, pending.notice);
+            assert!(pending.preset_result.is_none());
+            // The same admitted request is not accepted again while the application is pending, and neither is a
+            // new click: the existing command is sent once.
+            assert!(!tray_apply(PRESET));
+            assert!(!tray_apply_request(&admitted));
+
+            wait("the tray preset applied", &|| {
+                let view = tray_view();
+                view.pending_preset.is_none()
+                    && view.presets.iter().any(|preset| {
+                        preset.name == PRESET && preset.state == TrayPresetState::AppliedLast
+                    })
+            });
+            let applied = tray_view();
+            assert_eq!(TrayPanelNotice::None, applied.notice);
+            assert!(applied.preset_result.is_none());
+            assert!(applied.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+            assert_eq!(
+                Some(2),
+                card_status(),
+                "the presets page shows the same applied preset"
+            );
+
+            // Changing the setting from the main window moves the same view: the applied mark clears and the
+            // preset no longer matches.
+            actions.invoke_navigate(Page::Comfort);
+            let wearing_value = || {
+                state.get_panels().iter().find_map(|panel| {
+                    panel
+                        .rows
+                        .iter()
+                        .find(|row| row.id == WEARING)
+                        .map(|row| row.checked)
+                })
+            };
+            let saved_value = wearing_value().expect("the demo device has wearing detection");
+            actions.invoke_set_toggle(WEARING.into(), !saved_value);
+            wait("the confirmed setting change", &|| {
+                wearing_value() == Some(!saved_value)
+            });
+            wait("the changed value clears the tray applied mark", &|| {
+                let view = tray_view();
+                view.pending_preset.is_none()
+                    && !view.busy()
+                    && view
+                        .presets
+                        .iter()
+                        .all(|preset| preset.state != TrayPresetState::AppliedLast)
+            });
+            assert!(tray_view().presets.iter().any(|preset| {
+                preset.name == PRESET && preset.state == TrayPresetState::NotApplied
+            }));
+            actions.invoke_navigate(Page::Presets);
+            assert_eq!(Some(0), card_status());
+
+            // A reconnect clears the applied mark, keeps the saved preset, refuses the request admitted before
+            // the disconnect and applies nothing by itself.
+            let stale = tray_view()
+                .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+                .expect("the ready view admits the saved preset");
+            actions.invoke_disconnect();
+            wait("disconnect", &|| {
+                state.get_connection() == ConnectionView::Off
+            });
+            let disconnected = tray_view();
+            assert_eq!(TrayPanelConnection::Disconnected, disconnected.connection);
+            assert_eq!(None, disconnected.pending_preset);
+            assert_eq!(TrayPanelNotice::None, disconnected.notice);
+            assert!(!disconnected.still_admits(&stale));
+
+            actions.invoke_connect(mac);
+            wait("reconnect", &|| {
+                state.get_connection() == ConnectionView::Connected
+            });
+            let reopened = tray_view();
+            assert_eq!(TrayPanelConnection::Ready, reopened.connection);
+            assert_eq!(None, reopened.pending_preset);
+            assert_eq!(TrayPanelNotice::None, reopened.notice);
+            assert!(!reopened.still_admits(&stale));
+            assert!(!tray_apply_request(&stale));
+            assert!(reopened.presets.iter().any(|preset| preset.name == PRESET));
+            assert!(
+                reopened
+                    .presets
+                    .iter()
+                    .all(|preset| preset.state != TrayPresetState::AppliedLast),
+                "the reconnected connection carries no applied mark"
+            );
+            assert_eq!(Some(0), card_status());
+            std::thread::sleep(Duration::from_millis(150));
+            while let Ok(event) = events.try_recv() {
+                with_app(|app| app.on_event(event));
+            }
+            let stable = tray_view();
+            assert_eq!(None, stable.pending_preset);
+            assert!(
+                stable
+                    .presets
+                    .iter()
+                    .all(|preset| preset.state != TrayPresetState::AppliedLast),
+                "the reconnect did not replay the lost preset"
+            );
+        });
+    }
+
+    #[test]
+    fn the_release_tray_reports_the_confirmed_fields_and_reason_of_a_partial_preset() {
+        use openscq30_lib::client::availability::AvailabilityReason;
+
+        use crate::app::tray::{
+            TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
+            TrayPresetField, TrayPresetState, TrayPresetStopReason,
+        };
+
+        with_headless_window(|window, _| {
+            let state = window.global::<AppState>();
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("Normal")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![
+                        QuickPresetField {
+                            setting_id: SettingId::AmbientSoundMode,
+                            value: Value::String("Normal".into()),
+                            is_enabled: true,
+                        },
+                        QuickPresetField {
+                            setting_id: SettingId::WearingDetection,
+                            value: Value::Bool(true),
+                            is_enabled: true,
+                        },
+                    ],
+                });
+                app.on_event(Event::Connected(snapshot));
+                let before = app.tray_panel_view();
+                let request = before
+                    .admit(TrayPanelAction::ApplyPreset("Work".into()))
+                    .expect("the ready view admits the saved preset");
+                assert!(app.tray_apply_preset_request(&request));
+                assert_eq!(
+                    Some("Work"),
+                    app.tray_panel_view().pending_preset.as_deref()
+                );
+                assert!(app.tray_panel_view().busy());
+                assert!(!app.tray_apply_preset("Work"));
+
+                // The device confirmed the mode and rejected the wearing-detection field.
+                let sound_mode = TrayPresetField::new(SettingId::AmbientSoundMode);
+                let wearing = TrayPresetField::new(SettingId::WearingDetection);
+                let applied_outcome = |setting_id, observed: Value| SettingWriteOutcome {
+                    setting_id,
+                    outcome: WriteOutcome::Applied { observed },
+                };
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![
+                        applied_outcome(
+                            SettingId::AmbientSoundMode,
+                            Value::String("Normal".into()),
+                        ),
+                        SettingWriteOutcome {
+                            setting_id: SettingId::WearingDetection,
+                            outcome: WriteOutcome::Rejected {
+                                observed: Some(Value::Bool(false)),
+                            },
+                        },
+                    ],
+                    may_have_written: false,
+                });
+                let view = app.tray_panel_view();
+                assert_eq!(None, view.pending_preset);
+                assert_eq!(TrayPanelNotice::PartialPreset, view.notice);
+                assert_eq!(Some(TrayPanelNoticeOwner::Preset), view.notice_owner);
+                assert!(view.preset_notice().is_some());
+                assert!(view.notice_sequence > 0);
+                let result = view
+                    .preset_result
+                    .as_ref()
+                    .expect("the partial result carries its typed detail");
+                assert_eq!("Work", result.preset);
+                assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
+                assert_eq!(vec![sound_mode.clone()], result.confirmed_fields);
+                assert_eq!(Some(wearing.clone()), result.unconfirmed_field);
+                assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                    state.get_error_message().key.as_str(),
+                    "a preset that applied a field did not keep its previous value"
+                );
+                assert!(
+                    view.presets
+                        .iter()
+                        .all(|preset| preset.state != TrayPresetState::AppliedLast),
+                    "a partial application is not the applied mark"
+                );
+
+                // A timed-out field says the unfinished write may have reached the device.
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![
+                        applied_outcome(
+                            SettingId::AmbientSoundMode,
+                            Value::String("Normal".into()),
+                        ),
+                        SettingWriteOutcome {
+                            setting_id: SettingId::WearingDetection,
+                            outcome: WriteOutcome::TimedOut,
+                        },
+                    ],
+                    may_have_written: true,
+                });
+                let interrupted = app.tray_panel_view();
+                let result = interrupted
+                    .preset_result
+                    .as_ref()
+                    .expect("the interrupted result is kept");
+                assert_eq!(
+                    TrayPresetStopReason::Interrupted {
+                        may_have_written: true
+                    },
+                    result.reason
+                );
+                assert_eq!(vec![sound_mode.clone()], result.confirmed_fields);
+                assert_eq!(Some(wearing.clone()), result.unconfirmed_field);
+                assert_eq!(TrayPanelNotice::PartialPreset, interrupted.notice);
+
+                // All reported outcomes are Applied, but the link was lost before the activation could be declared
+                // complete: the confirmed fields stay named and the reason is Interrupted, not Failed.
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![
+                        applied_outcome(
+                            SettingId::AmbientSoundMode,
+                            Value::String("Normal".into()),
+                        ),
+                        applied_outcome(SettingId::WearingDetection, Value::Bool(true)),
+                    ],
+                    may_have_written: true,
+                });
+                let lost = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::PartialPreset, lost.notice);
+                let result = lost
+                    .preset_result
+                    .as_ref()
+                    .expect("the link-loss result is kept");
+                assert_eq!(
+                    vec![sound_mode.clone(), wearing.clone()],
+                    result.confirmed_fields
+                );
+                assert_eq!(None, result.unconfirmed_field);
+                assert_eq!(
+                    TrayPresetStopReason::Interrupted {
+                        may_have_written: true
+                    },
+                    result.reason
+                );
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                    state.get_error_message().key.as_str()
+                );
+                assert!(
+                    lost.presets
+                        .iter()
+                        .all(|preset| preset.state != TrayPresetState::AppliedLast),
+                    "a lost confirmation is not the applied mark"
+                );
+
+                // A single rejected field that kept its value is a plain error: the banner may still say the device
+                // kept its previous value.
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::WearingDetection,
+                        outcome: WriteOutcome::Rejected {
+                            observed: Some(Value::Bool(false)),
+                        },
+                    }],
+                    may_have_written: false,
+                });
+                let rejected = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::PartialPreset, rejected.notice);
+                let result = rejected
+                    .preset_result
+                    .as_ref()
+                    .expect("the rejected result is kept");
+                assert!(result.confirmed_fields.is_empty());
+                assert_eq!(Some(wearing.clone()), result.unconfirmed_field);
+                assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE,
+                    state.get_error_message().key.as_str(),
+                    "nothing was applied, so the previous value is still the device's value"
+                );
+
+                // An unavailable field was never written: its shared availability cause is named instead of a
+                // misleading "not confirmed".
+                let ldac = TrayPresetField::new(SettingId::Ldac);
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::Ldac,
+                        outcome: WriteOutcome::UnsupportedInState {
+                            reason: AvailabilityReason::RequiresBothEarbuds,
+                        },
+                    }],
+                    may_have_written: false,
+                });
+                let unavailable = app.tray_panel_view();
+                let result = unavailable
+                    .preset_result
+                    .as_ref()
+                    .expect("the unavailable result is kept");
+                assert!(result.confirmed_fields.is_empty());
+                assert_eq!(Some(ldac), result.unconfirmed_field);
+                assert_eq!(
+                    TrayPresetStopReason::Unavailable {
+                        reason: AvailabilityReason::RequiresBothEarbuds
+                    },
+                    result.reason
+                );
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE,
+                    state.get_error_message().key.as_str()
+                );
+
+                // The link recovers while the application is pending: the pending mark goes at once, and the
+                // command's typed failure is still admitted for the same attempt instead of staying pending or
+                // marking the preset applied.
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::Recovering {
+                    mac_address: mac,
+                    reason: SessionFailureReason::TransportLost,
+                });
+                let recovering = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Recovering, recovering.connection);
+                assert_eq!(None, recovering.pending_preset);
+                assert!(!recovering.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+                app.on_event(Event::CommandFailed {
+                    command: Command::ActivatePreset("Work".into()),
+                    failure: Failure::Other("device refused".into()),
+                });
+                let failed = app.tray_panel_view();
+                assert_eq!(None, failed.pending_preset);
+                assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+                let result = failed
+                    .preset_result
+                    .as_ref()
+                    .expect("the failed result is kept");
+                assert_eq!(TrayPanelNotice::CommandFailed, result.notice);
+                assert_eq!(TrayPresetStopReason::Failed, result.reason);
+                assert!(result.confirmed_fields.is_empty());
+                assert_eq!(None, result.unconfirmed_field);
+
+                // A new target attempt clears the result, and a late report of the previous one changes nothing.
+                app.on_event(Event::Disconnected(mac));
+                let disconnected = app.tray_panel_view();
+                assert!(disconnected.pending_preset.is_none());
+                assert_eq!(TrayPanelNotice::None, disconnected.notice);
+                assert!(disconnected.preset_result.is_none());
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::Applied {
+                            observed: Value::String("Normal".into()),
+                        },
+                    }],
+                    may_have_written: true,
+                });
+                assert_eq!(TrayPanelNotice::None, app.tray_panel_view().notice);
+                assert!(app.tray_panel_view().preset_result.is_none());
+            });
         });
     }
 
@@ -3068,6 +3653,223 @@ mod tests {
                 assert_eq!(Some(0), app.tray_panel_view().mode_index);
                 assert_eq!(None, app.tray_panel_view().pending_mode);
                 assert_eq!(4, app.sent_commands.len());
+            });
+        });
+    }
+    #[test]
+    fn the_release_tray_notice_slot_follows_the_later_of_a_mode_and_a_preset_result() {
+        use crate::app::tray::{
+            TrayPanelAction, TrayPanelNotice, TrayPanelNoticeOwner, TrayPresetField,
+            TrayPresetState, TrayPresetStopReason,
+        };
+        use openscq30_lib::device::{SettingWriteOutcome, WriteOutcome};
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![
+                        QuickPresetField {
+                            setting_id: SettingId::AmbientSoundMode,
+                            value: Value::String("Normal".into()),
+                            is_enabled: true,
+                        },
+                        QuickPresetField {
+                            setting_id: SettingId::WearingDetection,
+                            value: Value::Bool(true),
+                            is_enabled: true,
+                        },
+                    ],
+                });
+                app.on_event(Event::Connected(snapshot.clone()));
+
+                // The device confirms the mode and rejects the wearing-detection field of "Work".
+                let incomplete = || Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![
+                        SettingWriteOutcome {
+                            setting_id: SettingId::AmbientSoundMode,
+                            outcome: WriteOutcome::Applied {
+                                observed: Value::String("Normal".into()),
+                            },
+                        },
+                        SettingWriteOutcome {
+                            setting_id: SettingId::WearingDetection,
+                            outcome: WriteOutcome::Rejected {
+                                observed: Some(Value::Bool(false)),
+                            },
+                        },
+                    ],
+                    may_have_written: false,
+                };
+                let mode_failure = |mode: &'static str| Event::SettingsNotApplied {
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String(mode.into()),
+                    )]),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                };
+
+                // 1. A partial preset owns the notice.
+                assert!(app.tray_apply_preset("Work"));
+                let begun = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::None, begun.notice);
+                assert_eq!(Some("Work".into()), begun.pending_preset);
+                app.on_event(incomplete());
+                let partial = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::PartialPreset, partial.notice);
+                assert_eq!(Some(TrayPanelNoticeOwner::Preset), partial.notice_owner);
+                assert!(partial.preset_notice().is_some());
+                assert_eq!(
+                    vec![TrayPresetField::new(SettingId::AmbientSoundMode)],
+                    partial.preset_result.as_ref().unwrap().confirmed_fields
+                );
+                assert_eq!(
+                    Some(TrayPresetField::new(SettingId::WearingDetection)),
+                    partial.preset_result.as_ref().unwrap().unconfirmed_field
+                );
+                assert_eq!(
+                    TrayPresetStopReason::NotConfirmed,
+                    partial.preset_result.as_ref().unwrap().reason
+                );
+                assert!(
+                    partial
+                        .presets
+                        .iter()
+                        .all(|preset| preset.state != TrayPresetState::AppliedLast),
+                    "a partial application is not the applied mark"
+                );
+                assert!(!partial.can_retry);
+                let after_partial = partial.notice_sequence;
+
+                // 2. A partial preset followed by a failed mode: the later mode notice owns the slot and the
+                // panel offers Retry for its own failed mode, not for the preset result.
+                let request = partial
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits the mode");
+                assert!(app.tray_choose_mode(request));
+                let mode_pending = app.tray_panel_view();
+                assert_eq!(Some("Normal".into()), mode_pending.pending_mode);
+                assert_eq!(TrayPanelNotice::None, mode_pending.notice);
+                assert_eq!(None, mode_pending.notice_owner);
+                assert!(
+                    mode_pending.preset_notice().is_none(),
+                    "the new mode selection cleared the older preset notice"
+                );
+                assert!(mode_pending.preset_result.is_some());
+                assert!(mode_pending.notice_sequence > after_partial);
+
+                app.on_event(mode_failure("Normal"));
+                let mode_failed = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::CommandFailed, mode_failed.notice);
+                assert_eq!(Some(TrayPanelNoticeOwner::Mode), mode_failed.notice_owner);
+                assert!(
+                    mode_failed.preset_notice().is_none(),
+                    "a later mode notice masks the older preset detail"
+                );
+                assert!(mode_failed.preset_result.is_some());
+                assert!(mode_failed.can_retry);
+                assert!(mode_failed.accepts(&TrayPanelAction::Retry));
+                assert!(mode_failed.notice_sequence > mode_pending.notice_sequence);
+                let after_mode_failure = mode_failed.notice_sequence;
+
+                // 3. A failed mode followed by a partial preset: the later preset result owns the slot, and Retry
+                // is not offered for the mode whose notice it replaced.
+                assert!(app.tray_apply_preset("Work"));
+                let preset_pending = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::None, preset_pending.notice);
+                assert_eq!(None, preset_pending.notice_owner);
+                assert!(preset_pending.notice_sequence > after_mode_failure);
+                assert!(!preset_pending.can_retry);
+                app.on_event(incomplete());
+                let partial_again = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::PartialPreset, partial_again.notice);
+                assert_eq!(
+                    Some(TrayPanelNoticeOwner::Preset),
+                    partial_again.notice_owner
+                );
+                assert!(partial_again.preset_notice().is_some());
+                assert!(
+                    !partial_again.can_retry,
+                    "a preset result never offers the mode's Retry"
+                );
+                assert!(!partial_again.accepts(&TrayPanelAction::Retry));
+                assert!(
+                    !app.tray_retry(),
+                    "the mode failure masked by the preset result is not retried through the panel's Retry"
+                );
+                assert!(partial_again.notice_sequence > preset_pending.notice_sequence);
+                let after_second_preset = partial_again.notice_sequence;
+
+                // 4. A successful mode choice clears the older preset notice, and the stored preset detail does
+                // not come back after it was replaced.
+                let request = partial_again
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits the mode");
+                assert!(app.tray_choose_mode(request));
+                let mut normal = (*snapshot).clone();
+                normal.settings = tray_settings(Some("Normal"));
+                app.on_event(Event::Changed(Box::new(normal)));
+                let mode_confirmed = app.tray_panel_view();
+                assert_eq!(None, mode_confirmed.pending_mode);
+                assert_eq!(Some(2), mode_confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, mode_confirmed.notice);
+                assert_eq!(None, mode_confirmed.notice_owner);
+                assert!(
+                    mode_confirmed.preset_notice().is_none(),
+                    "the cleared preset detail does not resurface"
+                );
+                assert!(mode_confirmed.preset_result.is_some());
+                assert!(mode_confirmed.notice_sequence > after_second_preset);
+                assert!(!mode_confirmed.can_retry);
+                assert!(!app.tray_retry());
+                let after_mode_success = mode_confirmed.notice_sequence;
+
+                // 5. A successful preset clears the older mode failure; the earlier mode's Retry is gone too.
+                let request = mode_confirmed
+                    .admit(TrayPanelAction::ChooseMode("NoiseCanceling".into()))
+                    .expect("the ready view admits the mode");
+                assert!(app.tray_choose_mode(request));
+                app.on_event(mode_failure("NoiseCanceling"));
+                let mode_failed = app.tray_panel_view();
+                assert_eq!(Some(TrayPanelNoticeOwner::Mode), mode_failed.notice_owner);
+                assert!(mode_failed.can_retry);
+                assert!(mode_failed.notice_sequence > after_mode_success);
+                let after_later_mode_failure = mode_failed.notice_sequence;
+
+                assert!(app.tray_apply_preset("Work"));
+                assert!(app.tray_panel_view().notice_sequence > after_later_mode_failure);
+                app.on_event(Event::PresetApplied {
+                    mac_address: mac,
+                    name: "Work".into(),
+                });
+                let preset_applied = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::None, preset_applied.notice);
+                assert_eq!(None, preset_applied.notice_owner);
+                assert!(
+                    preset_applied.preset_result.is_none(),
+                    "a successful preset clears its own stored detail"
+                );
+                assert!(
+                    !preset_applied.can_retry,
+                    "a preset success also masks the earlier failed mode's Retry"
+                );
+                assert!(!preset_applied.accepts(&TrayPanelAction::Retry));
+                assert!(!app.tray_retry());
+                assert!(preset_applied.notice_sequence > after_later_mode_failure);
             });
         });
     }

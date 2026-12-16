@@ -310,6 +310,13 @@ pub(super) fn tray_report(previous: TrayPresence, current: TrayPresence) -> Tray
 }
 
 impl App {
+    /// Records the sound-mode notice and stamps it from the shared [`TrayNoticeClock`], so the later of the mode
+    /// and preset notice changes owns the panel's one notice slot.
+    fn set_tray_mode_notice(&mut self, notice: TrayPanelNotice) {
+        self.tray_mode_notice = notice;
+        self.tray_mode_notice_sequence = self.tray_notice_clock.tick();
+    }
+
     /// The common tray-panel view of the release window's current connection.
     ///
     /// It reads only the state the window already has and never opens a connection, a subscription or a poll. A
@@ -369,17 +376,45 @@ impl App {
             view.mode_index = mode_index;
             view.presets = super::tray_panel::presets_from_snapshot(snapshot, live);
         }
+        // Both producers stamp their notice changes from the one shared clock (`self.tray_notice_clock`): the
+        // sound-mode notice and the preset progress. The later sequence owns the view's single notice slot. A
+        // success or a new selection that clears a notice is an event too, so an older result of the other
+        // family cannot come back after it was replaced.
+        let progress = &self.tray_presets;
         view.pending_mode = self
             .tray_mode_pending
             .as_ref()
             .map(|pending| pending.key.clone());
-        view.notice = self.tray_mode_notice;
+        view.pending_preset = progress.pending().map(str::to_owned);
+        view.preset_skipped = progress.skipped();
+        view.preset_result = progress.result().cloned();
+        let mode_sequence = self.tray_mode_notice_sequence;
+        let preset_sequence = progress.sequence();
+        let mut mode_owns_notice = false;
+        if preset_sequence > mode_sequence {
+            view.notice_sequence = preset_sequence;
+            if let Some(result) = progress.result() {
+                view.notice = result.notice;
+                view.notice_owner = Some(TrayPanelNoticeOwner::Preset);
+                view.preset_result = Some(result.clone());
+            }
+        } else if mode_sequence > preset_sequence {
+            view.notice_sequence = mode_sequence;
+            if self.tray_mode_notice != TrayPanelNotice::None {
+                view.notice = self.tray_mode_notice;
+                view.notice_owner = Some(TrayPanelNoticeOwner::Mode);
+                mode_owns_notice = true;
+            }
+        }
         let retry_offered = self.tray_mode_retry.as_deref().is_some_and(|key| {
             view.modes
                 .iter()
                 .any(|mode| mode.enabled && mode.key == key)
         });
-        view.can_retry |= view.connection == TrayPanelConnection::Ready && retry_offered;
+        // Ready offers Retry only for its own failed sound-mode selection whose notice is the one shown; a
+        // preset result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
+        view.can_retry |=
+            view.connection == TrayPanelConnection::Ready && mode_owns_notice && retry_offered;
         view
     }
 
@@ -411,7 +446,7 @@ impl App {
         if !view.accepts(&request.action) {
             // The same view no longer offers the action (the link closed or the mode became unavailable): refuse
             // before any frame and show the failure.
-            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
             return false;
         }
         let scale_preferred =
@@ -427,12 +462,12 @@ impl App {
         };
         if current.as_deref() == Some(key.as_str()) {
             // Selecting the mode the device already reports is a no-op: no frame, and the old error is resolved.
-            self.tray_mode_notice = TrayPanelNotice::None;
+            self.set_tray_mode_notice(TrayPanelNotice::None);
             return true;
         }
         let Some(index) = index else {
             // The current confirmed list no longer offers this key: refuse before any frame.
-            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
             return false;
         };
         let Ok(index) = i32::try_from(index) else {
@@ -441,10 +476,10 @@ impl App {
         if self.snapshot().is_none_or(|snapshot| {
             rows::values(snapshot, "ambientSoundMode", Edit::Option(index)).is_none()
         }) {
-            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
             return false;
         }
-        self.tray_mode_notice = TrayPanelNotice::None;
+        self.set_tray_mode_notice(TrayPanelNotice::None);
         self.tray_mode_pending = Some(TrayPendingMode {
             key: key.clone(),
             request: request.clone(),
@@ -484,13 +519,13 @@ impl App {
             let offered = options.iter().any(|key| key == &pending.key);
             if still_admitted && current.as_deref() == Some(pending.key.as_str()) {
                 // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.
-                self.tray_mode_notice = TrayPanelNotice::None;
+                self.set_tray_mode_notice(TrayPanelNotice::None);
                 self.tray_mode_retry = None;
             } else if !still_admitted || !offered || current != pending.confirmed {
                 // The device moved to another value (or the list no longer offers the key): the selection was not
                 // confirmed. The outcome event of the write reports its own failure; this keeps the panel honest
                 // even when the snapshot arrived first.
-                self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+                self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
                 self.tray_mode_retry = Some(pending.key);
             } else {
                 self.tray_mode_pending = Some(pending);
@@ -498,7 +533,7 @@ impl App {
         } else if self.tray_mode_notice != TrayPanelNotice::None && changed {
             // The confirmed mode changed elsewhere (for example the main window); an old failure notice no
             // longer describes the device state and is resolved.
-            self.tray_mode_notice = TrayPanelNotice::None;
+            self.set_tray_mode_notice(TrayPanelNotice::None);
             self.tray_mode_retry = None;
         }
     }
@@ -506,7 +541,7 @@ impl App {
     /// A link loss ends the pending selection: its confirmation was lost.
     pub(super) fn tray_mode_lost(&mut self) {
         if let Some(pending) = self.tray_mode_pending.take() {
-            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
             self.tray_mode_retry = Some(pending.key);
         }
     }
@@ -514,7 +549,7 @@ impl App {
     /// The outcome event of a mode write the panel is waiting for reports that it was not applied.
     pub(super) fn tray_mode_failed(&mut self) {
         if let Some(pending) = self.tray_mode_pending.take() {
-            self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
             self.tray_mode_retry = Some(pending.key);
         }
     }
@@ -522,7 +557,7 @@ impl App {
     /// Drops the tray mode state when the target or connection attempt changes.
     pub(super) fn tray_mode_reset(&mut self) {
         self.tray_mode_pending = None;
-        self.tray_mode_notice = TrayPanelNotice::None;
+        self.set_tray_mode_notice(TrayPanelNotice::None);
         self.tray_mode_retry = None;
         self.tray_mode_seen = None;
     }
@@ -536,7 +571,7 @@ impl App {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_retry(&mut self) -> bool {
         let view = self.tray_panel_view();
-        if view.connection != TrayPanelConnection::Ready || view.busy() {
+        if view.connection != TrayPanelConnection::Ready || view.busy() || !view.can_retry {
             return false;
         }
         let Some(key) = self.tray_mode_retry.clone() else {
@@ -546,6 +581,52 @@ impl App {
             return false;
         };
         self.tray_choose_mode(request)
+    }
+
+    /// Applies the saved quick preset with the stable `key` from the tray panel through the release window's
+    /// existing `Command::ActivatePreset` path. The key is admitted against the current view, so a removed or renamed
+    /// preset, another target's stamp or a busy view sends no command. W7 calls this at the moment of the click: it
+    /// resolves the key against the current record, so a preset replaced under the same name is read fresh. Returns
+    /// whether the command was sent.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_apply_preset(&mut self, key: &str) -> bool {
+        let Some(request) = self
+            .tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(key.to_owned()))
+        else {
+            return false;
+        };
+        self.tray_apply_preset_request(&request)
+    }
+
+    /// Applies the preset of a request admitted from an earlier view; a view that no longer offers that key on the
+    /// same target/attempt stamp (or a view that is already busy) is refused before any command is sent.
+    ///
+    /// The request carries the target/attempt stamp and the stable key, not the preset's content: prefer
+    /// [`Self::tray_apply_preset`] with the key at click time and do not cache a request across edits. A request
+    /// obtained right before this call is admitted against the current record, including a replaced preset of the
+    /// same name.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
+        let view = self.tray_panel_view();
+        if !view.still_admits(request) || !view.accepts(&request.action) {
+            return false;
+        }
+        let TrayPanelAction::ApplyPreset(key) = &request.action else {
+            return false;
+        };
+        let Some(preset) = view
+            .presets
+            .iter()
+            .find(|preset| preset.key == *key && preset.enabled)
+        else {
+            return false;
+        };
+        let name = preset.name.clone();
+        self.send(Command::ActivatePreset(name));
+        self.tray_presets.pending().is_some()
     }
 
     /// Shows or takes away the tray icon, as the settings say.

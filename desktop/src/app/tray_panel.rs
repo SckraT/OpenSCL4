@@ -9,13 +9,20 @@
 // the remaining variants and methods. In this ticket's non-test build they would otherwise be reported as dead code.
 #![cfg_attr(not(test), allow(dead_code))]
 
-use std::fmt;
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use openscl4_models::{DeviceState, ModelDriver};
+use openscq30_i18n::Translate;
 use openscq30_lib::{
     DeviceModel,
     client::{
-        availability::{SettingAvailability, setting_availability},
+        availability::{AvailabilityReason, SettingAvailability, setting_availability},
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
         catalog::{self, Readout},
         sound_mode::ambient_mode_label,
@@ -107,6 +114,236 @@ pub enum TrayPanelNotice {
     PartialPreset,
 }
 
+/// One setting a saved quick preset writes, named by the shared setting id.
+///
+/// The localized name is produced by [`Self::label`] in the app's current language instead of being stored with the
+/// result, so a language change re-localizes the same result. `setting` is the stable key (its `&'static str`
+/// spelling is the localization key the window already uses for the presets page).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPresetField {
+    /// The shared setting identifier naming the preset field.
+    pub setting: SettingId,
+}
+
+impl TrayPresetField {
+    /// A preset field of `setting`.
+    pub const fn new(setting: SettingId) -> Self {
+        Self { setting }
+    }
+
+    /// The setting's localized name in the app's current language.
+    pub fn label(&self) -> String {
+        self.setting.translate()
+    }
+}
+
+/// Why a saved quick preset stopped before confirming every enabled field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayPresetStopReason {
+    /// The device did not confirm the requested value of the field (a read-back mismatch or a refusal).
+    NotConfirmed,
+    /// The field was unavailable in the confirmed device state, so no write frame was sent for it. `reason` is the
+    /// shared availability cause (for example one earbud for an LDAC field) and can be localized the same way the
+    /// settings pages localize it.
+    Unavailable { reason: AvailabilityReason },
+    /// The write was interrupted before it could be confirmed; `may_have_written` says whether the unfinished write
+    /// may have reached the device.
+    Interrupted { may_have_written: bool },
+    /// The command failed without a typed per-field result; no field of the stop is known.
+    Failed,
+}
+
+/// The typed result of the last tray preset application that did not end in a full success.
+///
+/// It accompanies [`TrayPanelNotice::CommandFailed`] and [`TrayPanelNotice::PartialPreset`]. In a partial result the
+/// device confirmed `confirmed_fields` and did not confirm `unconfirmed_field` for `reason`; the confirmed fields are
+/// changes the panel may name, and the preset is not marked applied. For the modular session `unconfirmed_field` is
+/// where the sequential application stopped; the legacy client applies its fields as one batch, so there it is the
+/// first non-`Applied` outcome and not necessarily a chronological stop. `notice` is repeated here so a renderer
+/// holding only this value can choose the wording. A full success clears the result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPresetResult {
+    /// The saved preset key/name the result belongs to.
+    pub preset: String,
+    /// The notice shown for this result: `CommandFailed` or `PartialPreset`.
+    pub notice: TrayPanelNotice,
+    /// The fields the device confirmed, in application order; empty for a plain failure.
+    pub confirmed_fields: Vec<TrayPresetField>,
+    /// The first field the device did not confirm; `None` when every reported outcome was `Applied` (for example a
+    /// link that dropped after the last field).
+    pub unconfirmed_field: Option<TrayPresetField>,
+    /// Why the field was not confirmed (or why the result is incomplete).
+    pub reason: TrayPresetStopReason,
+}
+
+/// Which tray command family last wrote [`TrayPanelView::notice`].
+///
+/// The panel has one notice slot: a later command's notice replaces an earlier one. [`TrayPresetResult`] describes
+/// the current notice only while this owner is `Preset`; W7 must not show stale preset detail for a `Mode` notice.
+/// Both producers — the sound-mode notice and the preset progress — stamp every notice change from the one
+/// [`TrayNoticeClock`] their window shares; the later sequence owns `notice_owner` and `notice_sequence`, and a
+/// success that clears an older notice also advances the sequence of its family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayPanelNoticeOwner {
+    /// The sound-mode command of W5 produced the notice.
+    Mode,
+    /// A saved-preset application of W6 produced the notice.
+    Preset,
+}
+
+/// The one monotonic notice clock the sound-mode notice and the preset progress of a window share.
+///
+/// A notice change of either family — a failure, a partial preset result, a success that clears an earlier notice, a
+/// refused action or a reset — takes the next value. The view adapters compare the two producers' last values and
+/// show only the later one's notice, so a success clears the other family's older notice and an old result cannot
+/// come back after it was replaced. Clones share the counter, which lets the pilot's asynchronous mode completion
+/// stamp from the same clock as the preset progress.
+#[derive(Clone, Debug, Default)]
+pub struct TrayNoticeClock(Arc<AtomicU64>);
+
+impl TrayNoticeClock {
+    /// The next sequence value; strictly later than every value this clock handed out before.
+    pub fn tick(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::Relaxed) + 1
+    }
+}
+
+/// The per-connection progress of the tray's preset action: the preset waiting to confirm and the last typed result.
+///
+/// Both backends own one. The W6 handlers call [`Self::begin`] when the existing preset path accepted a request and
+/// update it only from that command's typed completion ([`Self::succeed`], [`Self::finish`]); the view adapters copy
+/// it into [`TrayPanelView::pending_preset`], [`TrayPanelView::notice`] and [`TrayPanelView::preset_result`].
+/// A connection that stops being `Ready` calls [`Self::connection_left_ready`]: the pending mark goes at once while a
+/// result the session still reports is admitted when it arrives. A new target or attempt calls [`Self::reset`],
+/// which drops the pending mark, the in-flight identity and the result. A progress made with [`Self::default`]
+/// stamps its own clock; the window constructs it with [`Self::with_clock`] to share the clock with the mode notice.
+#[derive(Clone, Debug, Default)]
+pub struct TrayPresetProgress {
+    /// The preset the view shows as waiting to confirm; cleared when the connection stage stops being Ready.
+    pending: Option<String>,
+    /// The preset whose command is running, kept through a link loss until its typed result arrives or the attempt
+    /// ends. It makes a late result of an earlier attempt or another target inadmissible.
+    active: Option<String>,
+    result: Option<TrayPresetResult>,
+    /// The enabled fields of the tracked preset that the modular path could not write (its `skipped` count).
+    skipped: u32,
+    /// The sequence of the last preset notice change from the shared [`TrayNoticeClock`]: every `begin`, `succeed`,
+    /// `finish` and `reset` takes the next value. The view carries it so a renderer can order the preset notice
+    /// against the sound-mode notice.
+    sequence: u64,
+    /// The clock shared with the window's sound-mode notice (see [`TrayNoticeClock`]).
+    clock: TrayNoticeClock,
+}
+
+impl TrayPresetProgress {
+    /// Preset progress whose notice changes are stamped from `clock`, the same clock the window's sound-mode notice
+    /// uses. [`Self::default`] keeps a clock of its own for tests that inspect one producer alone.
+    pub fn with_clock(clock: TrayNoticeClock) -> Self {
+        Self {
+            clock,
+            ..Self::default()
+        }
+    }
+
+    /// The preset key the view shows as pending, when one is in flight on a Ready connection.
+    pub fn pending(&self) -> Option<&str> {
+        self.pending.as_deref()
+    }
+
+    /// The typed result of the last preset application that failed or stopped partially.
+    pub fn result(&self) -> Option<&TrayPresetResult> {
+        self.result.as_ref()
+    }
+
+    /// How many enabled fields of the tracked preset were outside the modular write path; 0 when every enabled field
+    /// was requested. It stays after a successful application (the preset was applied with those fields left out)
+    /// and clears when a new application starts or the tracker resets.
+    pub fn skipped(&self) -> u32 {
+        self.skipped
+    }
+
+    /// The sequence of the last preset notice change; see [`TrayPanelNoticeOwner`].
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    fn advance(&mut self) {
+        self.sequence = self.clock.tick();
+    }
+
+    /// Records the number of enabled fields the modular write path leaves out for the preset being applied.
+    pub fn set_skipped(&mut self, skipped: u32) {
+        self.skipped = skipped;
+    }
+
+    /// The existing preset path accepted an application of `preset`: it becomes pending and the previous result and
+    /// skipped count are cleared. The caller records the count of enabled fields outside the modular write path with
+    /// [`Self::set_skipped`] right after `begin`.
+    pub fn begin(&mut self, preset: &str) {
+        self.pending = Some(preset.to_owned());
+        self.active = Some(preset.to_owned());
+        self.result = None;
+        self.skipped = 0;
+        self.advance();
+    }
+
+    /// The connection stopped being Ready: the pending mark goes, the in-flight command may still report its typed
+    /// result. The result remains while the view is stale; it is replaced by the result or a new application.
+    pub fn connection_left_ready(&mut self) {
+        self.pending = None;
+    }
+
+    /// The tracked application of `preset` succeeded: the pending mark and any previous result clear. Returns whether
+    /// this progress was following that preset; a report of another target or attempt changes nothing.
+    pub fn succeed(&mut self, preset: &str) -> bool {
+        if self.active.as_deref() != Some(preset) {
+            return false;
+        }
+        self.pending = None;
+        self.active = None;
+        self.result = None;
+        self.advance();
+        true
+    }
+
+    /// The tracked application of `preset` ended with the typed result `notice` and the fields `confirmed_fields`,
+    /// leaving `unconfirmed_field` unconfirmed for `reason`. Returns whether this progress was following that preset.
+    pub fn finish(
+        &mut self,
+        preset: &str,
+        notice: TrayPanelNotice,
+        confirmed_fields: Vec<TrayPresetField>,
+        unconfirmed_field: Option<TrayPresetField>,
+        reason: TrayPresetStopReason,
+    ) -> bool {
+        if self.active.as_deref() != Some(preset) {
+            return false;
+        }
+        debug_assert_ne!(notice, TrayPanelNotice::None);
+        self.pending = None;
+        self.active = None;
+        self.result = Some(TrayPresetResult {
+            preset: preset.to_owned(),
+            notice,
+            confirmed_fields,
+            unconfirmed_field,
+            reason,
+        });
+        self.advance();
+        true
+    }
+
+    /// Forgets the pending mark, the in-flight preset and the result (a new target, a new attempt or an explicit
+    /// disconnect).
+    pub fn reset(&mut self) {
+        self.pending = None;
+        self.active = None;
+        self.result = None;
+        self.skipped = 0;
+        self.advance();
+    }
+}
+
 /// An opaque stamp of the target attempt and connection generation a view was built for.
 ///
 /// The release window fills `target` with its `tray_epoch` and `attempt` with `0` (the legacy controller exposes no
@@ -159,8 +396,23 @@ pub struct TrayPanelView {
     pub pending_mode: Option<String>,
     /// The preset key a command is waiting to confirm.
     pub pending_preset: Option<String>,
-    /// The last command result shown in the panel.
+    /// The last command result shown in the panel; `None` after a success, a new selection or a reset, including
+    /// when that event cleared the other command family's older notice.
     pub notice: TrayPanelNotice,
+    /// Which command family last wrote the shown notice; `None` when no notice is shown.
+    pub notice_owner: Option<TrayPanelNoticeOwner>,
+    /// The sequence of the latest notice change from the shared [`TrayNoticeClock`]; the larger value is the later
+    /// event. A success that clears an earlier notice also advances it. W7 uses it with [`Self::notice_owner`] to
+    /// tell the current notice from an older result the other producer still stores.
+    pub notice_sequence: u64,
+    /// How many enabled fields of the preset last applied were outside the modular write path (0 when every enabled
+    /// field was requested). W7 shows the existing "Settings not applied: {}." wording for a non-zero count; it stays
+    /// after a successful application and clears when a new application starts or the target changes.
+    pub preset_skipped: u32,
+    /// The typed detail of the last preset result: the preset, the fields the device confirmed before a partial
+    /// stop, the field it did not confirm and why. `None` on success, before any result and after a reset. It stays
+    /// stored while a later sound-mode notice is shown; W7 renders it only through [`Self::preset_notice`].
+    pub preset_result: Option<TrayPresetResult>,
     /// Whether the Connect action is available.
     pub can_connect: bool,
     /// Whether the Retry action is available.
@@ -179,6 +431,18 @@ impl TrayPanelView {
     /// Whether the view shows current confirmed data and admits writes.
     pub fn is_current(&self) -> bool {
         self.connection == TrayPanelConnection::Ready
+    }
+
+    /// The typed preset result while the preset command owns the shown notice.
+    ///
+    /// A later mode notice can replace [`Self::notice`] while an older preset result remains stored; W7 must render
+    /// preset details only through this accessor (or the same owner check) so it does not name a stale preset.
+    pub fn preset_notice(&self) -> Option<&TrayPresetResult> {
+        if self.notice_owner == Some(TrayPanelNoticeOwner::Preset) {
+            self.preset_result.as_ref()
+        } else {
+            None
+        }
     }
 
     /// Whether this view offers `action`, ignoring whether a command is already pending.
@@ -592,6 +856,10 @@ mod tests {
             pending_mode: None,
             pending_preset: None,
             notice: TrayPanelNotice::None,
+            notice_owner: None,
+            notice_sequence: 0,
+            preset_skipped: 0,
+            preset_result: None,
             can_connect: false,
             can_retry: false,
             stamp: TrayPanelStamp::new(7, 3),
@@ -772,6 +1040,130 @@ mod tests {
             partial.presets[0].state,
             "a partial notice changes no confirmed preset state by itself"
         );
+    }
+
+    #[test]
+    fn preset_progress_keeps_pending_until_the_tracked_presets_own_result() {
+        let mut progress = TrayPresetProgress::default();
+        assert_eq!(None, progress.pending());
+        assert_eq!(None, progress.result());
+
+        progress.begin("Work");
+        assert_eq!(Some("Work"), progress.pending());
+        assert_eq!(None, progress.result());
+        // A report of another preset cannot clear or complete this application.
+        assert!(!progress.succeed("Commute"));
+        assert!(!progress.finish(
+            "Commute",
+            TrayPanelNotice::CommandFailed,
+            Vec::new(),
+            None,
+            TrayPresetStopReason::Failed,
+        ));
+        assert_eq!(Some("Work"), progress.pending());
+        assert_eq!(None, progress.result());
+
+        // Losing the Ready stage clears the pending mark at once, but the command's own result is still admitted.
+        progress.connection_left_ready();
+        assert_eq!(None, progress.pending());
+        assert!(progress.succeed("Work"));
+        assert_eq!(None, progress.result());
+
+        let sound_mode = TrayPresetField::new(SettingId::AmbientSoundMode);
+        assert_eq!(
+            sound_mode.label(),
+            SettingId::AmbientSoundMode.translate(),
+            "the field localizes its stable setting id in the current language"
+        );
+        progress.begin("Work");
+        progress.set_skipped(1);
+        assert_eq!(1, progress.skipped());
+        assert!(progress.finish(
+            "Work",
+            TrayPanelNotice::PartialPreset,
+            vec![sound_mode.clone()],
+            Some(sound_mode.clone()),
+            TrayPresetStopReason::NotConfirmed,
+        ));
+        assert_eq!(None, progress.pending());
+        let result = progress.result().expect("the partial result is kept");
+        assert_eq!("Work", result.preset);
+        assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
+        assert_eq!(vec![sound_mode.clone()], result.confirmed_fields);
+        assert_eq!(Some(sound_mode), result.unconfirmed_field);
+        assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+        assert_eq!(1, progress.skipped());
+
+        // A new application clears the shown result; its success clears everything.
+        progress.begin("Commute");
+        assert_eq!(0, progress.skipped());
+        assert_eq!(None, progress.result());
+        assert!(progress.succeed("Commute"));
+        assert_eq!(None, progress.pending());
+        assert_eq!(None, progress.result());
+
+        // A new target or attempt rejects the result of the previous one's preset.
+        progress.begin("Work");
+        progress.reset();
+        assert!(!progress.succeed("Work"));
+        assert!(!progress.finish(
+            "Work",
+            TrayPanelNotice::CommandFailed,
+            Vec::new(),
+            None,
+            TrayPresetStopReason::Failed,
+        ));
+        assert_eq!(None, progress.result());
+    }
+
+    #[test]
+    fn the_view_renders_preset_detail_only_while_the_preset_owns_the_notice() {
+        let sound_mode = TrayPresetField::new(SettingId::AmbientSoundMode);
+        let result = TrayPresetResult {
+            preset: "Work".into(),
+            notice: TrayPanelNotice::PartialPreset,
+            confirmed_fields: vec![sound_mode.clone()],
+            unconfirmed_field: Some(sound_mode),
+            reason: TrayPresetStopReason::Interrupted {
+                may_have_written: true,
+            },
+        };
+        let mut view = sample_view();
+        view.notice = TrayPanelNotice::PartialPreset;
+        view.notice_owner = Some(TrayPanelNoticeOwner::Preset);
+        view.notice_sequence = 4;
+        view.preset_result = Some(result);
+        assert!(view.preset_notice().is_some());
+
+        // A later mode notice owns the view's one notice slot; the stored preset result is no longer current.
+        view.notice = TrayPanelNotice::CommandFailed;
+        view.notice_owner = Some(TrayPanelNoticeOwner::Mode);
+        view.notice_sequence = 5;
+        assert!(
+            view.preset_notice().is_none(),
+            "W7 must not show preset detail for a mode notice"
+        );
+        assert!(view.preset_result.is_some());
+    }
+
+    #[test]
+    fn preset_progress_sequences_notice_changes_and_keeps_the_skipped_count_after_success() {
+        let mut progress = TrayPresetProgress::default();
+        let start = progress.sequence();
+        progress.begin("Work");
+        progress.set_skipped(2);
+        let began = progress.sequence();
+        assert!(began > start);
+        assert!(progress.succeed("Work"));
+        assert!(progress.sequence() > began);
+        assert_eq!(
+            2,
+            progress.skipped(),
+            "a successful application still reports the stored fields it left out"
+        );
+        progress.reset();
+        assert_eq!(0, progress.skipped());
+        assert!(progress.sequence() > began + 1);
     }
 
     #[test]

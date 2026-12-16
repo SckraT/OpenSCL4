@@ -28,7 +28,8 @@ use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
     LocalizedText, Page, QuickToggle,
     app::tray::{
-        TrayPanelAction, TrayPanelConnection, TrayPanelRequest, TrayPanelView, TraySession,
+        TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
+        TrayPanelRequest, TrayPanelView, TraySession,
     },
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
@@ -1247,10 +1248,35 @@ impl Backend {
             view.mode_index = mode_index;
             view.presets = self.library.tray_presets(entry.model);
         }
-        let (pending_mode, notice) = self.modes.tray_feedback();
+        let (pending_mode, notice, mode_sequence) = self.modes.tray_feedback();
+        let progress = self.library.tray_preset_progress();
+        let preset_sequence = progress.sequence();
         view.pending_mode = pending_mode;
-        view.notice = notice;
-        view.can_retry |= live && self.modes.tray_retry_key().is_some();
+        view.pending_preset = progress.pending().map(str::to_owned);
+        view.preset_skipped = progress.skipped();
+        view.preset_result = progress.result().cloned();
+        // Both notice producers stamp their changes from the one shared clock. The later sequence owns the
+        // view's single notice slot; a success or a new selection that clears a notice is an event too, so an
+        // older result of the other family cannot come back after it was replaced.
+        let mut mode_owns_notice = false;
+        if preset_sequence > mode_sequence {
+            view.notice_sequence = preset_sequence;
+            if let Some(result) = progress.result() {
+                view.notice = result.notice;
+                view.notice_owner = Some(TrayPanelNoticeOwner::Preset);
+                view.preset_result = Some(result.clone());
+            }
+        } else if mode_sequence > preset_sequence {
+            view.notice_sequence = mode_sequence;
+            if notice != TrayPanelNotice::None {
+                view.notice = notice;
+                view.notice_owner = Some(TrayPanelNoticeOwner::Mode);
+                mode_owns_notice = true;
+            }
+        }
+        // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown; a
+        // preset result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
+        view.can_retry |= live && mode_owns_notice && self.modes.tray_retry_key().is_some();
         view
     }
 
@@ -1293,7 +1319,7 @@ impl Backend {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_retry(&mut self) -> bool {
         let view = self.tray_panel_view();
-        if view.connection != TrayPanelConnection::Ready || view.busy() {
+        if view.connection != TrayPanelConnection::Ready || view.busy() || !view.can_retry {
             return false;
         }
         let Some(key) = self.modes.tray_retry_key() else {
@@ -1303,6 +1329,54 @@ impl Backend {
             return false;
         };
         self.tray_choose_mode(request)
+    }
+
+    /// Applies the saved quick preset with the stable `key` from the tray panel through the one session the window
+    /// already uses: the same [`LibraryBinding::apply_preset`] the Presets page calls. The key is admitted against
+    /// the current view, so a removed or renamed preset, another target's stamp or a busy view sends no command.
+    /// W7 calls this at the moment of the click: it resolves the key against the current record, so a preset
+    /// replaced under the same name is read fresh.
+    /// Returns whether the existing path accepted the application.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_apply_preset(&mut self, key: &str) -> bool {
+        let Some(request) = self
+            .tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(key.to_owned()))
+        else {
+            return false;
+        };
+        self.tray_apply_preset_request(&request)
+    }
+
+    /// Applies the preset of a request admitted from an earlier view; a slot of the current view no longer offering
+    /// the same key for the same target/attempt stamp is refused before any command reaches the session.
+    ///
+    /// The request carries the target/attempt stamp and the stable key, not the preset's content: prefer
+    /// [`Self::tray_apply_preset`] with the key at click time and do not cache a request across edits. A request
+    /// obtained right before this call is admitted against the current record, including a replaced preset of the
+    /// same name.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
+        let view = self.tray_panel_view();
+        if !view.still_admits(request) || !view.accepts(&request.action) {
+            return false;
+        }
+        let TrayPanelAction::ApplyPreset(key) = &request.action else {
+            return false;
+        };
+        let Some(preset) = view
+            .presets
+            .iter()
+            .find(|preset| preset.key == *key && preset.enabled)
+        else {
+            return false;
+        };
+        let Some(window) = self.window() else {
+            return false;
+        };
+        self.library.apply_preset(&window, &preset.name)
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
