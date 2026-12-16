@@ -12,6 +12,7 @@ import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotView
@@ -23,9 +24,12 @@ import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import com.oppzippy.openscq30.test.MainDispatcherRule
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -34,6 +38,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -59,6 +64,8 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var modularState: MutableStateFlow<ModularPilotState>
     private lateinit var modularTarget: MutableStateFlow<String?>
     private lateinit var modularSession: MutableStateFlow<Boolean>
+    private lateinit var quickPresetSlotDao: QuickPresetSlotDao
+    private lateinit var storedPresets: FakeStoredQuickPresetLibrary
     private val binding = slot<ServiceConnection>()
 
     @Before
@@ -79,9 +86,11 @@ class OpenSCQ30RootViewModelTest {
         modularCoordinator = mockk(relaxed = true)
         every { modularCoordinator.pilotState } returns modularState
         modularService = mockk(relaxed = true)
+        quickPresetSlotDao = mockk(relaxed = true)
+        storedPresets = FakeStoredQuickPresetLibrary()
         viewModel = OpenSCQ30RootViewModel(
             session = mockk(relaxed = true),
-            quickPresetSlotDao = mockk(relaxed = true),
+            quickPresetSlotDao = quickPresetSlotDao,
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
                 every { it.all() } returns emptyFlow()
             },
@@ -91,7 +100,7 @@ class OpenSCQ30RootViewModelTest {
             preferences = preferences,
             modularDeviceService = modularService,
             modularCoordinator = modularCoordinator,
-            storedPresets = FakeStoredQuickPresetLibrary(),
+            storedPresets = storedPresets,
             version2BreakingChangesMessage = mockk(),
         )
         store = ViewModelStore().apply { put("root", viewModel) }
@@ -559,12 +568,85 @@ class OpenSCQ30RootViewModelTest {
         connection: ModularPilotConnection,
         token: Long? = null,
         targetKey: Long = 1,
+        generation: Long = 1,
     ) = ModularPilotState(
         sequence = sequence,
-        view = ModularPilotView(revision = revision, generation = 1, connection = connection),
+        view = ModularPilotView(revision = revision, generation = generation, connection = connection),
         sessionToken = token?.let(::ModularSessionToken),
         targetKey = targetKey,
     )
 
     private fun readySnapshot(model: String) = fakeSnapshot(model = model).toPilotSnapshot()
+
+    private fun showModularReady(model: String = "A3954", token: Long = 9, generation: Long = 1) {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularState.value = stateOf(sequence = 1, connection = ModularPilotConnection.Connecting)
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot(model)),
+            token = token,
+            generation = generation,
+        )
+    }
+
+    @Test
+    fun appliedPresetMarkClearsOnANewGenerationOrSessionOfTheSameModel() {
+        showModularReady()
+        viewModel.applyModularStoredPreset("В дороге")
+        assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
+
+        // Same model and token, but a new connection generation: the old device's mark must clear.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            generation = 2,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+
+        viewModel.applyModularStoredPreset("В дороге")
+        assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
+        // Same model with a new session token (another device of the same model) clears it too.
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+            generation = 1,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+    }
+
+    @Test
+    fun deletingStoredPresetClearsNotificationSlotsOfBothModelSpellings() = runBlocking {
+        showModularReady()
+        viewModel.deleteModularStoredPreset("В дороге")
+        coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("SoundcoreA3954", "В дороге") }
+        coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("A3954", "В дороге") }
+        assertEquals(
+            ModularStoredPresetAction.DELETE,
+            (viewModel.modularStoredPresets.value.feedback as ModularStoredPresetFeedback.Result).action,
+        )
+    }
+
+    @Test
+    fun aFailedNotificationSlotCleanupIsReportedInsteadOfSwallowed() = runBlocking {
+        showModularReady()
+        coEvery { quickPresetSlotDao.deleteByName(any(), any()) } throws IllegalStateException("disk")
+        viewModel.deleteModularStoredPreset("В дороге")
+        assertEquals(
+            ModularStoredPresetFeedback.Failure(
+                "В дороге",
+                ModularStoredPresetAction.DELETE,
+                ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE,
+            ),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+    }
 }

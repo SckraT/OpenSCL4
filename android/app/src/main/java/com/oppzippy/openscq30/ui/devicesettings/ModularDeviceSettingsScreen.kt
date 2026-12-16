@@ -67,6 +67,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
 import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
+import com.oppzippy.openscq30.features.modular.ModularPilotProfileStoreFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
@@ -389,6 +390,7 @@ fun ModularDeviceSettingsScreen(
             if (showReconnecting) ReconnectingBanner()
             lost?.let { ModularLostBanner(it.failure, onRetry) }
             readOnlyConnection?.let { ModularReadOnlyBanner(it.reason) }
+            snapshot.profileStoreFailure?.let { ModularProfileStoreFailureBanner(it) }
             if (pendingWrites.isNotEmpty()) ModularWritePendingBanner()
             writeFeedback?.let { ModularWriteFeedbackCard(it) }
             storedPresetFeedback?.let {
@@ -878,4 +880,19 @@ private fun ModularPilotFailure.stage(): ModularPilotIoStage? = when (this) {
     is ModularPilotFailure.Transport -> stage
     is ModularPilotFailure.Timeout -> stage
     else -> null
+}
+
+@Composable
+private fun ModularProfileStoreFailureBanner(failure: ModularPilotProfileStoreFailure) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Text(
+            stringResource(failure.summaryRes()),
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
 }

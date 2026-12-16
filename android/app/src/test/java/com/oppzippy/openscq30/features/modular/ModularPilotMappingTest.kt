@@ -8,6 +8,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
@@ -205,6 +207,41 @@ class ModularPilotMappingTest {
             failure,
         )
     }
+
+    @Test
+    fun aStoppedPresetAndAProfileStoreFailureKeepTheirTypedCause() {
+        val confirmed = snapshot().copy(profileStoreFailure = ModularProfileStoreFailure.UNREADABLE)
+        val view = confirmed.toPilotSnapshot()
+        assertEquals(ModularPilotProfileStoreFailure.UNREADABLE, view.profileStoreFailure)
+
+        val stopped = ModularCommandFailure.PresetStopped(
+            confirmed = snapshot(),
+            reason = ModularPresetStopReason.ReadBackMismatch,
+        ).toPilotCommandFailure()
+        val pilot = stopped as ModularPilotCommandFailure.PresetStopped
+        assertEquals(ModularPilotPresetStopReason.ReadBackMismatch, pilot.reason)
+        assertEquals("A3954", pilot.confirmed.model)
+
+        val interrupted = ModularCommandFailure.PresetStopped(
+            confirmed = snapshot(),
+            reason = ModularPresetStopReason.ConfirmationInterrupted(
+                mayHaveWritten = true,
+                failure = ModularSessionFailure.Closed,
+            ),
+        ).toPilotCommandFailure() as ModularPilotCommandFailure.PresetStopped
+        assertEquals(
+            ModularPilotPresetStopReason.ConfirmationInterrupted(
+                mayHaveWritten = true,
+                failure = ModularPilotFailure.Closed,
+            ),
+            interrupted.reason,
+        )
+        assertEquals(
+            ModularPilotProfileStoreFailure.INVALID_DATA,
+            ModularProfileStoreFailure.INVALID_DATA.toPilotProfileStoreFailure(),
+        )
+    }
+
     private fun snapshot(
         mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
         position: Int = 11,
@@ -225,6 +262,7 @@ class ModularPilotMappingTest {
         equalizer = equalizer,
         ldac = ModularToggleSetting(enabled = ldac, availability = ModularAvailability.Available),
         catalog = emptyList(),
+        profileStoreFailure = null,
     )
 
     private fun defaultEqualizer(): ModularEqualizer = ModularEqualizer(

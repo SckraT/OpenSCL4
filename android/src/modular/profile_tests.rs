@@ -19,6 +19,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_profiles::ProfileLibrary;
 use openscl4_profiles::{EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
@@ -2130,6 +2131,158 @@ fn a_preset_read_back_mismatch_keeps_the_confirmed_snapshot_and_stop_reason() {
             .iter()
             .any(|entry| { entry.setting_id.0.to_string() == "customEqualizerProfile" })
             || !confirmed.catalog.is_empty()
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn an_unreadable_profile_store_publishes_a_typed_failure_instead_of_an_empty_library() {
+    let paths = Paths::new();
+    std::fs::write(&paths.destination, b"{").expect("the damaged store is written");
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let snapshot = ready_snapshot(&ready);
+    assert_eq!(
+        snapshot.profile_store_failure,
+        Some(super::types::ModularProfileStoreFailure::Unreadable),
+        "a damaged store is a typed read-out failure, not an empty library"
+    );
+    assert!(
+        snapshot
+            .catalog
+            .iter()
+            .all(
+                |entry| entry.setting_id.0.to_string() != "customEqualizerProfile"
+                    && entry.setting_id.0.to_string() != "exportCustomEqualizerProfiles"
+            ),
+        "the failed read-out does not publish rows as if the library were readable"
+    );
+    let import = r#"[{"name":"Профиль","volumeAdjustments":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}]"#;
+    let result = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            serde_json::json!({"type": "string", "value": import}).to_string(),
+        )
+        .expect_err("writing through an unreadable store is refused");
+    assert!(matches!(
+        result,
+        ModularServiceError::ProfileStoreUnavailable
+    ));
+    assert_eq!(
+        std::fs::read(&paths.destination).expect("the damaged store is readable"),
+        b"{",
+        "the damaged store is never overwritten"
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    let raw_key = ProfileKey {
+        model: MODEL.to_owned(),
+        name: PRESET.to_owned(),
+    };
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace_library(&ProfileLibrary {
+            snapshot: ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: raw_key.clone(),
+                    volume_adjustments: vec![9, 9, 9, 9],
+                }],
+                quick_presets: vec![super::profiles::test_quick_preset(
+                    MODEL,
+                    PRESET,
+                    vec![super::profiles::test_preset_field(
+                        "ambientSoundMode",
+                        PresetValue::String("Normal".to_owned()),
+                        true,
+                    )],
+                )],
+            },
+            deleted_equalizer_profiles: Vec::new(),
+            deleted_quick_presets: Vec::new(),
+        })
+        .expect("the raw-key store is written");
+
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let deleted_preset = service
+        .delete_stored_quick_preset(
+            paths.destination.display().to_string(),
+            ready.session_token,
+            ready.revision,
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("the raw-key preset is deleted through its model alias");
+    assert!(matches!(deleted_preset, ModularWriteResult::Applied { .. }));
+    let delete_profile =
+        r#"{"type":"modifiableSelectCommand","value":{"type":"remove","name":"В дороге"}}"#;
+    let deleted_profile = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".to_owned(),
+            delete_profile.to_owned(),
+        )
+        .expect("the raw-key profile is deleted through its model alias");
+    assert!(
+        matches!(deleted_profile, ModularWriteResult::Applied { .. }),
+        "profile deletion should be applied: {deleted_profile:?}"
+    );
+    let library = store.load_library().expect("readable").expect("exists");
+    assert_eq!(library.deleted_equalizer_profiles, vec![raw_key.clone()]);
+    assert_eq!(library.deleted_quick_presets, vec![raw_key]);
+
+    assert_eq!(
+        paths.migrate().expect("the merge runs"),
+        ModularLegacyMergeOutcome { imported: 2 },
+        "only the A3062 records are new; deleted raw-key A3954 records are not resurrected"
+    );
+    let merged = store.load_library().expect("readable").expect("exists");
+    assert!(
+        merged
+            .snapshot
+            .equalizer_profiles
+            .iter()
+            .all(|profile| super::profiles::stored_model_code(&profile.key.model) != "A3954"),
+        "the deleted raw-key profile is not resurrected under either spelling"
+    );
+    assert!(
+        merged
+            .snapshot
+            .quick_presets
+            .iter()
+            .all(|preset| super::profiles::stored_model_code(&preset.key.model) != "A3954"),
+        "the deleted raw-key preset is not resurrected under either spelling"
+    );
+    assert_eq!(
+        merged
+            .snapshot
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| super::profiles::stored_model_code(&profile.key.model) == "A3062")
+            .count(),
+        1
     );
     subscription.unsubscribe();
     let _ = service.close_session();

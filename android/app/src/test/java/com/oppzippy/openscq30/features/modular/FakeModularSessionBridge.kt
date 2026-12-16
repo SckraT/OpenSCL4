@@ -508,6 +508,7 @@ internal fun snapshot(
     ),
     ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
     catalog = catalog,
+    profileStoreFailure = null,
 )
 
 internal fun defaultModeOptions(): List<ModularSoundModeSetting> = listOf(

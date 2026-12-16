@@ -197,7 +197,10 @@ impl ProfileStore {
 
     /// Validates and syncs a new snapshot before atomically replacing the previous file.
     pub fn replace(&self, snapshot: &ProfileSnapshot) -> Result<(), ProfileStoreError> {
-        let existing = self.load_library().ok().flatten();
+        // Reading an existing store is part of replacing it: an unreadable or
+        // unknown-format store must surface its cause instead of being treated
+        // as absent and overwritten along with its deletion markers.
+        let existing = self.load_library()?;
         let library = ProfileLibrary {
             snapshot: snapshot.clone(),
             deleted_equalizer_profiles: existing

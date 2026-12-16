@@ -137,7 +137,7 @@ mod tests {
         store.replace_library(&library).unwrap();
         let reopened = ProfileStore::new(&path).load_library().unwrap().unwrap();
         assert_eq!(reopened.deleted_equalizer_profiles, vec![key.clone()]);
-        assert_eq!(reopened.deleted_quick_presets, vec![key]);
+        assert_eq!(reopened.deleted_quick_presets, vec![key.clone()]);
 
         // Saving a live profile again drops only its own deletion marker.
         let mut with_profile = reopened.snapshot.clone();
@@ -151,6 +151,11 @@ mod tests {
         store.replace(&with_profile).unwrap();
         let after = store.load_library().unwrap().unwrap();
         assert!(after.deleted_equalizer_profiles.is_empty());
+        assert_eq!(
+            after.deleted_quick_presets,
+            vec![key],
+            "a plain replace keeps deletion markers for keys the snapshot does not bring back"
+        );
         assert_eq!(
             after
                 .snapshot
@@ -176,6 +181,57 @@ mod tests {
         let library = store.load_library().unwrap().unwrap();
         assert!(library.deleted_equalizer_profiles.is_empty());
         assert!(library.deleted_quick_presets.is_empty());
+    }
+
+    #[test]
+    fn replacing_an_unreadable_or_unsupported_store_reports_the_cause_and_keeps_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = ProfileStore::new(&path);
+
+        fs::write(&path, b"{").unwrap();
+        assert!(matches!(
+            store.replace(&example_snapshot()),
+            Err(ProfileStoreError::Json(_))
+        ));
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            b"{",
+            "a corrupt store is never overwritten"
+        );
+
+        let newer = br#"{"schema_version":7,"snapshot":{"equalizerProfiles":[],"quickPresets":[]},"deleted_quick_presets":[{"model":"A3954","name":"Trip"}]}"#;
+        fs::write(&path, newer).unwrap();
+        assert!(matches!(
+            store.replace(&example_snapshot()),
+            Err(ProfileStoreError::UnsupportedVersion(7))
+        ));
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            newer.as_slice(),
+            "a newer store keeps its file and deletion markers"
+        );
+
+        let mut invalid = example_snapshot();
+        invalid.equalizer_profiles[0].key.model.clear();
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1,
+                "snapshot": example_snapshot(),
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let valid = fs::read(&path).unwrap();
+        let error = store
+            .replace(&invalid)
+            .expect_err("an invalid snapshot is refused");
+        assert!(
+            matches!(error, ProfileStoreError::MissingModel),
+            "unexpected error: {error:?}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), valid);
     }
 
     fn example_snapshot() -> ProfileSnapshot {

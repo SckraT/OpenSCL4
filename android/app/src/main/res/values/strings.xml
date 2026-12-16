@@ -312,4 +312,8 @@
     <string name="modular_preset_confirmed_curve">Confirmed equalizer curve (dB): %1$s</string>
     <string name="modular_preset_confirmed_none">No fields were confirmed before the stop</string>
     <string name="modular_preset_omitted_fields">Fields kept in the profile store without being applied: %1$d</string>
+    <string name="modular_profile_store_unreadable">Saved profiles and quick presets cannot be read: the profile store is damaged or unreadable.</string>
+    <string name="modular_profile_store_unsupported_version">Saved profiles and quick presets use a newer profile store version than this app supports.</string>
+    <string name="modular_profile_store_invalid_data">Saved profiles and quick presets cannot be read: the profile store contains invalid data.</string>
+    <string name="modular_pilot_error_local_storage_unavailable">The preset was removed, but its notification slots could not be updated.</string>
 </resources>

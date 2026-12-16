@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
 import com.oppzippy.openscq30.features.migration.LegacyProfileFixture
 import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -11,6 +12,7 @@ import com.oppzippy.openscq30.lib.wrapper.ModifiableSelectCommandInner
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
+import com.oppzippy.openscq30.ui.sound.legacyProfilesImportDocument
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
@@ -295,6 +297,46 @@ class ModularStoredProfileActionsTest {
             assertNotNull(ready.token)
         } finally {
             runBlocking { runCatching { reopened.closeSession() } }
+        }
+    }
+
+    @Test
+    fun legacyRoomProfilesDocumentImportsThroughTheSharedCatalogPath() = runBlocking {
+        val root = temporaryFolder.newFolder("legacy-room-profiles")
+        val store = File(root, "profiles.json").path
+        val service = serviceWithStore(store)
+        try {
+            service.openSession()
+            val ready = awaitReady(service)
+            val document = legacyProfilesImportDocument(
+                listOf(
+                    LegacyEqualizerProfile(
+                        "Старый",
+                        10,
+                        -20,
+                        30,
+                        -40,
+                        50,
+                        60,
+                        70,
+                        80,
+                    ),
+                ),
+            )
+            val imported = service.writeSetting(
+                "importCustomEqualizerProfiles",
+                document.toValue(),
+                ready.view.revision.toLong(),
+                requireNotNull(ready.token),
+            )
+            assertTrue("the legacy Room profile imports: $imported", imported is ModularWriteResult.Applied)
+            val updated = awaitReady(service, ready.view.revision.toLong())
+            val custom = updated.snapshot().catalog
+                .single { it.settingId == "customEqualizerProfile" }
+                .setting as Setting.ModifiableSelectSetting
+            assertTrue(custom.setting.options.contains("Старый"))
+        } finally {
+            runBlocking { runCatching { service.closeSession() } }
         }
     }
 }

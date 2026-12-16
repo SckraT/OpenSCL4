@@ -131,9 +131,13 @@ fn merge_missing(library: &mut ProfileLibrary, legacy: ProfileSnapshot) -> usize
     for profile in legacy.equalizer_profiles {
         if library
             .snapshot
-            .equalizer_profile(&profile.key.model, &profile.key.name)
-            .is_none()
-            && !library.deleted_equalizer_profiles.contains(&profile.key)
+            .equalizer_profiles
+            .iter()
+            .all(|stored| !same_profile_key(&stored.key, &profile.key))
+            && !library
+                .deleted_equalizer_profiles
+                .iter()
+                .any(|deleted| same_profile_key(deleted, &profile.key))
         {
             library.snapshot.equalizer_profiles.push(profile);
             imported += 1;
@@ -142,15 +146,29 @@ fn merge_missing(library: &mut ProfileLibrary, legacy: ProfileSnapshot) -> usize
     for preset in legacy.quick_presets {
         if library
             .snapshot
-            .quick_preset(&preset.key.model, &preset.key.name)
-            .is_none()
-            && !library.deleted_quick_presets.contains(&preset.key)
+            .quick_presets
+            .iter()
+            .all(|stored| !same_profile_key(&stored.key, &preset.key))
+            && !library
+                .deleted_quick_presets
+                .iter()
+                .any(|deleted| same_profile_key(deleted, &preset.key))
         {
             library.snapshot.quick_presets.push(preset);
             imported += 1;
         }
     }
     imported
+}
+
+/// Whether two stored keys name the same model and record, including 1.x model spellings.
+///
+/// A store can still carry a key written with the raw 1.x spelling (`SoundcoreA3954`)
+/// while a merge normalizes the legacy key to the public code (`A3954`). Both name
+/// the same record, so a live or deleted raw key blocks the merge exactly like the
+/// normalized key does.
+fn same_profile_key(left: &ProfileKey, right: &ProfileKey) -> bool {
+    left.name == right.name && stored_model_code(&left.model) == stored_model_code(&right.model)
 }
 
 fn get_or_create_backup(

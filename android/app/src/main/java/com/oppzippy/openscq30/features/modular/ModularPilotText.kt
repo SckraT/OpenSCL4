@@ -195,6 +195,9 @@ internal fun ModularPilotOperationError.summaryRes(): Int = when (this) {
 
     ModularPilotOperationError.STORED_PRESET_MODEL_MISMATCH ->
         R.string.modular_pilot_error_stored_preset_model_mismatch
+
+    ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE ->
+        R.string.modular_pilot_error_local_storage_unavailable
 }
 
 /** Resource of the 1.x profile migration status line. */
@@ -212,6 +215,14 @@ internal fun LegacyProfileMigrationState.summaryRes(): Int = when (this) {
     }
 
     is LegacyProfileMigrationState.Failed -> R.string.modular_pilot_migration_failed
+}
+
+/** Resource of a typed local profile read-out failure. */
+@StringRes
+internal fun ModularPilotProfileStoreFailure.summaryRes(): Int = when (this) {
+    ModularPilotProfileStoreFailure.UNREADABLE -> R.string.modular_profile_store_unreadable
+    ModularPilotProfileStoreFailure.UNSUPPORTED_VERSION -> R.string.modular_profile_store_unsupported_version
+    ModularPilotProfileStoreFailure.INVALID_DATA -> R.string.modular_profile_store_invalid_data
 }
 
 /** Resource of the typed cause of an unreadable migrated preset library. */

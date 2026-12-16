@@ -9847,13 +9847,17 @@
       "availability": "Кнопка пресета на странице быстрых пресетов и в карточке обзора; отдельного запрета на активацию при заблокированных полях нет (presetsUseBlockedSettings только показывает предупреждение).",
       "values": "quickPresetHandler.activate(device, name): поля пресета применяются через setSettingValues; lastAppliedPreset — отдельная отметка, очищается при отключении.",
       "newPath": "Применение сохранённого быстрого пресета идёт через StoredQuickPresetLibrary.apply → ModularDeviceService.applyStoredQuickPreset → общую сессию; сохранённые поля вне проекции остаются в store и считаются omitted_fields, частичная остановка возвращает PresetStopped с подтверждённым снимком и причиной.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::a_migrated_quick_preset_applies_to_the_virtual_a3954",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
         "source:android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredQuickPresets.kt::override suspend fun presets(model: String): StoredQuickPresetsState",
         "source:android/src/modular/service.rs::pub fn apply_stored_quick_preset"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "quick-preset.activate",
@@ -9884,13 +9888,17 @@
       "availability": "Сохранение доступно со страницы пресетов; пишутся writable и не-action настройки текущего снимка.",
       "values": "QuickPresetsHandler.save(device, name) сохраняет QuickPresetField для writable && !is_action настроек в legacy sqlite (таблица quick_preset).",
       "newPath": "Создание и перезапись пресета идут через saveStoredQuickPreset: поля снимаются с подтверждённого каталога (writable, не action/import/export), по умолчанию выключены; перезапись сохраняет enabled-флаги и недоступные сохранённые поля; привязка к токену и ревизии.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
         "source:android/src/modular/profiles.rs::pub(super) fn save_quick_preset",
         "source:android/src/modular/service.rs::pub fn save_stored_quick_preset"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "quick-preset.delete",
@@ -9903,13 +9911,17 @@
       "availability": "Удаление пресета со страницы пресетов; чистит слоты уведомления этого пресета.",
       "values": "quickPresetHandler.delete(device, name), затем QuickPresetSlotDao.deleteByName(device.model(), name); ошибка OpenScq30Exception — тост.",
       "newPath": "Удаление сохранённого пресета идёт через deleteStoredQuickPreset с токеном/ревизией, пишет tombstone в versioned store (повторный merge 1.x не воскрешает) и удаляет Room-слоты по модели и имени.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun deleteModularStoredPreset",
         "source:android/src/modular/profiles.rs::pub(super) fn delete_quick_preset"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "quick-preset.toggle-field",
@@ -9922,13 +9934,17 @@
       "availability": "Редактор пресета на маршруте preset/{name}; поле можно включить или выключить, presetsUseBlockedSettings показывает предупреждение о заблокированных полях.",
       "values": "toggleField(device, name, settingId, enabled) меняет один QuickPresetField в legacy sqlite, затем refreshQuickPresets.",
       "newPath": "Переключение поля сохранённого пресета идёт через toggleStoredQuickPresetField с общей сессией; включение одного EQ-поля выключает остальные, правка привязана к токену/ревизии и сохраняется атомарно.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
         "source:android/src/modular/profiles.rs::pub(super) fn toggle_quick_preset_field",
         "source:android/src/modular/service.rs::pub fn toggle_stored_quick_preset_field"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "quick-preset.load-current",
@@ -9941,12 +9957,16 @@
       "availability": "Действие «загрузить текущие настройки» в редакторе пресета.",
       "values": "Обработчик вызывает createQuickPreset(preset.name), то есть перезаписывает поля пресета текущим снимком; отдельной команды загрузки текущих значений нет.",
       "newPath": "Отдельной команды load-current нет и не добавлено: кнопка редактора вызывает существующий путь saveStoredQuickPreset(preset.name), который перезаписывает значения текущего подтверждённого каталога, сохраняя enabled-флаги и недоступные поля. Старое поведение onQuickPresetLoadCurrentSettings = createQuickPreset(name) сохранено в новом типизированном пути.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt::onLoadCurrentSettings = { onSaveStoredPreset(preset.name) }",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun saveModularStoredPreset"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "quick-preset.slot-config",
@@ -10098,13 +10118,17 @@
       "availability": "Импорт локальных JSON-профилей на странице эквалайзера; работает и при одном наушнике, потому что профили хранятся на телефоне.",
       "values": "importCustomEqualizerProfiles — legacy Setting.ImportString; запись идёт через legacy-устройство и подтверждается применяемой кривой.",
       "newPath": "Импорт профилей вынесен на штатную страницу «Мои профили» (меню действий устройства) как catalog setting importCustomEqualizerProfiles → Command::Local: документ полностью валидируется общими правилами (число полос, диапазон, масштаб) до атомарной записи, ошибка — типизированный InvalidValue без частичной записи; старый ручной импорт Room-профилей идёт тем же документом через баннер.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::local_profile_import_validates_the_whole_document_before_writing",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::localProfileWritesPublishFreshRevisionsAndApplyThroughTheSession",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::internal fun ModularProfilesPage",
         "source:android/src/modular/profiles.rs::pub(super) fn import_equalizer_profiles"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "local-profile.export",
@@ -10117,13 +10141,17 @@
       "availability": "Экспорт выбранных локальных профилей на странице эквалайзера (share/буфер обмена).",
       "values": "exportCustomEqualizerProfiles/exportCustomEqualizerProfilesOutput — legacy Settings; shareProfiles и writeText выгружают JSON профилей.",
       "newPath": "Сохранённые профили, выбор экспорта и exportCustomEqualizerProfilesOutput публикуются из Readout.profiles на новой границе ревизии; копирование/шаринг/сохранение в файл и предпросмотр импорта переиспользуют прежние Compose-компоненты на странице «Мои профили».",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::local_profiles_save_apply_export_delete_and_keep_revision_consistency",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::localProfileWritesPublishFreshRevisionsAndApplyThroughTheSession",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::internal fun ModularProfilesPage",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/EqualizerProfileTransfer.kt::parseProfiles"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "local-profile.legacy-migrate",
@@ -10136,12 +10164,16 @@
       "availability": "Кнопка переноса старых профилей эквалайзера; перенос идёт через importCustomEqualizerProfiles в текущее устройство.",
       "values": "profilesJson(...); setSettingValueForResult(\"importCustomEqualizerProfiles\", json.toValue()); ошибка — тост error_migrating_legacy_profile.",
       "newPath": "Старые Room-профили (LegacyEqualizerProfile) остаются в Room и доступны через существующий баннер ручного переноса на странице «Мои профили»: выбранные профили сериализуются в документ и импортируются тем же catalog-путём importCustomEqualizerProfiles в versioned store; автоматически ничего не удаляется.",
-      "status": "verified",
+      "status": "gap",
       "evidence": [
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::LegacyProfilesBanner(",
         "test:android/app/src/test/java/com/oppzippy/openscq30/ui/LegacyEqualizerProfileMigrationTest.kt::aMigratedProfileKeepsItsOwnValuesAndTheSoundStaysTheSame",
         "test:android/src/modular/profile_tests.rs::local_profile_import_validates_the_whole_document_before_writing"
-      ]
+      ],
+      "gap": {
+        "ticket": "#426",
+        "reason": "Реализация и Rust/JVM-тесты готовы (#426), но UI-строка ещё не подтверждена исполненным Compose/instrumentation-тестом на эмуляторе; вернуть verified после прогона AVD в #426/#431."
+      }
     },
     {
       "operation": "local-profile.storage",

@@ -13,6 +13,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
 import com.oppzippy.openscq30.room.AppDatabase
+import com.oppzippy.openscq30.ui.clearQuickPresetSlots
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
@@ -128,5 +129,26 @@ class MigratedRoomQuickPresetSlotTest {
         } finally {
             runBlocking { modularDeviceService.closeSession() }
         }
+    }
+
+    @Test(timeout = 60_000)
+    fun deletingAStoredPresetClearsRoomSlotsOfBothModelSpellings() = runBlocking {
+        val dao = database.quickPresetSlotDao()
+        dao.upsert(QuickPresetSlot("SoundcoreA3954", 0, "В дороге"))
+        dao.upsert(QuickPresetSlot("A3954", 0, "В дороге"))
+        dao.upsert(QuickPresetSlot("A3954", 1, "Другой"))
+        dao.upsert(QuickPresetSlot("SoundcoreA3949", 0, "В дороге"))
+
+        clearQuickPresetSlots(dao, "A3954", "В дороге")
+
+        assertTrue(dao.all("SoundcoreA3954").first().isEmpty())
+        assertEquals(
+            listOf(QuickPresetSlot("A3954", 1, "Другой")),
+            dao.all("A3954").first(),
+        )
+        assertEquals(
+            listOf(QuickPresetSlot("SoundcoreA3949", 0, "В дороге")),
+            dao.all("SoundcoreA3949").first(),
+        )
     }
 }

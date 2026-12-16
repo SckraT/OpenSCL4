@@ -163,6 +163,21 @@ pub struct ModularEqualizerWrite {
 /// names never cross this boundary. Settings carry the values the shared core
 /// reports together with the write admission the core derives from the same
 /// confirmed state, so a client never keeps its own copy of the rules.
+/// Why the local profile store read-out is unavailable, when the store exists but cannot be read.
+///
+/// A missing store is the empty library of a fresh install, not a failure.
+/// Every existing but unreadable, newer-schema or damaged store keeps its typed
+/// cause on the snapshot instead of looking like an empty library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularProfileStoreFailure {
+    /// The store file could not be opened or parsed.
+    Unreadable,
+    /// The store declares a schema version this client does not know.
+    UnsupportedVersion,
+    /// The store carries invalid profile or preset data.
+    InvalidData,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularSnapshot {
     /// Public model code, for example `A3954`.
@@ -197,6 +212,8 @@ pub struct ModularSnapshot {
     /// Targeted reads and local profile operations stay with their child tasks
     /// and are absent here rather than synthesized.
     pub catalog: Vec<ModularCatalogEntry>,
+    /// Why the local profile read-out is absent while the configured store exists.
+    pub profile_store_failure: Option<ModularProfileStoreFailure>,
 }
 
 /// One published revision of the session.
@@ -451,16 +468,30 @@ pub enum ModularCommandFailure {
 }
 
 /// Maps one command failure, keeping a preset's confirmed snapshot and stop reason.
+#[allow(dead_code)]
 pub fn command_failure_with_readout(
     error: CommandError,
     readout: &Readout,
+) -> ModularCommandFailure {
+    command_failure_with_readout_and_failure(error, readout, None)
+}
+
+/// Maps one command failure with the profile read-out and its typed failure cause.
+pub fn command_failure_with_readout_and_failure(
+    error: CommandError,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularCommandFailure {
     match error {
         CommandError::PresetMismatch {
             field: _,
             confirmed,
         } => ModularCommandFailure::PresetStopped {
-            confirmed: snapshot_from_state_with_readout(*confirmed, readout),
+            confirmed: snapshot_from_state_with_readout_and_failure(
+                *confirmed,
+                readout,
+                profile_store_failure,
+            ),
             reason: ModularPresetStopReason::ReadBackMismatch,
         },
         CommandError::PresetInterrupted {
@@ -468,7 +499,11 @@ pub fn command_failure_with_readout(
             may_have_written,
             confirmed,
         } => ModularCommandFailure::PresetStopped {
-            confirmed: snapshot_from_state_with_readout(*confirmed, readout),
+            confirmed: snapshot_from_state_with_readout_and_failure(
+                *confirmed,
+                readout,
+                profile_store_failure,
+            ),
             reason: ModularPresetStopReason::ConfirmationInterrupted {
                 may_have_written,
                 failure: session_failure(error),
@@ -739,6 +774,15 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
 
 /// Maps a confirmed state together with the local profile read-out onto the boundary snapshot.
 pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -> ModularSnapshot {
+    snapshot_from_state_with_readout_and_failure(state, readout, None)
+}
+
+/// Maps a confirmed state, its local profile read-out and the typed read-out failure.
+pub fn snapshot_from_state_with_readout_and_failure(
+    state: DeviceState,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularSnapshot {
     let catalog = catalog_from_state_with_readout(&state, readout);
     ModularSnapshot {
         model: state.model.code().to_owned(),
@@ -776,6 +820,7 @@ pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -
             availability: ldac_availability(state),
         }),
         catalog,
+        profile_store_failure,
     }
 }
 
@@ -943,9 +988,21 @@ pub fn view_from_session_with_readout(
     session_token: u64,
     readout: &Readout,
 ) -> ModularSessionView {
+    view_from_session_with_readout_and_failure(view, session_token, readout, None)
+}
+
+/// Maps a published session revision with the local profile read-out and its typed failure cause.
+pub fn view_from_session_with_readout_and_failure(
+    view: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
     };
+    let snapshot =
+        |state| snapshot_from_state_with_readout_and_failure(state, readout, profile_store_failure);
 
     let connection = match view.connection {
         ConnectionState::Connecting
@@ -954,30 +1011,26 @@ pub fn view_from_session_with_readout(
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => Connecting,
         ConnectionState::Ready(state) => Ready {
-            snapshot: snapshot_from_state_with_readout(state, readout),
+            snapshot: snapshot(state),
         },
         ConnectionState::Reconnecting {
             last_confirmed,
             reason,
         } => Reconnecting {
-            last_confirmed: snapshot_from_state_with_readout(last_confirmed, readout),
+            last_confirmed: snapshot(last_confirmed),
             failure: session_failure(reason),
         },
         ConnectionState::Unidentified(state) => ReadOnly {
             reason: read_only_reason(state.reason),
             model: state.model.map(|model| model.code().to_owned()),
-            last_confirmed: view
-                .last_confirmed
-                .map(|state| snapshot_from_state_with_readout(state, readout)),
+            last_confirmed: view.last_confirmed.map(snapshot),
         },
         ConnectionState::PoweringOff => PoweringOff,
         ConnectionState::PoweredOff => PoweredOff,
         ConnectionState::Closed => Closed,
         ConnectionState::Failed(failure) => Failed {
             failure: session_failure(failure),
-            last_confirmed: view
-                .last_confirmed
-                .map(|state| snapshot_from_state_with_readout(state, readout)),
+            last_confirmed: view.last_confirmed.map(snapshot),
         },
     };
     ModularSessionView {

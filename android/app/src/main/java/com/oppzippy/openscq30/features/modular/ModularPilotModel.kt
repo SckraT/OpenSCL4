@@ -13,6 +13,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
@@ -83,7 +84,16 @@ data class ModularPilotSnapshot(
     val ldac: ModularPilotToggle? = null,
     /** The shared settings catalog confirmed on this snapshot, in catalog category order. */
     val catalog: List<ModularPilotCatalogEntry> = emptyList(),
+    /** Why the configured profile store exists but its saved profiles cannot be read. */
+    val profileStoreFailure: ModularPilotProfileStoreFailure? = null,
 )
+
+/** Typed cause of an unavailable local profile read-out. */
+enum class ModularPilotProfileStoreFailure {
+    UNREADABLE,
+    UNSUPPORTED_VERSION,
+    INVALID_DATA,
+}
 
 /** One selectable mode of a model with a positioned sound-mode scale. */
 data class ModularPilotModeOption(val mode: ModularPilotMode, val position: Int)
@@ -338,6 +348,7 @@ enum class ModularPilotOperationError {
     PROFILE_STORE_UNAVAILABLE,
     STORED_PRESET_NOT_FOUND,
     STORED_PRESET_MODEL_MISMATCH,
+    LOCAL_STORAGE_UNAVAILABLE,
 }
 
 internal fun ModularSessionView.toPilotView(): ModularPilotView = ModularPilotView(
@@ -363,7 +374,14 @@ internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPi
     equalizer = equalizer?.toPilotEqualizer(),
     ldac = ldac?.toPilotToggle(),
     catalog = catalog.map { it.toPilotCatalogEntry() },
+    profileStoreFailure = profileStoreFailure?.toPilotProfileStoreFailure(),
 )
+
+internal fun ModularProfileStoreFailure.toPilotProfileStoreFailure(): ModularPilotProfileStoreFailure = when (this) {
+    ModularProfileStoreFailure.UNREADABLE -> ModularPilotProfileStoreFailure.UNREADABLE
+    ModularProfileStoreFailure.UNSUPPORTED_VERSION -> ModularPilotProfileStoreFailure.UNSUPPORTED_VERSION
+    ModularProfileStoreFailure.INVALID_DATA -> ModularPilotProfileStoreFailure.INVALID_DATA
+}
 
 internal fun ModularSoundModeSetting.toPilotModeOption(): ModularPilotModeOption = ModularPilotModeOption(
     mode = mode.toPilotMode(),

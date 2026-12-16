@@ -60,8 +60,8 @@ use super::{
     catalog::catalog_from_state_with_readout,
     profiles::ProfileWriteError,
     types::{
-        command_failure_with_readout, snapshot_from_state_with_readout,
-        view_from_session_with_readout,
+        ModularProfileStoreFailure, command_failure_with_readout_and_failure,
+        snapshot_from_state_with_readout_and_failure, view_from_session_with_readout_and_failure,
     },
 };
 
@@ -157,6 +157,8 @@ struct ServiceState {
     profile_store: Option<String>,
     /// The local profile read-out of the confirmed model on the published view.
     profile_readout: Readout,
+    /// Why the configured store exists but its read-out is unavailable.
+    profile_store_failure: Option<ModularProfileStoreFailure>,
     /// The model `profile_readout` was read for.
     profile_model: Option<ModelDriver>,
     /// Added to the session revision by local profile publications, keeping the
@@ -300,6 +302,7 @@ impl ModularSessionService {
                     view: closed_view(),
                     profile_store: None,
                     profile_readout: Readout::default(),
+                    profile_store_failure: None,
                     profile_model: None,
                     revision_offset: 0,
                     last_confirmed: None,
@@ -408,19 +411,20 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle, readout) = {
+        let (session_token, handle, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
                 state.profile_readout.clone(),
+                state.profile_store_failure,
             )
         };
         let original = confirmed_mode(&handle)?;
         let target = next_mode(original)?;
-        let changed = apply_mode(&runtime, &handle, target, &readout);
-        let restored = apply_mode(&runtime, &handle, original, &readout);
+        let changed = apply_mode(&runtime, &handle, target, &readout, profile_failure);
+        let restored = apply_mode(&runtime, &handle, original, &readout, profile_failure);
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(ModularModeCycle { changed, restored })
     }
@@ -494,13 +498,14 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle, readout) = {
+        let (session_token, handle, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
                 state.profile_readout.clone(),
+                state.profile_store_failure,
             )
         };
         let confirmed = confirmed_state(&handle)?;
@@ -520,6 +525,7 @@ impl ModularSessionService {
                 &handle,
                 SessionCommand::ApplyQuickPreset(values),
                 &readout,
+                profile_failure,
             )
         } else if omitted_fields > 0 {
             // Every enabled field is outside the pilot projection; reporting the
@@ -536,6 +542,7 @@ impl ModularSessionService {
                 &handle,
                 SessionCommand::ApplyQuickPreset(values),
                 &readout,
+                profile_failure,
             )
         };
         remember_confirmed_strengths(&self.inner, session_token, &handle);
@@ -594,7 +601,7 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (current_token, handle, offset, readout) = {
+        let (current_token, handle, offset, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
@@ -602,6 +609,7 @@ impl ModularSessionService {
                 session.handle.clone(),
                 state.revision_offset,
                 state.profile_readout.clone(),
+                state.profile_store_failure,
             )
         };
         if session_token != current_token {
@@ -680,7 +688,9 @@ impl ModularSessionService {
             }
         };
         let result = match command {
-            Command::Session(command) => dispatch_write(&runtime, &handle, command, &readout),
+            Command::Session(command) => {
+                dispatch_write(&runtime, &handle, command, &readout, profile_failure)
+            }
             Command::SleepAudio(action) => {
                 let mut sleep_state = state;
                 match runtime.block_on(catalog::write_sleep_audio(
@@ -689,24 +699,40 @@ impl ModularSessionService {
                     action,
                 )) {
                     Ok(CommandOutcome::Applied(state)) => ModularWriteResult::Applied {
-                        snapshot: snapshot_from_state_with_readout(state, &readout),
+                        snapshot: snapshot_from_state_with_readout_and_failure(
+                            state,
+                            &readout,
+                            profile_failure,
+                        ),
                     },
                     Ok(CommandOutcome::AlreadyInState(state)) => {
                         ModularWriteResult::AlreadyInState {
-                            snapshot: snapshot_from_state_with_readout(state, &readout),
+                            snapshot: snapshot_from_state_with_readout_and_failure(
+                                state,
+                                &readout,
+                                profile_failure,
+                            ),
                         }
                     }
                     Ok(CommandOutcome::Accepted(state)) => ModularWriteResult::Accepted {
-                        snapshot: snapshot_from_state_with_readout(state, &readout),
+                        snapshot: snapshot_from_state_with_readout_and_failure(
+                            state,
+                            &readout,
+                            profile_failure,
+                        ),
                     },
                     Ok(_) => ModularWriteResult::UnsupportedOutcome,
                     Err(SleepAudioWriteError::Failed(cause)) => {
-                        write_result_from_catalog_failure(cause, &readout)
+                        write_result_from_catalog_failure(cause, &readout, profile_failure)
                     }
                     Err(SleepAudioWriteError::Partial { observed, cause }) => {
                         ModularWriteResult::SleepAudioPartial {
                             observed: observed.map(ModularSleepAudio::from),
-                            failure: command_failure_from_catalog_failure(cause, &readout),
+                            failure: command_failure_from_catalog_failure(
+                                cause,
+                                &readout,
+                                profile_failure,
+                            ),
                         }
                     }
                     Err(SleepAudioWriteError::Mismatch {
@@ -772,11 +798,19 @@ impl ModularSessionService {
         let _write = lock(&self.inner.writes);
         drain_mirror(&runtime, mirror);
         let final_view = {
-            let readout = lock(&self.inner.state).profile_readout.clone();
-            let offset = lock(&self.inner.state).revision_offset;
+            let state = lock(&self.inner.state);
+            let readout = state.profile_readout.clone();
+            let profile_failure = state.profile_store_failure;
+            let offset = state.revision_offset;
+            drop(state);
             let view = handle.subscribe();
             let view = view.borrow();
-            let mut mapped = view_from_session_with_readout(&view, session_token, &readout);
+            let mut mapped = view_from_session_with_readout_and_failure(
+                &view,
+                session_token,
+                &readout,
+                profile_failure,
+            );
             mapped.revision = mapped.revision.saturating_add(offset);
             mapped
         };
@@ -818,10 +852,19 @@ impl ModularSessionService {
         session_token: u64,
         revision: u64,
     ) -> Result<
-        Result<(u64, SessionHandle, DeviceState, Readout), ModularWriteResult>,
+        Result<
+            (
+                u64,
+                SessionHandle,
+                DeviceState,
+                Readout,
+                Option<ModularProfileStoreFailure>,
+            ),
+            ModularWriteResult,
+        >,
         ModularServiceError,
     > {
-        let (current_token, handle, offset, readout) = {
+        let (current_token, handle, offset, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
@@ -829,6 +872,7 @@ impl ModularSessionService {
                 session.handle.clone(),
                 state.revision_offset,
                 state.profile_readout.clone(),
+                state.profile_store_failure,
             )
         };
         if session_token != current_token {
@@ -863,7 +907,13 @@ impl ModularSessionService {
                 }
             }
         };
-        Ok(Ok((current_token, handle, device, readout)))
+        Ok(Ok((
+            current_token,
+            handle,
+            device,
+            readout,
+            profile_failure,
+        )))
     }
 
     /// Executes one local profile command against the migrated versioned store.
@@ -948,16 +998,17 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle, readout) = {
+        let (session_token, handle, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
             (
                 state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
                 state.profile_readout.clone(),
+                state.profile_store_failure,
             )
         };
-        let result = dispatch_write(&runtime, &handle, command, &readout);
+        let result = dispatch_write(&runtime, &handle, command, &readout, profile_failure);
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(result)
     }
@@ -994,6 +1045,7 @@ impl ModularSessionService {
             // of the previous session must not gate the first one of this one.
             state.view = opening_view(epoch);
             state.profile_readout = Readout::default();
+            state.profile_store_failure = None;
             state.profile_model = None;
             state.revision_offset = 0;
             state.last_confirmed = None;
@@ -1060,6 +1112,7 @@ impl ModularSessionService {
             let mut state = lock(&self.inner.state);
             state.profile_store = if store.is_empty() { None } else { Some(store) };
             state.profile_readout = Readout::default();
+            state.profile_store_failure = None;
             state.profile_model = None;
             if let Some(confirmed) = state.last_confirmed {
                 refresh_profile_readout_locked(&mut state, confirmed.model);
@@ -1088,10 +1141,11 @@ impl ModularSessionService {
         name: String,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (_, _, device, readout) = match self.action_state(session_token, revision)? {
-            Ok(state) => state,
-            Err(rejected) => return Ok(rejected),
-        };
+        let (_, _, device, readout, profile_failure) =
+            match self.action_state(session_token, revision)? {
+                Ok(state) => state,
+                Err(rejected) => return Ok(rejected),
+            };
         let entries = catalog_from_state_with_readout(&device, &readout);
         let fields = profiles::quick_preset_fields_from_catalog(&entries);
         if let Err(error) = profiles::save_quick_preset(&store, device.model.code(), &name, fields)
@@ -1099,7 +1153,11 @@ impl ModularSessionService {
             return local_write_error(error);
         }
         Ok(ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout(device, &readout),
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                device,
+                &readout,
+                profile_failure,
+            ),
         })
     }
 
@@ -1116,10 +1174,11 @@ impl ModularSessionService {
         is_enabled: bool,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (_, _, device, readout) = match self.action_state(session_token, revision)? {
-            Ok(state) => state,
-            Err(rejected) => return Ok(rejected),
-        };
+        let (_, _, device, readout, profile_failure) =
+            match self.action_state(session_token, revision)? {
+                Ok(state) => state,
+                Err(rejected) => return Ok(rejected),
+            };
         if !profiles::models_match(&model, device.model.code()) {
             return Err(ModularServiceError::StoredPresetModelMismatch);
         }
@@ -1129,7 +1188,11 @@ impl ModularSessionService {
             return local_write_error(error);
         }
         Ok(ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout(device, &readout),
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                device,
+                &readout,
+                profile_failure,
+            ),
         })
     }
 
@@ -1143,10 +1206,11 @@ impl ModularSessionService {
         name: String,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (_, _, device, readout) = match self.action_state(session_token, revision)? {
-            Ok(state) => state,
-            Err(rejected) => return Ok(rejected),
-        };
+        let (_, _, device, readout, profile_failure) =
+            match self.action_state(session_token, revision)? {
+                Ok(state) => state,
+                Err(rejected) => return Ok(rejected),
+            };
         if !profiles::models_match(&model, device.model.code()) {
             return Err(ModularServiceError::StoredPresetModelMismatch);
         }
@@ -1154,7 +1218,11 @@ impl ModularSessionService {
             return local_write_error(error);
         }
         Ok(ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout(device, &readout),
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                device,
+                &readout,
+                profile_failure,
+            ),
         })
     }
 }
@@ -1242,7 +1310,12 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
         if let Some(model) = model {
             refresh_profile_readout_locked(&mut state, model);
         }
-        let mut mapped = view_from_session_with_readout(view, epoch, &state.profile_readout);
+        let mut mapped = view_from_session_with_readout_and_failure(
+            view,
+            epoch,
+            &state.profile_readout,
+            state.profile_store_failure,
+        );
         mapped.revision = mapped.revision.saturating_add(state.revision_offset);
         if mapped.revision <= state.view.revision {
             // Revisions of one session only move forward; a repeated or stale
@@ -1277,6 +1350,7 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
 fn refresh_profile_readout_locked(state: &mut ServiceState, model: ModelDriver) {
     let Some(store) = state.profile_store.clone() else {
         state.profile_readout.profiles = None;
+        state.profile_store_failure = None;
         state.profile_readout.export_selection.clear();
         state.profile_model = None;
         return;
@@ -1292,9 +1366,22 @@ fn refresh_profile_readout_locked(state: &mut ServiceState, model: ModelDriver) 
                 .export_selection
                 .retain(|name| profiles.iter().any(|(stored, _)| stored == name));
             state.profile_readout.profiles = Some(profiles);
+            state.profile_store_failure = None;
         }
-        Err(_) => {
+        Err(error) => {
             state.profile_readout.profiles = None;
+            state.profile_store_failure = Some(match error {
+                profiles::ModularProfileStoreError::UnsupportedVersion { .. } => {
+                    ModularProfileStoreFailure::UnsupportedVersion
+                }
+                profiles::ModularProfileStoreError::InvalidData => {
+                    ModularProfileStoreFailure::InvalidData
+                }
+                profiles::ModularProfileStoreError::Missing
+                | profiles::ModularProfileStoreError::Unreadable => {
+                    ModularProfileStoreFailure::Unreadable
+                }
+            });
             state.profile_readout.export_selection.clear();
         }
     }
@@ -1313,7 +1400,11 @@ fn publish_local_revision(inner: &Inner, epoch: u64) -> Option<super::types::Mod
         }
         let confirmed = state.last_confirmed?;
         let next_revision = state.view.revision.checked_add(1)?;
-        let snapshot = snapshot_from_state_with_readout(confirmed, &state.profile_readout);
+        let snapshot = snapshot_from_state_with_readout_and_failure(
+            confirmed,
+            &state.profile_readout,
+            state.profile_store_failure,
+        );
         let connection = match &state.view.connection {
             ModularConnection::Ready { .. } => ModularConnection::Ready {
                 snapshot: snapshot.clone(),
@@ -1444,6 +1535,7 @@ fn dispatch_write(
     handle: &SessionHandle,
     command: SessionCommand,
     readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularWriteResult {
     let pending = match handle.dispatch(command) {
         Ok(pending) => pending,
@@ -1454,24 +1546,44 @@ fn dispatch_write(
         }
     };
     match runtime.block_on(pending.wait()) {
-        Ok(outcome) => write_result_from_outcome(outcome, readout),
+        Ok(outcome) => write_result_from_outcome(outcome, readout, profile_store_failure),
         Err(error) => ModularWriteResult::Failed {
-            failure: command_failure_with_readout(error, readout),
+            failure: command_failure_with_readout_and_failure(
+                error,
+                readout,
+                profile_store_failure,
+            ),
         },
     }
 }
 
 /// Maps one command outcome with the local profile read-out for the result snapshot.
-fn write_result_from_outcome(outcome: CommandOutcome, readout: &Readout) -> ModularWriteResult {
+fn write_result_from_outcome(
+    outcome: CommandOutcome,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularWriteResult {
     match outcome {
         CommandOutcome::Applied(state) => ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout(state, readout),
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                state,
+                readout,
+                profile_store_failure,
+            ),
         },
         CommandOutcome::AlreadyInState(state) => ModularWriteResult::AlreadyInState {
-            snapshot: snapshot_from_state_with_readout(state, readout),
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                state,
+                readout,
+                profile_store_failure,
+            ),
         },
         CommandOutcome::Accepted(state) => ModularWriteResult::Accepted {
-            snapshot: snapshot_from_state_with_readout(state, readout),
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                state,
+                readout,
+                profile_store_failure,
+            ),
         },
         CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) | CommandOutcome::Probe(_) => {
             ModularWriteResult::UnsupportedOutcome
@@ -1483,13 +1595,18 @@ fn write_result_from_outcome(outcome: CommandOutcome, readout: &Readout) -> Modu
 fn write_result_from_catalog_failure(
     failure: CatalogWriteFailure,
     readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularWriteResult {
     match failure {
         CatalogWriteFailure::Dispatch(error) => ModularWriteResult::Rejected {
             reason: error.into(),
         },
         CatalogWriteFailure::Command(error) => ModularWriteResult::Failed {
-            failure: command_failure_with_readout(error, readout),
+            failure: command_failure_with_readout_and_failure(
+                error,
+                readout,
+                profile_store_failure,
+            ),
         },
     }
 }
@@ -1499,12 +1616,15 @@ fn write_result_from_catalog_failure(
 fn command_failure_from_catalog_failure(
     failure: CatalogWriteFailure,
     readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularCommandFailure {
     match failure {
         CatalogWriteFailure::Dispatch(error) => ModularCommandFailure::Rejected {
             reason: error.into(),
         },
-        CatalogWriteFailure::Command(error) => command_failure_with_readout(error, readout),
+        CatalogWriteFailure::Command(error) => {
+            command_failure_with_readout_and_failure(error, readout, profile_store_failure)
+        }
     }
 }
 
@@ -1540,11 +1660,13 @@ fn apply_mode(
     handle: &SessionHandle,
     setting: SoundModeSetting,
     readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularWriteResult {
     dispatch_write(
         runtime,
         handle,
         SessionCommand::SetSoundMode(setting),
         readout,
+        profile_store_failure,
     )
 }

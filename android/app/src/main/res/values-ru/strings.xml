@@ -185,4 +185,8 @@
     <string name="modular_preset_confirmed_curve">Подтверждённая кривая эквалайзера (дБ): %1$s</string>
     <string name="modular_preset_confirmed_none">До остановки ни одно поле не подтверждено</string>
     <string name="modular_preset_omitted_fields">Полей сохранено в хранилище без применения: %1$d</string>
+    <string name="modular_profile_store_unreadable">Не удаётся прочитать сохранённые профили и быстрые пресеты: хранилище профилей повреждено или недоступно.</string>
+    <string name="modular_profile_store_unsupported_version">Сохранённые профили и быстрые пресеты записаны в более новой версии хранилища, чем поддерживает приложение.</string>
+    <string name="modular_profile_store_invalid_data">Не удаётся прочитать сохранённые профили и быстрые пресеты: хранилище профилей содержит некорректные данные.</string>
+    <string name="modular_pilot_error_local_storage_unavailable">Пресет удалён, но его слоты уведомления обновить не удалось.</string>
 </resources>

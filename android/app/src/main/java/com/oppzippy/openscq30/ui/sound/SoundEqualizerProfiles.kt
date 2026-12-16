@@ -252,6 +252,8 @@ internal fun ProfileTransferSection(
     savedProfiles: Map<String, TransferProfile>,
     equalizer: Equalizer?,
     onImport: suspend (String) -> Result<Unit>,
+    enabled: Boolean = true,
+    reportImportCount: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -347,12 +349,14 @@ internal fun ProfileTransferSection(
                     CheckRow(
                         label = stringResource(R.string.sound_profile_select_all),
                         checked = profileNames.all { it in chosen },
+                        enabled = enabled,
                         onCheckedChange = { chosen = if (it) profileNames else emptyList() },
                     )
                     profileNames.forEach { name ->
                         CheckRow(
                             label = name,
                             checked = name in chosen,
+                            enabled = enabled,
                             onCheckedChange = { chosen = if (it) chosen + name else chosen - name },
                         )
                     }
@@ -360,18 +364,20 @@ internal fun ProfileTransferSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(enabled = selected.isNotEmpty(), onClick = { shareProfiles(context, selected) }) {
+                        Button(enabled = enabled && selected.isNotEmpty(), onClick = {
+                            shareProfiles(context, selected)
+                        }) {
                             ActionLabel(R.drawable.share_24px, R.string.sound_profile_share)
                         }
                         OutlinedButton(
-                            enabled = selected.isNotEmpty(),
+                            enabled = enabled && selected.isNotEmpty(),
                             onClick = {
                                 pendingFile = profilesJson(selected)
                                 saveLauncher.launch(EXPORT_FILE_NAME)
                             },
                         ) { ActionLabel(R.drawable.file_download_24px, R.string.sound_profile_save_file) }
                         OutlinedButton(
-                            enabled = selected.isNotEmpty(),
+                            enabled = enabled && selected.isNotEmpty(),
                             onClick = {
                                 val label = context.getString(R.string.sound_profile_transfer_title)
                                 context.getSystemService<ClipboardManager>()
@@ -393,7 +399,7 @@ internal fun ProfileTransferSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(enabled = enabled, onClick = {
                         val clip = context.getSystemService<ClipboardManager>()?.primaryClip
                         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
                         if (text.isNullOrBlank()) {
@@ -403,7 +409,10 @@ internal fun ProfileTransferSection(
                             preview(text)
                         }
                     }) { ActionLabel(R.drawable.content_paste_24px, R.string.sound_profile_paste) }
-                    OutlinedButton(onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) }) {
+                    OutlinedButton(
+                        enabled = enabled,
+                        onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) },
+                    ) {
                         ActionLabel(R.drawable.folder_open_24px, R.string.sound_profile_open_file)
                     }
                 }
@@ -421,10 +430,14 @@ internal fun ProfileTransferSection(
                 scope.launch {
                     importMessage = onImport(text).fold(
                         onSuccess = {
-                            TransferMessage(
-                                context.resources.getQuantityString(R.plurals.sound_profile_imported, count, count),
-                                isError = false,
-                            )
+                            if (reportImportCount) {
+                                TransferMessage(
+                                    context.resources.getQuantityString(R.plurals.sound_profile_imported, count, count),
+                                    isError = false,
+                                )
+                            } else {
+                                null
+                            }
                         },
                         onFailure = {
                             TransferMessage(
@@ -515,14 +528,14 @@ private fun ImportPreviewDialog(
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun CheckRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange),
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     }
 }
@@ -637,7 +650,7 @@ internal fun ModularProfilesPage(
                     setSettings(
                         listOf(
                             MODULAR_IMPORT_PROFILES to
-                                profilesJson(profiles.map { it.toTransferProfile() }).toValue(),
+                                legacyProfilesImportDocument(profiles).toValue(),
                         ),
                     )
                 },
@@ -681,19 +694,21 @@ internal fun ModularProfilesPage(
             ) { Text(stringResource(R.string.sound_profile_save)) }
         }
         if (equalizer != null && localProfileSettings.any { it.first == MODULAR_IMPORT_PROFILES }) {
-            ModularProfileTransferSection(
+            ProfileTransferSection(
                 profileNames = profileNames,
                 savedProfiles = savedProfiles,
                 equalizer = equalizer,
-                enabled = editingEnabled,
                 onImport = { text ->
                     setSettings(listOf(MODULAR_IMPORT_PROFILES to text.toValue()))
+                    Result.success(Unit)
                 },
+                enabled = editingEnabled,
+                reportImportCount = false,
             )
         }
     }
     if (showSave && custom != null) {
-        SaveModularProfileDialog(
+        SaveEqualizerDialog(
             existingNames = profileNames,
             onDismiss = { showSave = false },
             onSave = { name ->
@@ -703,238 +718,6 @@ internal fun ModularProfilesPage(
                     ),
                 )
                 showSave = false
-            },
-        )
-    }
-}
-
-@Composable
-private fun SaveModularProfileDialog(existingNames: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
-    val trimmedName = name.trim()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sound_profile_save)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.sound_profile_save_description))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        confirmOverwrite = false
-                    },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.name)) },
-                )
-                if (confirmOverwrite) {
-                    Text(
-                        stringResource(R.string.sound_profile_overwrite_warning, trimmedName),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = trimmedName.isNotEmpty(),
-                onClick = {
-                    if (trimmedName in existingNames && !confirmOverwrite) {
-                        confirmOverwrite = true
-                    } else {
-                        onSave(trimmedName)
-                    }
-                },
-            ) {
-                Text(
-                    stringResource(
-                        if (confirmOverwrite) R.string.sound_profile_replace else R.string.sound_profile_save_short,
-                    ),
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
-
-/**
- * Import and export of the saved profiles with the same file, clipboard and preview actions as the legacy
- * equalizer page. The import is submitted as the catalog's import setting and its typed result is shown
- * by the screen's write feedback card.
- */
-@Composable
-private fun ModularProfileTransferSection(
-    profileNames: List<String>,
-    savedProfiles: Map<String, TransferProfile>,
-    equalizer: Equalizer?,
-    enabled: Boolean,
-    onImport: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var chosen by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var exportMessage by remember { mutableStateOf<TransferMessage?>(null) }
-    var importMessage by remember { mutableStateOf<TransferMessage?>(null) }
-    var previewText by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingFile by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = profileNames.filter { it in chosen }.mapNotNull { savedProfiles[it] }
-
-    fun preview(text: String?) {
-        val profiles = text?.let(::parseProfiles)
-        if (profiles.isNullOrEmpty()) {
-            importMessage = TransferMessage(context.getString(R.string.sound_profile_not_profiles), isError = true)
-        } else {
-            importMessage = null
-            previewText = text
-        }
-    }
-
-    val saveLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            val json = pendingFile
-            pendingFile = null
-            if (uri != null && json != null) {
-                scope.launch {
-                    val saved = withContext(Dispatchers.IO) { writeText(context, uri, json) }
-                    val text = if (saved) R.string.sound_profile_file_saved else R.string.sound_profile_file_save_failed
-                    exportMessage = TransferMessage(context.getString(text), isError = !saved)
-                }
-            }
-        }
-    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                when (val read = withContext(Dispatchers.IO) { readText(context, uri) }) {
-                    is ReadResult.Text -> preview(read.text)
-
-                    ReadResult.TooLarge ->
-                        importMessage = TransferMessage(
-                            context.getString(R.string.sound_profile_file_too_large),
-                            isError = true,
-                        )
-
-                    ReadResult.Failed ->
-                        importMessage = TransferMessage(
-                            context.getString(R.string.sound_profile_file_read_failed),
-                            isError = true,
-                        )
-                }
-            }
-        }
-    }
-
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    stringResource(R.string.sound_profile_transfer_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    stringResource(R.string.sound_profile_transfer_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                painterResource(R.drawable.expand_more_24px),
-                contentDescription = null,
-                modifier = Modifier.rotate(if (expanded) 180f else 0f),
-            )
-        }
-        AnimatedVisibility(expanded) {
-            Column(
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.sound_profile_export_title), style = MaterialTheme.typography.titleSmall)
-                if (profileNames.isEmpty()) {
-                    Text(
-                        stringResource(R.string.sound_profile_export_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    CheckRow(
-                        label = stringResource(R.string.sound_profile_select_all),
-                        checked = profileNames.all { it in chosen },
-                        onCheckedChange = { chosen = if (it) profileNames else emptyList() },
-                    )
-                    profileNames.forEach { name ->
-                        CheckRow(
-                            label = name,
-                            checked = name in chosen,
-                            onCheckedChange = { chosen = if (it) chosen + name else chosen - name },
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(enabled = enabled && selected.isNotEmpty(), onClick = {
-                            shareProfiles(context, selected)
-                        }) { ActionLabel(R.drawable.share_24px, R.string.sound_profile_share) }
-                        OutlinedButton(enabled = enabled && selected.isNotEmpty(), onClick = {
-                            pendingFile = profilesJson(selected)
-                            saveLauncher.launch(EXPORT_FILE_NAME)
-                        }) { ActionLabel(R.drawable.file_download_24px, R.string.sound_profile_save_file) }
-                        OutlinedButton(enabled = enabled && selected.isNotEmpty(), onClick = {
-                            val label = context.getString(R.string.sound_profile_transfer_title)
-                            context.getSystemService<ClipboardManager>()
-                                ?.setPrimaryClip(ClipData.newPlainText(label, profilesJson(selected)))
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                val copied = context.getString(R.string.sound_profile_copied)
-                                exportMessage = TransferMessage(copied, isError = false)
-                            }
-                        }) { ActionLabel(R.drawable.content_copy_24px, R.string.sound_profile_copy) }
-                    }
-                    exportMessage?.let { MessageText(it) }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text(stringResource(R.string.sound_profile_import_title), style = MaterialTheme.typography.titleSmall)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(enabled = enabled, onClick = {
-                        val clip = context.getSystemService<ClipboardManager>()?.primaryClip
-                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                        if (text.isNullOrBlank()) {
-                            val text = context.getString(R.string.sound_profile_clipboard_empty)
-                            importMessage = TransferMessage(text, isError = true)
-                        } else {
-                            preview(text)
-                        }
-                    }) { ActionLabel(R.drawable.content_paste_24px, R.string.sound_profile_paste) }
-                    OutlinedButton(
-                        enabled = enabled,
-                        onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) },
-                    ) { ActionLabel(R.drawable.folder_open_24px, R.string.sound_profile_open_file) }
-                }
-                importMessage?.let { MessageText(it) }
-            }
-        }
-    }
-
-    previewText?.let { text ->
-        ImportPreviewDialog(
-            items = previewImport(parseProfiles(text).orEmpty(), profileNames, equalizer),
-            equalizer = equalizer,
-            onDismiss = { previewText = null },
-            onImport = {
-                previewText = null
-                onImport(text)
             },
         )
     }

@@ -15,10 +15,7 @@
 //! preset name. The stored mode, its strength and the equalizer curve are converted by the shared
 //! [`openscq30_lib::client::saved_presets`] helpers, the same conversions the Desktop pilot uses.
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
+use std::{collections::HashSet, path::Path};
 
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_profiles::{
@@ -27,16 +24,19 @@ use openscl4_profiles::{
 };
 use openscq30_lib::{
     client::catalog,
+    client::quick_presets::{
+        apply_preset_field_toggle, captures_preset_field, merge_captured_preset_fields,
+    },
     client::saved_presets::quick_preset_values as shared_preset_values,
     equalizer_profiles::{self, ProfileConstraints},
-    settings::{Setting, SettingId, Value},
+    settings::Value,
     storage::{
         ProfileMergeOutcome, ProfileMigrationError, merge_legacy_profiles,
         stored_model_code as shared_model_code,
     },
 };
 
-use super::catalog::{ModularCatalogEntry, ModularSettingKind};
+use super::catalog::ModularCatalogEntry;
 
 /// How many 1.x records a merge added to the profile store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
@@ -507,21 +507,12 @@ pub(super) fn quick_preset_fields_from_catalog(
     let mut seen = HashSet::new();
     let mut fields = Vec::new();
     for entry in catalog_entries {
-        if entry.kind != ModularSettingKind::Control {
+        let setting_id = entry.setting_id.0;
+        let setting = &entry.setting.0;
+        if !captures_preset_field(setting_id, setting) {
             continue;
         }
-        let setting_id = &entry.setting_id.0;
-        if matches!(
-            *setting_id,
-            SettingId::ImportCustomEqualizerProfiles | SettingId::ExportCustomEqualizerProfiles
-        ) {
-            continue;
-        }
-        let setting: &Setting = &entry.setting.0;
-        if setting.is_action() || !setting.mode().is_writable() {
-            continue;
-        }
-        if !seen.insert(*setting_id) {
+        if !seen.insert(setting_id) {
             continue;
         }
         let Ok(value) = serde_json::to_value(Value::from(setting.clone()))
@@ -547,7 +538,7 @@ pub(super) fn save_quick_preset(
     store: &str,
     model: &str,
     name: &str,
-    mut fields: Vec<QuickPresetField>,
+    fields: Vec<QuickPresetField>,
 ) -> Result<(), ProfileWriteError> {
     let name = name.trim();
     if name.is_empty() {
@@ -555,33 +546,19 @@ pub(super) fn save_quick_preset(
     }
     let mut library = load_library_for_write(store)?;
     clear_preset_deletion(&mut library, model, name);
+    let existing_fields = library
+        .snapshot
+        .quick_presets
+        .iter()
+        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+        .map(|preset| preset.fields.clone());
+    let fields = merge_captured_preset_fields(existing_fields.as_deref(), fields);
     if let Some(existing) = library
         .snapshot
         .quick_presets
         .iter_mut()
         .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
     {
-        let enabled: HashMap<&str, bool> = existing
-            .fields
-            .iter()
-            .map(|field| (field.setting_id.as_str(), field.is_enabled))
-            .collect();
-        let captured: HashSet<String> = fields
-            .iter()
-            .map(|field| field.setting_id.clone())
-            .collect();
-        for field in &mut fields {
-            if let Some(is_enabled) = enabled.get(field.setting_id.as_str()) {
-                field.is_enabled = *is_enabled;
-            }
-        }
-        let unavailable = existing
-            .fields
-            .iter()
-            .filter(|field| !captured.contains(&field.setting_id))
-            .cloned()
-            .collect::<Vec<_>>();
-        fields.extend(unavailable);
         existing.fields = fields;
         existing.key.name = name.to_owned();
     } else {
@@ -595,13 +572,6 @@ pub(super) fn save_quick_preset(
     }
     replace_library(store, &library)
 }
-
-/// The equalizer fields that describe one curve and so exclude each other.
-const EQUALIZER_FIELD_IDS: [&str; 3] = [
-    "presetEqualizerProfile",
-    "customEqualizerProfile",
-    "volumeAdjustments",
-];
 
 /// Enables or disables one stored quick-preset field.
 ///
@@ -621,23 +591,7 @@ pub(super) fn toggle_quick_preset_field(
         .iter_mut()
         .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
         .ok_or(ProfileWriteError::PresetNotFound)?;
-    if is_enabled && EQUALIZER_FIELD_IDS.contains(&setting_id) {
-        for field in &mut preset.fields {
-            if EQUALIZER_FIELD_IDS.contains(&field.setting_id.as_str())
-                && field.setting_id != setting_id
-            {
-                field.is_enabled = false;
-            }
-        }
-    }
-    let mut changed = false;
-    for field in &mut preset.fields {
-        if field.setting_id == setting_id {
-            field.is_enabled = is_enabled;
-            changed = true;
-        }
-    }
-    if !changed {
+    if !apply_preset_field_toggle(&mut preset.fields, setting_id, is_enabled) {
         return Ok(());
     }
     replace_library(store, &library)

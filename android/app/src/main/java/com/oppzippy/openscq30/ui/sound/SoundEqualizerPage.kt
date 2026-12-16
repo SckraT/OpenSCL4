@@ -596,7 +596,7 @@ private fun NumericEqualizerSheet(
 }
 
 @Composable
-private fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+internal fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
     val trimmedName = name.trim()
