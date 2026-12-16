@@ -783,8 +783,23 @@ fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
             PRESET.to_owned(),
         )
         .expect("the preset applies at the displayed revision");
-    assert!(matches!(applied.result, ModularWriteResult::Applied { .. }));
-    let after_apply = service.current_view();
+    let ModularWriteResult::Applied {
+        snapshot: applied_snapshot,
+    } = &applied.result
+    else {
+        panic!("the preset should be confirmed: {:?}", applied.result);
+    };
+    // The result returns at the final confirmation; wait for the mirrored view to settle on it
+    // before treating its revision as the one the stale requests must not change.
+    let after_apply = wait_for(&updates, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.mode == applied_snapshot.mode
+                    && snapshot.mode_position == applied_snapshot.mode_position
+                    && snapshot.equalizer == applied_snapshot.equalizer
+        )
+    });
     assert!(after_apply.revision > ready.revision);
 
     // The revision changes before the queued preset action reaches the service.
