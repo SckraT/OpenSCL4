@@ -19,7 +19,10 @@
 
 use std::{
     str::FromStr,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     thread::ThreadId,
     time::Duration,
 };
@@ -43,7 +46,7 @@ use tokio::{
 };
 use tracing::warn;
 
-use openscl4_models::DeviceState;
+use openscl4_models::{DeviceState, DualConnectionsPeer, PeerId};
 
 use super::{
     catalog::ModularSettingKind,
@@ -51,10 +54,10 @@ use super::{
     rfcomm::{AndroidRfcommConnector, AndroidRfcommTransportProvider, ModularRfcommTarget},
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError,
-        ModularLiveEqualizerOutcome, ModularModeCycle, ModularPostSleepAudio, ModularQuickPreset,
-        ModularRejection, ModularServiceError, ModularSessionView, ModularSleepAudio,
-        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult, quick_preset_values,
-        session_failure, snapshot_from_state, sound_mode_setting, view_from_session,
+        ModularLiveEqualizerOutcome, ModularModeCycle, ModularPeer, ModularPeerAction,
+        ModularPostSleepAudio, ModularQuickPreset, ModularRejection, ModularServiceError,
+        ModularSessionView, ModularSleepAudio, ModularSoundModeSetting, ModularStoredPresetApply,
+        ModularWriteResult, quick_preset_values, session_failure, sound_mode_setting,
     },
 };
 use super::{
@@ -62,7 +65,9 @@ use super::{
     profiles::ProfileWriteError,
     types::{
         ModularProfileStoreFailure, command_failure_with_readout_and_failure,
-        snapshot_from_state_with_readout_and_failure, view_from_session_with_readout_and_failure,
+        snapshot_from_state_with_readout_and_failure,
+        snapshot_from_state_with_readout_failure_and_peers,
+        view_from_session_with_readout_failure_and_peers,
     },
 };
 
@@ -143,6 +148,120 @@ struct Inner {
     /// strengths of a previous one. Access is serialized by `writes`, like the
     /// catalog command itself.
     strengths: Mutex<(u64, RememberedStrengths)>,
+    /// Stable opaque identities and the last confirmed source projection seen
+    /// by this service. Tokens are process-unique and never reused by another
+    /// service instance.
+    ///
+    /// The session addresses a peer by its private [`PeerId`]; a client only
+    /// sees the token allocated here. The token stays with the same remembered
+    /// peer when the device reorders its list, and an unknown token is refused
+    /// before a frame instead of falling back to a position.
+    peer_projection: Mutex<PeerProjection>,
+}
+
+#[derive(Default)]
+struct PeerTokens {
+    entries: Vec<(PeerId, u64)>,
+}
+
+#[derive(Default)]
+struct PeerProjection {
+    tokens: PeerTokens,
+    /// The projected remembered-source list of the last Ready revision.
+    ///
+    /// The session drops its private peer list on a link loss, but a client
+    /// keeps the last confirmed snapshot available read-only during recovery.
+    /// This projection lets that snapshot retain its source list and tokens
+    /// without crossing the boundary with any address or name.
+    last_confirmed: Option<Vec<ModularPeer>>,
+}
+
+impl PeerProjection {
+    /// Projects the confirmed Ready list, keeping only tokens of sources that
+    /// are still remembered by this revision.
+    fn project_ready(
+        &mut self,
+        peers: Option<&[DualConnectionsPeer]>,
+        multipoint_enabled: bool,
+    ) -> Option<Vec<ModularPeer>> {
+        match peers {
+            Some(peers) => {
+                self.tokens
+                    .entries
+                    .retain(|(known, _)| peers.iter().any(|peer| peer.id == *known));
+                let projected = self.tokens.project(peers);
+                self.last_confirmed = Some(projected.clone());
+                Some(projected)
+            }
+            // While multipoint is confirmed enabled, a state revision can be
+            // published before its refreshed peer list completes. Keep the
+            // tokens and last confirmed list so that completion (and a link
+            // loss in the meantime) never swaps identities or loses the list.
+            None if multipoint_enabled => None,
+            // A confirmed state without multipoint cannot own remembered peers;
+            // its previous list and private identities are no longer needed.
+            None => {
+                self.clear();
+                None
+            }
+        }
+    }
+
+    /// Returns the projection for a session revision: fresh confirmed list for
+    /// Ready, cached last confirmed list for the snapshots of a lost link.
+    fn project_view(
+        &mut self,
+        ready: bool,
+        multipoint_enabled: bool,
+        peers: Option<&[DualConnectionsPeer]>,
+    ) -> Option<Vec<ModularPeer>> {
+        if ready {
+            self.project_ready(peers, multipoint_enabled)
+        } else {
+            self.last_confirmed.clone()
+        }
+    }
+
+    fn clear(&mut self) {
+        self.tokens.entries.clear();
+        self.last_confirmed = None;
+    }
+}
+
+/// Opaque source tokens are allocated for the whole process so a token from a
+/// replaced service instance can never name another remembered source.
+static NEXT_PEER_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+impl PeerTokens {
+    /// Projects the session's opaque peer ids onto the client tokens of this
+    /// service, allocating one token the first time a remembered peer is seen.
+    fn project(&mut self, peers: &[DualConnectionsPeer]) -> Vec<ModularPeer> {
+        peers
+            .iter()
+            .map(|peer| {
+                let id = if let Some((_, token)) =
+                    self.entries.iter().find(|(known, _)| *known == peer.id)
+                {
+                    *token
+                } else {
+                    let token = NEXT_PEER_TOKEN.fetch_add(1, Ordering::Relaxed);
+                    self.entries.push((peer.id, token));
+                    token
+                };
+                ModularPeer {
+                    id,
+                    connected: peer.connected,
+                }
+            })
+            .collect()
+    }
+
+    fn peer_id(&self, token: u64) -> Option<PeerId> {
+        self.entries
+            .iter()
+            .find(|(_, known)| *known == token)
+            .map(|(peer, _)| *peer)
+    }
 }
 
 struct ServiceState {
@@ -312,6 +431,7 @@ impl ModularSessionService {
                 lifecycle: Mutex::new(()),
                 writes: Mutex::new(()),
                 strengths: Mutex::new((0, RememberedStrengths::default())),
+                peer_projection: Mutex::new(PeerProjection::default()),
             }),
         })
     }
@@ -556,6 +676,79 @@ impl ModularSessionService {
     /// Enables or disables LDAC and returns the session's typed result.
     pub fn set_ldac(&self, enabled: bool) -> Result<ModularWriteResult, ModularServiceError> {
         self.write(SessionCommand::SetLdac(enabled))
+    }
+
+    /// Applies one action to a remembered multipoint source of the displayed
+    /// snapshot.
+    ///
+    /// The peer is addressed by the opaque token in [`ModularSnapshot::peers`]
+    /// and the action is bound to the service session token and snapshot
+    /// revision, exactly like a catalog write. A stale token or revision is a
+    /// typed refusal before any frame. A current token resolves to the same
+    /// remembered peer through a reordered list; when that identity has been
+    /// replaced or removed the session refuses before addressing any position.
+    /// The result is the session's typed outcome (`Applied`, `AlreadyInState`,
+    /// `Rejected`, or a typed failure).
+    pub fn write_peer(
+        &self,
+        session_token: u64,
+        revision: u64,
+        peer_id: u64,
+        action: ModularPeerAction,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let runtime = self
+            .inner
+            .existing_runtime()
+            .ok_or(ModularServiceError::NotOpen)?;
+        let _write = lock(&self.inner.writes);
+        let (current_token, handle) = {
+            let state = lock(&self.inner.state);
+            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+        };
+        if session_token != current_token {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            });
+        }
+        {
+            let view = handle.subscribe();
+            let view = view.borrow();
+            if view.revision != revision {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::StaleRevision,
+                });
+            }
+            match &view.connection {
+                ConnectionState::Ready(_) => {}
+                ConnectionState::Unidentified(_) => {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::ReadOnly,
+                    });
+                }
+                connection if connection.is_terminal() => {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::Closed,
+                    });
+                }
+                _ => {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::NotReady,
+                    });
+                }
+            }
+        }
+        let Some(peer) = self.inner.peer_id_for_token(peer_id) else {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::PeerNotFound,
+            });
+        };
+        let command = match action {
+            ModularPeerAction::Forget => SessionCommand::ForgetPeer { id: peer },
+            ModularPeerAction::Connect => SessionCommand::ConnectPeer { id: peer },
+            ModularPeerAction::Disconnect => SessionCommand::DisconnectPeer { id: peer },
+        };
+        Ok(dispatch_write(&runtime, &handle, command))
     }
 
     /// Writes one setting from the confirmed catalog against its snapshot.
@@ -884,6 +1077,7 @@ impl ModularSessionService {
             let mut state = lock(&self.inner.state);
             state.accepted_epoch = None;
             state.subscription = None;
+            self.inner.clear_peer_projection();
             return Ok(());
         };
         let session_token = lock(&self.inner.state).accepted_epoch.unwrap_or(0);
@@ -892,6 +1086,7 @@ impl ModularSessionService {
             let mut state = lock(&self.inner.state);
             state.accepted_epoch = None;
             state.subscription = None;
+            self.inner.clear_peer_projection();
             return Err(ModularServiceError::RuntimeUnavailable);
         };
         let Session { handle, mirror, .. } = session;
@@ -916,14 +1111,8 @@ impl ModularSessionService {
             drop(state);
             let view = handle.subscribe();
             let view = view.borrow();
-            let mut mapped = view_from_session_with_readout_and_failure(
-                &view,
-                session_token,
-                &readout,
-                profile_failure,
-            );
-            mapped.revision = mapped.revision.saturating_add(offset);
-            mapped
+            self.inner
+                .mapped_view(&view, session_token, &readout, profile_failure, offset)
         };
         {
             let mut state = lock(&self.inner.state);
@@ -932,6 +1121,9 @@ impl ModularSessionService {
             // Closing the service releases the subscription with the link.
             state.subscription = None;
         }
+        // The final revision owns its projected source snapshot; the service
+        // no longer keeps any private peer addresses once the session is closed.
+        self.inner.clear_peer_projection();
         match close_result {
             Ok(()) => Ok(()),
             Err(error) => Err(ModularServiceError::CloseFailed {
@@ -942,6 +1134,12 @@ impl ModularSessionService {
 }
 
 impl ModularSessionService {
+    /// Number of private remembered-peer identities retained by this service.
+    #[cfg(test)]
+    pub(super) fn tracked_peer_entries(&self) -> usize {
+        self.inner.tracked_peer_entries()
+    }
+
     /// The number of equalizer bands the connected model measures, when the session is ready.
     fn confirmed_equalizer_bands(&self) -> Option<usize> {
         let handle = {
@@ -1140,6 +1338,7 @@ impl ModularSessionService {
         if lock(&self.inner.state).session.is_some() {
             return Err(ModularServiceError::AlreadyOpen);
         }
+        self.inner.clear_peer_projection();
         let runtime = self.inner.runtime()?;
         let handle = {
             let _entered = runtime.enter();
@@ -1181,6 +1380,7 @@ impl ModularSessionService {
 
 impl Drop for ModularSessionService {
     fn drop(&mut self) {
+        self.inner.clear_peer_projection();
         let session = {
             let mut state = lock(&self.inner.state);
             state.accepted_epoch = None;
@@ -1350,6 +1550,50 @@ fn local_write_error(error: ProfileWriteError) -> Result<ModularWriteResult, Mod
 }
 
 impl Inner {
+    /// Maps a session revision with its local profile read-out and projects its
+    /// opaque peer identities onto this service's stable client tokens.
+    fn mapped_view(
+        &self,
+        view: &SessionView,
+        session_token: u64,
+        readout: &Readout,
+        profile_store_failure: Option<ModularProfileStoreFailure>,
+        revision_offset: u64,
+    ) -> ModularSessionView {
+        let (ready, multipoint_enabled) = match &view.connection {
+            ConnectionState::Ready(state) => (true, state.dual_connections_enabled() == Some(true)),
+            _ => (false, false),
+        };
+        let peers = lock(&self.peer_projection).project_view(
+            ready,
+            multipoint_enabled,
+            view.peers.as_deref(),
+        );
+        let mut mapped = view_from_session_with_readout_failure_and_peers(
+            view,
+            session_token,
+            readout,
+            profile_store_failure,
+            peers,
+        );
+        mapped.revision = mapped.revision.saturating_add(revision_offset);
+        mapped
+    }
+
+    fn peer_id_for_token(&self, token: u64) -> Option<PeerId> {
+        lock(&self.peer_projection).tokens.peer_id(token)
+    }
+
+    fn clear_peer_projection(&self) {
+        lock(&self.peer_projection).clear();
+    }
+
+    /// Number of private peer identities currently retained by this service.
+    #[cfg(test)]
+    fn tracked_peer_entries(&self) -> usize {
+        lock(&self.peer_projection).tokens.entries.len()
+    }
+
     fn runtime(&self) -> Result<Arc<Runtime>, ModularServiceError> {
         let mut guard = lock(&self.runtime);
         if let Some(runtime) = guard.as_ref() {
@@ -1421,18 +1665,22 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
         if let Some(model) = model {
             refresh_profile_readout_locked(&mut state, model);
         }
-        let mut mapped = view_from_session_with_readout_and_failure(
-            view,
-            epoch,
-            &state.profile_readout,
-            state.profile_store_failure,
-        );
-        mapped.revision = mapped.revision.saturating_add(state.revision_offset);
-        if mapped.revision <= state.view.revision {
+        let displayed_revision = view.revision.saturating_add(state.revision_offset);
+        if displayed_revision <= state.view.revision {
             // Revisions of one session only move forward; a repeated or stale
             // value must not overwrite the cached one or reach the listener.
             return;
         }
+        // Project peers only for a revision this service accepts, so a late
+        // revision of a replaced session cannot replace the last confirmed
+        // source projection or allocate tokens in the new session.
+        let mapped = inner.mapped_view(
+            view,
+            epoch,
+            &state.profile_readout,
+            state.profile_store_failure,
+            state.revision_offset,
+        );
         state.view = mapped.clone();
         state.last_confirmed = match &view.connection {
             ConnectionState::Ready(device) => Some(*device),
@@ -1780,4 +2028,73 @@ fn apply_mode(
         readout,
         profile_store_failure,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_models::decode_dual_connections_page;
+
+    use super::{ModularPeer, PeerProjection};
+
+    fn remembered_peers() -> Vec<openscl4_models::DualConnectionsPeer> {
+        decode_dual_connections_page(&[
+            1, 1, // one page, index one
+            8, 1, 1, 2, 3, 4, 5, 6, // active remembered peer, no name
+            8, 0, 1, 2, 3, 4, 5, 7, // remembered inactive peer, no name
+        ])
+        .expect("a complete page")
+        .peers()
+    }
+
+    #[test]
+    fn a_lost_link_and_refresh_keep_the_last_confirmed_projection_without_swapping_tokens() {
+        let peers = remembered_peers();
+        let mut projection = PeerProjection::default();
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready.len(), 2);
+        assert!(ready[0].connected && !ready[1].connected);
+
+        // A Ready revision while multipoint is still enabled can be published
+        // before a refreshed list completes. It exposes no unconfirmed list and
+        // must keep both the tokens and the last confirmed projection.
+        assert_eq!(projection.project_view(true, true, None), None);
+        assert_eq!(
+            projection.project_view(false, false, None),
+            Some(ready.clone()),
+            "Reconnecting and ReadOnly last-confirmed snapshots retain the projected list"
+        );
+
+        let reversed = [peers[1], peers[0]];
+        let reordered = projection
+            .project_view(true, true, Some(&reversed))
+            .expect("the reordered list");
+        assert_eq!(
+            reordered,
+            vec![
+                ModularPeer {
+                    id: ready[1].id,
+                    connected: false,
+                },
+                ModularPeer {
+                    id: ready[0].id,
+                    connected: true,
+                },
+            ],
+            "a reorder keeps each remembered peer's opaque token"
+        );
+        assert_eq!(projection.tokens.entries.len(), 2);
+
+        assert_eq!(
+            projection.project_view(true, false, None),
+            None,
+            "a state that confirms multipoint disabled exposes no list"
+        );
+        assert_eq!(projection.project_view(false, false, None), None);
+        assert!(
+            projection.tokens.entries.is_empty(),
+            "disabling multipoint releases the private identities"
+        );
+    }
 }

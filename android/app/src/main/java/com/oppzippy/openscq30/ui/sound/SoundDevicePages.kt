@@ -230,7 +230,11 @@ fun SoundComfortPage(settings: List<Pair<String, Setting>>, setSettings: (List<P
 }
 
 @Composable
-fun SoundConnectionsPage(settings: List<Pair<String, Setting>>, setSettings: (List<Pair<String, Value>>) -> Unit) {
+fun SoundConnectionsPage(
+    settings: List<Pair<String, Setting>>,
+    setSettings: (List<Pair<String, Value>>) -> Unit,
+    additionalContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
     val multipoint = settings.any { it.first == "dualConnections" || it.first == "dualConnectionsDevices" }
     SoundDevicePage(
         headline = if (multipoint) {
@@ -265,6 +269,7 @@ fun SoundConnectionsPage(settings: List<Pair<String, Setting>>, setSettings: (Li
                 }
             }
         }
+        additionalContent?.invoke(this)
         settings.forEach { (id, setting) -> SoundSettingEditor(id, setting, setSettings) }
         if (multipoint) SoundDeviceNote(R.string.sound_device_connections_note)
     }

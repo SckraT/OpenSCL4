@@ -12,6 +12,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularEqualizerWrite
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeer
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
@@ -87,6 +89,13 @@ data class ModularPilotSnapshot(
     val catalog: List<ModularPilotCatalogEntry> = emptyList(),
     /** Why the configured profile store exists but its saved profiles cannot be read. */
     val profileStoreFailure: ModularPilotProfileStoreFailure? = null,
+    /**
+     * Remembered multipoint sources of this confirmed revision, or null when no complete list is reported.
+     *
+     * Each entry carries only an opaque bridge token and its active flag. Names, addresses and any index are
+     * deliberately absent: an action submits the token of the source the user saw.
+     */
+    val peers: List<ModularPilotPeer>? = null,
 )
 
 /** Typed cause of an unavailable local profile read-out. */
@@ -110,6 +119,16 @@ data class ModularPilotEqualizer(
 
 /** Confirmed value of a boolean setting and its current write admission. */
 data class ModularPilotToggle(val enabled: Boolean, val availability: ModularPilotAvailability)
+
+/** One remembered multipoint source, identified only by the bridge's opaque token. */
+data class ModularPilotPeer(val id: Long, val connected: Boolean)
+
+/** The actions a remembered source supports without exposing a position or address. */
+enum class ModularPilotPeerAction {
+    FORGET,
+    CONNECT,
+    DISCONNECT,
+}
 
 /** How a screen uses one row of the shared settings catalog. */
 enum class ModularPilotSettingKind {
@@ -383,6 +402,7 @@ internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPi
     ldac = ldac?.toPilotToggle(),
     catalog = catalog.map { it.toPilotCatalogEntry() },
     profileStoreFailure = profileStoreFailure?.toPilotProfileStoreFailure(),
+    peers = peers?.map { it.toPilotPeer() },
 )
 
 internal fun ModularProfileStoreFailure.toPilotProfileStoreFailure(): ModularPilotProfileStoreFailure = when (this) {
@@ -403,6 +423,17 @@ internal fun ModularCatalogEntry.toPilotCatalogEntry(): ModularPilotCatalogEntry
     setting = setting,
     availability = availability.toPilotAvailability(),
 )
+
+internal fun ModularPeer.toPilotPeer(): ModularPilotPeer = ModularPilotPeer(
+    id = id.toLong(),
+    connected = connected,
+)
+
+internal fun ModularPilotPeerAction.toBinding(): ModularPeerAction = when (this) {
+    ModularPilotPeerAction.FORGET -> ModularPeerAction.FORGET
+    ModularPilotPeerAction.CONNECT -> ModularPeerAction.CONNECT
+    ModularPilotPeerAction.DISCONNECT -> ModularPeerAction.DISCONNECT
+}
 
 internal fun ModularSettingKind.toPilotSettingKind(): ModularPilotSettingKind = when (this) {
     ModularSettingKind.CONTROL -> ModularPilotSettingKind.CONTROL

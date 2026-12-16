@@ -138,6 +138,32 @@ pub struct ModularToggleSetting {
     pub availability: ModularAvailability,
 }
 
+/// One remembered multipoint source of the confirmed connection.
+///
+/// The identity is an opaque token allocated by this bridge for one remembered
+/// peer. It stays the same while the device reorders its list and is never the
+/// peer's address or name; the session resolves the token back to its private
+/// [`openscl4_models::PeerId`] and rejects a token the confirmed list no longer
+/// holds before sending a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularPeer {
+    /// Opaque service-local identity of the remembered peer.
+    pub id: u64,
+    /// Whether the device reports this source as currently connected.
+    pub connected: bool,
+}
+
+/// One user action on a remembered multipoint source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPeerAction {
+    /// Remove the source from the remembered list.
+    Forget,
+    /// Connect the remembered source.
+    Connect,
+    /// Disconnect the remembered source without forgetting it.
+    Disconnect,
+}
+
 /// One quick preset field submitted to the session.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularQuickPreset {
@@ -203,6 +229,16 @@ pub struct ModularSnapshot {
     pub equalizer: Option<ModularEqualizer>,
     /// Confirmed LDAC flag, when the model reports one.
     pub ldac: Option<ModularToggleSetting>,
+    /// Remembered multipoint sources and their active flags, when the model
+    /// reports the list for the current connection.
+    ///
+    /// `None` distinguishes an unavailable list (the model does not read
+    /// peers, multipoint is off, or a complete list is not confirmed) from a
+    /// confirmed empty list. Entries carry only an opaque service token and
+    /// the active flag; names and addresses never cross this boundary. A
+    /// snapshot carried only by a command outcome leaves this `None`; the
+    /// published session view of the confirmed revision carries the list.
+    pub peers: Option<Vec<ModularPeer>>,
     /// The state-backed rows of the shared settings catalog for this confirmed
     /// snapshot.
     ///
@@ -791,6 +827,7 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
 }
 
 /// Maps a confirmed state together with the local profile read-out onto the boundary snapshot.
+#[allow(dead_code)]
 pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -> ModularSnapshot {
     snapshot_from_state_with_readout_and_failure(state, readout, None)
 }
@@ -800,6 +837,16 @@ pub fn snapshot_from_state_with_readout_and_failure(
     state: DeviceState,
     readout: &Readout,
     profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularSnapshot {
+    snapshot_from_state_with_readout_failure_and_peers(state, readout, profile_store_failure, None)
+}
+
+/// Maps a confirmed state, its local profile read-out, typed failure and projected remembered sources.
+fn snapshot_from_state_with_readout_failure_and_peers(
+    state: DeviceState,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+    peers: Option<Vec<ModularPeer>>,
 ) -> ModularSnapshot {
     let catalog = catalog_from_state_with_readout(&state, readout);
     ModularSnapshot {
@@ -837,6 +884,7 @@ pub fn snapshot_from_state_with_readout_and_failure(
             enabled,
             availability: ldac_availability(state),
         }),
+        peers,
         catalog,
         profile_store_failure,
     }
@@ -1006,6 +1054,7 @@ pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessi
 }
 
 /// Maps a published session revision together with the local profile read-out.
+#[allow(dead_code)]
 pub fn view_from_session_with_readout(
     view: &SessionView,
     session_token: u64,
@@ -1015,17 +1064,41 @@ pub fn view_from_session_with_readout(
 }
 
 /// Maps a published session revision with the local profile read-out and its typed failure cause.
+#[allow(dead_code)]
 pub fn view_from_session_with_readout_and_failure(
     view: &SessionView,
     session_token: u64,
     readout: &Readout,
     profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularSessionView {
+    view_from_session_with_readout_failure_and_peers(
+        view,
+        session_token,
+        readout,
+        profile_store_failure,
+        None,
+    )
+}
+
+/// Maps a published session revision with its read-out, typed failure and projected remembered sources.
+pub fn view_from_session_with_readout_failure_and_peers(
+    view: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+    peers: Option<Vec<ModularPeer>>,
+) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
     };
-    let snapshot =
-        |state| snapshot_from_state_with_readout_and_failure(state, readout, profile_store_failure);
+    let snapshot = |state| {
+        snapshot_from_state_with_readout_failure_and_peers(
+            state,
+            readout,
+            profile_store_failure,
+            peers.clone(),
+        )
+    };
 
     let connection = match view.connection {
         ConnectionState::Connecting

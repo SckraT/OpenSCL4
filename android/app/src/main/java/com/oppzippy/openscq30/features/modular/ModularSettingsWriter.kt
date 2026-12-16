@@ -130,6 +130,95 @@ internal class ModularSettingsWriter(
         }
     }
 
+    /**
+     * Applies one remembered-source action through the same pending/feedback path as a setting write.
+     *
+     * The action is bound to the displayed session token and revision and submits the opaque source token, never
+     * an index. The confirmed source list changes only through the next session revision; the typed result is
+     * feedback, not an optimistic list mutation. Another setting batch or peer action waits until this one ends.
+     */
+    fun submitPeerAction(
+        displayed: ModularPilotState,
+        peerId: Long,
+        action: ModularPilotPeerAction,
+        writePeer: suspend (
+            peerId: Long,
+            action: ModularPilotPeerAction,
+            revision: Long,
+            sessionToken: ModularSessionToken,
+        ) -> ModularPilotWriteOutcome,
+    ) {
+        val startEpoch = synchronized(lock) {
+            if (batchActive) return
+            batchActive = true
+            epoch
+        }
+        scope.launch {
+            val batchGeneration = synchronized(lock) {
+                nextGeneration += 1
+                nextGeneration
+            }
+            _pendingWrites.update { pending ->
+                pending + (PEER_SETTING_ID to PendingSettingWrite(Value.BoolValue(true), batchGeneration))
+            }
+            try {
+                if (isStale(startEpoch)) return@launch
+                refusalReason(displayed.view.connection, displayed.sessionToken)?.let { reason ->
+                    publishFeedback(
+                        startEpoch,
+                        ModularSettingWriteFeedback(
+                            PEER_SETTING_ID,
+                            outcome = ModularPilotWriteOutcome.Rejected(reason),
+                        ),
+                    )
+                    return@launch
+                }
+                val token = displayed.sessionToken ?: return@launch
+                _feedback.value = null
+                val outcome = try {
+                    writePeer(peerId, action, displayed.view.revision, token)
+                } catch (_: ModularSessionReplacedException) {
+                    ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+                } catch (_: ModularSessionNotOpenException) {
+                    ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
+                } catch (failure: ModularServiceException) {
+                    if (!isStale(startEpoch)) {
+                        _feedback.value = ModularSettingWriteFeedback(
+                            settingId = PEER_SETTING_ID,
+                            failure = failure.toPilotOperationError(),
+                        )
+                    }
+                    return@launch
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (_: Throwable) {
+                    if (!isStale(startEpoch)) {
+                        _feedback.value = ModularSettingWriteFeedback(
+                            settingId = PEER_SETTING_ID,
+                            failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
+                        )
+                    }
+                    return@launch
+                }
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = PEER_SETTING_ID,
+                        outcome = outcome,
+                    )
+                }
+            } finally {
+                if (!isStale(startEpoch)) {
+                    _pendingWrites.update { pending ->
+                        pending.filterValues { it.generation != batchGeneration }
+                    }
+                }
+                synchronized(lock) {
+                    if (epoch == startEpoch) batchActive = false
+                }
+            }
+        }
+    }
+
     private suspend fun writeValues(
         displayed: ModularPilotState,
         values: List<Pair<String, Value>>,
@@ -255,8 +344,14 @@ internal class ModularSettingsWriter(
         token: ModularSessionToken,
         expected: ModularPilotSnapshot,
     ): ModularPilotState? {
-        fun matches(state: ModularPilotState): Boolean = state.sessionToken == token &&
-            (state.view.connection as? ModularPilotConnection.Ready)?.snapshot == expected
+        fun matches(state: ModularPilotState): Boolean {
+            if (state.sessionToken != token) return false
+            val snapshot = (state.view.connection as? ModularPilotConnection.Ready)?.snapshot ?: return false
+            // Command outcome snapshots carry confirmed setting values; the remembered-source list belongs to
+            // the session view of a revision. Compare the state fields here so a batch on a model with sources
+            // still waits for the fresh revision instead of timing out on the projection-only peer field.
+            return snapshot.copy(peers = null) == expected.copy(peers = null)
+        }
 
         sessionState.value.takeIf(::matches)?.let { return it }
         return withTimeoutOrNull(FRESH_STATE_TIMEOUT_MILLIS) {
@@ -293,5 +388,6 @@ internal class ModularSettingsWriter(
     private companion object {
         const val FRESH_STATE_TIMEOUT_MILLIS = 5_000L
         const val VOLUME_ADJUSTMENTS = "volumeAdjustments"
+        const val PEER_SETTING_ID = "dualConnectionsDevices"
     }
 }

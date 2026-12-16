@@ -12,6 +12,8 @@ import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotRejection
+import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
@@ -26,6 +28,7 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.toPilotOperationError
+import com.oppzippy.openscq30.features.modular.toBinding
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
@@ -640,6 +643,21 @@ class OpenSCQ30RootViewModel @Inject constructor(
             action,
             ModularPilotOperationError.NOT_READY,
         )
+    }
+
+    fun setModularPeerAction(displayed: ModularPilotState, peer: ModularPilotPeer, action: ModularPilotPeerAction) {
+        modularWriter.submitPeerAction(
+            displayed,
+            peer.id,
+            action,
+        ) { peerId, peerAction, revision, sessionToken ->
+            modularDeviceService.writePeer(
+                peerId = peerId,
+                action = peerAction.toBinding(),
+                expectedRevision = revision,
+                expectedSession = sessionToken,
+            ).toPilotWriteOutcome()
+        }
     }
 
     fun onDeviceUnpaired(macAddress: String) {

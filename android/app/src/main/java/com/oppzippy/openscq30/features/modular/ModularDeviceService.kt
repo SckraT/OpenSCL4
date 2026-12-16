@@ -7,6 +7,7 @@ import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
@@ -317,6 +318,29 @@ class ModularDeviceService internal constructor(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
             valueJson = Json.encodeToString<Value>(value),
+        )
+    }
+
+    /**
+     * Applies one action to a remembered multipoint source of the displayed snapshot.
+     *
+     * [peerId] is the opaque token from that snapshot's source list, never a position, address or name. The
+     * service passes the displayed session token and revision to the bridge, which resolves the token against
+     * the same confirmed list and returns the session's typed result; a stale selection is refused before any
+     * frame.
+     */
+    suspend fun writePeer(
+        peerId: Long,
+        action: ModularPeerAction,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.writePeer(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            peerId = peerId.toULong(),
+            action = action,
         )
     }
 

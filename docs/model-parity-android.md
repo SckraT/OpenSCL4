@@ -230,8 +230,13 @@ MAC-литералы списка peer-записей A3936 заменены к�
 - **A3062 (Space One Pro)**: 32 возможности (7/25/0), пробелы
   `dualConnectionsDevices` (EXC-003) и `serialNumber` (EXC-001). Запись и
   чтение идут через legacy-драйвер `lib/src/devices/soundcore/a3062.rs`;
-  сохранение EQ при смене режима и работа со списком источников — цель #425 и
-  #428, в матрице это строки `write-settings` и `read-settings`.
+  сохранение EQ при смене режима — цель #425. #428 подключил расширенные
+  подрежимы, wind, LDAC и список источников к общему Android boundary: источники
+  публикуются только непрозрачными токенами с active/remembered флагами,
+  операции адресуют исходный PeerId, а stale revision или заменённый источник
+  отклоняются до кадра. В матрице это уточнение `write-settings` и
+  `read-settings`; общий capabilityGap `dualConnectionsDevices` остаётся из-за
+  shared-поверхностей до #431.
 - **A3949 (P20i/P25i/R50i)**: 23 возможности (10/12/1), единственный пробел —
   `serialNumber` (EXC-001). В матрице есть `presetEqualizerProfile`,
   `volumeAdjustments`, `gamingMode`, кнопки и TWS-статус; 22 заводских

@@ -240,6 +240,75 @@ class ModularDeviceSettingsContentTest {
     }
 
     @Test
+    fun sourcesStayOpaqueListDataAndNeverBecomeCatalogRows() {
+        val peers = listOf(
+            ModularPilotPeer(id = 11L, connected = true),
+            ModularPilotPeer(id = 12L, connected = false),
+        )
+        val content = snapshot(
+            model = "A3062",
+            firmware = "01.20",
+            catalog = emptyList(),
+            peers = peers,
+        ).toDeviceSettingsContent()
+
+        assertEquals(peers, content.peers)
+        assertTrue(content.settings.isEmpty())
+        assertTrue(content.byCategory.isEmpty())
+        assertNull(content.availability["dualConnectionsDevices"])
+
+        val withoutList = snapshot(model = "A3062", firmware = "01.20", catalog = emptyList()).toDeviceSettingsContent()
+        assertNull(withoutList.peers)
+    }
+
+    @Test
+    fun a3954SpatialControlsComeFromTheSharedPresentationRules() {
+        val spatialOff = snapshot(
+            model = "A3954",
+            firmware = "04.29",
+            catalog = listOf(
+                entry("spatialAudio", "miscellaneous", ModularPilotSettingKind.CONTROL, Setting.ToggleSetting(false)),
+                entry(
+                    "spatialAudioMode",
+                    "miscellaneous",
+                    ModularPilotSettingKind.CONTROL,
+                    select("Music", "Music", "Podcast", "Movie", "Gaming"),
+                ),
+                entry(
+                    "spatialAudioMusicMode",
+                    "miscellaneous",
+                    ModularPilotSettingKind.CONTROL,
+                    select("Fixed", "Fixed", "HeadTracking"),
+                ),
+            ),
+        ).toDeviceSettingsContent()
+        assertEquals(ClientSettingControl.DISABLED, spatialOff.controls["spatialAudioMode"])
+        assertEquals(ClientSettingControl.DISABLED, spatialOff.controls["spatialAudioMusicMode"])
+
+        val spatialOnNonMusic = snapshot(
+            model = "A3954",
+            firmware = "04.29",
+            catalog = listOf(
+                entry("spatialAudio", "miscellaneous", ModularPilotSettingKind.CONTROL, Setting.ToggleSetting(true)),
+                entry(
+                    "spatialAudioMode",
+                    "miscellaneous",
+                    ModularPilotSettingKind.CONTROL,
+                    select("Podcast", "Music", "Podcast", "Movie", "Gaming"),
+                ),
+                entry(
+                    "spatialAudioMusicMode",
+                    "miscellaneous",
+                    ModularPilotSettingKind.CONTROL,
+                    select("Fixed", "Fixed", "HeadTracking"),
+                ),
+            ),
+        ).toDeviceSettingsContent()
+        assertNull(spatialOnNonMusic.controls["spatialAudioMode"])
+        assertEquals(ClientSettingControl.HIDDEN, spatialOnNonMusic.controls["spatialAudioMusicMode"])
+    }
+
+    @Test
     fun aDeviceModelCodeAndAnAlreadyPrefixedModelNameBothTranslateToTheLegacyKey() {
         assertEquals("SoundcoreA3954", legacyDeviceModelKey("A3954"))
         assertEquals("SoundcoreA3954", legacyDeviceModelKey("SoundcoreA3954"))
@@ -266,18 +335,23 @@ class ModularDeviceSettingsContentTest {
         availability = availability,
     )
 
-    private fun snapshot(model: String, firmware: String?, catalog: List<ModularPilotCatalogEntry>) =
-        ModularPilotSnapshot(
-            model = model,
-            firmware = firmware,
-            battery = ModularPilotBattery(device = 80, left = null, right = null, case = null),
-            charging = null,
-            mode = null,
-            modePosition = null,
-            modeAvailability = ModularPilotAvailability.Available,
-            modeOptions = emptyList(),
-            equalizer = null,
-            ldac = null,
-            catalog = catalog,
-        )
+    private fun snapshot(
+        model: String,
+        firmware: String?,
+        catalog: List<ModularPilotCatalogEntry>,
+        peers: List<ModularPilotPeer>? = null,
+    ) = ModularPilotSnapshot(
+        model = model,
+        firmware = firmware,
+        battery = ModularPilotBattery(device = 80, left = null, right = null, case = null),
+        charging = null,
+        mode = null,
+        modePosition = null,
+        modeAvailability = ModularPilotAvailability.Available,
+        modeOptions = emptyList(),
+        equalizer = null,
+        ldac = null,
+        catalog = catalog,
+        peers = peers,
+    )
 }

@@ -6,11 +6,12 @@
 //! method calls; the session itself stays inside Rust.
 //!
 //! A published snapshot carries the settings the pilot exposes — the sound-mode
-//! options with their positions, the equalizer curve and the LDAC flag — with
-//! the write admission the shared core derives from the same confirmed state.
-//! The adapter only translates those core values into boundary records; it
-//! keeps no client-side copy of a capability or availability rule. Addresses,
-//! serial numbers and peer names never cross this boundary.
+//! options with their positions, the equalizer curve, the LDAC flag and the
+//! remembered source tokens — with the write admission the shared core derives
+//! from the same confirmed state. The adapter only translates those core values
+//! into boundary records; it keeps no client-side copy of a capability or
+//! availability rule. Addresses, serial numbers and peer names never cross this
+//! boundary.
 
 mod catalog;
 #[cfg(test)]

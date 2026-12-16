@@ -21,8 +21,8 @@ use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::{
-    VirtualA3062, VirtualA3116, VirtualA3876, VirtualA3909, VirtualA3949, VirtualD1301,
-    VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    SharedVirtualSoundcoreDevice, VirtualA3062, VirtualA3116, VirtualA3876, VirtualA3909,
+    VirtualA3949, VirtualA3951, VirtualD1301, VirtualSoundcoreDevice, VirtualUnknownIdentity,
 };
 use openscq30_lib::settings::Setting;
 
@@ -30,7 +30,7 @@ use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},
     service::{ModularSessionService, virtual_a3954_target},
     types::{
-        ModularCommandFailure, ModularConnection, ModularLiveEqualizerOutcome,
+        ModularCommandFailure, ModularConnection, ModularLiveEqualizerOutcome, ModularPeerAction,
         ModularPostSleepAudio, ModularRejection, ModularServiceError, ModularSessionFailure,
         ModularSessionView, ModularSleepAudio, ModularSnapshot, ModularTransportFailure,
         ModularWriteResult,
@@ -48,6 +48,13 @@ const SIDE_TONE_WRITE: [u8; 2] = [0x01, 0x84];
 const BUTTON_RESET_WRITE: [u8; 2] = [0x04, 0x82];
 const AUTO_SWITCH_ONCE_ASLEEP_COMMAND: [u8; 2] = [0x15, 0x8F];
 const SLEEP_CONTROL_COMMAND: [u8; 2] = [0x15, 0x85];
+const SPATIAL_AUDIO_WRITE: [u8; 2] = [0x10, 0x81];
+const EQUALIZER_WRITE: [u8; 2] = [0x03, 0x87];
+const LDAC_STATE_READ: [u8; 2] = [0x01, 0x7F];
+const PEERS_READ: [u8; 2] = [0x0B, 0x01];
+const PEER_CONNECT_WRITE: [u8; 2] = [0x0B, 0x82];
+const PEER_DISCONNECT_WRITE: [u8; 2] = [0x0B, 0x81];
+const PEER_FORGET_WRITE: [u8; 2] = [0x0B, 0x83];
 
 /// Frames sent through one recorded link, in transport order.
 #[derive(Clone, Default)]
@@ -375,6 +382,26 @@ impl LinkRx for PendingRx {
     }
 }
 
+/// Reopens the same virtual A3954 state across sessions.
+///
+/// The shared responder keeps its device state while each connection gets a
+/// fresh link, so a test can interrupt one write, close the session and sync
+/// again without the virtual device resetting to its factory snapshot.
+struct SharedDeviceProvider {
+    radio: Arc<SharedVirtualSoundcoreDevice>,
+}
+
+#[async_trait]
+impl TransportProvider for SharedDeviceProvider {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let (link, _disconnect) = self.radio.connect_with_fault_injection();
+        Ok(link)
+    }
+}
+
 fn open_recorded(
     provider: impl TransportProvider + 'static,
     target: ConnectTarget,
@@ -501,6 +528,36 @@ fn write_setting(
             value_json.to_owned(),
         )
         .expect("a write against a confirmed snapshot is a typed result")
+}
+
+fn write_peer(
+    service: &ModularSessionService,
+    view: &ModularSessionView,
+    peer_id: u64,
+    action: ModularPeerAction,
+) -> ModularWriteResult {
+    service
+        .write_peer(view.session_token, view.revision, peer_id, action)
+        .expect("a peer action against a confirmed snapshot is a typed result")
+}
+
+/// Asserts that a boundary value, result or error carries no remembered-source
+/// name or Bluetooth address.
+fn assert_no_peer_identifiers(rendered: &str) {
+    let lower = rendered.to_lowercase();
+    assert!(
+        !lower.contains("synthetic") && !lower.contains("peer one") && !lower.contains("peer two"),
+        "peer names must not cross the boundary: {rendered}"
+    );
+    assert!(
+        !lower
+            .split(|character: char| !character.is_ascii_hexdigit() && character != ':')
+            .any(|token| {
+                let parts: Vec<&str> = token.split(':').collect();
+                parts.len() == 6 && parts.iter().all(|part| part.len() == 2)
+            }),
+        "a received peer address must not cross the boundary: {rendered}"
+    );
 }
 
 fn expect_applied(result: ModularWriteResult) -> ModularSnapshot {
@@ -4392,4 +4449,743 @@ fn a_lost_reset_ack_is_a_typed_failure_without_an_automatic_repeat() {
             .any(|entry| entry.setting_id.0.to_string() == "resetButtonsToDefault")
     );
     let _ = service.close_session();
+}
+
+#[test]
+fn a3954_spatial_profile_change_while_disabled_uses_a_fresh_intermediate_read() {
+    // Make the first confirmed state report spatial audio disabled while
+    // keeping its other measured fields (including a valid profile) intact.
+    let rewritten = Arc::new(AtomicBool::new(false));
+    let first = Arc::clone(&rewritten);
+    let rewrite: Arc<RewriteFn> = Arc::new(move |bytes| {
+        if bytes.get(5..7) == Some([0x01, 0x01].as_slice()) && !first.swap(true, Ordering::SeqCst) {
+            rewrite_a3954_state_frame(bytes, 148, 0);
+        }
+    });
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualSoundcoreDevice,
+            rewrite,
+        },
+        virtual_a3954_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let spatial = catalog_entry(&ready, "spatialAudio").expect("the A3954 reports spatial audio");
+    assert_eq!(spatial.setting.0, Setting::Toggle { value: false });
+
+    let profile = catalog_entry(&ready, "spatialAudioMode").expect("the A3954 reports profiles");
+    let Setting::Select { setting, value } = &profile.setting.0 else {
+        panic!("the spatial profile is a select: {:?}", profile.setting.0);
+    };
+    assert_eq!(
+        setting
+            .options
+            .iter()
+            .map(std::borrow::Cow::as_ref)
+            .collect::<Vec<_>>(),
+        vec!["Music", "Podcast", "Movie", "Gaming"],
+        "the profile choices come from the shared catalog, not a Kotlin table"
+    );
+    let target = if value.as_ref() == "Movie" {
+        "Gaming"
+    } else {
+        "Movie"
+    };
+
+    let changed = expect_applied(write_setting(
+        &service,
+        &ready,
+        "spatialAudioMode",
+        &string_json(target),
+    ));
+    let changed_spatial = changed
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "spatialAudio")
+        .expect("the outcome snapshot keeps the spatial state");
+    assert_eq!(changed_spatial.setting.0, Setting::Toggle { value: false });
+    let changed_profile = changed
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "spatialAudioMode")
+        .expect("the outcome snapshot keeps the spatial profile");
+    let Setting::Select { value, .. } = &changed_profile.setting.0 else {
+        panic!("the spatial profile remains a select");
+    };
+    assert_eq!(
+        value.as_ref(),
+        target,
+        "the profile changed while spatial audio remains disabled"
+    );
+
+    let all = frames.frames();
+    let command = |frame: &[u8]| frame.get(5..7).map(|bytes| [bytes[0], bytes[1]]);
+    let enable = all
+        .iter()
+        .position(|frame| command(frame) == Some(SPATIAL_AUDIO_WRITE))
+        .expect("the composite write enables spatial audio with the requested profile first");
+    let disable = all
+        .iter()
+        .position(|frame| command(frame) == Some(EQUALIZER_WRITE))
+        .expect("the composite write resends the equalizer configuration to disable it");
+    assert!(
+        enable < disable,
+        "the enable frame precedes the disable frame"
+    );
+    assert!(
+        all[enable + 1..disable]
+            .iter()
+            .any(|frame| command(frame) == Some([0x01, 0x01])),
+        "the disable frame is resolved only after a fresh intermediate state read"
+    );
+    assert!(
+        all[disable + 1..]
+            .iter()
+            .any(|frame| command(frame) == Some([0x01, 0x01])),
+        "the final state read confirms the retained disabled profile"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_remembered_sources_keep_their_opaque_identity_across_reorder_and_forget() {
+    let (service, frames) = open_recorded(VirtualA3062::with_reordered_peers(), model_target());
+    let ready = wait_for_ready(&service);
+    let initial = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    assert_eq!(initial.len(), 2);
+    assert_ne!(initial[0].id, initial[1].id);
+    assert_eq!(
+        initial
+            .iter()
+            .map(|peer| peer.connected)
+            .collect::<Vec<_>>(),
+        vec![true, false],
+        "the two control tokens separately identify an active and a remembered source"
+    );
+    let first = initial[0];
+    let second = initial[1];
+    assert_no_peer_identifiers(&format!("{ready:?}"));
+
+    let before_connect = frames.count();
+    expect_applied(write_peer(
+        &service,
+        &ready,
+        second.id,
+        ModularPeerAction::Connect,
+    ));
+    let reordered = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|peers| {
+                    peers.len() == 2
+                        && peers[0] == super::types::ModularPeer { id: second.id, connected: true }
+                        && peers[1] == super::types::ModularPeer { id: first.id, connected: true }
+                })
+        )
+    });
+    assert_eq!(
+        frames.with_command(PEER_CONNECT_WRITE).len(),
+        1,
+        "the connect action addressed exactly one source"
+    );
+    assert_eq!(frames.with_command(PEER_FORGET_WRITE).len(), 0);
+    assert!(frames.count() > before_connect);
+    assert!(
+        frames.with_command(PEERS_READ).len() >= 3,
+        "the startup list, action pre-read and confirmation read were all complete lists"
+    );
+
+    // A delayed action from the pre-reorder revision is refused before it can
+    // reinterpret the old position against the reordered list.
+    let before_stale = frames.count();
+    let stale = write_peer(&service, &ready, first.id, ModularPeerAction::Forget);
+    assert_eq!(
+        stale,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        }
+    );
+    assert_eq!(frames.count(), before_stale);
+
+    // The first source now sits second. Forgetting it by its unchanged token
+    // removes that source, not the source which now occupies its old position.
+    let forgotten = write_peer(&service, &reordered, first.id, ModularPeerAction::Forget);
+    assert!(
+        matches!(
+            forgotten,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "forget completes against the fresh source list: {forgotten:?}"
+    );
+    let remaining = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|peers| {
+                    peers == [super::types::ModularPeer { id: second.id, connected: true }]
+                })
+        )
+    });
+    let listed = snapshot_of(&remaining)
+        .peers
+        .clone()
+        .expect("the fresh list remains confirmed");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, second.id);
+    assert_eq!(frames.with_command(PEER_FORGET_WRITE).len(), 1);
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_replaced_or_unknown_source_is_refused_without_addressing_another_peer() {
+    let (service, frames) =
+        open_recorded(VirtualA3062::replacing_the_selected_peer(), model_target());
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    let selected = peers[1];
+
+    let before_unknown = frames.count();
+    let unknown = write_peer(&service, &ready, u64::MAX, ModularPeerAction::Forget);
+    assert_eq!(
+        unknown,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::PeerNotFound,
+        },
+        "an unknown opaque token is a typed refusal, never a guessed position"
+    );
+    assert_eq!(frames.count(), before_unknown);
+    assert_no_peer_identifiers(&format!("{unknown:?}"));
+
+    let before_connects = frames.with_command(PEER_CONNECT_WRITE).len();
+    let replaced = write_peer(&service, &ready, selected.id, ModularPeerAction::Connect);
+    assert!(
+        matches!(
+            replaced,
+            ModularWriteResult::Failed {
+                failure: ModularCommandFailure::Unconfirmed,
+            }
+        ),
+        "the pre-read no longer holds the selected identity, so the action is unconfirmed: {replaced:?}"
+    );
+    assert_no_peer_identifiers(&format!("{replaced:?}"));
+    assert_eq!(
+        frames.with_command(PEER_CONNECT_WRITE).len(),
+        before_connects,
+        "the replacement peer at the same old position receives no connect frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_ldac_flag_with_a_targeted_read_is_confirmed_and_an_unsupported_setting_is_refused() {
+    let (service, frames) = open_recorded(VirtualA3951, model_target());
+    let ready = wait_for_ready(&service);
+    let Setting::Toggle { value: initial } = &catalog_entry(&ready, "ldac")
+        .expect("the A3951 reports LDAC")
+        .setting
+        .0
+    else {
+        panic!("LDAC is a toggle");
+    };
+    let initial = *initial;
+
+    let before_unsupported = frames.count();
+    let unsupported = write_setting(&service, &ready, "spatialAudio", &bool_json(true));
+    assert_eq!(
+        unsupported,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnsupportedSetting,
+        },
+        "a setting the model has no catalog row and command for is refused"
+    );
+    assert_eq!(
+        frames.count(),
+        before_unsupported,
+        "the unsupported operation sends no frame of any kind"
+    );
+
+    let changed = expect_applied(write_setting(
+        &service,
+        &ready,
+        "ldac",
+        &bool_json(!initial),
+    ));
+    assert_eq!(
+        changed.ldac.expect("LDAC remains reported").enabled,
+        !initial
+    );
+    let all = frames.frames();
+    let command = |frame: &[u8]| frame.get(5..7).map(|bytes| [bytes[0], bytes[1]]);
+    let write = all
+        .iter()
+        .rposition(|frame| command(frame) == Some(LDAC_WRITE))
+        .expect("the LDAC flag write reached the transport");
+    assert!(
+        all[write + 1..]
+            .iter()
+            .any(|frame| command(frame) == Some(LDAC_STATE_READ)),
+        "this model confirms LDAC with the dedicated 01 7F read, not a bulk-state echo"
+    );
+    assert_eq!(
+        all.iter()
+            .filter(|frame| command(frame) == Some(LDAC_WRITE))
+            .count(),
+        1
+    );
+
+    let next = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.ldac.is_some_and(|ldac| ldac.enabled == !initial)
+            )
+    });
+    let restored = expect_applied(write_setting(&service, &next, "ldac", &bool_json(initial)));
+    assert_eq!(
+        restored.ldac.expect("LDAC remains reported").enabled,
+        initial
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn an_interrupted_ldac_write_is_not_repeated_after_fresh_synchronization() {
+    let radio = Arc::new(VirtualSoundcoreDevice::with_shared_state());
+    let cut = Arc::new(AtomicBool::new(false));
+    let (service, first_frames) = open_recorded(
+        CutLinkAfterWrite {
+            inner: SharedDeviceProvider {
+                radio: Arc::clone(&radio),
+            },
+            command: LDAC_WRITE,
+            cut,
+            error: TransportError::Disconnected,
+        },
+        virtual_a3954_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let Setting::Toggle { value: initial } = &catalog_entry(&ready, "ldac")
+        .expect("the A3954 reports LDAC")
+        .setting
+        .0
+    else {
+        panic!("LDAC is a toggle");
+    };
+    let initial = *initial;
+
+    let result = write_setting(&service, &ready, "ldac", &bool_json(!initial));
+    assert_eq!(
+        result,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::Disconnected,
+        },
+        "the lost link is not a confirmed LDAC write"
+    );
+    assert_eq!(
+        first_frames.with_command(LDAC_WRITE).len(),
+        1,
+        "the one submitted write left once"
+    );
+    let failed = wait_for(&service, |view| {
+        matches!(view.connection, ModularConnection::Failed { .. })
+    });
+    let failed_token = failed.session_token;
+    let failed_revision = failed.revision;
+    let ModularConnection::Failed {
+        last_confirmed: Some(retained),
+        ..
+    } = &failed.connection
+    else {
+        panic!("the failed revision retains the last confirmed snapshot");
+    };
+    assert_eq!(
+        retained.ldac.expect("LDAC remains reported").enabled,
+        initial,
+        "the interrupted request is not shown as confirmed"
+    );
+    let _ = service.close_session();
+
+    let second_frames = SentFrames::default();
+    service
+        .open_with(
+            RecordingProvider {
+                inner: SharedDeviceProvider { radio },
+                frames: second_frames.clone(),
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the syncing session opens");
+    let synced = wait_for_ready(&service);
+    let ModularConnection::Ready { snapshot } = &synced.connection else {
+        panic!("the reopened session is ready");
+    };
+    assert_eq!(
+        snapshot.ldac.expect("LDAC remains reported").enabled,
+        !initial,
+        "fresh synchronization adopts the value the device actually applied while the link was lost"
+    );
+    assert!(
+        second_frames.with_command(LDAC_WRITE).is_empty(),
+        "synchronization reads the device state and never replays the interrupted LDAC write"
+    );
+
+    let before_stale = second_frames.count();
+    let stale = service
+        .write_setting(
+            failed_token,
+            failed_revision,
+            "ldac".to_owned(),
+            bool_json(initial),
+        )
+        .expect("a stale token is a typed refusal");
+    assert_eq!(
+        stale,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleSession,
+        }
+    );
+    assert_eq!(second_frames.count(), before_stale);
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_wind_and_ldac_are_confirmed_and_reversible_through_the_catalog() {
+    let (service, frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    assert!(matches!(
+        catalog_entry(&ready, "windNoiseSuppression").map(|entry| &entry.setting.0),
+        Some(Setting::Toggle { value: false })
+    ));
+
+    let wind = expect_applied(write_setting(
+        &service,
+        &ready,
+        "windNoiseSuppression",
+        &bool_json(true),
+    ));
+    assert!(
+        wind.catalog.iter().any(|entry| {
+            entry.setting_id.0.to_string() == "windNoiseSuppression"
+                && entry.setting.0 == Setting::Toggle { value: true }
+        }),
+        "the A3062 wind suppression write is confirmed by fresh state"
+    );
+    let with_wind = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.catalog.iter().any(|entry| {
+                        entry.setting_id.0.to_string() == "windNoiseSuppression"
+                            && entry.setting.0 == Setting::Toggle { value: true }
+                    })
+            )
+    });
+
+    let Setting::Toggle { value: initial } = &catalog_entry(&with_wind, "ldac")
+        .expect("the A3062 reports LDAC")
+        .setting
+        .0
+    else {
+        panic!("LDAC is a toggle");
+    };
+    let initial = *initial;
+    let changed = expect_applied(write_setting(
+        &service,
+        &with_wind,
+        "ldac",
+        &bool_json(!initial),
+    ));
+    assert_eq!(
+        changed.ldac.expect("LDAC remains reported").enabled,
+        !initial
+    );
+    let with_ldac = wait_for(&service, |view| {
+        view.revision > with_wind.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.ldac.is_some_and(|ldac| ldac.enabled == !initial)
+            )
+    });
+    assert_eq!(
+        frames.with_command(LDAC_WRITE).len(),
+        1,
+        "one LDAC write reached the A3062 transport"
+    );
+
+    let restored = expect_applied(write_setting(
+        &service,
+        &with_ldac,
+        "ldac",
+        &bool_json(initial),
+    ));
+    assert_eq!(
+        restored.ldac.expect("LDAC remains reported").enabled,
+        initial
+    );
+    let after_ldac = wait_for(&service, |view| {
+        view.revision > with_ldac.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.ldac.is_some_and(|ldac| ldac.enabled == initial)
+            )
+    });
+    let restored_wind = expect_applied(write_setting(
+        &service,
+        &after_ldac,
+        "windNoiseSuppression",
+        &bool_json(false),
+    ));
+    assert!(
+        restored_wind.catalog.iter().any(|entry| {
+            entry.setting_id.0.to_string() == "windNoiseSuppression"
+                && entry.setting.0 == Setting::Toggle { value: false }
+        }),
+        "wind suppression restores to its initial disabled value"
+    );
+    assert_eq!(
+        frames.with_command(LDAC_WRITE).len(),
+        2,
+        "the reversible LDAC cycle sent exactly its two measured writes"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_remembered_source_disconnects_and_reconnects_through_its_token() {
+    let (service, frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    let active = peers[0];
+    let remembered = peers[1];
+    assert!(active.connected && !remembered.connected);
+
+    let disconnected = write_peer(&service, &ready, active.id, ModularPeerAction::Disconnect);
+    assert!(
+        matches!(
+            disconnected,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "disconnect is confirmed by the fresh source list: {disconnected:?}"
+    );
+    let disconnected_view = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| {
+                    listed
+                        == [
+                            super::types::ModularPeer {
+                                id: active.id,
+                                connected: false,
+                            },
+                            super::types::ModularPeer {
+                                id: remembered.id,
+                                connected: false,
+                            },
+                        ]
+                })
+        )
+    });
+
+    let connected = write_peer(
+        &service,
+        &disconnected_view,
+        active.id,
+        ModularPeerAction::Connect,
+    );
+    assert!(
+        matches!(
+            connected,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "connect is confirmed by the fresh source list: {connected:?}"
+    );
+    wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| {
+                    listed
+                        == [
+                            super::types::ModularPeer {
+                                id: active.id,
+                                connected: true,
+                            },
+                            super::types::ModularPeer {
+                                id: remembered.id,
+                                connected: false,
+                            },
+                        ]
+                })
+        )
+    });
+    assert_eq!(frames.with_command(PEER_DISCONNECT_WRITE).len(), 1);
+    assert_eq!(frames.with_command(PEER_CONNECT_WRITE).len(), 1);
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_last_confirmed_sources_survive_link_loss_and_close() {
+    let cut = Arc::new(AtomicBool::new(false));
+    let (service, frames) = open_recorded(
+        CutLinkAfterWrite {
+            inner: VirtualA3062,
+            command: LDAC_WRITE,
+            cut,
+            error: TransportError::Disconnected,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let initial = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    let Setting::Toggle {
+        value: initial_ldac,
+    } = &catalog_entry(&ready, "ldac")
+        .expect("the A3062 reports LDAC")
+        .setting
+        .0
+    else {
+        panic!("LDAC is a toggle");
+    };
+    let initial_ldac = *initial_ldac;
+
+    let result = write_setting(&service, &ready, "ldac", &bool_json(!initial_ldac));
+    assert!(
+        matches!(result, ModularWriteResult::Failed { .. }),
+        "a link lost after the write frame is never Applied: {result:?}"
+    );
+    let failed = wait_for(&service, |view| {
+        matches!(view.connection, ModularConnection::Failed { .. })
+    });
+    let ModularConnection::Failed {
+        last_confirmed: Some(retained),
+        ..
+    } = &failed.connection
+    else {
+        panic!("the failed revision retains the last confirmed snapshot");
+    };
+    assert_eq!(
+        retained.peers.as_deref(),
+        Some(initial.as_slice()),
+        "the last confirmed sources stay available read-only through link loss"
+    );
+    assert_no_peer_identifiers(&format!("{failed:?}"));
+    assert_eq!(
+        retained.ldac.expect("LDAC remains reported").enabled,
+        initial_ldac,
+        "the interrupted request is not shown as confirmed"
+    );
+
+    let before_action = frames.count();
+    let refused = write_peer(&service, &failed, initial[0].id, ModularPeerAction::Forget);
+    assert_eq!(
+        refused,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::Closed,
+        },
+        "a lost session refuses source actions before a frame"
+    );
+    assert_eq!(frames.count(), before_action);
+    assert_eq!(
+        service.tracked_peer_entries(),
+        initial.len(),
+        "the private identities of the displayed confirmed list stay resolvable while attached"
+    );
+    let _ = service.close_session();
+    assert_eq!(
+        service.tracked_peer_entries(),
+        0,
+        "closing releases every private peer identity retained for the list"
+    );
+
+    // A new session reallocates process-unique tokens; the displayed old
+    // token cannot be redirected to a source of the next session.
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualA3062,
+                frames: frames.clone(),
+            },
+            model_target(),
+        )
+        .expect("the next A3062 session opens");
+    let reopened = wait_for_ready(&service);
+    let next_peers = snapshot_of(&reopened)
+        .peers
+        .clone()
+        .expect("the new session confirms its source list");
+    assert!(
+        next_peers
+            .iter()
+            .all(|peer| initial.iter().all(|old| old.id != peer.id)),
+        "a new session never reuses an opaque token of the previous list"
+    );
+    assert_eq!(
+        write_peer(
+            &service,
+            &reopened,
+            initial[0].id,
+            ModularPeerAction::Forget
+        ),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::PeerNotFound,
+        }
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_remembered_source_tokens_shrink_with_the_list_and_clear_on_close() {
+    let (service, _frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    assert_eq!(service.tracked_peer_entries(), peers.len());
+
+    let forgotten = write_peer(&service, &ready, peers[0].id, ModularPeerAction::Forget);
+    assert!(
+        matches!(
+            forgotten,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "forget is confirmed by the remaining list: {forgotten:?}"
+    );
+    wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| listed.len() == 1)
+        )
+    });
+    assert_eq!(
+        service.tracked_peer_entries(),
+        1,
+        "the token of a forgotten source and its private identity are pruned"
+    );
+
+    let _ = service.close_session();
+    assert_eq!(
+        service.tracked_peer_entries(),
+        0,
+        "closing clears the remaining opaque-token mapping"
+    );
 }

@@ -26,6 +26,8 @@ internal data class ModularDeviceSettingsContent(
     val controls: Map<String, ClientSettingControl>,
     /** The catalog rows of the local profile commands, grouped for the dedicated profiles page. */
     val localProfileEntries: List<ModularPilotCatalogEntry> = emptyList(),
+    /** Remembered sources of the displayed revision, when the device reports a complete list. */
+    val peers: List<ModularPilotPeer>?,
 )
 
 internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettingsContent {
@@ -53,6 +55,7 @@ internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettin
         availability = availability,
         controls = controls,
         localProfileEntries = localProfileEntries,
+        peers = peers,
     )
 }
 

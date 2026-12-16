@@ -11,6 +11,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeer
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
@@ -35,6 +37,14 @@ internal data class SettingWriteCall(
     val revision: ULong,
     val settingId: String,
     val valueJson: String,
+)
+
+/** One remembered-source action submitted through the fake bridge. */
+internal data class PeerWriteCall(
+    val sessionToken: ULong,
+    val revision: ULong,
+    val peerId: ULong,
+    val action: ModularPeerAction,
 )
 
 /**
@@ -90,6 +100,7 @@ internal class FakeModularSessionBridge(
     val quickPresetWrites = mutableListOf<ModularQuickPreset>()
     val ldacWrites = mutableListOf<Boolean>()
     val settingWrites = mutableListOf<SettingWriteCall>()
+    val peerWrites = mutableListOf<PeerWriteCall>()
 
     /** Live equalizer publications the screen submitted, in order. */
     val liveEqualizerWrites = mutableListOf<SettingWriteCall>()
@@ -349,6 +360,17 @@ internal class FakeModularSessionBridge(
         return nextLiveEqualizerResult
     }
 
+    override fun writePeer(
+        sessionToken: ULong,
+        revision: ULong,
+        peerId: ULong,
+        action: ModularPeerAction,
+    ): ModularWriteResult {
+        peerWrites += PeerWriteCall(sessionToken, revision, peerId, action)
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
+    }
+
     private fun awaitWriteGate() {
         if (writeGateArmed) {
             writeEntered.release()
@@ -506,6 +528,7 @@ internal fun snapshot(
     },
     modeOptions: List<ModularSoundModeSetting> = if (model == "A3954") defaultModeOptions() else emptyList(),
     catalog: List<ModularCatalogEntry> = emptyList(),
+    peers: List<ModularPeer>? = null,
 ): ModularSnapshot = ModularSnapshot(
     model = model,
     firmware = if (model == "A3954") "04.29" else null,
@@ -523,6 +546,7 @@ internal fun snapshot(
         availability = equalizerAvailability,
     ),
     ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
+    peers = peers,
     catalog = catalog,
     profileStoreFailure = null,
 )

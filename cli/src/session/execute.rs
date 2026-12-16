@@ -614,6 +614,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a3954_spatial_profile_change_while_disabled_is_confirmed_by_the_cli() {
+        let (provider, frames) = recording(VirtualSoundcoreDevice);
+        let (handle, state) = ready_state(provider).await;
+        let current_mode = state
+            .spatial_audio
+            .expect("the A3954 reports spatial audio")
+            .mode
+            .code();
+        let target = if current_mode == "Movie" {
+            "Gaming"
+        } else {
+            "Movie"
+        };
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::SpatialAudio, Some("false".to_owned())),
+                ExecCommand::Set(SettingId::SpatialAudioMode, Some(target.to_owned())),
+            ],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        assert_eq!(execution.reports.len(), 2);
+        assert!(
+            execution
+                .reports
+                .iter()
+                .all(|report| matches!(report.outcome, WriteOutcome::Applied(_))),
+            "both the disable and the profile change are confirmed: {:?}",
+            execution.reports
+        );
+        let spatial = execution
+            .state
+            .spatial_audio
+            .expect("the fresh state reports spatial audio");
+        assert!(
+            !spatial.enabled,
+            "the profile change keeps spatial audio off"
+        );
+        assert_eq!(spatial.mode.code(), target);
+        let commands = sent_commands(&frames, ModelDriver::A3954);
+        let enable = commands
+            .iter()
+            .position(|(command, _)| *command == [0x10, 0x81])
+            .expect("the composite profile change enables spatial audio first");
+        assert!(
+            commands[enable + 1..]
+                .iter()
+                .any(|(command, _)| *command == [0x03, 0x87]),
+            "the follow-up equalizer write disables spatial audio after the fresh read: {commands:x?}"
+        );
+        handle.close().await.expect("close session");
+    }
+
+    #[tokio::test]
     async fn an_unsupported_setting_stops_the_following_write() {
         let (provider, frames) = recording(VirtualSoundcoreDevice);
         let (handle, state) = ready_state(provider).await;

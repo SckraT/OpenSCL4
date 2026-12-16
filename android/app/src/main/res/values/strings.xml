@@ -316,4 +316,15 @@
     <string name="modular_profile_store_unsupported_version">Saved profiles and quick presets use a newer profile store version than this app supports.</string>
     <string name="modular_profile_store_invalid_data">Saved profiles and quick presets cannot be read: the profile store contains invalid data.</string>
     <string name="modular_pilot_error_local_storage_unavailable">The preset was removed, but its notification slots could not be updated.</string>
+    <string name="modular_sources_title">Sources</string>
+    <string name="modular_sources_description">Remembered by the headphones. Connected sources are active now.</string>
+    <string name="modular_sources_empty">No sources are remembered.</string>
+    <string name="modular_source_label">Source %1$d</string>
+    <string name="modular_source_connected">Connected</string>
+    <string name="modular_source_remembered">Remembered</string>
+    <string name="modular_source_connect">Connect</string>
+    <string name="modular_source_disconnect">Disconnect</string>
+    <string name="modular_source_forget">Forget</string>
+    <string name="modular_source_forget_title">Forget this source?</string>
+    <string name="modular_source_forget_text">It will be removed from the headphones\' remembered sources.</string>
 </resources>

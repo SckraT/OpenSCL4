@@ -5,6 +5,7 @@ import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
@@ -21,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -194,6 +196,85 @@ class ModularCatalogTest {
         )
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
         assertEquals(initiallyEnabled, service.sessionView.value.currentLdac())
+    }
+
+    @Test
+    fun rememberedSourcesTravelThroughTheGeneratedBindingWithOpaqueTokens() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val readySnapshot = (ready.connection as ModularConnection.Ready).snapshot
+        val peers = requireNotNull(readySnapshot.peers) { "the A3954 reports its remembered sources" }
+        assertEquals(listOf(true, true, false, false), peers.map { it.connected })
+        assertEquals("each remembered source has its own opaque token", peers.size, peers.map { it.id }.distinct().size)
+        val rendered = readySnapshot.toString()
+        assertFalse("a source name never crosses the binding", rendered.contains("Synthetic"))
+        assertFalse(
+            "a source address never crosses the binding",
+            Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}").containsMatchIn(rendered),
+        )
+
+        val token = requireNotNull(service.activeSessionToken)
+        val selected = peers[1]
+        val disconnected = service.writePeer(
+            peerId = selected.id.toLong(),
+            action = ModularPeerAction.DISCONNECT,
+            expectedRevision = ready.revision.toLong(),
+            expectedSession = token,
+        )
+        assertTrue(
+            "disconnect is confirmed by a fresh source list: $disconnected",
+            disconnected is ModularWriteResult.Applied || disconnected is ModularWriteResult.AlreadyInState,
+        )
+        val changed = awaitView { view ->
+            view.revision > ready.revision &&
+                (view.connection as? ModularConnection.Ready)?.snapshot?.peers
+                    ?.any { it.id == selected.id && !it.connected } == true
+        }
+        val changedPeer = (changed.connection as ModularConnection.Ready).snapshot.peers!!.single {
+            it.id == selected.id
+        }
+        assertEquals("the opaque token survives the updated active flag", selected.id, changedPeer.id)
+
+        val stale = service.writePeer(
+            peerId = selected.id.toLong(),
+            action = ModularPeerAction.CONNECT,
+            expectedRevision = ready.revision.toLong(),
+            expectedSession = token,
+        )
+        assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
+        val unknown = service.writePeer(
+            peerId = Long.MAX_VALUE,
+            action = ModularPeerAction.FORGET,
+            expectedRevision = changed.revision.toLong(),
+            expectedSession = token,
+        )
+        assertEquals(ModularWriteResult.Rejected(ModularRejection.PEER_NOT_FOUND), unknown)
+        val renderedResults = listOf(stale, unknown).joinToString(separator = "\n")
+        assertFalse(
+            "a source name never appears in a typed result either",
+            renderedResults.contains("Synthetic"),
+        )
+        assertFalse(
+            "a source address never appears in a typed result either",
+            Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}").containsMatchIn(renderedResults),
+        )
+
+        val restored = service.writePeer(
+            peerId = selected.id.toLong(),
+            action = ModularPeerAction.CONNECT,
+            expectedRevision = changed.revision.toLong(),
+            expectedSession = token,
+        )
+        assertTrue(
+            "connect is confirmed by the source list: $restored",
+            restored is ModularWriteResult.Applied || restored is ModularWriteResult.AlreadyInState,
+        )
+        awaitView { view ->
+            view.revision > changed.revision &&
+                (view.connection as? ModularConnection.Ready)?.snapshot?.peers
+                    ?.any { it.id == selected.id && it.connected } == true
+        }
+        Unit
     }
 
     @Test
