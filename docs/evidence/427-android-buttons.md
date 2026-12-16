@@ -111,10 +111,19 @@
 - Существующие Compose-тесты #424 по-прежнему покрывают светлую/тёмную темы, масштаб шрифта 2×,
   TalkBack-семантику (заголовки, radio/selectable, content descriptions) и русские ресурсы;
   `SoundDeviceEditorsTest` проверяет `allowedControlSides` на JVM.
-- **Ограничение:** по решению координатора эмулятор в этом прогоне не запускался (слот занят
-  #430). Новые Compose-тесты компилируются в `androidTest`, но их выполнение на AVD остаётся
-  обязательной проверкой после освобождения слота. Реальный телефон, Bluetooth и TalkBack-сервис
-  не проверялись; это аппаратная приёмка #276.
+- **Эмулятор Pixel_8_Pro (x86_64, API 37):** полный `connectedX86_64DebugAndroidTest
+-Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000` выполнен. Первый прогон:
+  44 теста, 41 PASS / 3 FAIL — все три новых теста. `a3949OneEarbudWithoutAConfirmedHostOffersNoGestureRowsButKeepsReset`
+  нашёл реальный дефект: при пустом `allowedSides` `selectedSide` всё ещё падал в `Left` и
+  рендерил левые жесты. Исправлено условием `if (hasLeft || hasRight)` вокруг блока сторон и
+  строк выбранной стороны; после этого тест проходит. Два других падения были хрупкостью
+  селекторов теста (`onNodeWithText` находил и FilterChip, и декоративный баннер с тем же
+  текстом); селекторы сужены до кликабельного `FilterChip`, поведение приложения не менялось.
+  После исправления: класс `ModularDeviceSettingsScreenUiTest` — **11/11 PASS**, полный прогон —
+  **44/44 PASS, 0 failures, 0 errors, 0 skipped** (12 suites, 2 мин 41 с). Эмулятор остановлен
+  после прогона (`NO_EMULATOR_PROCESS`, `adb devices` пуст).
+- Реальный телефон, Bluetooth, TalkBack-сервис и физический сброс не проверялись; это
+  аппаратная приёмка #276.
 
 ## Матрица
 
@@ -128,25 +137,25 @@
 
 Локальные проверки на финальном дереве перед коммитом:
 
-| Проверка                                                                                                    | Результат                                                                                                                  |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                                   | PASS                                                                                                                       |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles -p openscl4-transport-mock`                  | PASS (`openscq30-android` 112 тестов, включая 36 `catalog_tests`; profiles и mock suites зелёные)                          |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                                       |
-| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS                                                                                                                       |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS (1)                                                                                                                   |
-| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                                       |
-| `python -m unittest discover -s scripts/tests`                                                              | PASS (219)                                                                                                                 |
-| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (3403/3403, скрипт и его тесты не менялись)                                                                           |
-| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 ожидаемый блокер A6)                                                                                   |
-| `python scripts/model_parity_android.py --check --strict`                                                   | exit 1 — ожидаемо: 194 строки `gap` + 87 `capabilityGaps` = 281                                                            |
-| `.\gradlew.bat :app:generate-uniffi-bindings-debug-x86_64`                                                  | PASS (задача up-to-date; UniFFI-интерфейс не менялся)                                                                      |
-| `.\gradlew.bat :app:testX86_64DebugUnitTest`                                                                | PASS: 568 тестов, 0 failures, 0 skipped (включая Robolectric task)                                                         |
-| `.\gradlew.bat :app:compileX86_64DebugAndroidTestKotlin`                                                    | PASS (новые Compose-тесты компилируются)                                                                                   |
-| `.\gradlew.bat :app:assembleX86_64Debug`                                                                    | PASS; `app-x86_64-debug.apk` (54 937 202 байт, SHA-256 `87159F99D09773A1880CB95548237E346539C85DB6CEF3C02A825719C9663D5C`) |
-| ktlint 1.8.0 (`--editorconfig=../.editorconfig`) по изменённым Kotlin-файлам                                | PASS                                                                                                                       |
-| Prettier 3.9.10 по изменённым Markdown-файлам                                                               | PASS                                                                                                                       |
+| Проверка                                                                                                                  | Результат                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cargo fmt --all --check`                                                                                                 | PASS                                                                                                                                                   |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles -p openscl4-transport-mock`                                | PASS (`openscq30-android` 112 тестов, включая 36 `catalog_tests`; profiles и mock suites зелёные)                                                      |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                                   | PASS                                                                                                                                                   |
+| `cargo test --locked -p openscl4-diagnostics`                                                                             | PASS                                                                                                                                                   |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                             | PASS (1)                                                                                                                                               |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings`               | PASS                                                                                                                                                   |
+| `python -m unittest discover -s scripts/tests`                                                                            | PASS (219)                                                                                                                                             |
+| `python scripts/model_parity_surfaces.py --check`                                                                         | PASS (3403/3403, скрипт и его тесты не менялись)                                                                                                       |
+| `python scripts/model_parity_android.py --check`                                                                          | PASS (A0 green, 281 ожидаемый блокер A6)                                                                                                               |
+| `python scripts/model_parity_android.py --check --strict`                                                                 | exit 1 — ожидаемо: 194 строки `gap` + 87 `capabilityGaps` = 281                                                                                        |
+| `.\gradlew.bat :app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (задача up-to-date; UniFFI-интерфейс не менялся)                                                                                                  |
+| `.\gradlew.bat :app:testX86_64DebugUnitTest`                                                                              | PASS: 568 тестов, 0 failures, 0 skipped (включая Robolectric task)                                                                                     |
+| `.\gradlew.bat :app:compileX86_64DebugAndroidTestKotlin`                                                                  | PASS (новые Compose-тесты компилируются)                                                                                                               |
+| `.\gradlew.bat :app:assembleX86_64Debug`                                                                                  | PASS; `app-x86_64-debug.apk` (55 360 571 байт, SHA-256 `9CB02B1D03384F3C3ACC75B3A0834E22FA2BA2D1E6A56C217F3221490AA4FCA1`)                             |
+| `.\gradlew.bat :app:connectedX86_64DebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000'` | PASS: **44/44**, 12 suites; `ModularDeviceSettingsScreenUiTest` 11/11; полный прогон 2 мин 41 с; XML и логи в `D:\OpenSCL4-target\android-427-buttons` |
+| ktlint 1.8.0 (`--editorconfig=../.editorconfig`) по изменённым Kotlin-файлам                                              | PASS                                                                                                                                                   |
+| Prettier 3.9.10 по изменённым Markdown-файлам                                                                             | PASS                                                                                                                                                   |
 
-Не выполнялось: `:app:connectedX86_64DebugAndroidTest` (эмулятор не запускался по решению
-координатора; слот занят #430), реальный Bluetooth/телефон и TalkBack-сервис. CI и независимое
-ревью — после публикации draft PR.
+Не выполнялось: реальный Bluetooth/телефон, внешний TalkBack-сервис и физический сброс. CI и
+независимое ревью — для финального SHA после обновления ветки.

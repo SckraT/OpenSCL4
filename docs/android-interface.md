@@ -325,7 +325,9 @@ For a TWS model the screen reads the confirmed `twsStatus` and `hostDevice` info
 the same catalog. With both earbuds connected both sides remain available. When the confirmed state
 reports one earbud (`twsStatus=Disconnected`), `allowedControlSides` restricts the page to the
 reported host side; without a confirmed host (or with an unknown TWS byte) the page offers no
-gesture side rather than an absent earbud, while the non-side rows such as reset remain. This
+gesture side rather than an absent earbud (the side tabs, side banner and side rows are all
+omitted, with no fallback to the default left side), while the non-side rows such as reset remain.
+This
 matches the shared session's fresh-pre-read rule: an A3949 one-earbud button write addresses the
 present host side only. If the host changes between the displayed snapshot and the fresh read
 before transmission, the session refuses the write before any frame as `UnavailableSetting` (the

@@ -201,9 +201,11 @@ fun SoundControlsPage(
                     )
                 }
             }
-        }
-        settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
-            SoundSettingEditor(id, setting, setSettings)
+            // No admitted side (unknown TWS/host) must not fall back to rendering
+            // the left-hand gesture rows through the default selectedSide.
+            settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
+                SoundSettingEditor(id, setting, setSettings)
+            }
         }
         settings.filterNot { (id, _) -> isSideControl(id, ControlSide.LEFT) || isSideControl(id, ControlSide.RIGHT) }
             .forEach { (id, setting) -> SoundSettingEditor(id, setting, setSettings) }

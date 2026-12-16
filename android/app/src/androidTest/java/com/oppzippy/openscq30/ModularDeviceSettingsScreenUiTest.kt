@@ -502,7 +502,9 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             composeRule.onAllNodesWithText(getString(R.string.sound_device_left_earbud))
                 .fetchSemanticsNodes().isEmpty(),
         )
-        composeRule.onNodeWithText(getString(R.string.sound_device_right_earbud)).assertExists()
+        composeRule.onNode(
+            hasText(getString(R.string.sound_device_right_earbud)) and hasClickAction(),
+        ).assertExists()
 
         composeRule.onNodeWithTag("sound_setting_rightSinglePress").performScrollTo().performClick()
         waitFor(hasText("Previous song") and isSelectable())
@@ -594,8 +596,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             hasText(russianContext.getString(R.string.sound_overview_controls)) and hasClickAction(),
         ).performScrollTo().performClick()
         waitFor(hasText(russianContext.getString(R.string.sound_device_controls_headline)))
-        composeRule.onNodeWithText(russianContext.getString(R.string.sound_device_left_earbud)).assertExists()
-        composeRule.onNodeWithText(russianContext.getString(R.string.sound_device_right_earbud)).assertExists()
+        composeRule.onNode(
+            hasText(russianContext.getString(R.string.sound_device_left_earbud)) and hasClickAction(),
+        ).assertExists()
+        composeRule.onNode(
+            hasText(russianContext.getString(R.string.sound_device_right_earbud)) and hasClickAction(),
+        ).assertExists()
         composeRule.onNodeWithContentDescription(russianContext.getString(R.string.back)).assertExists()
     }
 
