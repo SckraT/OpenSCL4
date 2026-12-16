@@ -27,7 +27,7 @@ use crate::pilot::{
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
     LocalizedText, Page, QuickToggle,
-    app::tray::{TrayPanelConnection, TrayPanelView, TraySession},
+    app::tray::{TrayPanelConnection, TrayPanelRequest, TrayPanelView, TraySession},
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
 };
@@ -903,6 +903,8 @@ impl Backend {
         self.generation = 0;
         self.attempt_rejected = false;
         self.tray_connection = TrayPanelConnection::NoDevice;
+        // A tray mode selection of the previous target or connection cannot be sent or confirmed any more.
+        self.modes.clear_tray();
         self.session.clear();
         self.devices.confirmed = None;
         let Some(window) = self.window() else {
@@ -1221,7 +1223,41 @@ impl Backend {
             view.mode_index = mode_index;
             view.presets = self.library.tray_presets(entry.model);
         }
+        let (pending_mode, notice) = self.modes.tray_feedback();
+        view.pending_mode = pending_mode;
+        view.notice = notice;
+        view.can_retry |= live && self.banner.retry(self.generation).is_some();
         view
+    }
+
+    /// Handles a mode choice admitted from the tray panel view.
+    ///
+    /// The request's stamp and action are checked against the current view again, so an action admitted for
+    /// another target, attempt or connection generation is never sent. The stable key is resolved against the
+    /// confirmed state through [`app_modes::ModesBinding`] and dispatched to the one session in the shown
+    /// generation; a stale, busy, disabled or already confirmed selection sends no frame. Returns whether the
+    /// request was accepted.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
+        let Some(window) = self.window() else {
+            return false;
+        };
+        let view = self.tray_panel_view();
+        if view.stamp != request.stamp {
+            // An action of a previous target or connection generation: reject it without touching the current view.
+            return false;
+        }
+        if view.busy() {
+            // Another selection is already waiting for its confirmation; a second click changes nothing.
+            return false;
+        }
+        if !view.accepts(&request.action) {
+            // The same view no longer offers the action (the link closed or the mode became unavailable): refuse
+            // before any frame and show the failure.
+            self.modes.tray_refused();
+            return false;
+        }
+        self.modes.choose_tray_mode(&window, request)
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]

@@ -1347,17 +1347,22 @@ fn overview_fingerprint(
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
+    use openscl4_models::{
+        D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
+    };
     use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
-        SessionHandle, SessionRunner, SessionView,
+        CommandError, CommandOutcome, ConnectionState, EqualizerSetting, QuickPresetValues,
+        ReconnectPolicy, SessionCommand, SessionError, SessionHandle, SessionRunner, SessionView,
     };
-    use openscl4_transport::{ConnectTarget, LinkRx, LinkTx, TransportLink, TransportProvider};
+    use openscl4_transport::{
+        ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
+        TransportProvider,
+    };
     use openscl4_transport_mock::{
         VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
         VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
@@ -1380,7 +1385,8 @@ mod tests {
     use crate::PilotText;
     use crate::TransferNote;
     use crate::app::tray::{
-        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelView, TrayPresetState,
+        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelRequest,
+        TrayPanelView, TrayPresetState,
     };
     use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
@@ -6822,6 +6828,851 @@ mod tests {
             duplicate.enabled,
             "a duplicate enabled field still leaves one written field"
         );
+        super::stop();
+    }
+
+    /// One frame the recording transport sent.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct SentFrame {
+        command: [u8; 2],
+        body: Vec<u8>,
+    }
+
+    /// The shared record of the recording opener's links, outbound frames and disconnect switches.
+    #[derive(Default)]
+    struct RecordingLedger {
+        opens: AtomicUsize,
+        frames: Mutex<Vec<SentFrame>>,
+        links: Mutex<Vec<tokio::sync::watch::Sender<bool>>>,
+        drop_after_next_mode_write: AtomicBool,
+        /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
+        /// the requested mode can arrive while the link stays up.
+        swallow_next_mode_write: AtomicBool,
+    }
+
+    impl RecordingLedger {
+        fn frames(&self) -> Vec<SentFrame> {
+            self.frames
+                .lock()
+                .expect("the recording is not poisoned")
+                .clone()
+        }
+
+        fn mode_frames(&self) -> Vec<SentFrame> {
+            self.frames()
+                .into_iter()
+                .filter(|frame| frame.command == SOUND_MODE_COMMAND)
+                .collect()
+        }
+
+        fn equalizer_frames(&self) -> usize {
+            self.frames()
+                .iter()
+                .filter(|frame| frame.command == EQUALIZER_COMMAND)
+                .count()
+        }
+
+        fn links_opened(&self) -> usize {
+            self.links.lock().expect("the links are not poisoned").len()
+        }
+    }
+
+    /// The opener of the frame-recording tests: the same virtual responders, behind a link that records every
+    /// outbound frame and can be dropped on demand.
+    ///
+    /// `opens` counts the opener calls, so a test can tell a write that reused the one session from a new
+    /// connection, and `handles` exposes the one `SessionHandle` of the shown record for a test that prepares a
+    /// confirmed value (the A3062 equalizer curve) through the public session boundary.
+    struct RecordingOpener {
+        ledger: Arc<RecordingLedger>,
+        handles: Arc<Mutex<Vec<SessionHandle>>>,
+    }
+
+    impl RecordingOpener {
+        fn new() -> Self {
+            Self {
+                ledger: Arc::default(),
+                handles: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+
+        fn ledger(&self) -> Arc<RecordingLedger> {
+            Arc::clone(&self.ledger)
+        }
+
+        fn opens(&self) -> usize {
+            self.ledger.opens.load(SeqCst)
+        }
+
+        fn handles(&self) -> Vec<SessionHandle> {
+            self.handles
+                .lock()
+                .expect("the handles are not poisoned")
+                .clone()
+        }
+    }
+
+    impl SessionOpener for RecordingOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.ledger.opens.fetch_add(1, SeqCst);
+            let model = entry.model;
+            let ledger = Arc::clone(&self.ledger);
+            let handles = Arc::clone(&self.handles);
+            Box::pin(async move {
+                let handle = SessionRunner::start_with_policy(
+                    RecordingProvider { model, ledger },
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                );
+                handles
+                    .lock()
+                    .expect("the handles are not poisoned")
+                    .push(handle.clone());
+                Ok(handle)
+            })
+        }
+    }
+
+    struct RecordingProvider {
+        model: ModelDriver,
+        ledger: Arc<RecordingLedger>,
+    }
+
+    #[async_trait]
+    impl TransportProvider for RecordingProvider {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let inner: Box<dyn TransportProvider> = match self.model {
+                ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
+                ModelDriver::A3062 => Box::new(VirtualA3062),
+                ModelDriver::A3949 => Box::new(VirtualA3949),
+                _ => return Err(TransportError::DeviceNotFound),
+            };
+            let link = inner.connect(target).await?;
+            Ok(Box::new(RecordingLink {
+                inner: link,
+                ledger: Arc::clone(&self.ledger),
+            }))
+        }
+    }
+
+    struct RecordingLink {
+        inner: Box<dyn TransportLink>,
+        ledger: Arc<RecordingLedger>,
+    }
+
+    impl TransportLink for RecordingLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            let Self { inner, ledger } = *self;
+            let (tx, rx) = inner.split();
+            let (disconnected, observe) = tokio::sync::watch::channel(false);
+            ledger
+                .links
+                .lock()
+                .expect("the links are not poisoned")
+                .push(disconnected.clone());
+            (
+                Box::new(RecordingTx {
+                    inner: tx,
+                    ledger,
+                    disconnected,
+                }),
+                Box::new(RecordingRx {
+                    inner: rx,
+                    disconnected: observe,
+                }),
+            )
+        }
+    }
+
+    struct RecordingTx {
+        inner: Box<dyn LinkTx>,
+        ledger: Arc<RecordingLedger>,
+        disconnected: tokio::sync::watch::Sender<bool>,
+    }
+
+    #[async_trait]
+    impl LinkTx for RecordingTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+            if *self.disconnected.borrow() {
+                return Err(TransportError::Disconnected);
+            }
+            let mut drop_after = false;
+            let mut swallow = false;
+            if let Some(frame) = record_sent(&data) {
+                if frame.command == SOUND_MODE_COMMAND {
+                    if self.ledger.drop_after_next_mode_write.swap(false, SeqCst) {
+                        drop_after = true;
+                    }
+                    if self.ledger.swallow_next_mode_write.swap(false, SeqCst) {
+                        swallow = true;
+                    }
+                }
+                self.ledger
+                    .frames
+                    .lock()
+                    .expect("the recording is not poisoned")
+                    .push(frame);
+            }
+            if swallow {
+                // The frame never reaches the device: no acknowledgement or mode report can arrive.
+                return Ok(());
+            }
+            if drop_after {
+                // The command reaches the device, but the link is gone before its reply can be read: the write's
+                // confirmation is lost and the session has to recover.
+                self.disconnected.send_replace(true);
+            }
+            self.inner.send(data).await
+        }
+
+        async fn close(&mut self) {
+            self.inner.close().await;
+        }
+    }
+
+    struct RecordingRx {
+        inner: Box<dyn LinkRx>,
+        disconnected: tokio::sync::watch::Receiver<bool>,
+    }
+
+    #[async_trait]
+    impl LinkRx for RecordingRx {
+        async fn recv(&mut self) -> Result<Bytes, TransportError> {
+            tokio::select! {
+                biased;
+                _ = self.disconnected.wait_for(|disconnected| *disconnected) => {
+                    Err(TransportError::Disconnected)
+                }
+                data = self.inner.recv() => data,
+            }
+        }
+    }
+
+    /// The command and body of a complete outbound frame the transport saw.
+    fn record_sent(data: &[u8]) -> Option<SentFrame> {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(data);
+        decoder.next_frame().ok().flatten().map(|frame| SentFrame {
+            command: frame.command,
+            body: frame.body.to_vec(),
+        })
+    }
+
+    /// Runs one request admitted from the tray panel view through the same backend entry point W7 calls.
+    fn execute_tray_request(request: TrayPanelRequest) -> bool {
+        BACKEND.with(|cell| {
+            cell.borrow_mut()
+                .as_mut()
+                .expect("the pilot backend runs")
+                .tray_choose_mode(request)
+        })
+    }
+
+    /// Admits the stable mode key from the current tray panel view and runs it through the backend.
+    fn choose_tray_mode(key: &str) -> bool {
+        let view = tray_panel_view();
+        let Some(request) = view.admit(TrayPanelAction::ChooseMode(key.to_owned())) else {
+            return false;
+        };
+        execute_tray_request(request)
+    }
+
+    #[test]
+    fn the_pilot_tray_mode_choice_confirms_the_stable_key_from_a_fresh_snapshot_and_one_session() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        assert_eq!(1, opener.opens());
+        assert_eq!(
+            1,
+            ledger.links_opened(),
+            "the confirmed session owns one transport link"
+        );
+
+        let initial = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, initial.connection);
+        let initial_index = initial.mode_index.expect("the fixture confirms a mode");
+        assert_eq!("NoiseCanceling", initial.modes[initial_index].key);
+        assert!(
+            ledger.mode_frames().is_empty(),
+            "no sound-mode write at startup"
+        );
+        assert_eq!(None, initial.pending_mode);
+        assert_eq!(TrayPanelNotice::None, initial.notice);
+
+        // The confirmed mode is already the requested one: accepted as a no-op with no frame.
+        assert!(choose_tray_mode("NoiseCanceling"));
+        assert!(ledger.mode_frames().is_empty());
+        assert_eq!(None, tray_panel_view().pending_mode);
+
+        // NoiseCanceling -> Normal: the requested key is pending, the confirmed mode is still NoiseCanceling, and the
+        // outbound frame is the positioned sound-mode write with the mode's remembered strength.
+        let request = initial
+            .admit(TrayPanelAction::ChooseMode("Normal".into()))
+            .expect("the ready view offers the mode");
+        assert!(execute_tray_request(request));
+        let pending = tray_panel_view();
+        assert_eq!(Some("Normal".into()), pending.pending_mode);
+        assert_eq!(initial.mode_index, pending.mode_index);
+        assert_eq!(TrayPanelNotice::None, pending.notice);
+        assert!(pending.busy());
+        assert_eq!(1, opener.opens(), "the write reuses the one session");
+
+        wait(&window, &events, "the confirmed Normal mode", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none()
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == "Normal")
+        });
+        let frames = ledger.mode_frames();
+        assert_eq!(
+            1,
+            frames.len(),
+            "one positioned sound-mode write reached the device"
+        );
+        assert_eq!(SOUND_MODE_COMMAND, frames[0].command);
+        assert_eq!(
+            vec![0x02, 0x06, 0x00, 0x01],
+            frames[0].body,
+            "the measured state's wind-suppression flag (1) is preserved beside the requested Normal mode"
+        );
+        let normal = tray_panel_view();
+        assert_eq!(TrayPanelNotice::None, normal.notice);
+        assert!(!normal.busy());
+        assert_eq!(
+            6,
+            window.global::<AppState>().get_scale_position(),
+            "the fresh state confirms the position the request selected"
+        );
+        assert_eq!(1, opener.opens());
+
+        // Normal -> back to the mode the transition started from.
+        assert!(choose_tray_mode("NoiseCanceling"));
+        let pending = tray_panel_view();
+        assert_eq!(Some("NoiseCanceling".into()), pending.pending_mode);
+        assert_eq!(
+            "Normal",
+            pending.modes[pending.mode_index.expect("a confirmed mode")].key
+        );
+        wait(&window, &events, "the restored NoiseCanceling mode", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none()
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == "NoiseCanceling")
+        });
+        let frames = ledger.mode_frames();
+        assert_eq!(2, frames.len(), "the return write reached the device");
+        assert_eq!(vec![0x00, 0x07, 0x00, 0x01], frames[1].body);
+        assert_eq!(7, window.global::<AppState>().get_scale_position());
+        assert_eq!(1, opener.opens(), "both writes stayed in the one session");
+        assert_eq!(
+            1,
+            ledger.links_opened(),
+            "the mode writes opened no second link or subscription"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_mode_choice_on_a3062_keeps_the_confirmed_equalizer_and_uses_the_ambient_write()
+     {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the Space One Pro record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3062"
+        });
+        let ledger = opener.ledger();
+        let handle = opener.handles().last().cloned().expect("the A3062 session");
+        assert_eq!(2, opener.opens());
+
+        const CUSTOM: EqualizerSetting = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [30, -30, 60, 0, -60, 20, 0, -20, 0, -120],
+        };
+        let runtime = build_runtime().expect("the test runtime starts");
+        let applied = runtime.block_on(async {
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(CUSTOM),
+                    ..Default::default()
+                }))
+                .expect("queue the equalizer preset")
+                .wait()
+                .await
+                .expect("confirm the equalizer preset")
+        });
+        let CommandOutcome::Applied(state) = applied else {
+            panic!("expected a confirmed equalizer state");
+        };
+        assert_eq!(Some(CUSTOM), state.equalizer);
+        let equalizer_frames = ledger.equalizer_frames();
+
+        let before = tray_panel_view();
+        let normal_index = before.mode_index.expect("the fixture confirms a mode");
+        assert_eq!("Normal", before.modes[normal_index].key);
+        let noise_index = before
+            .modes
+            .iter()
+            .position(|mode| mode.key == "NoiseCanceling")
+            .expect("the A3062 offers noise canceling");
+        assert!(choose_tray_mode("NoiseCanceling"));
+        let pending = tray_panel_view();
+        assert_eq!(Some("NoiseCanceling".into()), pending.pending_mode);
+        assert_eq!(Some(normal_index), pending.mode_index);
+        assert_eq!(
+            equalizer_frames,
+            ledger.equalizer_frames(),
+            "the ambient-mode selection writes no equalizer frame"
+        );
+        wait(
+            &window,
+            &events,
+            "the confirmed A3062 NoiseCanceling mode",
+            |_| {
+                let view = tray_panel_view();
+                view.connection == TrayPanelConnection::Ready
+                    && view.pending_mode.is_none()
+                    && view.mode_index == Some(noise_index)
+            },
+        );
+        let confirmed = handle
+            .subscribe()
+            .borrow()
+            .last_confirmed
+            .expect("the A3062 confirms its state");
+        assert_eq!(
+            Some(CUSTOM),
+            confirmed.equalizer,
+            "changing the ambient mode on the A3062 preserves the applied equalizer curve"
+        );
+        assert_eq!(
+            Some(SoundMode::NoiseCanceling),
+            confirmed.sound_mode,
+            "the fresh state confirms the requested ambient mode"
+        );
+        let frames = ledger.mode_frames();
+        assert_eq!(1, frames.len(), "one ambient-mode write reached the device");
+        assert_eq!(SOUND_MODE_COMMAND, frames[0].command);
+        assert_eq!(
+            0x00, frames[0].body[0],
+            "the ambient write encodes NoiseCanceling"
+        );
+        assert_eq!(6, frames[0].body.len(), "the A3062 ambient-mode body");
+        assert_eq!(
+            equalizer_frames,
+            ledger.equalizer_frames(),
+            "the mode change rewrote no equalizer value"
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the mode write stayed in the one A3062 session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_refuses_a_mode_choice_on_a_model_without_sound_modes_and_sends_no_frame() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("3".to_string().into());
+        wait(&window, &events, "the P20i record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3949"
+        });
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, view.connection);
+        assert!(view.modes.is_empty(), "the P20i offers no sound mode");
+        assert_eq!(None, view.mode_index);
+        assert!(!view.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+        assert!(
+            view.admit(TrayPanelAction::ChooseMode("Normal".into()))
+                .is_none()
+        );
+        let frames_before = opener.ledger().frames().len();
+        let forged = TrayPanelRequest {
+            action: TrayPanelAction::ChooseMode("NoiseCanceling".into()),
+            stamp: view.stamp,
+        };
+        assert!(!execute_tray_request(forged));
+        assert_eq!(
+            frames_before,
+            opener.ledger().frames().len(),
+            "an unavailable mode sends no frame"
+        );
+        assert!(opener.ledger().mode_frames().is_empty());
+        let after = tray_panel_view();
+        assert_eq!(None, after.pending_mode);
+        assert_eq!(2, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn a_tray_mode_action_of_a_replaced_record_or_generation_is_rejected_before_any_frame() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let first = tray_panel_view();
+        let request = first
+            .admit(TrayPanelAction::ChooseMode("Normal".into()))
+            .expect("the ready view admits the mode");
+
+        // The other record is the same model: only the stamp separates their actions.
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        let switching = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Connecting, switching.connection);
+        assert_ne!(first.stamp, switching.stamp);
+        assert!(!execute_tray_request(request.clone()));
+        assert_eq!(None, tray_panel_view().pending_mode);
+        assert!(
+            ledger.mode_frames().is_empty(),
+            "the action of the previous record sends no frame"
+        );
+        wait(&window, &events, "the second A3954 record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected && card(window, 1).current
+        });
+        assert_eq!(2, opener.opens());
+        assert!(!execute_tray_request(request));
+        assert!(ledger.mode_frames().is_empty());
+        assert_eq!(None, tray_panel_view().pending_mode);
+
+        // A new connection generation of the same record changes the stamp too: the request admitted before it
+        // is stale even though the mode key is still offered.
+        let ready = tray_panel_view();
+        let admitted = ready
+            .admit(TrayPanelAction::ChooseMode("Normal".into()))
+            .expect("the resynchronized view admits the mode");
+        let epoch = current_epoch();
+        let generation = tray_generation();
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state")
+        });
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(SessionView {
+                    revision: 99,
+                    generation: generation + 1,
+                    connection: ConnectionState::Ready(confirmed),
+                    last_confirmed: Some(confirmed),
+                    peers: None,
+                }),
+            });
+        });
+        let newer = tray_panel_view();
+        assert_ne!(ready.stamp, newer.stamp);
+        assert!(!execute_tray_request(admitted));
+        assert_eq!(None, newer.pending_mode);
+        assert!(
+            ledger.mode_frames().is_empty(),
+            "the action of the previous generation sends no frame"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_tray_mode_choice_refused_before_any_frame_clears_pending_and_shows_the_notice() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let request = tray_panel_view()
+            .admit(TrayPanelAction::ChooseMode("Normal".into()))
+            .expect("the ready view admits the mode");
+        // The view still offers the mode, but the active session handle is gone: the dispatch is refused before
+        // any frame.
+        with_backend(|backend| backend.session.clear());
+        assert!(!execute_tray_request(request));
+        let refused = tray_panel_view();
+        assert_eq!(None, refused.pending_mode);
+        assert_eq!(TrayPanelNotice::CommandFailed, refused.notice);
+        assert!(
+            ledger.mode_frames().is_empty(),
+            "a refusal before transmission sends no frame"
+        );
+        assert!(!refused.busy());
+        assert!(refused.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+        super::stop();
+    }
+
+    #[test]
+    fn a_tray_mode_choice_works_while_the_main_window_is_hidden_without_a_second_session() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            seams.setup(
+                TrayBinding::presence(true, true, true),
+                test_config(),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        with_backend(Backend::close_requested);
+        assert_eq!(0, seams.end_requests(), "a hosted tray keeps the app");
+        assert_eq!(1, opener.opens());
+        let hidden = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, hidden.connection);
+
+        assert!(choose_tray_mode("Normal"));
+        assert_eq!(Some("Normal".into()), tray_panel_view().pending_mode);
+        wait(
+            &window,
+            &events,
+            "the hidden window's confirmed mode",
+            |_| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none()
+                    && view
+                        .mode_index
+                        .is_some_and(|index| view.modes[index].key == "Normal")
+            },
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "a tray choice while the window is hidden uses the one session"
+        );
+        assert_eq!(0, seams.end_requests());
+        assert_eq!(
+            6,
+            window.global::<AppState>().get_scale_position(),
+            "the hidden window still receives the confirmed snapshot"
+        );
+        with_backend(Backend::show_window);
+        assert_eq!(1, seams.presentations());
+        assert_eq!(TrayPanelConnection::Ready, tray_panel_view().connection);
+        super::stop();
+    }
+
+    #[test]
+    fn a_mode_change_in_the_main_window_updates_the_pilot_tray_view() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        // The release scale's own write path (the A3954's 1-11 slider) confirms Normal at position 6; the fixture
+        // starts in NoiseCanceling at position 11.
+        window.global::<Actions>().invoke_set_scale(6);
+        wait(&window, &events, "the confirmed scale position", |window| {
+            window.global::<AppState>().get_scale_position() == 6
+        });
+        let scaled = tray_panel_view();
+        assert_eq!(
+            Some("Normal"),
+            scaled
+                .mode_index
+                .map(|index| scaled.modes[index].key.as_str())
+        );
+        assert_eq!(None, scaled.pending_mode);
+
+        // A tile of the A3062's own Sound modes page changes the same confirmed snapshot the tray view reads.
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the Space One Pro record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3062"
+        });
+        let before = tray_panel_view();
+        assert_eq!(
+            Some("Normal"),
+            before
+                .mode_index
+                .map(|index| before.modes[index].key.as_str())
+        );
+        let noise_index = before
+            .modes
+            .iter()
+            .position(|mode| mode.key == "NoiseCanceling")
+            .expect("the A3062 offers noise canceling");
+        let noise_index = i32::try_from(noise_index).expect("the tile index fits");
+        window
+            .global::<Actions>()
+            .invoke_set_option("ambientSoundMode".into(), noise_index);
+        wait(
+            &window,
+            &events,
+            "the main window's confirmed mode",
+            |window| window.global::<AppState>().get_mode_index() == noise_index,
+        );
+        let after = tray_panel_view();
+        assert_eq!(
+            Some(noise_index),
+            after.mode_index.map(|index| index as i32)
+        );
+        assert_eq!(
+            None, after.pending_mode,
+            "the main window's write is not a tray pending"
+        );
+        assert_eq!(TrayPanelNotice::None, after.notice);
+        assert_eq!(2, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn a_lost_mode_confirmation_clears_pending_and_recovery_does_not_retry_the_command() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let before = tray_panel_view();
+        assert_eq!(
+            Some("NoiseCanceling"),
+            before
+                .mode_index
+                .map(|index| before.modes[index].key.as_str())
+        );
+        ledger.drop_after_next_mode_write.store(true, SeqCst);
+        assert!(choose_tray_mode("Normal"));
+        assert_eq!(Some("Normal".into()), tray_panel_view().pending_mode);
+        wait(
+            &window,
+            &events,
+            "the recovering view after the dropped confirmation",
+            |_| tray_panel_view().connection == TrayPanelConnection::Recovering,
+        );
+        let recovering = tray_panel_view();
+        assert_eq!(None, recovering.pending_mode);
+        assert_eq!(TrayPanelNotice::CommandFailed, recovering.notice);
+        assert_eq!(
+            1,
+            ledger.mode_frames().len(),
+            "the write reached the device before the link dropped"
+        );
+        assert_eq!(
+            Some("NoiseCanceling"),
+            recovering
+                .mode_index
+                .map(|index| recovering.modes[index].key.as_str()),
+            "the lost request is not the confirmed mode"
+        );
+        assert!(
+            !recovering.accepts(&TrayPanelAction::ChooseMode("Normal".into())),
+            "writes are closed until a fresh synchronization"
+        );
+
+        wait(&window, &events, "the resynchronized session", |window| {
+            tray_panel_view().connection == TrayPanelConnection::Ready
+                && window.global::<AppState>().get_connection() == ConnectionView::Connected
+        });
+        let resynchronized = tray_panel_view();
+        assert_eq!(None, resynchronized.pending_mode);
+        assert_eq!(
+            1,
+            ledger.mode_frames().len(),
+            "recovery does not repeat the lost command automatically"
+        );
+        assert_eq!(
+            Some("NoiseCanceling"),
+            resynchronized
+                .mode_index
+                .map(|index| resynchronized.modes[index].key.as_str()),
+            "the fresh connection's own confirmed state is shown"
+        );
+        assert!(resynchronized.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert_eq!(1, opener.opens(), "recovery stays in the one session");
+        assert_eq!(
+            2,
+            ledger.links_opened(),
+            "the session reconnected once with its own provider"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_silently_unconfirmed_mode_write_clears_pending_and_shows_the_notice_without_retrying() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let before = tray_panel_view();
+        assert_eq!(
+            Some("NoiseCanceling"),
+            before
+                .mode_index
+                .map(|index| before.modes[index].key.as_str())
+        );
+        ledger.swallow_next_mode_write.store(true, SeqCst);
+        assert!(choose_tray_mode("Normal"));
+        assert_eq!(Some("Normal".into()), tray_panel_view().pending_mode);
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while tray_panel_view().pending_mode.is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the unconfirmed write must resolve its pending selection"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let failed = tray_panel_view();
+        assert_eq!(
+            TrayPanelConnection::Ready,
+            failed.connection,
+            "the link never dropped"
+        );
+        assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+        assert_eq!(
+            Some("NoiseCanceling"),
+            failed
+                .mode_index
+                .map(|index| failed.modes[index].key.as_str()),
+            "the unconfirmed request is not a confirmed mode"
+        );
+        assert!(failed.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert_eq!(
+            1,
+            ledger.mode_frames().len(),
+            "the write appeared once on the wire"
+        );
+        // Give a possible automatic resend a moment to appear; the session has none.
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            1,
+            ledger.mode_frames().len(),
+            "the unconfirmed write is not repeated automatically"
+        );
+        assert_eq!(1, opener.opens());
         super::stop();
     }
 

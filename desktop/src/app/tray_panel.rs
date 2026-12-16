@@ -396,6 +396,33 @@ pub fn modes_from_snapshot(
     (modes, index)
 }
 
+/// The stable key of the confirmed sound mode of a legacy snapshot, through the shared `rows::mode_view` rule.
+///
+/// The panel shows this key, never the index: the list can change its order or its set between two snapshots (the
+/// A3954's legacy registration and the modular catalog already order the same three modes differently).
+pub fn confirmed_mode_key(snapshot: &DeviceSnapshot, scale_preferred: bool) -> Option<String> {
+    let view = rows::mode_view(snapshot, scale_preferred)?;
+    usize::try_from(view.index)
+        .ok()
+        .and_then(|index| view.options.get(index))
+        .map(|option| option.value.to_string())
+}
+
+/// The `ambientSoundMode` option index of `key` in the snapshot's current mode list.
+///
+/// The release window's row edit is addressed by index, so the handler resolves the stable panel key against the
+/// list of the confirmed snapshot at the moment of the write and never reuses the position of an older view.
+pub fn mode_option_index(
+    snapshot: &DeviceSnapshot,
+    scale_preferred: bool,
+    key: &str,
+) -> Option<usize> {
+    let view = rows::mode_view(snapshot, scale_preferred)?;
+    view.options
+        .iter()
+        .position(|option| option.value.as_str() == key)
+}
+
 /// The saved quick presets of a legacy snapshot with the shared `overview::presets` status mapping. The detail words
 /// are not part of the panel; only the name, the shared state and whether the preset has enabled fields matter.
 pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<TrayPanelPreset> {
@@ -972,6 +999,53 @@ mod tests {
         let (modes, index) = modes_from_snapshot(&without_mode, false, true);
         assert!(modes.is_empty());
         assert_eq!(None, index);
+    }
+
+    #[test]
+    fn a_release_mode_key_resolves_against_the_option_order_of_the_current_snapshot() {
+        let mut snapshot = snapshot(
+            DeviceModel::SoundcoreA3954,
+            SettingMap::from([(SettingId::AmbientSoundMode, ambient("Normal"))]),
+        );
+        // The same select options in another order (a device or firmware registration can change the list): the
+        // panel must resolve its stable key against this current list, not reuse an older position.
+        if let Some(Setting::Select { setting, .. }) =
+            snapshot.settings.get_mut(&SettingId::AmbientSoundMode)
+        {
+            setting.options = ["Normal", "Transparency", "NoiseCanceling"]
+                .into_iter()
+                .map(Cow::Borrowed)
+                .collect();
+            setting.localized_options = ["Normal", "Transparency", "Noise canceling"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+        }
+        assert_eq!(
+            Some("Normal".to_owned()),
+            confirmed_mode_key(&snapshot, true)
+        );
+        assert_eq!(Some(0), mode_option_index(&snapshot, true, "Normal"));
+        assert_eq!(
+            Some(2),
+            mode_option_index(&snapshot, true, "NoiseCanceling")
+        );
+        assert_eq!(None, mode_option_index(&snapshot, true, "AirplaneMode"));
+        let index =
+            mode_option_index(&snapshot, true, "NoiseCanceling").expect("the key is offered");
+        assert_eq!(
+            vec![(
+                SettingId::AmbientSoundMode,
+                Value::String("NoiseCanceling".into())
+            )],
+            crate::rows::values(
+                &snapshot,
+                "ambientSoundMode",
+                crate::rows::Edit::Option(i32::try_from(index).expect("the index fits"))
+            )
+            .expect("the select edit produces the setting value"),
+            "the stable key becomes the value of the shared row edit, not the old index"
+        );
     }
 
     #[test]
