@@ -163,7 +163,12 @@ the panel and scrolls the whole content inside a `ScrollArea`/`Flickable`. The p
 (`bar-overlay`) at the right edge, inset by `Theme.radius-panel` so it stays in the straight part of that edge, and
 it reserves no gutter: the 16 px side paddings, card width and full-width footer divider are unchanged. Tab focus
 scrolls the focused control — including the shared `Button`'s outward 3 px focus ring — into view, so the last
-preset and the footer remain reachable. #445 may override the width when it places the component. It uses `Theme`
+preset and the footer remain reachable. The W7 host does not change the panel's width: a confirmed placement whose
+width W2 had to clamp is refused (the host hides the panel and opens the main window), because the panel has no
+horizontal scroll and its right edge and footer would be cut off. Only confirmed height clamping maps to
+`available-height`; the `Shown` return of a deferred show is only an estimate and never sets the cap, the first
+confirmed `on_placement` sets or clears it, and a later reflow with `size_clamped = false` keeps the cap of the show
+until the panel is hidden or shown again (preventing oscillation). It uses `Theme`
 for colour, type, spacing, radius and the content scale. The host window keeps the application's
 `default-font-family: "Onest"` and `default-font-size: Theme.font-body` for the shared `Button` and `Banner` text, as
 `AppWindow` does.
@@ -198,9 +203,12 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop` (`Could not change “{}”. {}.` with the localized availability cause for `unavailable`, the existing
   kept-value sentence for `not-confirmed`/`interrupted`, and the existing unconfirmed-write sentence for
-  `interrupted-may-have-written`). `failed` keeps the generic command notice. The host passes empty detail fields
-  and `preset-stop: none` when a sound-mode notice or no notice owns the slot, so a stored earlier preset result
-  never reappears there; `preset-skipped` is independent of the notice owner.
+  `interrupted-may-have-written`). When `preset-unconfirmed` is empty the reason is still drawn as a field-less note:
+  W6 reports an incomplete preset without a named field when every reported outcome was Applied but the link was
+  lost before the command completed, so `interrupted`/`interrupted-may-have-written` have their own sentences; a
+  field-less `not-confirmed`/`unavailable` uses its generic sentence too. `failed` keeps the generic command notice.
+  The host passes empty detail fields and `preset-stop: none` when a sound-mode notice or no notice owns the slot,
+  so a stored earlier preset result never reappears there; `preset-skipped` is independent of the notice owner.
 
 `ui/tray_panel_window.slint` is the separate Window compilation unit that wraps `TrayPanel` (#445): it is necessary
 because a Slint unit exporting a Window only generates code for its window components, so the standalone
@@ -350,11 +358,11 @@ Rules:
   `PilotText.case-language-name` (a `@tr` source in `desktop/ui/types.slint`), not through `LocalizedText.option`.
 - When a page changes its wording, change the source string and its translations together; when a text moves from
   one file to another, the language requirement moves with it.
-- The tray panel's static text lives in `ui/tray_panel.slint`: its new sources — “Quick controls”, “Reconnecting…”,
-  “Unknown”, “Waiting for confirmation” and “The command could not be applied. Try again.” — are translated in all 15
-  documents. Its model-supplied `device-name`, `mode.label` and `preset.name` arrive already localized from the
-  shared rules; battery captions reuse `Strings`, and the state words reuse the existing “Applied” / “Matches
-  current settings” sources.
+- The tray panel's static text lives in `ui/tray_panel.slint`: W3's sources (“Quick controls”, “Reconnecting…”,
+  “Unknown”, “Waiting for confirmation” and “The command could not be applied. Try again.”) and W7's preset-detail
+  lines are translated in all 15 documents. Its model-supplied `device-name`, `mode.label` and `preset.name` arrive
+  already localized from the shared rules; battery captions reuse `Strings`, and the state words reuse the existing
+  “Applied” / “Matches current settings” sources.
 
 ## 7. Screens
 

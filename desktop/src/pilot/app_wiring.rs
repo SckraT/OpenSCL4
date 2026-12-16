@@ -419,6 +419,8 @@ fn start(
         tray_connection: TrayPanelConnection::NoDevice,
         generation: 0,
         tray_panel: None,
+        tray_menu_modes: Vec::new(),
+        tray_menu_presets: Vec::new(),
         epoch: 0,
         attempt_rejected: false,
         pending_forget: None,
@@ -807,9 +809,15 @@ struct Backend {
     /// The tray panel's connection stage of the active target; the confirmed data comes from
     /// [`AppDevices::confirmed`] and the presets from the library.
     tray_connection: TrayPanelConnection,
-    /// The one tray panel window host, created on the first Windows icon click and reused for the lifetime of the
-    /// backend. Tests inject a headless host.
+    /// The one tray panel window host, created from the first hosted Windows tray icon (before the first click, so
+    /// its layout is settled) and reused for the lifetime of the backend. Tests inject a headless host.
     tray_panel: Option<TrayPanelHost>,
+    /// The stable mode keys the native menu last offered, in menu order. A menu click resolves its index through
+    /// this snapshot and admits the resolved key from a fresh view, so a changed list never picks another mode by an
+    /// old position.
+    tray_menu_modes: Vec<String>,
+    /// The preset names and enabled flags the native menu last published, used by tests of live updates and busy.
+    tray_menu_presets: Vec<(String, bool)>,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
@@ -12551,23 +12559,46 @@ mod tests {
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
+        use crate::app::tray::TrayStatus;
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        // A real host report is followed by render_tray; the test delivers it directly and triggers that render.
+        window.global::<Actions>().invoke_set_tray_item(0, true);
         let state = window.global::<AppState>();
         assert!(
             state.get_app_tray_items_available(),
             "W7 wires the menu sections, so the settings page offers their switches"
         );
         let initial = tray_panel_view();
-        let normal_index = initial
+        let expected: Vec<String> = initial
             .modes
             .iter()
             .filter(|mode| mode.enabled)
-            .position(|mode| mode.key == "Normal")
-            .expect("the confirmed A3954 offers Normal") as i32;
-        with_backend(|backend| backend.tray_menu_choose_mode(normal_index));
+            .map(|mode| mode.key.clone())
+            .collect();
+        let published = backend_value(|backend| backend.tray_menu_modes.clone());
         assert_eq!(
-            Some("Normal".to_owned()),
+            expected, published,
+            "the menu published the enabled keys in order"
+        );
+        assert_eq!(Some("Normal"), expected.first().map(String::as_str));
+        assert!(published.contains(&"Transparency".to_owned()));
+        // The old menu's index 0 resolves through the published key snapshot to Transparency; a fresh-list lookup
+        // would pick the first mode (Normal) instead.
+        with_backend(|backend| backend.tray_menu_modes = vec!["Transparency".to_owned()]);
+        with_backend(|backend| backend.tray_menu_choose_mode(0));
+        assert_eq!(
+            Some("Transparency".to_owned()),
             tray_panel_view().pending_mode,
             "the menu position resolved to the stable key and W5 admitted it"
+        );
+        assert!(
+            backend_value(|backend| backend.tray_menu_modes.is_empty()),
+            "a pending mode hides the menu modes"
         );
         wait(&window, &events, "the menu mode is confirmed", |_| {
             let view = tray_panel_view();
@@ -12575,13 +12606,20 @@ mod tests {
                 && view
                     .mode_index
                     .and_then(|index| view.modes.get(index))
-                    .is_some_and(|mode| mode.key == "Normal")
+                    .is_some_and(|mode| mode.key == "Transparency")
         });
+        assert!(
+            !backend_value(|backend| backend.tray_menu_modes.is_empty()),
+            "the menu modes return after the confirmation"
+        );
 
         // The section switches are saved live and the visibility flags follow them and the platform rule.
         window.global::<Actions>().invoke_set_tray_item(1, false);
         assert!(!state.get_tray_modes());
-        use crate::app::tray::TrayStatus;
+        assert!(
+            backend_value(|backend| backend.tray_menu_modes.is_empty()),
+            "turning modes off removes them from the published menu"
+        );
         with_backend(|backend| {
             backend.preferences.tray_mut().apply(TrayStatus {
                 host: true,
@@ -12609,6 +12647,149 @@ mod tests {
             .settings()
             .tray_items
             .modes));
+        super::stop();
+    }
+
+    /// P3(d): the real fallback closure of the pilot host presents the main window after a W2 layout failure.
+    #[test]
+    fn a_layout_failure_through_the_pilot_host_fallback_presents_the_main_window() {
+        use crate::tray_window::TrayHideReason;
+
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let setup = seams.setup(
+            TrayBinding::presence(false, false, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        let _surface = backend_value(|backend| backend.install_test_tray_panel());
+        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the injected host has a strong handle");
+        host.handle_hidden(TrayHideReason::LayoutFailed);
+        assert_eq!(
+            1,
+            seams.presentations(),
+            "LayoutFailed reaches the pilot's main-window fallback"
+        );
+        super::stop();
+    }
+
+    /// S3: creating and deleting a quick preset republishes the native menu immediately; while the preset is
+    /// pending, the menu offers no active mode or preset action and restores after confirmation.
+    #[test]
+    fn the_pilot_native_menu_follows_preset_changes_and_its_busy_state() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        use crate::app::tray::TrayStatus;
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        actions.invoke_set_tray_item(0, true);
+
+        actions.invoke_preset_create("Work".into(), false);
+        wait(&window, &events, "the created preset is listed", |_| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == "Work")
+        });
+        assert!(backend_value(|backend| backend
+            .tray_menu_presets
+            .iter()
+            .any(|(name, enabled)| name == "Work" && *enabled)));
+
+        with_backend(|backend| backend.tray_menu_apply_preset("Work"));
+        let pending = tray_panel_view();
+        assert_eq!(Some("Work".to_owned()), pending.pending_preset);
+        assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
+        assert!(backend_value(|backend| backend
+            .tray_menu_presets
+            .iter()
+            .all(|(_, enabled)| !*enabled)));
+        assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
+        wait(&window, &events, "the menu preset settles", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert!(!backend_value(|backend| backend.tray_menu_modes.is_empty()));
+        assert!(backend_value(|backend| backend
+            .tray_menu_presets
+            .iter()
+            .any(|(name, enabled)| name == "Work" && *enabled)));
+
+        actions.invoke_preset_delete("Work".into());
+        wait(
+            &window,
+            &events,
+            "the removed preset leaves the view",
+            |_| {
+                tray_panel_view()
+                    .presets
+                    .iter()
+                    .all(|preset| preset.name != "Work")
+            },
+        );
+        assert!(backend_value(|backend| backend
+            .tray_menu_presets
+            .iter()
+            .all(|(name, _)| name != "Work")));
+        super::stop();
+    }
+
+    /// P3(c): switching to another device keeps the existing pilot host and republishes the new model into it.
+    #[test]
+    fn switching_the_target_republishes_the_existing_pilot_tray_host() {
+        use crate::app::tray::TrayStatus;
+
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let _surface = backend_value(|backend| backend.install_test_tray_panel());
+        with_backend(|backend| {
+            backend.preferences.tray_mut().apply(TrayStatus {
+                host: true,
+                registered: true,
+            });
+        });
+        window.global::<Actions>().invoke_set_tray_item(0, true);
+        let host_before = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the injected host has a strong handle");
+        let name_before = backend_value(|backend| backend.tray_panel_window_for_test())
+            .expect("the injected window has a strong handle")
+            .get_device_name();
+        assert_eq!("Liberty 4 Pro", name_before.as_str());
+
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(
+            &window,
+            &events,
+            "the Space One Pro is connected",
+            |window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+                    && window.global::<AppState>().get_device_name() == "Space One Pro"
+            },
+        );
+        let host_after = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the host stays alive across the switch");
+        assert!(host_before.same_host(&host_after));
+        let name_after = backend_value(|backend| backend.tray_panel_window_for_test())
+            .expect("the window stays alive across the switch")
+            .get_device_name();
+        assert_eq!("Space One Pro", name_after.as_str());
         super::stop();
     }
 }

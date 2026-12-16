@@ -30,7 +30,7 @@ use crate::{
     app::{
         tray::{
             TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
-            TrayPanelRequest, TrayPanelView, tray_menu_capabilities,
+            TrayPanelRequest, TrayPanelView, tray_menu_capabilities, tray_menu_view,
         },
         tray_panel_host::TrayPanelHost,
     },
@@ -195,8 +195,8 @@ impl Backend {
             }
             Event::EqSettled { .. } => {}
             // A tray-panel sound-mode command reached its typed end. Its view can have changed without a session
-            // snapshot (an unconfirmed write leaves the connection Ready); W7 republishes the panel from
-            // `tray_panel_view()` on this event.
+            // snapshot (an unconfirmed write leaves the connection Ready); the event's render_tray republishes the
+            // panel and menu from `tray_panel_view()`.
             Event::TrayModeFinished {
                 epoch,
                 generation,
@@ -1317,23 +1317,17 @@ impl Backend {
         }
     }
 
-    /// The native menu's sound-mode item: the menu publishes only enabled modes, so the position is resolved
-    /// against the same filtered list and the stable key is admitted from a fresh view before W5 sees it.
+    /// The native menu's sound-mode item. The position is resolved through the stable keys the menu published last,
+    /// then that key is admitted from a fresh view; a reordered or shortened list never redirects a stale click.
     pub(super) fn tray_menu_choose_mode(&mut self, index: i32) {
         let Ok(index) = usize::try_from(index) else {
             return;
         };
-        let view = self.tray_panel_view();
-        let Some(mode) = view
-            .modes
-            .iter()
-            .filter(|mode| mode.enabled)
-            .nth(index)
-            .map(|mode| mode.key.clone())
-        else {
+        let Some(key) = self.tray_menu_modes.get(index).cloned() else {
             return;
         };
-        if let Some(request) = view.admit(TrayPanelAction::ChooseMode(mode)) {
+        let view = self.tray_panel_view();
+        if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
             let _ = self.tray_choose_mode(request);
         }
         self.render_tray();
@@ -1358,11 +1352,15 @@ impl Backend {
     /// The native menu's LDAC item on platforms that keep it. The menu is only populated when the confirmed state
     /// reports LDAC, and the W4 visibility rule already hides the row on Windows.
     pub(super) fn tray_menu_set_ldac(&mut self, on: bool) {
-        if self
-            .devices
-            .confirmed
-            .and_then(|state| state.ldac)
-            .is_none()
+        let view = self.tray_panel_view();
+        if !TrayPlatform::current().offers_ldac()
+            || !view.is_current()
+            || view.busy()
+            || self
+                .devices
+                .confirmed
+                .and_then(|state| state.ldac)
+                .is_none()
         {
             return;
         }
@@ -1389,11 +1387,31 @@ impl Backend {
         let ldac = self.devices.confirmed.and_then(|state| state.ldac);
         let capabilities = tray_menu_capabilities(&view, ldac.is_some());
         let visibility = self.preferences.tray_visibility(capabilities);
+        let menu_view = tray_menu_view(&view);
+        self.tray_menu_modes = if visibility.modes {
+            menu_view
+                .modes
+                .iter()
+                .filter(|mode| mode.enabled)
+                .map(|mode| mode.key.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        self.tray_menu_presets = menu_view
+            .presets
+            .iter()
+            .map(|preset| (preset.name.clone(), preset.enabled))
+            .collect();
         let battery_line = battery_line(&view, &window);
         self.preferences.tray_mut().apply_visibility(visibility);
+        let mut menu_visibility = visibility;
+        if view.busy() {
+            menu_visibility.ldac = false;
+        }
         self.preferences
             .tray_mut()
-            .show_menu(&view, visibility, &battery_line, ldac);
+            .show_menu(&menu_view, menu_visibility, &battery_line, ldac);
         let Some(host) = &self.tray_panel else {
             return;
         };
@@ -1414,8 +1432,6 @@ impl Backend {
     /// the current attempt stage. It reads only the state the window already has: no subscription, poll or
     /// connection is started. The stamp carries the attempt epoch and session generation, so an action admitted
     /// before a target switch or a new connection generation is rejected even for two devices of one model.
-    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_panel_view(&self) -> TrayPanelView {
         let stamp = crate::app::tray::TrayPanelStamp::new(self.epoch, self.generation);
         let Some(entry) = self.devices.active_entry() else {
@@ -1492,7 +1508,6 @@ impl Backend {
     /// confirmed state through [`app_modes::ModesBinding`] and dispatched to the one session in the shown
     /// generation; a stale, busy, disabled or already confirmed selection sends no frame. Returns whether the
     /// request was accepted.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
         let Some(window) = self.window() else {
             return false;
@@ -1521,7 +1536,6 @@ impl Backend {
     /// banner: another command's failure cannot make the panel retry a different command. The request is admitted
     /// again from the current view, so a Retry after a reconnect uses the new generation's stamp; while the retry
     /// is pending a second call sends nothing. Returns whether a retry was started.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_retry(&mut self) -> bool {
         let view = self.tray_panel_view();
         if view.connection != TrayPanelConnection::Ready || view.busy() || !view.can_retry {
@@ -1539,11 +1553,8 @@ impl Backend {
     /// Applies the saved quick preset with the stable `key` from the tray panel through the one session the window
     /// already uses: the same [`LibraryBinding::apply_preset`] the Presets page calls. The key is admitted against
     /// the current view, so a removed or renamed preset, another target's stamp or a busy view sends no command.
-    /// W7 calls this at the moment of the click: it resolves the key against the current record, so a preset
-    /// replaced under the same name is read fresh.
-    /// Returns whether the existing path accepted the application.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// It is called at the moment of the click and resolves the key against the current record, so a preset replaced
+    /// under the same name is read fresh. Returns whether the existing path accepted the application.
     pub(super) fn tray_apply_preset(&mut self, key: &str) -> bool {
         let Some(request) = self
             .tray_panel_view()
@@ -1561,8 +1572,6 @@ impl Backend {
     /// [`Self::tray_apply_preset`] with the key at click time and do not cache a request across edits. A request
     /// obtained right before this call is admitted against the current record, including a replaced preset of the
     /// same name.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
         let view = self.tray_panel_view();
         if !view.still_admits(request) || !view.accepts(&request.action) {
@@ -1639,6 +1648,12 @@ impl Backend {
     ) -> Option<crate::tray_panel_window_ui::TrayPanelWindow> {
         self.tray_panel.as_ref().map(|host| host.panel())
     }
+
+    /// A clone of the injected host so a test can invoke the asynchronous W2 callbacks outside the backend borrow.
+    #[cfg(test)]
+    pub(super) fn tray_panel_host_for_test(&self) -> Option<TrayPanelHost> {
+        self.tray_panel.clone()
+    }
 }
 
 /// Answers the window's callbacks from the backend.
@@ -1689,6 +1704,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().apply_preset(&window, name.as_str());
             }
+            backend.render_tray();
         });
     });
     actions.on_preset_create(|name, replace| {
@@ -1698,6 +1714,7 @@ pub(super) fn install_actions(window: &AppWindow) {
                     .library()
                     .create_preset(&window, name.as_str(), replace);
             }
+            backend.render_tray();
         });
     });
     actions.on_preset_delete(|name| {
@@ -1705,6 +1722,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().delete_preset(&window, name.as_str());
             }
+            backend.render_tray();
         });
     });
     actions.on_eq_save(|name, replace| {
@@ -1784,6 +1802,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().confirm_import(&window);
             }
+            backend.render_tray();
         });
     });
     actions.on_eq_export_choose(|name, chosen| {
@@ -1822,6 +1841,7 @@ pub(super) fn install_actions(window: &AppWindow) {
                     .library()
                     .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
             }
+            backend.render_tray();
         });
     });
     actions.on_preset_load(|name| {

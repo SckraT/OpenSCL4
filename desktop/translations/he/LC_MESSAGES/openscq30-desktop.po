@@ -1497,3 +1497,12 @@ msgstr "לא ניתן להחיל את הפקודה. נסו שוב."
 
 msgid "Could not change “{}”. {}."
 msgstr "לא ניתן לשנות את „{}”. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "המכשיר לא אישר את ההגדרות הנותרות."
+
+msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
+msgstr "החיבור אבד לפני שהשלמת החלת הפריסט. ההגדרות שאושרו למעלה נשארו במכשיר."
+
+msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+msgstr "החיבור אבד לפני שהשלמת החלת הפריסט. השינויים שכבר נשלחו עשויים להגיע למכשיר, אך לא אושרו."

@@ -12,9 +12,8 @@
 //! running while the window redraws. The language is the release client's own live choice: [`crate::model::languages`]
 //! selects the bundled translation, so Slint re-evaluates every `@tr` binding, and the words this window materialized
 //! from the library are filled again through [`Preferences`]' caller (`Backend::retranslate`). The notification
-//! area's menu sections (battery, sound mode, quick presets, LDAC) are `#268`'s deferred work: the pilot hides their
-//! choice checkboxes instead of showing controls it does not answer, while the icon itself and `closeToTray` are
-//! wired live.
+//! area's menu sections (battery, sound mode, quick presets, LDAC on platforms that keep it) are wired to the same
+//! session through the shared view and visibility rule; the icon itself and `closeToTray` stay live as before.
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -321,8 +320,8 @@ impl Preferences {
 
     /// What the notification area's menu shows, one of its four sections.
     ///
-    /// The choice is kept with the other saved settings, like the release window keeps it, even though this window's
-    /// menu sections are still `#268`'s deferred work and the settings list stays hidden until W7 wires them.
+    /// The choice is kept with the other saved settings and published by the same shared visibility rule the native
+    /// menu and the tray panel use; the next `render_tray` applies it without a restart.
     pub(super) fn set_tray_item(&mut self, window: &AppWindow, index: i32, on: bool) {
         if !self.config.settings.tray_items.set(index, on) {
             return;
@@ -496,9 +495,9 @@ mod tests {
         );
     }
 
-    /// The pilot's tray switches are published and saved through the same indices as the release window.
-    /// Until W7 wires the menu sections the list stays hidden; the saved `ldac` value remains intact and the
-    /// settings list knows the platform rule independently of the menu wiring.
+    /// The pilot's tray switches are published and saved through the same indices as the release window. The menu
+    /// sections are wired, the saved `ldac` value remains intact and the settings list knows the platform rule
+    /// independently of the menu wiring.
     #[test]
     fn the_pilot_tray_switches_are_saved_live_and_keep_ldac() {
         use crate::config::{TrayItems, TrayPlatform};

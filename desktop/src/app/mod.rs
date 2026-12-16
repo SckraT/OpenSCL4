@@ -182,9 +182,13 @@ pub struct App {
     editing_preset: Option<String>,
     /// The icon in the notification area, while the settings have it.
     tray: Option<crate::Tray>,
-    /// The separate tray panel window, created at most once when the Windows tray icon is first clicked. It stays
-    /// alive across icon recreation and is only hidden when the tray goes away; tests inject a headless host.
+    /// The separate tray panel window, created once from the first hosted Windows tray icon (before the first click,
+    /// so its layout is settled). It stays alive across icon recreation and is only hidden when the tray goes away;
+    /// tests inject a headless host.
     tray_panel: Option<tray_panel_host::TrayPanelHost>,
+    /// The stable mode keys the native menu last offered, in menu order. A menu click resolves its index through
+    /// this snapshot, then admits the resolved key from a fresh view; a reordered list never redirects a stale click.
+    tray_menu_modes: RefCell<Vec<String>>,
     /// Lets a headless test exercise the panel's visibility gate without a platform tray icon.
     #[cfg(test)]
     tray_hosted_override: Option<bool>,
@@ -288,6 +292,7 @@ fn start_with_dispatch(
         editing_preset: None,
         tray: None,
         tray_panel: None,
+        tray_menu_modes: RefCell::new(Vec::new()),
         #[cfg(test)]
         tray_hosted_override: None,
         tray_host: !cfg!(target_os = "linux"),
@@ -4113,6 +4118,209 @@ mod tests {
             panel.invoke_quit();
             with_app(|app| {
                 assert!(app.tray_panel.is_none(), "Quit releases the panel host");
+            });
+        });
+    }
+
+    /// P3(d): the real fallback closure of the release host opens the main window after a W2 layout failure.
+    #[test]
+    fn a_layout_failure_through_the_release_host_fallback_opens_the_main_window() {
+        with_headless_window_at(|window, _events, _| {
+            let (host, _surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            let host_for_test = host.clone();
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            host_for_test.handle_hidden(crate::tray_window::TrayHideReason::LayoutFailed);
+            assert!(
+                window.window().is_visible(),
+                "LayoutFailed reaches the app's main-window fallback"
+            );
+        });
+    }
+
+    /// P3(b): a second launch with the panel open closes the panel and restores the main window.
+    #[test]
+    fn a_second_launch_closes_the_open_panel_and_restores_the_release_window() {
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            let host_for_test = host.clone();
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            let _ = host_for_test
+                .toggle_at_cursor()
+                .expect("the fake panel shows");
+            assert!(surface.is_fake_open());
+            crate::app::show_from_elsewhere();
+            assert!(
+                !surface.is_fake_open(),
+                "the second launch closes the panel"
+            );
+            assert!(
+                window.window().is_visible(),
+                "the second launch restores the main window"
+            );
+        });
+    }
+
+    /// P3(c): switching the target keeps the already created host and republishes the new model into it.
+    #[test]
+    fn switching_the_target_reuses_the_release_panel_host_and_republishes_it() {
+        with_headless_window_at(|_window, _events, _| {
+            let (host, _surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            let host_for_test = host.clone();
+            let mut initial = None;
+            with_app(|app| {
+                let first = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                app.paired.push(PairedDevice {
+                    mac_address: first,
+                    model: DeviceModel::SoundcoreA3954,
+                    is_demo: true,
+                });
+                app.paired.push(PairedDevice {
+                    mac_address: MacAddr6::new(0, 0, 0, 0, 0, 2),
+                    model: DeviceModel::SoundcoreA3062,
+                    is_demo: true,
+                });
+                app.current = Some(first);
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.on_event(Event::Connected(tray_snapshot(
+                    first,
+                    DeviceModel::SoundcoreA3954,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                initial = app
+                    .tray_panel
+                    .as_ref()
+                    .map(|host| host.panel().get_device_name().to_string());
+            });
+            assert_eq!(
+                Some(crate::view::model_name(DeviceModel::SoundcoreA3954)),
+                initial
+            );
+
+            let mut same_host = false;
+            let mut name = None;
+            with_app(|app| {
+                let second = MacAddr6::new(0, 0, 0, 0, 0, 2);
+                app.current = Some(second);
+                app.on_event(Event::Connected(tray_snapshot(
+                    second,
+                    DeviceModel::SoundcoreA3062,
+                    tray_settings(Some("Normal")),
+                )));
+                same_host = app
+                    .tray_panel
+                    .as_ref()
+                    .is_some_and(|host| host.same_host(&host_for_test));
+                name = app
+                    .tray_panel
+                    .as_ref()
+                    .map(|host| host.panel().get_device_name().to_string());
+            });
+            assert!(same_host, "the existing panel host is reused");
+            assert_eq!(
+                Some(crate::view::model_name(DeviceModel::SoundcoreA3062)),
+                name
+            );
+        });
+    }
+
+    /// S1/S5 and Spec Q2: the release native menu resolves its index through the published key snapshot, admits
+    /// through W5/W6 from a fresh view, hides modes and disables presets while busy, and sends no command then.
+    #[test]
+    fn the_release_native_menu_actions_use_published_keys_and_respect_busy() {
+        use crate::app::tray::tray_menu_view;
+        use openscq30_lib::settings::Value;
+
+        with_headless_window_at(|_window, _events, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::AmbientSoundMode,
+                        value: Value::String("Normal".into()),
+                        is_enabled: true,
+                    }],
+                });
+                app.tray_hosted_override = Some(true);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+
+                let view = app.tray_panel_view();
+                let expected: Vec<String> = view
+                    .modes
+                    .iter()
+                    .filter(|mode| mode.enabled)
+                    .map(|mode| mode.key.clone())
+                    .collect();
+                assert_eq!(expected, *app.tray_menu_modes.borrow());
+                assert_ne!(Some("Normal"), expected.first().map(String::as_str));
+
+                // The old menu's index 0 is resolved through its own key snapshot to "Normal"; a fresh-list lookup
+                // would pick the confirmed first mode instead.
+                *app.tray_menu_modes.borrow_mut() = vec!["Normal".to_owned()];
+                app.tray_menu_choose_mode(0);
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                assert!(
+                    app.tray_menu_modes.borrow().is_empty(),
+                    "busy hides menu modes"
+                );
+                let menu = tray_menu_view(&app.tray_panel_view());
+                assert!(menu.modes.is_empty());
+                assert!(menu.presets.iter().all(|preset| !preset.enabled));
+
+                let after_choose = app.sent_commands.len();
+                app.tray_menu_choose_mode(0);
+                app.tray_menu_apply_preset("Work");
+                app.tray_menu_set_ldac(true);
+                app.tray_menu_connect();
+                assert_eq!(
+                    after_choose,
+                    app.sent_commands.len(),
+                    "busy/disabled menu actions send no command"
+                );
+
+                let mut confirmed = (*snapshot).clone();
+                confirmed.settings = tray_settings(Some("Normal"));
+                app.on_event(Event::Changed(Box::new(confirmed)));
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert!(
+                    !app.tray_menu_modes.borrow().is_empty(),
+                    "the menu modes return after the confirmation"
+                );
+
+                let before_preset = app.sent_commands.len();
+                app.tray_menu_apply_preset("Work");
+                assert_eq!(Some("Work".into()), app.tray_panel_view().pending_preset);
+                assert_eq!(before_preset + 1, app.sent_commands.len());
+                let before_missing = app.sent_commands.len();
+                app.tray_menu_apply_preset("Missing");
+                assert_eq!(before_missing, app.sent_commands.len());
             });
         });
     }

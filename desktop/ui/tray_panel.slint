@@ -695,7 +695,26 @@ export component TrayPanel inherits Rectangle {
             if root.notice != 0 && root.preset-confirmed != "": Note {
                 text: @tr("The device confirmed these settings before the application stopped: {}.", root.preset-confirmed);
             }
-            if root.notice != 0 && root.preset-unconfirmed != "" && root.preset-stop != TrayPanelPresetStop.none: VerticalLayout {
+            // W6 can report an incomplete preset without naming an unconfirmed field (every reported outcome was
+            // Applied and the link dropped before the command completed). The reason must still be visible then; these
+            // field-less notes are independent of `preset-unconfirmed`.
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.unavailable: Note {
+                warm: true;
+                text: @tr("Settings in these presets are unavailable now, so they will not be applied.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.not-confirmed: Note {
+                warm: true;
+                text: @tr("The device did not confirm the remaining settings.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted: Note {
+                warm: true;
+                text: @tr("The connection was lost before the preset application completed. The settings confirmed above stayed on the device.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
+                warm: true;
+                text: @tr("The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed != "" && root.preset-stop != TrayPanelPresetStop.none && root.preset-stop != TrayPanelPresetStop.failed: VerticalLayout {
                 spacing: Theme.space-2;
                 if root.preset-stop == TrayPanelPresetStop.unavailable: Note {
                     warm: true;

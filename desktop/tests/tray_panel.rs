@@ -1643,6 +1643,37 @@ mod tests {
             "{texts:?}"
         );
 
+        // Field-less reasons (W6 can report no unconfirmed field when the link drops after all outcomes applied).
+        panel.set_preset_unconfirmed("".into());
+        panel.set_notice(2);
+        panel.set_preset_stop(TrayPanelPresetStop::NotConfirmed);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "The device did not confirm the remaining settings."),
+            "{texts:?}"
+        );
+        panel.set_preset_stop(TrayPanelPresetStop::Interrupted);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
+            }),
+            "{texts:?}"
+        );
+        panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+            }),
+            "{texts:?}"
+        );
+
         // A plain failed preset has no field detail; the generic command notice remains, and the skipped count and
         // confirmed fields it still reports are not dropped.
         panel.set_notice(1);

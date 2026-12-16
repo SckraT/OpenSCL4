@@ -1497,3 +1497,12 @@ msgstr "Komut uygulanamadı. Yeniden deneyin."
 
 msgid "Could not change “{}”. {}."
 msgstr "“{}” değiştirilemedi. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Cihaz kalan ayarları onaylamadı."
+
+msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
+msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Yukarıda onaylanan ayarlar cihazda kaldı."
+
+msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Zaten gönderilen değişiklikler cihaza ulaşmış olabilir ama onaylanmadı."

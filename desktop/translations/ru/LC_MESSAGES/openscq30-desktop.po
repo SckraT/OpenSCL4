@@ -2024,3 +2024,12 @@ msgstr "Не удалось выполнить команду. Попробуй�
 
 msgid "Could not change “{}”. {}."
 msgstr "Не удалось изменить «{}». {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Устройство не подтвердило оставшиеся настройки."
+
+msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
+msgstr "Соединение прервалось до завершения применения пресета. Подтверждённые выше настройки остались на устройстве."
+
+msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+msgstr "Соединение прервалось до завершения применения пресета. Уже отправленные изменения могли дойти до устройства, но не были подтверждены."

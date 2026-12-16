@@ -1497,3 +1497,12 @@ msgstr "Der Befehl konnte nicht angewendet werden. Versuche es erneut."
 
 msgid "Could not change “{}”. {}."
 msgstr "„{}“ konnte nicht geändert werden. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Das Gerät hat die übrigen Einstellungen nicht bestätigt."
+
+msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
+msgstr "Die Verbindung wurde verloren, bevor die Anwendung des Presets abgeschlossen war. Die oben bestätigten Einstellungen sind auf dem Gerät geblieben."
+
+msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+msgstr "Die Verbindung wurde verloren, bevor die Anwendung des Presets abgeschlossen war. Bereits gesendete Änderungen könnten das Gerät erreicht haben, wurden aber nicht bestätigt."

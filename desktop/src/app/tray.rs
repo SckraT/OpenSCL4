@@ -42,18 +42,12 @@ fn new_tray() -> Option<Tray> {
     tray.on_open(|| with_app(App::show_main_window));
     tray.on_toggle(|| with_app(App::toggle_tray_panel));
     tray.on_quit(|| with_app(App::quit));
-    tray.on_connect(|| {
-        with_app(|app| {
-            if let Some(mac) = app.current {
-                app.connect(mac, false);
-            }
-        });
-    });
-    tray.on_choose_mode(|index| with_app(|app| app.edit("ambientSoundMode", Edit::Option(index))));
+    tray.on_connect(|| with_app(App::tray_menu_connect));
+    tray.on_choose_mode(|index| with_app(|app| app.tray_menu_choose_mode(index)));
     tray.on_apply_preset(|name| {
-        with_app(|app| app.send(Command::ActivatePreset(name.to_string())));
+        with_app(|app| app.tray_menu_apply_preset(name.as_str()));
     });
-    tray.on_set_ldac(|on| with_app(|app| app.edit("ldac", Edit::Toggle(on))));
+    tray.on_set_ldac(|on| with_app(|app| app.tray_menu_set_ldac(on)));
     Some(tray)
 }
 
@@ -211,8 +205,8 @@ impl TrayBinding {
             close_to_tray: settings.close_to_tray,
             session: TraySession::default(),
         };
-        // The pilot's optional sections stay off until their own tickets wire them to the session. W7 will compute
-        // the flags with the shared rule and call `apply_visibility` again.
+        // The optional sections start off until the window publishes its view; every render_tray computes them with
+        // the shared visibility rule and calls apply_visibility again, including after an icon is recreated.
         binding.apply_visibility(TrayVisibility::default());
         binding
     }
@@ -436,6 +430,21 @@ pub fn tray_menu_capabilities(view: &TrayPanelView, ldac_reported: bool) -> Tray
     }
 }
 
+/// The view published to the native menu: while a tray command is pending no menu mode or preset offers an action.
+/// The menu callbacks still admit their resolved key from the fresh view, so a stale menu click is refused rather
+/// than sent while busy.
+pub fn tray_menu_view(view: &TrayPanelView) -> TrayPanelView {
+    let mut menu = view.clone();
+    if view.busy() {
+        menu.modes.clear();
+        menu.mode_index = None;
+        for preset in &mut menu.presets {
+            preset.enabled = false;
+        }
+    }
+    menu
+}
+
 impl App {
     /// Records the sound-mode notice and stamps it from the shared [`TrayNoticeClock`], so the later of the mode
     /// and preset notice changes owns the panel's one notice slot.
@@ -450,8 +459,6 @@ impl App {
     /// snapshot of another target is not this target's state: after a target switch the view is `Connecting` with
     /// no data until the new target's own snapshot arrives, even when both devices share the model code. A lost link
     /// keeps the last confirmed snapshot as stale (`Disconnected`, all writes closed).
-    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_panel_view(&self) -> TrayPanelView {
         let stamp = TrayPanelStamp::new(self.tray_epoch, 0);
         let Some(target) = self
@@ -554,7 +561,6 @@ impl App {
     /// (`rows::values` → `Command::SetSettings`). The pending key stays apart from the confirmed mode until a
     /// fresh snapshot reports it; selecting the already confirmed mode sends nothing. Returns whether the request
     /// was accepted.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
         let TrayPanelAction::ChooseMode(key) = &request.action else {
             return false;
@@ -695,7 +701,6 @@ impl App {
     /// command's failure cannot make the panel retry a different command. The request is admitted again from the
     /// current view (a new stamp for the current target and connection generation), so Retry while a retry is
     /// pending, a stale view or an unavailable mode sends nothing. Returns whether a retry was started.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_retry(&mut self) -> bool {
         let view = self.tray_panel_view();
         if view.connection != TrayPanelConnection::Ready || view.busy() || !view.can_retry {
@@ -712,11 +717,9 @@ impl App {
 
     /// Applies the saved quick preset with the stable `key` from the tray panel through the release window's
     /// existing `Command::ActivatePreset` path. The key is admitted against the current view, so a removed or renamed
-    /// preset, another target's stamp or a busy view sends no command. W7 calls this at the moment of the click: it
+    /// preset, another target's stamp or a busy view sends no command. It is called at the moment of the click and
     /// resolves the key against the current record, so a preset replaced under the same name is read fresh. Returns
     /// whether the command was sent.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_apply_preset(&mut self, key: &str) -> bool {
         let Some(request) = self
             .tray_panel_view()
@@ -734,8 +737,6 @@ impl App {
     /// [`Self::tray_apply_preset`] with the key at click time and do not cache a request across edits. A request
     /// obtained right before this call is admitted against the current record, including a replaced preset of the
     /// same name.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
         let view = self.tray_panel_view();
         if !view.still_admits(request) || !view.accepts(&request.action) {
@@ -857,6 +858,65 @@ impl App {
                 false
             }
         }
+    }
+
+    /// The native menu's Connect item: only a view that offers the connection action (or the failed-link retry the
+    /// item has always reopened) reaches the existing reconnect path through the same admission as the panel.
+    pub(super) fn tray_menu_connect(&mut self) {
+        let view = self.tray_panel_view();
+        let failed_retry =
+            view.connection == TrayPanelConnection::Failed && view.can_retry && !view.busy();
+        if (view.accepts(&TrayPanelAction::Connect) || failed_retry)
+            && let Some(mac) = self.current
+        {
+            self.connect(mac, false);
+        }
+        self.render_tray();
+    }
+
+    /// The native menu's sound-mode item. The position is resolved through the keys the menu published last, then
+    /// the stable key is admitted from a fresh view; a reordered or shortened list never redirects a stale click.
+    pub(super) fn tray_menu_choose_mode(&mut self, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let Some(key) = self.tray_menu_modes.borrow().get(index).cloned() else {
+            return;
+        };
+        let view = self.tray_panel_view();
+        if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
+            let _ = self.tray_choose_mode(request);
+        }
+        self.render_tray();
+    }
+
+    /// The native menu's quick-preset item: its saved name is resolved against the fresh view, then the preset is
+    /// applied through W6's key-addressed admission at click time.
+    pub(super) fn tray_menu_apply_preset(&mut self, name: &str) {
+        let view = self.tray_panel_view();
+        let Some(key) = view
+            .presets
+            .iter()
+            .find(|preset| preset.enabled && preset.name == name)
+            .map(|preset| preset.key.clone())
+        else {
+            return;
+        };
+        let _ = self.tray_apply_preset(&key);
+        self.render_tray();
+    }
+
+    /// The native Linux menu's LDAC item. It stays hidden on Windows by the shared visibility rule; a stale click
+    /// while disconnected or busy is refused before any setting write.
+    pub(super) fn tray_menu_set_ldac(&mut self, on: bool) {
+        let view = self.tray_panel_view();
+        let has_ldac = self
+            .snapshot()
+            .is_some_and(|snapshot| snapshot.settings.contains_key(&SettingId::Ldac));
+        if TrayPlatform::current().offers_ldac() && view.is_current() && !view.busy() && has_ldac {
+            self.edit("ldac", Edit::Toggle(on));
+        }
+        self.render_tray();
     }
 
     /// A left click on the tray icon. On Windows it toggles the single panel at the cursor with its size read at
@@ -1011,90 +1071,69 @@ impl App {
 
     pub(super) fn render_tray(&self) {
         self.render_tray_panel();
-        let Some(tray) = &self.tray else { return };
+        let view = self.tray_panel_view();
+        let menu_view = tray_menu_view(&view);
         let settings = &self.config.settings;
-        let current = self
-            .current
-            .and_then(|mac| self.paired.iter().find(|p| p.mac_address == mac));
-        tray.set_has_device(current.is_some());
-        tray.set_device_name(
-            current
-                .map(|p| crate::view::model_name(p.model))
-                .unwrap_or_default()
-                .into(),
-        );
-        tray.set_connecting(matches!(
-            self.connection,
-            Connection::Connecting | Connection::Recovering(_, _)
-        ));
-
-        let Some(snapshot) = self.snapshot() else {
-            tray.set_connected(false);
-            let visibility = settings.tray_items.visibility(
-                TrayPlatform::current(),
-                self.tray_presence().hosted(),
-                TrayCapabilities::default(),
-            );
-            tray.set_show_battery(visibility.battery);
-            tray.set_show_modes(visibility.modes);
-            tray.set_show_presets(visibility.presets);
-            tray.set_show_ldac(visibility.ldac);
-            return;
-        };
-        let connected = matches!(self.connection, Connection::Connected(_));
-        tray.set_connected(connected);
+        let connected = view.connection == TrayPanelConnection::Ready;
         let battery_line = self.battery_line();
-        tray.set_battery(battery_line.as_str().into());
-        let scale_preferred = settings.sound_mode_view == crate::config::SoundModeView::Scale;
-        let mode_count = match rows::mode_view(snapshot, scale_preferred) {
-            Some(mode) => {
-                let count = mode.options.len();
-                tray.set_mode_index(mode.index);
-                tray.set_modes(ModelRc::new(VecModel::from(
-                    mode.options
-                        .into_iter()
-                        .map(|option| option.label)
-                        .collect::<Vec<_>>(),
-                )));
-                count
-            }
-            None => {
-                tray.set_modes(ModelRc::default());
-                0
-            }
-        };
-        let (on, off) = self.on_off();
-        let last_preset = snapshot.last_applied_preset.as_deref();
-        let presets = overview::presets(
-            snapshot,
-            last_preset,
-            crate::presets::OnOff { on: &on, off: &off },
-        );
-        tray.set_presets(ModelRc::new(VecModel::from(
-            presets
-                .into_iter()
-                .map(|preset| TrayPreset {
-                    name: preset.name,
-                    applied: preset.status == 2,
-                    enabled: preset.enabled_count > 0,
-                })
-                .collect::<Vec<_>>(),
-        )));
-        let ldac = snapshot.settings.get(&SettingId::Ldac);
-        tray.set_has_ldac(ldac.is_some());
-        tray.set_ldac(matches!(ldac, Some(Setting::Toggle { value: true })));
-
+        let ldac = self
+            .snapshot()
+            .and_then(|snapshot| snapshot.settings.get(&SettingId::Ldac));
+        let ldac_on = matches!(ldac, Some(Setting::Toggle { value: true }));
+        let mode_count = menu_view.modes.iter().filter(|mode| mode.enabled).count();
         let capabilities =
             release_tray_capabilities(connected, &battery_line, mode_count, ldac.is_some());
         let visibility = settings.tray_items.visibility(
             TrayPlatform::current(),
-            self.tray_presence().hosted(),
+            self.tray_panel_hosted(),
             capabilities,
         );
+        let mut labels: Vec<SharedString> = Vec::new();
+        let mut keys: Vec<String> = Vec::new();
+        let mut menu_index = -1;
+        if visibility.modes {
+            for (position, mode) in menu_view.modes.iter().enumerate() {
+                if !mode.enabled {
+                    continue;
+                }
+                if menu_view.mode_index == Some(position) {
+                    menu_index = i32::try_from(labels.len()).unwrap_or(-1);
+                }
+                labels.push(mode.label.as_str().into());
+                keys.push(mode.key.clone());
+            }
+        }
+        *self.tray_menu_modes.borrow_mut() = keys;
+        let Some(tray) = &self.tray else {
+            return;
+        };
+        tray.set_has_device(!view.device_name.is_empty());
+        tray.set_device_name(view.device_name.as_str().into());
+        tray.set_connecting(matches!(
+            view.connection,
+            TrayPanelConnection::Connecting | TrayPanelConnection::Recovering
+        ));
+        tray.set_connected(connected);
+        tray.set_battery(battery_line.as_str().into());
+        tray.set_has_ldac(ldac.is_some());
+        tray.set_ldac(ldac_on);
+        tray.set_modes(ModelRc::new(VecModel::from(labels)));
+        tray.set_mode_index(menu_index);
+        tray.set_presets(ModelRc::new(VecModel::from(
+            menu_view
+                .presets
+                .iter()
+                .map(|preset| TrayPreset {
+                    name: preset.name.as_str().into(),
+                    applied: preset.state == TrayPresetState::AppliedLast,
+                    enabled: preset.enabled,
+                })
+                .collect::<Vec<_>>(),
+        )));
         tray.set_show_battery(visibility.battery);
         tray.set_show_modes(visibility.modes);
         tray.set_show_presets(visibility.presets);
-        tray.set_show_ldac(visibility.ldac);
+        tray.set_show_ldac(visibility.ldac && !view.busy());
     }
 }
 

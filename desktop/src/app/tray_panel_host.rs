@@ -57,6 +57,10 @@ struct HostState {
     /// for the whole show: a reflow after the cap fits can report `size_clamped = false`, and dropping the cap then
     /// would make the panel request its full height again and oscillate between the two sizes.
     cap: Option<f32>,
+    /// Whether the confirmed placement of the present show has arrived. W2's `Shown` return is only an estimate on a
+    /// deferred show, so the first confirmed `on_placement` owns the cap decision; later reflow callbacks must keep
+    /// the cap of that show (see `cap`) instead of clearing it when the capped panel now fits.
+    show_confirmed: bool,
 }
 
 struct PanelCore {
@@ -76,18 +80,48 @@ impl PanelCore {
         self.panel.set_available_height(cap.unwrap_or(0.0));
     }
 
+    /// Clears the show state before a new toggled show: a later report belongs to the new show, not to the last one.
+    fn begin_show(&self) {
+        self.set_cap(None);
+        self.state.borrow_mut().show_confirmed = false;
+    }
+
+    /// A confirmed placement from W2's `on_placement`: the final one for a direct or a deferred show, and every later
+    /// reflow while the panel stays open.
     fn on_placement(&self, placement: TrayPlacement) {
+        let logical = placement.logical_size();
+        // W2 clamps both extents. The panel has no horizontal scrollbar, so a width-clamped panel would cut off its
+        // right side and the Quit/Open actions; fall back to the main window instead of showing it.
+        let preferred_width = self.panel.get_panel_width();
+        if placement.size_clamped && preferred_width > 0.0 && logical.width + 0.5 < preferred_width
+        {
+            self.set_cap(None);
+            self.state.borrow_mut().show_confirmed = false;
+            (self.fallback)();
+            return;
+        }
+        let first = {
+            let mut state = self.state.borrow_mut();
+            let first = !state.show_confirmed;
+            state.show_confirmed = true;
+            first
+        };
         if placement.size_clamped {
-            let height = placement.logical_size().height;
+            let height = logical.height;
             if height.is_finite() && height > 0.0 {
                 self.set_cap(Some(height));
             }
+        } else if first {
+            // The confirmed first placement says the panel fits naturally; an earlier cap could only have come from
+            // an estimate that must not survive the confirmation.
+            self.set_cap(None);
         }
-        // A non-clamped reflow while the panel is shown keeps an existing cap (see HostState::cap).
+        // A non-clamped reflow after the confirmed placement keeps an existing cap (see HostState::cap).
     }
 
     fn on_hidden(&self, reason: TrayHideReason) {
         self.set_cap(None);
+        self.state.borrow_mut().show_confirmed = false;
         if reason == TrayHideReason::LayoutFailed {
             (self.fallback)();
         }
@@ -95,6 +129,7 @@ impl PanelCore {
 }
 
 /// One tray panel window and the model-to-component mapping, shared by both launch paths.
+#[derive(Clone)]
 pub struct TrayPanelHost {
     core: Rc<PanelCore>,
     surface: Rc<dyn TrayPanelSurface>,
@@ -177,7 +212,7 @@ impl TrayPanelHost {
     /// read from the component at this moment (never cached), after a fresh show cleared any cap from the last one.
     pub fn toggle_at_cursor(&self) -> Result<TrayToggle, TrayWindowError> {
         if !self.surface.is_open() {
-            self.core.set_cap(None);
+            self.core.begin_show();
         }
         let size = LogicalSize::new(
             self.core.panel.get_panel_width(),
@@ -185,11 +220,19 @@ impl TrayPanelHost {
         );
         let outcome = self.surface.toggle_at_cursor(size);
         match &outcome {
-            Ok(TrayToggle::Shown(placement)) => self.core.on_placement(*placement),
-            Ok(TrayToggle::Hidden(_)) => self.core.set_cap(None),
+            // On a deferred show this is only W2's initial estimate; the confirmed placement arrives through
+            // `TrayWindow::on_placement` (the same for a direct show, synchronously before this returns).
+            Ok(TrayToggle::Shown(_)) => {}
+            Ok(TrayToggle::Hidden(_)) => {
+                self.core.set_cap(None);
+                self.core.state.borrow_mut().show_confirmed = false;
+            }
             // The release of the press whose focus loss already hid the panel: nothing to do and no fallback.
             Ok(TrayToggle::IgnoredFocusRace) => {}
-            Err(_) => self.core.set_cap(None),
+            Err(_) => {
+                self.core.set_cap(None);
+                self.core.state.borrow_mut().show_confirmed = false;
+            }
         }
         outcome
     }
@@ -199,6 +242,7 @@ impl TrayPanelHost {
         let result = self.surface.hide();
         if result.is_ok() || !self.surface.is_open() {
             self.core.set_cap(None);
+            self.core.state.borrow_mut().show_confirmed = false;
         }
         result
     }
@@ -216,6 +260,11 @@ impl TrayPanelHost {
     #[cfg(test)]
     pub fn panel(&self) -> TrayPanelWindow {
         self.core.panel.clone_strong()
+    }
+
+    #[cfg(test)]
+    pub fn same_host(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.core, &other.core)
     }
 }
 
@@ -577,6 +626,7 @@ pub mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::availability::AvailabilityReason, settings::SettingId};
     use slint::{ComponentHandle, Model};
@@ -590,13 +640,13 @@ mod tests {
             TrayPresetState, TrayPresetStopReason,
         },
         config::{Accent, AppTheme, ContentScale, Settings, TrayVisibility},
-        model::device_art::DeviceArt,
+        model::device_art::{DeviceArt, EarbudsColor},
         presentation::Presentation,
         tray_panel_window_ui::{
             PaletteChoice as PanelPalette, Theme as PanelTheme,
-            TrayPanelConnection as PanelConnection, TrayPanelPresetStop,
+            TrayPanelConnection as PanelConnection, TrayPanelPresetStop, TrayPanelWindow,
         },
-        tray_window::{TrayHideReason, TrayPlacement, TrayPoint, TraySize},
+        tray_window::{TrayHideReason, TrayPlacement, TrayPoint, TraySize, TrayToggle},
     };
 
     fn setup() {
@@ -607,6 +657,43 @@ mod tests {
     /// One turn of the headless event loop settles Slint's layout, as the real loop does between two user events.
     fn settle() {
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+
+    fn shown_placement(outcome: TrayToggle) -> TrayPlacement {
+        match outcome {
+            TrayToggle::Shown(placement) => placement,
+            other => panic!("expected a shown placement, got {other:?}"),
+        }
+    }
+
+    fn accessible_labels(panel: &TrayPanelWindow, role: AccessibleRole) -> Vec<String> {
+        ElementQuery::from_root(panel)
+            .match_accessible_role(role)
+            .find_all()
+            .iter()
+            .map(|element| element.accessible_label().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn interrupted_without_field(reason: TrayPresetStopReason) -> TrayPanelView {
+        TrayPanelView {
+            device_name: "Space One Pro".to_owned(),
+            connection: TrayPanelConnection::Ready,
+            notice: TrayPanelNotice::PartialPreset,
+            notice_owner: Some(TrayPanelNoticeOwner::Preset),
+            preset_result: Some(TrayPresetResult {
+                preset: "Work".to_owned(),
+                notice: TrayPanelNotice::PartialPreset,
+                confirmed_fields: vec![
+                    TrayPresetField::new(SettingId::AmbientSoundMode),
+                    TrayPresetField::new(SettingId::WearingDetection),
+                ],
+                unconfirmed_field: None,
+                reason,
+            }),
+            preset_skipped: 1,
+            ..TrayPanelView::default()
+        }
     }
 
     fn settings() -> Settings {
@@ -982,7 +1069,14 @@ mod tests {
         host.render(&view(), all_visible(), &presentation, &settings);
         settle();
         surface.set_clamped_height(Some(420.0));
-        let _ = host.toggle_at_cursor().expect("the fake clamped show");
+        let estimate = shown_placement(host.toggle_at_cursor().expect("the fake clamped show"));
+        assert!(estimate.size_clamped);
+        assert_eq!(
+            0.0,
+            host.panel().get_available_height(),
+            "Shown is only W2's estimate until the confirmed placement callback"
+        );
+        host.handle_placement(estimate);
         assert_eq!(420.0, host.panel().get_available_height());
 
         // W2 reflows after the capped panel fits and reports size_clamped = false; the cap must stay for this show.
@@ -1017,6 +1111,72 @@ mod tests {
     }
 
     #[test]
+    fn a_deferred_shown_estimate_is_not_applied_and_a_confirmed_fit_clears_it() {
+        setup();
+        let (host, surface, _, fallbacks) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        host.render(&view(), all_visible(), &presentation, &settings);
+        settle();
+        surface.set_clamped_height(Some(420.0));
+        let estimate = shown_placement(host.toggle_at_cursor().expect("the estimate"));
+        assert!(estimate.size_clamped);
+        assert_eq!(
+            0.0,
+            host.panel().get_available_height(),
+            "an estimated clamp must not cap the panel before the final placement"
+        );
+
+        // Mixed-DPI final placement: the panel fits (525 high, 470 wide), so no cap survives.
+        let fits = TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(470, 525),
+            size_clamped: false,
+            dpi: 96,
+        };
+        host.handle_placement(fits);
+        assert_eq!(0.0, host.panel().get_available_height());
+        assert_eq!(0, fallbacks.get());
+
+        // A second show whose confirmed placement differs from the estimate caps only at the confirmed height.
+        surface.set_open(false);
+        host.handle_hidden(TrayHideReason::Escape);
+        surface.set_clamped_height(Some(420.0));
+        let _ = shown_placement(host.toggle_at_cursor().expect("the second estimate"));
+        assert_eq!(0.0, host.panel().get_available_height());
+        let confirmed = TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(470, 340),
+            size_clamped: true,
+            dpi: 96,
+        };
+        host.handle_placement(confirmed);
+        assert_eq!(340.0, host.panel().get_available_height());
+        assert_eq!(0, fallbacks.get());
+    }
+
+    #[test]
+    fn a_width_clamped_confirmed_placement_falls_back_to_the_main_window() {
+        setup();
+        let (host, surface, _, fallbacks) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        host.render(&view(), all_visible(), &presentation, &settings);
+        settle();
+        let _ = shown_placement(host.toggle_at_cursor().expect("the estimate"));
+        let narrow = TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(300, 400),
+            size_clamped: true,
+            dpi: 96,
+        };
+        host.handle_placement(narrow);
+        assert_eq!(1, fallbacks.get());
+        assert_eq!(0.0, host.panel().get_available_height());
+        assert!(surface.is_fake_open());
+    }
+
+    #[test]
     fn a_layout_failure_after_a_show_opens_the_main_window_through_the_fallback() {
         setup();
         let (host, _surface, _, fallbacks) = headless_host();
@@ -1031,7 +1191,9 @@ mod tests {
         setup();
         let (host, surface, _, _) = headless_host();
         surface.set_clamped_height(Some(300.0));
-        let _ = host.toggle_at_cursor().expect("the first show");
+        let estimate = shown_placement(host.toggle_at_cursor().expect("the first show"));
+        host.handle_placement(estimate);
+        assert_eq!(300.0, host.panel().get_available_height());
         surface.fail_next_toggle();
         let error = host
             .toggle_at_cursor()
@@ -1069,11 +1231,201 @@ mod tests {
         setup();
         let (host, surface, _, _) = headless_host();
         surface.set_clamped_height(Some(350.0));
-        let _ = host.toggle_at_cursor().expect("the clamped show");
+        let estimate = shown_placement(host.toggle_at_cursor().expect("the clamped show"));
+        assert_eq!(0.0, host.panel().get_available_height());
+        host.handle_placement(estimate);
+        assert_eq!(350.0, host.panel().get_available_height());
         surface.fail_hide();
         let _ = host.hide().expect_err("the first hide fails");
         assert_eq!(350.0, host.panel().get_available_height());
         assert!(host.hide().expect("the next hide succeeds"));
         assert_eq!(0.0, host.panel().get_available_height());
+    }
+
+    /// Spec P1: W6 can finish a partial preset with every reported field Applied and `unconfirmed_field = None` when
+    /// the link drops before the command completes. The reason must still be rendered from the real
+    /// `TrayPanelView::preset_notice()`, in both languages and scales, and the capped panel must stay scrollable.
+    #[test]
+    fn a_fieldless_interrupted_reason_is_drawn_in_en_and_ru_at_100_and_125_percent() {
+        setup();
+        let (host, _surface, _, _) = headless_host();
+        let expected_en = [
+            "The connection was lost before the preset application completed. The settings confirmed above stayed on the device.",
+            "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed.",
+        ];
+        let expected_ru = [
+            "Соединение прервалось до завершения применения пресета. Подтверждённые выше настройки остались на устройстве.",
+            "Соединение прервалось до завершения применения пресета. Уже отправленные изменения могли дойти до устройства, но не были подтверждены.",
+        ];
+        for (language, scale, expected) in [
+            ("en", ContentScale::Percent100, &expected_en),
+            ("ru", ContentScale::Percent100, &expected_ru),
+            ("en", ContentScale::Percent125, &expected_en),
+            ("ru", ContentScale::Percent125, &expected_ru),
+        ] {
+            let _ = crate::model::languages::apply(Some(language));
+            slint::update_all_translations();
+            let mut settings = settings();
+            settings.content_scale = scale;
+            let presentation = Presentation::resolve(&settings, || false);
+            for (index, may_have_written) in [false, true].into_iter().enumerate() {
+                let reason = TrayPresetStopReason::Interrupted { may_have_written };
+                let detail = interrupted_without_field(reason);
+                let notice = detail
+                    .preset_notice()
+                    .expect("the preset result owns the notice");
+                assert!(notice.unconfirmed_field.is_none());
+                let mut plain = detail.clone();
+                plain.notice = TrayPanelNotice::None;
+                plain.notice_owner = None;
+                plain.preset_result = None;
+                plain.preset_skipped = 0;
+                host.render(&plain, all_visible(), &presentation, &settings);
+                settle();
+                let plain_height = host.panel().get_panel_height();
+
+                host.render(&detail, all_visible(), &presentation, &settings);
+                settle();
+                let panel = host.panel();
+                let texts = accessible_labels(&panel, AccessibleRole::Text);
+                assert!(
+                    texts.iter().any(|text| text == expected[index]),
+                    "{language} {scale:?} {reason:?}: missing reason in {texts:?}"
+                );
+                let confirmed = format!(
+                    "{}, {}",
+                    TrayPresetField::new(SettingId::AmbientSoundMode).label(),
+                    TrayPresetField::new(SettingId::WearingDetection).label()
+                );
+                assert!(
+                    texts.iter().any(|text| text.contains(&confirmed)),
+                    "{language}: the confirmed fields are named: {texts:?}"
+                );
+                let detail_height = panel.get_panel_height();
+                assert!(
+                    detail_height > plain_height,
+                    "{language} {scale:?}: the reason notes take space ({detail_height} vs {plain_height})"
+                );
+
+                // With a height cap the panel scrolls as a whole; the notes are still part of its content tree.
+                panel.set_available_height(220.0);
+                settle();
+                assert!(panel.get_panel_height() <= 220.5);
+                panel.set_available_height(0.0);
+                settle();
+                let restored_texts = accessible_labels(&panel, AccessibleRole::Text);
+                assert!(restored_texts.iter().any(|text| text == expected[index]));
+            }
+        }
+        let _ = crate::model::languages::apply(Some("en"));
+        slint::update_all_translations();
+    }
+
+    /// Spec P3(a): the already created window follows a second render after the language, theme, accent, scale,
+    /// device colour and section visibility all change; the drawn labels and component/global values are current.
+    #[test]
+    fn a_repeated_render_updates_language_theme_scale_colour_and_visibility_of_the_same_window() {
+        setup();
+        let (host, _surface, _, _) = headless_host();
+        let mut light = settings();
+        light.theme = AppTheme::Light;
+        light.accent = Accent::Purple;
+        light.content_scale = ContentScale::Percent100;
+        light.earbuds_color = Some(EarbudsColor::Silver);
+        let light_presentation = Presentation::resolve(&light, || false);
+        let _ = crate::model::languages::apply(Some("en"));
+        slint::update_all_translations();
+        let mut english = view();
+        english.device_name = "Space One Pro".to_owned();
+        english.pending_mode = None;
+        english.pending_preset = None;
+        english.notice = TrayPanelNotice::None;
+        english.notice_owner = None;
+        english.can_retry = false;
+        let visibility = TrayVisibility {
+            battery: true,
+            modes: false,
+            presets: true,
+            ldac: false,
+        };
+        host.render(&english, visibility, &light_presentation, &light);
+        settle();
+        let panel = host.panel();
+        let texts = accessible_labels(&panel, AccessibleRole::Text);
+        assert!(texts.iter().any(|text| text == "Connected"), "{texts:?}");
+        assert!(
+            !texts.iter().any(|text| text == "Noise canceling"),
+            "modes are hidden when their visibility flag is off: {texts:?}"
+        );
+        let buttons = accessible_labels(&panel, AccessibleRole::Button);
+        assert!(
+            !buttons.iter().any(|label| label == "Noise canceling"),
+            "modes are hidden when their visibility flag is off: {buttons:?}"
+        );
+        assert!(buttons.iter().any(|label| label == "Open OpenSCL4"));
+        assert!(buttons.iter().any(|label| label == "Quit"));
+        let theme = panel.global::<PanelTheme>();
+        assert!(!theme.get_dark());
+        assert_eq!(PanelPalette::Purple, theme.get_palette());
+        assert!((theme.get_content_scale() - 1.0).abs() < f32::EPSILON);
+        assert!(panel.get_show_battery());
+        assert!(!panel.get_show_modes());
+        assert!(panel.get_show_presets());
+        assert!(panel.get_device_art().size().width > 0);
+
+        let mut dark = settings();
+        dark.theme = AppTheme::Dark;
+        dark.accent = Accent::Rose;
+        dark.content_scale = ContentScale::Percent125;
+        dark.earbuds_color = Some(EarbudsColor::Black);
+        let dark_presentation = Presentation::resolve(&dark, || false);
+        let _ = crate::model::languages::apply(Some("ru"));
+        slint::update_all_translations();
+        let mut russian = view();
+        russian.device_name = "Liberty 4 Pro".to_owned();
+        russian.pending_mode = None;
+        russian.pending_preset = None;
+        russian.notice = TrayPanelNotice::None;
+        russian.notice_owner = None;
+        russian.can_retry = false;
+        russian.modes[0].label = "Шумоподавление".to_owned();
+        russian.modes[1].label = "Обычный".to_owned();
+        russian.presets[0].name = "Работа".to_owned();
+        let visibility = TrayVisibility {
+            battery: true,
+            modes: true,
+            presets: false,
+            ldac: false,
+        };
+        host.render(&russian, visibility, &dark_presentation, &dark);
+        settle();
+        let panel = host.panel();
+        let texts = accessible_labels(&panel, AccessibleRole::Text);
+        assert!(texts.iter().any(|text| text == "Подключено"), "{texts:?}");
+        assert!(!texts.iter().any(|text| text == "Connected"), "{texts:?}");
+        let buttons = accessible_labels(&panel, AccessibleRole::Button);
+        assert!(
+            buttons.iter().any(|label| label == "Шумоподавление"),
+            "the mode buttons are in the drawn language: {buttons:?}"
+        );
+        assert!(
+            !buttons.iter().any(|label| label == "Работа"),
+            "presets are hidden when their visibility flag is off: {buttons:?}"
+        );
+        assert!(buttons.iter().any(|label| label == "Открыть OpenSCL4"));
+        assert!(buttons.iter().any(|label| label == "Выйти"));
+        assert!(!buttons.iter().any(|label| label == "Open OpenSCL4"));
+        let theme = panel.global::<PanelTheme>();
+        assert!(theme.get_dark());
+        assert_eq!(PanelPalette::Rose, theme.get_palette());
+        assert!((theme.get_content_scale() - 1.25).abs() < f32::EPSILON);
+        assert_eq!("Liberty 4 Pro", panel.get_device_name().as_str());
+        assert!(panel.get_show_battery());
+        assert!(panel.get_show_modes());
+        assert!(!panel.get_show_presets());
+        assert!(panel.get_device_art().size().width > 0);
+
+        let _ = crate::model::languages::apply(Some("en"));
+        slint::update_all_translations();
     }
 }

@@ -1497,3 +1497,12 @@ msgstr "কমান্ড প্রয়োগ করা যায়নি।
 
 msgid "Could not change “{}”. {}."
 msgstr "“{}” বদলানো যায়নি। {}।"
+
+msgid "The device did not confirm the remaining settings."
+msgstr "ডিভাইস বাকি সেটিংসগুলো নিশ্চিত করেনি।"
+
+msgid "The connection was lost before the preset application completed. The settings confirmed above stayed on the device."
+msgstr "প্রিসেট প্রয়োগ শেষ হওয়ার আগে সংযোগ বিচ্ছিন্ন হয়েছে। উপরে নিশ্চিত করা সেটিংসগুলো ডিভাইসে রয়ে গেছে।"
+
+msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+msgstr "প্রিসেট প্রয়োগ শেষ হওয়ার আগে সংযোগ বিচ্ছিন্ন হয়েছে। আগে পাঠানো পরিবর্তনগুলো ডিভাইসে পৌঁছাতে পারে, কিন্তু নিশ্চিত হয়নি।"

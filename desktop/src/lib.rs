@@ -50,8 +50,8 @@ mod tray_ui {
 pub use tray_ui::{Tray, TrayPreset};
 
 // The compact tray panel (#441) is a root component of its own: its theme, content scale and language are that
-// compilation unit's globals, separate from the window's. The window that places it (W7) either imports the same
-// slint file into its own unit or sets these globals on this component.
+// compilation unit's globals, separate from the window's. W7 places it through the separate `tray_panel_window_ui`
+// wrapper below, whose host sets that window unit's own Theme/PaletteChoice globals.
 pub mod tray_panel_ui {
     include!(concat!(env!("OUT_DIR"), "/tray_panel.rs"));
 }

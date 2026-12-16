@@ -93,7 +93,6 @@ pub(super) enum ModeRequest {
     Ambient(SoundMode),
     /// The positioned sound-mode scale step the shared catalog selects for an ambient-mode key of a model with
     /// a position scale (the A3954): `SetSoundMode` with the mode's remembered strength.
-    #[cfg_attr(not(test), allow(dead_code))]
     SoundMode(SoundModeSetting),
     /// The shared ambient noise-canceling sub-mode.
     NoiseCanceling(AmbientNoiseCancelingMode),
@@ -633,7 +632,6 @@ impl ModesBinding {
     }
 
     /// Records a refusal of a tray mode selection that never reached the session.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_refused(&self) {
         let mut state = self.lock();
         state.set_tray_notice(TrayPanelNotice::CommandFailed);
@@ -648,7 +646,6 @@ impl ModesBinding {
     /// command is dispatched through the same [`Self::submit_for`] path in the confirmed generation, so it goes to
     /// the one session. Selecting the already confirmed mode, an unknown key or a missing confirmed state sends no
     /// frame. Returns whether the request was accepted.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn choose_tray_mode(
         &self,
         window: &AppWindow,

@@ -165,9 +165,11 @@ component tests for that detail are in `desktop/tests/tray_panel.rs`; the host m
   (`MinimalSoftwareWindow`) that counts the light, dark, sage, 110 % and 125 % token colours, including the pending
   ink on a confirmed primary tile, that the panel actually draws.
 
-Its five new static sources (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
-command could not be applied. Try again.”) are translated in every language document like the window's text. The
-panel's screenshots are `docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
+Its static sources — W3's five (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
+command could not be applied. Try again.”) and W7's preset-detail lines (the availability, kept-value and unconfirmed
+sentences, the fieldless NotConfirmed/Interrupted reasons and the confirmed/skipped notes) — are translated in every
+language document like the window's text. The panel's screenshots are `docs/images/441-*.png`; the evidence note is
+`docs/evidence/441-tray-panel.txt`.
 
 ## 6. Verify
 
