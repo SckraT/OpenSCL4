@@ -160,7 +160,18 @@ pwsh scripts/pilot-app-check.ps1 -Language ru -ReleaseWindow -EvidenceSet 446 -E
 
 ### CI on the final branch SHA
 
-_pending push and CI_
+On `14f6a1ba0e0012109ac499b0bef86632d03292f8` (the pushed code+evidence revision; product source unchanged from
+`fe162d838`), GitHub Actions `pull_request` runs all succeeded:
+
+- lint `49792249450` — success (clippy, documentation, format-check, shellcheck):
+  <https://github.com/SckraT/OpenSCL4/actions/runs/49792249450>
+- test `49792249525` — success (Linux Rust tests under `dbus-run-session`):
+  <https://github.com/SckraT/OpenSCL4/actions/runs/49792249525>
+- test windows `49792249455` — success:
+  <https://github.com/SckraT/OpenSCL4/actions/runs/49792249455>
+
+The Linux CI run is the available check of the preserved Linux code paths; it is not presented as a live Linux
+desktop/StatusNotifier observation (see the limitations).
 
 ## Requirement map (#446)
 
@@ -259,5 +270,5 @@ _pending push and CI_
   `docs/evidence/446-release-app-check-{en,ru}-{checks,uia}.txt` (release) with the corresponding
   `docs/images/446-*.png` screenshots (326 PNGs in total for tray and regression runs, about 41 MB).
 - Pre-fix defect reproduction log (scrubbed, old revision `0d622256c`):
-  `docs/evidence/446-pre-fix-first-show-0d622256c-uia.txt` (release EN light) and the matching pilot run detail in
+  `docs/evidence/446-pre-fix-first-show-0d622256c.txt` (release EN light) and the matching pilot run detail in
   this report; kept separately from the final evidence set.
