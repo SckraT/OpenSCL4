@@ -53,7 +53,7 @@
     - допустимые отличия от legacy-снимка объявлены явно: 87 shared-поверхностных
       `capabilityGaps`, скрытые/недоступные строки по общему правилу, явный список
       state-backed дополнений общего каталога (A3116 `voicePrompt`, A3909/A3944
-      `twsStatus`, A5944 `customEqualizerProfile`, A3947 `windNoiseDetected`,
+      `twsStatus`, A3944 `customEqualizerProfile`, A3947 `windNoiseDetected`,
       A3954 `manualNoiseCanceling`, A3959 `gamingMode`, D1301 записи будильников) и
       нормализации, перечисленные в ограничениях ниже;
     - доступность каждой строки сверяется с независимо вычисляемым общим правилом
@@ -166,7 +166,7 @@ SDK 37/NDK 29.0.14206865).
   включая новый слот-тест), `ModularSystemSurfacesInstrumentedTest` (8 тестов:
   foreground-уведомление из общего снимка, избранные настройки, PendingIntent
   действий и устаревшие sequence/ревизия/поколение, виджет/Glance, плитка LDAC,
-  read-only/Reconnecting, фон/пересоздание Activity/один уведомление,
+  read-only/Reconnecting, фон/пересоздание Activity/одно уведомление,
   closed→legacy handover).
 - Отмена/смена устройства, повторный вход, фон и восстановление:
   `ModularDeviceScreenLifecycleTest` (3 теста: цикл режима + поворот/пересоздание/
