@@ -12685,6 +12685,31 @@ mod tests {
             .settings()
             .tray_items
             .modes));
+        // The optional Airplane Mode tray switch is published and saved live; the shared W7 filter removes only
+        // that policy key, so the pilot's offered modes and the visible menu stay intact when it is turned off.
+        window.global::<Actions>().invoke_set_tray_item(1, true);
+        assert!(state.get_tray_airplane_mode());
+        let modes_before: Vec<String> = tray_panel_view()
+            .modes
+            .iter()
+            .map(|mode| mode.key.clone())
+            .collect();
+        window.global::<Actions>().invoke_set_tray_item(4, false);
+        assert!(!state.get_tray_airplane_mode());
+        assert!(!backend_value(|backend| backend
+            .preferences
+            .settings()
+            .tray_items
+            .airplane_mode));
+        assert_eq!(
+            modes_before,
+            tray_panel_view()
+                .modes
+                .iter()
+                .map(|mode| mode.key.clone())
+                .collect::<Vec<_>>(),
+            "the optional tray switch leaves the pilot's offered modes intact"
+        );
         super::stop();
     }
 

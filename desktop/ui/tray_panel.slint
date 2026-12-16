@@ -96,52 +96,57 @@ global TrayPanelText {
     }
 }
 
-// One battery in the device card. A single whole-device level has no separate caption, as in the mockup; the sides,
-// the case and a lone earbud keep their label. A known 0 % draws an empty bar and says “0 %”; an unknown one says
-// “Unknown”. Only the entries the model passes are drawn, so an unavailable side or case leaves no trace.
-component TrayBatteryLine inherits Rectangle {
+// One battery tile in the device card, following the main window's BatteryTile: a rounded translucent surface, a
+// small caption, a large metric value and a thin 3 px progress bar. Only the entries the model passes are drawn, so an
+// unavailable side or case leaves no trace. A known 0 % draws an empty bar and says “0 %”; an unknown one says
+// “Unknown” without a fill. The tile can grow wider for a wrapped or longer translated label and wraps to the next
+// row in the card's Flexbox instead of widening the 376 px panel.
+component TrayBatteryTile inherits Rectangle {
     in property <TrayPanelBattery> battery;
     private property <int> percent: max(0, min(100, root.battery.percent));
     private property <string> label: TrayPanelText.battery-label(root.battery.slot);
     private property <string> value-text: root.battery.known ? root.percent + " %" : @tr("Unknown");
-    private property <bool> named: root.battery.slot != 3;
+    border-radius: Theme.radius-control;
+    background: Theme.surface.transparentize(32%);
+    min-width: 92px * Theme.content-scale;
+    min-height: 68px * Theme.content-scale;
     accessible-role: text;
     accessible-label: root.label + ": " + root.value-text;
 
-    HorizontalLayout {
-        spacing: Theme.space-2;
-        cross-axis-alignment: center;
-        if root.named: Text {
+    content := VerticalLayout {
+        padding: Theme.space-2;
+        spacing: 2px * Theme.content-scale;
+        alignment: start;
+        Text {
             text: root.label;
             color: Theme.on-primary-container;
+            opacity: 0.85;
             font-family: "Onest";
-            font-size: Theme.font-small;
-            vertical-alignment: center;
+            font-size: Theme.font-caption;
+            wrap: word-wrap;
             accessible-role: none;
-        }
-        Rectangle {
-            horizontal-stretch: 1;
-            height: 6px * Theme.content-scale;
-            border-radius: 3px * Theme.content-scale;
-            background: Theme.on-primary-container.transparentize(82%);
-            clip: true;
-            if root.battery.known: Rectangle {
-                width: parent.width * (root.percent * 1.0 / 100.0);
-                height: parent.height;
-                border-radius: 3px * Theme.content-scale;
-                background: Theme.primary;
-            }
         }
         Text {
             text: root.value-text;
             color: Theme.on-primary-container;
             font-family: "Onest";
-            font-size: Theme.font-small;
+            font-size: Theme.font-metric;
             font-weight: 600;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            min-width: 36px * Theme.content-scale;
+            wrap: word-wrap;
             accessible-role: none;
+        }
+        Rectangle {
+            height: 3px * Theme.content-scale;
+            border-radius: 2px * Theme.content-scale;
+            background: Theme.on-primary-container.transparentize(86%);
+            accessible-role: none;
+            if root.battery.known: Rectangle {
+                x: 0px;
+                width: parent.width * (root.percent * 1.0 / 100.0);
+                border-radius: 2px * Theme.content-scale;
+                background: Theme.on-primary-container;
+                accessible-role: none;
+            }
         }
     }
 }
@@ -442,12 +447,12 @@ component TrayDeviceCard inherits Rectangle {
                         horizontal-stretch: 1;
                     }
                 }
-                if root.show-battery && root.batteries.length > 0: VerticalLayout {
-                    spacing: Theme.space-2;
-                    for battery in root.batteries: TrayBatteryLine {
-                        battery: battery;
-                    }
-                }
+            }
+        }
+        if root.show-battery && root.batteries.length > 0: FlexboxLayout {
+            spacing: 6px * Theme.content-scale;
+            for battery in root.batteries: TrayBatteryTile {
+                battery: battery;
             }
         }
         if root.show-connect || root.show-retry: HorizontalLayout {
@@ -594,7 +599,8 @@ export component TrayPanel inherits Rectangle {
     width: 376px * Theme.content-scale;
     height: root.available-height > 0px ? min(content.preferred-height, root.available-height) : content.preferred-height;
     background: Theme.surface;
-    border-radius: Theme.radius-panel;
+    // Match the sound-mode tiles' control radius; the preset pills keep the panel radius.
+    border-radius: Theme.radius-control;
     // Clip the scrolling content and its bar to the panel's rounded outline, not to a rectangle.
     clip: true;
     accessible-role: region;
@@ -612,7 +618,7 @@ export component TrayPanel inherits Rectangle {
         height: root.height;
         bar-width: root.scrollbar-width;
         bar-overlay: true;
-        bar-inset: Theme.radius-panel;
+        bar-inset: Theme.radius-control;
         // The bar overlays the content's right edge without a reserved gutter, and is inset by the panel radius so
         // it stays in the straight part of the edge. The panel's own paddings keep the mockup's margins and the
         // divider keeps the full width at every content scale, with or without a visible bar.
@@ -746,10 +752,10 @@ export component TrayPanel inherits Rectangle {
             background: Theme.line;
             }
             HorizontalLayout {
-            padding-left: Theme.space-1;
-            padding-right: Theme.space-1;
-            padding-top: Theme.space-2;
-            padding-bottom: Theme.space-2;
+            padding-left: Theme.space-4;
+            padding-right: Theme.space-4;
+            padding-top: Theme.space-3;
+            padding-bottom: Theme.space-3;
             spacing: Theme.space-1;
             Button {
                 text: @tr("Open OpenSCL4");
@@ -771,5 +777,19 @@ export component TrayPanel inherits Rectangle {
             }
             }
         }
+    }
+
+    // A one-pixel outline on top of the scrolling content keeps the panel readable against a wallpaper in both
+    // themes. It sits after the ScrollArea so the clipped card and scrollbar cannot hide the rounded edge.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: transparent;
+        accessible-role: none;
     }
 }

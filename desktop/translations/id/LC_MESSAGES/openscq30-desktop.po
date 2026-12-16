@@ -1510,3 +1510,6 @@ msgstr "Preset dihentikan sebelum perubahan “{}” dikirim."
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "Preset dihentikan sebelum perubahan yang tersisa dikirim."
+
+msgid "Airplane Mode"
+msgstr "Mode pesawat"

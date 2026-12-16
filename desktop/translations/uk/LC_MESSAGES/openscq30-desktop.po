@@ -1516,3 +1516,6 @@ msgstr "Пресет зупинився до надсилання зміни «{
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "Пресет зупинився до надсилання зміни, що залишилася."
+
+msgid "Airplane Mode"
+msgstr "Режим польоту"

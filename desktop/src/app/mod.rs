@@ -1674,6 +1674,7 @@ mod tests {
                 app.config.settings.tray_items = TrayItems {
                     battery: true,
                     modes: false,
+                    airplane_mode: true,
                     presets: true,
                     ldac: true,
                 };
@@ -1691,6 +1692,7 @@ mod tests {
             );
             assert!(state.get_tray_battery());
             assert!(!state.get_tray_modes());
+            assert!(state.get_tray_airplane_mode());
             assert!(state.get_tray_presets());
             assert!(
                 state.get_tray_ldac(),
@@ -1716,10 +1718,29 @@ mod tests {
             window.global::<Actions>().invoke_set_tray_item(0, false);
             assert!(!state.get_tray_battery());
             assert!(state.get_tray_ldac());
+            let saved = Config::load(path.clone()).settings;
+            assert_eq!(
+                TrayItems {
+                    battery: false,
+                    ..TrayItems::default()
+                },
+                saved.tray_items
+            );
+
+            window.global::<Actions>().invoke_set_tray_item(4, false);
+            assert!(
+                !state.get_tray_airplane_mode(),
+                "the Airplane Mode tray switch applies without a restart"
+            );
+            assert!(
+                state.get_tray_ldac(),
+                "toggling airplane mode leaves LDAC saved"
+            );
             let saved = Config::load(path).settings;
             assert_eq!(
                 TrayItems {
                     battery: false,
+                    airplane_mode: false,
                     ..TrayItems::default()
                 },
                 saved.tray_items
@@ -3091,6 +3112,17 @@ mod tests {
             },
             value: value.to_owned().into(),
         }
+    }
+
+    fn tray_ambient_mode_with_airplane(value: &str) -> Setting {
+        let mut setting = tray_ambient_mode(value);
+        if let Setting::Select { setting, .. } = &mut setting {
+            setting.options.insert(0, "AirplaneMode".into());
+            setting
+                .localized_options
+                .insert(0, "Airplane mode".to_owned());
+        }
+        setting
     }
 
     fn tray_settings(ambient: Option<&str>) -> SettingMap {
@@ -4475,7 +4507,7 @@ mod tests {
                     app.tray_menu_modes.borrow().is_empty(),
                     "busy hides menu modes"
                 );
-                let menu = tray_menu_view(&app.tray_panel_view());
+                let menu = tray_menu_view(&app.tray_panel_view(), true);
                 assert!(menu.modes.is_empty());
                 assert!(menu.presets.iter().all(|preset| !preset.enabled));
 
@@ -4506,6 +4538,137 @@ mod tests {
                 let before_missing = app.sent_commands.len();
                 app.tray_menu_apply_preset("Missing");
                 assert_eq!(before_missing, app.sent_commands.len());
+            });
+        });
+    }
+
+    /// The optional tray Airplane Mode switch hides that mode from the release panel and menu, remaps the confirmed
+    /// index by key, refuses stale AirplaneMode clicks before admission, and returns the tile live when switched on.
+    #[test]
+    fn the_optional_tray_airplane_mode_hides_and_returns_live_in_panel_and_menu() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelRequest, tray_menu_view};
+
+        with_headless_window_at(|_window, _events, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.config.settings.tray_items.airplane_mode = true;
+                app.tray_hosted_override = Some(true);
+                let mut settings = tray_settings(None);
+                settings.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("Normal"),
+                );
+                let snapshot = tray_snapshot(mac, model, settings);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+
+                let shown = app.tray_panel_view();
+                assert_eq!(
+                    vec!["AirplaneMode", "NoiseCanceling", "Transparency", "Normal"],
+                    shown
+                        .modes
+                        .iter()
+                        .map(|mode| mode.key.as_str())
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(Some(3), shown.mode_index, "Normal is confirmed");
+                assert_eq!(
+                    vec!["AirplaneMode", "NoiseCanceling", "Transparency", "Normal"],
+                    app.tray_menu_modes.borrow().clone(),
+                    "the native menu publishes the same four modes"
+                );
+                assert!(shown.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+                assert!(
+                    tray_menu_view(&shown, true)
+                        .modes
+                        .iter()
+                        .any(|mode| mode.key == "AirplaneMode")
+                );
+
+                // Switch the tray composition off without restarting: the mode leaves both surfaces and Normal's
+                // index shifts from 3 to 2 (remapped by key, not by list position).
+                app.config.settings.tray_items.airplane_mode = false;
+                app.render();
+                let hidden = app.tray_panel_view();
+                assert_eq!(
+                    vec!["NoiseCanceling", "Transparency", "Normal"],
+                    hidden
+                        .modes
+                        .iter()
+                        .map(|mode| mode.key.as_str())
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(Some(2), hidden.mode_index);
+                assert_eq!(
+                    vec!["NoiseCanceling", "Transparency", "Normal"],
+                    app.tray_menu_modes.borrow().clone()
+                );
+                assert!(!hidden.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+                assert!(
+                    !tray_menu_view(&hidden, false)
+                        .modes
+                        .iter()
+                        .any(|mode| mode.key == "AirplaneMode")
+                );
+
+                // A stale panel request that names the hidden key is refused before a command with no pending mode.
+                let before = app.sent_commands.len();
+                let stale = TrayPanelRequest {
+                    action: TrayPanelAction::ChooseMode("AirplaneMode".into()),
+                    stamp: hidden.stamp,
+                };
+                assert!(!app.tray_choose_mode(stale));
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert_eq!(before, app.sent_commands.len());
+                // A stale menu key snapshot cannot admit the hidden mode either.
+                *app.tray_menu_modes.borrow_mut() = vec!["AirplaneMode".to_owned()];
+                app.tray_menu_choose_mode(0);
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert_eq!(before, app.sent_commands.len());
+                assert!(
+                    !app.tray_menu_modes
+                        .borrow()
+                        .contains(&"AirplaneMode".to_owned())
+                );
+
+                // If the confirmed mode itself is the hidden one, the index is unknown while hidden and returns
+                // with the original position when the tile is shown again.
+                let mut airplane_snapshot = (*snapshot).clone();
+                let mut airplane_settings = tray_settings(None);
+                airplane_settings.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("AirplaneMode"),
+                );
+                airplane_snapshot.settings = airplane_settings;
+                app.on_event(Event::Changed(Box::new(airplane_snapshot)));
+                app.render();
+                let hidden_selected = app.tray_panel_view();
+                assert_eq!(None, hidden_selected.mode_index);
+                assert!(
+                    !hidden_selected
+                        .modes
+                        .iter()
+                        .any(|mode| mode.key == "AirplaneMode")
+                );
+
+                app.config.settings.tray_items.airplane_mode = true;
+                app.render();
+                let returned = app.tray_panel_view();
+                assert_eq!(Some(0), returned.mode_index);
+                assert!(returned.modes.iter().any(|mode| mode.key == "AirplaneMode"));
+                assert!(
+                    app.tray_menu_modes
+                        .borrow()
+                        .contains(&"AirplaneMode".to_owned())
+                );
+                assert!(returned.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
             });
         });
     }

@@ -1513,3 +1513,6 @@ msgstr "«{}» পরিবর্তনটি পাঠানোর আগে �
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "বাকি পরিবর্তনটি পাঠানোর আগে প্রিসেটটি থেমে গেছে।"
+
+msgid "Airplane Mode"
+msgstr "এয়ারপ্লেন মোড"

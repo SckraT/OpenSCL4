@@ -1513,3 +1513,6 @@ msgstr "El preajuste se detuvo antes de que se enviara el cambio de «{}»."
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "El preajuste se detuvo antes de que se enviara el cambio restante."
+
+msgid "Airplane Mode"
+msgstr "Modo avión"

@@ -207,6 +207,7 @@ impl Preferences {
         state.set_app_close_to_tray(settings.close_to_tray);
         state.set_tray_battery(settings.tray_items.battery);
         state.set_tray_modes(settings.tray_items.modes);
+        state.set_tray_airplane_mode(settings.tray_items.airplane_mode);
         state.set_tray_presets(settings.tray_items.presets);
         state.set_tray_ldac(settings.tray_items.ldac);
         state.set_app_tray_ldac_available(TrayPlatform::current().offers_ldac());
@@ -459,6 +460,7 @@ mod tests {
             crate::config::TrayItems {
                 battery: true,
                 modes: true,
+                airplane_mode: true,
                 presets: true,
                 ldac: true,
             }
@@ -528,6 +530,7 @@ mod tests {
         );
         assert!(state.get_tray_battery());
         assert!(state.get_tray_modes());
+        assert!(state.get_tray_airplane_mode());
         assert!(state.get_tray_presets());
         assert!(state.get_tray_ldac());
 
@@ -556,6 +559,7 @@ mod tests {
                 battery: false,
                 modes: false,
                 presets: false,
+                airplane_mode: true,
                 ldac: false,
             },
             Config::load(path.clone()).settings.tray_items
@@ -564,9 +568,29 @@ mod tests {
         assert!(state.get_tray_ldac());
         assert!(Config::load(path.clone()).settings.tray_items.ldac);
 
+        preferences.set_tray_item(&window, 4, false);
+        assert!(
+            !state.get_tray_airplane_mode(),
+            "the Airplane Mode tray switch is published live"
+        );
+        assert!(!Config::load(path.clone()).settings.tray_items.airplane_mode);
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                airplane_mode: false,
+                ldac: true,
+            },
+            Config::load(path.clone()).settings.tray_items
+        );
+
         let before = std::fs::read(&path).unwrap();
-        preferences.set_tray_item(&window, 9, true);
+        preferences.set_tray_item(&window, 5, true);
         assert_eq!(before, std::fs::read(&path).unwrap());
-        assert!(state.get_tray_ldac(), "an unknown index changes no switch");
+        assert!(
+            state.get_tray_ldac() && !state.get_tray_airplane_mode(),
+            "an unknown index changes no switch"
+        );
     }
 }

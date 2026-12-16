@@ -1513,3 +1513,6 @@ msgstr "Das Preset wurde angehalten, bevor die Änderung an „{}“ gesendet wu
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "Das Preset wurde angehalten, bevor die verbleibende Änderung gesendet wurde."
+
+msgid "Airplane Mode"
+msgstr "Flugzeugmodus"

@@ -1510,3 +1510,6 @@ msgstr "‘{}’ 변경이 전송되기 전에 프리셋이 중지되었습니�
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "남은 변경이 전송되기 전에 프리셋이 중지되었습니다."
+
+msgid "Airplane Mode"
+msgstr "비행기 모드"

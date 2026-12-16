@@ -137,10 +137,16 @@ uses the same family as the panel's own text.
 
 `available-height` (default `0px`) is the height budget for the W2 work-area placement: `0` keeps the natural height
 of the present sections, a positive value caps the panel and scrolls its whole content in an 8 px bar at the right
-edge. The bar overlays the right edge (`bar-overlay`) without a gutter and is inset by `Theme.radius-panel`; the
-root `clip: true` follows the same rounded outline. The 16 px side paddings and the full-width divider stay the
-mockup's; a focused control, including the shared Button's outward 3 px ring, is scrolled into view by the shared
-`ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area itself.
+edge. The bar overlays the right edge (`bar-overlay`) without a gutter and is inset by `Theme.radius-control`; the
+root `clip: true` follows the same 12 px control radius as the sound-mode tiles. The 16 px side paddings and the
+full-width divider stay the mockup's, and the footer actions use that same side padding so Quit stays clear of the
+rounded edge and its focus ring. A transparent overlay `Rectangle` after the `ScrollArea` draws the 1 px
+`Theme.line` outline in both themes. The device card draws its batteries as compact `TrayBatteryTile`s in a
+`FlexboxLayout` (the main window's `BatteryTile` surface, metric value and 3 px progress bar); the optional tray
+Airplane Mode switch is applied by W7's shared `apply_airplane_mode_visibility` view helper to the panel and menu of
+both launch paths. A focused control, including the shared Button's outward 3 px ring, is scrolled into view by the
+shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area
+itself.
 
 The panel's actions are only callbacks — `choose-mode(string key)`, `apply-preset(string key)`, `connect()`,
 `retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled

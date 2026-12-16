@@ -1513,3 +1513,6 @@ msgstr "הפריסט נעצר לפני שהשינוי ב־״{}״ נשלח."
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "הפריסט נעצר לפני שהשינוי הנותר נשלח."
+
+msgid "Airplane Mode"
+msgstr "מצב טיסה"

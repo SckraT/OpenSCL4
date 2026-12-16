@@ -430,11 +430,12 @@ pub fn tray_menu_capabilities(view: &TrayPanelView, ldac_reported: bool) -> Tray
     }
 }
 
-/// The view published to the native menu: while a tray command is pending no menu mode or preset offers an action.
-/// The menu callbacks still admit their resolved key from the fresh view, so a stale menu click is refused rather
-/// than sent while busy.
-pub fn tray_menu_view(view: &TrayPanelView) -> TrayPanelView {
+/// The view published to the native menu: the optional Airplane Mode tile follows the saved tray setting, and while
+/// a tray command is pending no menu mode or preset offers an action. The menu callbacks still admit their resolved
+/// key from the fresh view, so a stale menu click is refused rather than sent while busy.
+pub fn tray_menu_view(view: &TrayPanelView, airplane_mode_visible: bool) -> TrayPanelView {
     let mut menu = view.clone();
+    super::tray_panel::apply_airplane_mode_visibility(&mut menu, airplane_mode_visible);
     if view.busy() {
         menu.modes.clear();
         menu.mode_index = None;
@@ -540,6 +541,10 @@ impl App {
                 mode_owns_notice = true;
             }
         }
+        super::tray_panel::apply_airplane_mode_visibility(
+            &mut view,
+            self.config.settings.tray_items.airplane_mode,
+        );
         let retry_offered = self.tray_mode_retry.as_deref().is_some_and(|key| {
             view.modes
                 .iter()
@@ -1076,7 +1081,7 @@ impl App {
     pub(super) fn render_tray(&self) {
         self.render_tray_panel();
         let view = self.tray_panel_view();
-        let menu_view = tray_menu_view(&view);
+        let menu_view = tray_menu_view(&view, self.config.settings.tray_items.airplane_mode);
         let settings = &self.config.settings;
         let connected = view.connection == TrayPanelConnection::Ready;
         let battery_line = self.battery_line();

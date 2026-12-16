@@ -1392,7 +1392,7 @@ impl Backend {
         let ldac = self.devices.confirmed.and_then(|state| state.ldac);
         let capabilities = tray_menu_capabilities(&view, ldac.is_some());
         let visibility = self.preferences.tray_visibility(capabilities);
-        let menu_view = tray_menu_view(&view);
+        let menu_view = tray_menu_view(&view, self.preferences.settings().tray_items.airplane_mode);
         self.tray_menu_modes = if visibility.modes {
             menu_view
                 .modes
@@ -1510,6 +1510,10 @@ impl Backend {
                 mode_owns_notice = true;
             }
         }
+        crate::app::tray_panel::apply_airplane_mode_visibility(
+            &mut view,
+            self.preferences.settings().tray_items.airplane_mode,
+        );
         // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown; a
         // preset result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
         view.can_retry |= live && mode_owns_notice && self.modes.tray_retry_key().is_some();

@@ -1513,3 +1513,6 @@ msgstr "Ön ayar, “{}” değişikliği gönderilmeden önce durduruldu."
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "Ön ayar, kalan değişiklik gönderilmeden önce durduruldu."
+
+msgid "Airplane Mode"
+msgstr "Uçak modu"

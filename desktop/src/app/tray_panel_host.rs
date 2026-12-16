@@ -513,6 +513,12 @@ fn write_view(
     dark: bool,
     settings: &Settings,
 ) {
+    let mut filtered = view.clone();
+    crate::app::tray_panel::apply_airplane_mode_visibility(
+        &mut filtered,
+        settings.tray_items.airplane_mode,
+    );
+    let view = &filtered;
     panel.set_device_name(view.device_name.as_str().into());
     panel.set_device_art(crate::art::image(
         view.art.unwrap_or(DeviceArt::Headphones),
@@ -1868,5 +1874,59 @@ mod tests {
             "the laid-out first show scrolls within the confirmed work-area height"
         );
         assert_eq!(0, fallbacks.get());
+    }
+
+    #[test]
+    fn the_host_applies_the_airplane_mode_tray_option_to_the_panel_view() {
+        setup();
+        let (host, _surface, _, _) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        let mut airplane = view();
+        airplane.pending_mode = Some("AirplaneMode".to_owned());
+        airplane.mode_index = Some(1);
+        airplane.modes = vec![
+            ViewMode {
+                key: "AirplaneMode".to_owned(),
+                label: "Airplane Mode".to_owned(),
+                enabled: true,
+            },
+            ViewMode {
+                key: "Normal".to_owned(),
+                label: "Normal".to_owned(),
+                enabled: true,
+            },
+        ];
+        let mut shown_setting = settings;
+        shown_setting.tray_items.airplane_mode = true;
+        host.render(&airplane, all_visible(), &presentation, &shown_setting);
+        settle();
+        assert!(
+            accessible_labels(&host.panel(), AccessibleRole::Button)
+                .iter()
+                .any(|label| label == "Airplane Mode"),
+            "the tile is drawn while the tray item allows it"
+        );
+        assert_eq!(1, host.panel().get_mode_index());
+        assert_eq!("AirplaneMode", host.panel().get_pending_mode().as_str());
+
+        shown_setting.tray_items.airplane_mode = false;
+        host.render(&airplane, all_visible(), &presentation, &shown_setting);
+        settle();
+        let buttons = accessible_labels(&host.panel(), AccessibleRole::Button);
+        assert!(
+            !buttons.iter().any(|label| label == "Airplane Mode"),
+            "the host hides the tile as soon as the tray option is off: {buttons:?}"
+        );
+        assert!(
+            buttons.iter().any(|label| label == "Normal"),
+            "the other modes remain: {buttons:?}"
+        );
+        assert_eq!(
+            0,
+            host.panel().get_mode_index(),
+            "the confirmed index shifts to the remaining tile"
+        );
+        assert_eq!("", host.panel().get_pending_mode().as_str());
     }
 }

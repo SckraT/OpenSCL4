@@ -208,6 +208,11 @@ component TrayPanel inherits Panel {
             toggled(on) => { Actions.set-tray-item(1, on); }
         }
         CheckRow {
+            text: @tr("Airplane Mode");
+            checked: AppState.tray-airplane-mode;
+            toggled(on) => { Actions.set-tray-item(4, on); }
+        }
+        CheckRow {
             text: @tr("Quick presets");
             checked: AppState.tray-presets;
             toggled(on) => { Actions.set-tray-item(2, on); }

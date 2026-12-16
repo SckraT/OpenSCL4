@@ -1513,3 +1513,6 @@ msgstr "Le pré-réglage s’est arrêté avant l’envoi de la modification de 
 
 msgid "The preset stopped before the remaining change was sent."
 msgstr "Le pré-réglage s’est arrêté avant l’envoi de la modification restante."
+
+msgid "Airplane Mode"
+msgstr "Mode avion"

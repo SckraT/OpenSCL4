@@ -495,6 +495,31 @@ impl TrayPanelView {
     }
 }
 
+/// The stable mode key of the optional Airplane Mode tile in the tray panel and menu.
+pub const TRAY_AIRPLANE_MODE_KEY: &str = "AirplaneMode";
+
+/// Applies the user's Airplane Mode tray-item choice to a view.
+///
+/// With `visible == true` the view is unchanged. With `visible == false` only the `AirplaneMode` mode is removed:
+/// every other mode keeps its order, key and enabled flag. The confirmed mode index is resolved again by its key,
+/// so indices after the removed tile shift; it becomes `None` when the confirmed mode itself was the hidden one (or
+/// no confirmed mode existed). A pending hidden mode is cleared so a stale click cannot address it.
+pub fn apply_airplane_mode_visibility(view: &mut TrayPanelView, visible: bool) {
+    if visible {
+        return;
+    }
+    if view.pending_mode.as_deref() == Some(TRAY_AIRPLANE_MODE_KEY) {
+        view.pending_mode = None;
+    }
+    let selected_key = view
+        .mode_index
+        .and_then(|index| view.modes.get(index))
+        .map(|mode| mode.key.clone());
+    view.modes.retain(|mode| mode.key != TRAY_AIRPLANE_MODE_KEY);
+    view.mode_index =
+        selected_key.and_then(|key| view.modes.iter().position(|mode| mode.key == key));
+}
+
 /// A tray action together with the stamp of the view that offered it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayPanelRequest {
@@ -1524,6 +1549,93 @@ mod tests {
         assert!(
             duplicate.enabled,
             "a duplicate enabled field still leaves one effective field"
+        );
+    }
+
+    fn view_with_airplane_mode(selected: u8, pending: Option<&str>) -> TrayPanelView {
+        TrayPanelView {
+            connection: TrayPanelConnection::Ready,
+            modes: vec![
+                TrayPanelMode {
+                    key: TRAY_AIRPLANE_MODE_KEY.to_owned(),
+                    label: "Airplane Mode".to_owned(),
+                    enabled: true,
+                },
+                TrayPanelMode {
+                    key: "Normal".to_owned(),
+                    label: "Normal".to_owned(),
+                    enabled: true,
+                },
+                TrayPanelMode {
+                    key: "Transparency".to_owned(),
+                    label: "Transparency".to_owned(),
+                    enabled: true,
+                },
+            ],
+            mode_index: Some(usize::from(selected)),
+            pending_mode: pending.map(str::to_owned),
+            ..TrayPanelView::default()
+        }
+    }
+
+    #[test]
+    fn hiding_airplane_mode_removes_only_its_tile_and_remaps_by_key() {
+        let mut normal_selected = view_with_airplane_mode(1, Some(TRAY_AIRPLANE_MODE_KEY));
+        apply_airplane_mode_visibility(&mut normal_selected, false);
+        assert_eq!(
+            vec!["Normal", "Transparency"],
+            normal_selected
+                .modes
+                .iter()
+                .map(|mode| mode.key.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            normal_selected.modes.iter().all(|mode| mode.enabled),
+            "the remaining modes keep their enabled flags"
+        );
+        assert_eq!(
+            Some(0),
+            normal_selected.mode_index,
+            "the selected Normal shifts into the removed tile's slot"
+        );
+        assert_eq!(None, normal_selected.pending_mode);
+        assert!(
+            !normal_selected.accepts(&TrayPanelAction::ChooseMode(
+                TRAY_AIRPLANE_MODE_KEY.to_owned()
+            )),
+            "a hidden AirplaneMode key is refused before admission"
+        );
+        assert!(normal_selected.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())));
+
+        let mut hidden_selected = view_with_airplane_mode(0, Some("Normal"));
+        apply_airplane_mode_visibility(&mut hidden_selected, false);
+        assert_eq!(None, hidden_selected.mode_index);
+        assert_eq!(
+            Some("Normal".to_owned()),
+            hidden_selected.pending_mode,
+            "a visible pending mode is kept"
+        );
+
+        let mut transparency_selected = view_with_airplane_mode(2, None);
+        apply_airplane_mode_visibility(&mut transparency_selected, false);
+        assert_eq!(Some(1), transparency_selected.mode_index);
+        assert!(
+            transparency_selected.accepts(&TrayPanelAction::ChooseMode("Transparency".to_owned()))
+        );
+
+        let mut visible = view_with_airplane_mode(1, None);
+        let before = visible.clone();
+        apply_airplane_mode_visibility(&mut visible, true);
+        assert_eq!(
+            before, visible,
+            "the default/on choice leaves the view untouched"
+        );
+        assert!(
+            visible.accepts(&TrayPanelAction::ChooseMode(
+                TRAY_AIRPLANE_MODE_KEY.to_owned()
+            )),
+            "AirplaneMode stays selectable while the tray option is on"
         );
     }
 }
