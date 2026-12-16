@@ -27,7 +27,9 @@ use crate::pilot::{
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
     LocalizedText, Page, QuickToggle,
-    app::tray::{TrayPanelConnection, TrayPanelRequest, TrayPanelView, TraySession},
+    app::tray::{
+        TrayPanelAction, TrayPanelConnection, TrayPanelRequest, TrayPanelView, TraySession,
+    },
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
 };
@@ -186,6 +188,18 @@ impl Backend {
                 }
             }
             Event::EqSettled { .. } => {}
+            // A tray-panel sound-mode command reached its typed end. Its view can have changed without a session
+            // snapshot (an unconfirmed write leaves the connection Ready); W7 republishes the panel from
+            // `tray_panel_view()` on this event.
+            Event::TrayModeFinished {
+                epoch,
+                generation,
+                key,
+            } => {
+                if epoch == self.epoch && generation == self.generation {
+                    tracing::debug!("the tray mode command for {key} finished");
+                }
+            }
             // The Add dialog's results. The dialog owns the request token, so a result of a request it already
             // abandoned (closed, another model, a refresh) changes nothing; a stored record is still returned to
             // the catalog when the write finished after the dialog was closed.
@@ -720,7 +734,17 @@ impl Backend {
         };
         match token.action() {
             RetryAction::Mode(setting) => self.submit_mode(setting, Some(token)),
-            RetryAction::ModeSelection(request) => self.modes.retry(&window, request, token),
+            RetryAction::ModeSelection(request) => {
+                // A failure of the tray panel's mode notice repeats through the tray handler, so the retry is
+                // pending and busy exactly like the original click. Another mode's banner failure keeps the
+                // page's own path.
+                let tray_key = self.modes.tray_retry_key();
+                if tray_key.is_some() && request.tray_key() == tray_key.as_deref() {
+                    let _ = self.tray_retry();
+                } else {
+                    self.modes.retry(&window, request, token);
+                }
+            }
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
             RetryAction::FactoryPreset(setting) => self.eq.retry_factory(&window, setting, token),
             RetryAction::Setting(request) => self.settings.retry(&window, request, token),
@@ -1226,7 +1250,7 @@ impl Backend {
         let (pending_mode, notice) = self.modes.tray_feedback();
         view.pending_mode = pending_mode;
         view.notice = notice;
-        view.can_retry |= live && self.banner.retry(self.generation).is_some();
+        view.can_retry |= live && self.modes.tray_retry_key().is_some();
         view
     }
 
@@ -1257,7 +1281,28 @@ impl Backend {
             self.modes.tray_refused();
             return false;
         }
-        self.modes.choose_tray_mode(&window, request)
+        self.modes.choose_tray_mode(&window, request, self.epoch)
+    }
+
+    /// Repeats the failed tray mode selection from the panel's notice as a fresh request of the current view.
+    ///
+    /// The key comes from the tray failure recorded by [`app_modes::ModesBinding`], never from the window's
+    /// banner: another command's failure cannot make the panel retry a different command. The request is admitted
+    /// again from the current view, so a Retry after a reconnect uses the new generation's stamp; while the retry
+    /// is pending a second call sends nothing. Returns whether a retry was started.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_retry(&mut self) -> bool {
+        let view = self.tray_panel_view();
+        if view.connection != TrayPanelConnection::Ready || view.busy() {
+            return false;
+        }
+        let Some(key) = self.modes.tray_retry_key() else {
+            return false;
+        };
+        let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) else {
+            return false;
+        };
+        self.tray_choose_mode(request)
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]

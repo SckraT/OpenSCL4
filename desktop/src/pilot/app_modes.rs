@@ -56,6 +56,7 @@ use openscq30_lib::{
 use slint::{ComponentHandle, Model, ModelRc};
 
 use super::{
+    Dispatch, Event,
     app_session::SessionRef,
     banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
 };
@@ -110,6 +111,15 @@ impl ModeRequest {
             Self::Transparency(mode) => SessionCommand::SetTransparencyMode(mode),
         }
     }
+
+    /// The stable tray mode key a top-level mode request names; a sub-mode row has none.
+    pub(super) fn tray_key(&self) -> Option<&'static str> {
+        match self {
+            Self::Ambient(mode) => Some(mode.code()),
+            Self::SoundMode(setting) => Some(setting.mode.code()),
+            Self::NoiseCanceling(_) | Self::Transparency(_) => None,
+        }
+    }
 }
 
 /// One tray panel mode selection waiting for its confirmed snapshot.
@@ -131,19 +141,37 @@ struct TrayPendingMode {
 pub(super) struct ModesState {
     generation: u64,
     confirmed: Option<DeviceState>,
+    /// The strengths the positioned scale has confirmed in this connection generation.
+    ///
+    /// The device reports only the active mode's position, so — exactly like the legacy handler — the memory
+    /// keeps the last confirmed strength of every mode: the panel's mode key cannot carry a position, and
+    /// choosing NoiseCanceling again after Normal must restore the confirmed strength instead of a default.
+    /// Only a confirmed `Ready` snapshot updates it; a new target or connection generation starts empty.
+    strengths: RememberedStrengths,
     /// The tray panel's pending mode selection and the result notice of the last one.
     tray_pending: Option<TrayPendingMode>,
     tray_notice: TrayPanelNotice,
     /// The confirmed mode key of the last snapshot, so a mode changed elsewhere clears an older failure notice.
     tray_seen: Option<String>,
+    /// The stable key of the last tray mode selection that failed, for the panel's explicit Retry.
+    tray_retry: Option<String>,
 }
 
 impl ModesState {
     /// Takes the confirmed values of a new session snapshot. A lost link keeps the last confirmed ones on the page.
     fn apply_view(&mut self, view: &SessionView) {
+        let new_generation = view.generation != self.generation;
         self.generation = view.generation;
         self.confirmed = view.last_confirmed;
+        if new_generation {
+            // A new connection generation confirms its own strengths: the previous generation's memory cannot
+            // be carried into a different link.
+            self.strengths = RememberedStrengths::default();
+        }
         let ready = matches!(view.connection, ConnectionState::Ready(_));
+        if ready && let Some(state) = self.confirmed.as_ref() {
+            self.strengths.remember_state(state);
+        }
         let current = self.confirmed_mode_key();
         let changed = self.tray_seen != current;
         self.tray_seen = current.clone();
@@ -155,6 +183,7 @@ impl ModesState {
             {
                 // The fresh confirmed snapshot reports the requested mode: the selection is confirmed.
                 self.tray_notice = TrayPanelNotice::None;
+                self.tray_retry = None;
             } else if !ready
                 || view.generation != pending.generation
                 || current != pending.confirmed
@@ -162,6 +191,7 @@ impl ModesState {
             {
                 // The link moved or the confirmed mode changed elsewhere: the selection was not confirmed.
                 self.tray_notice = TrayPanelNotice::CommandFailed;
+                self.tray_retry = Some(pending.key);
             } else {
                 self.tray_pending = Some(pending);
             }
@@ -169,6 +199,7 @@ impl ModesState {
             // The confirmed mode changed (for example from the main window); the old failure notice no longer
             // describes the device state.
             self.tray_notice = TrayPanelNotice::None;
+            self.tray_retry = None;
         }
     }
 
@@ -444,6 +475,8 @@ pub(super) struct ModesBinding {
     runtime: tokio::runtime::Handle,
     state: Arc<Mutex<ModesState>>,
     banner: BannerBinding,
+    /// Tells the UI thread that a tray mode command reached its typed end, so the panel re-reads its view.
+    dispatch: Dispatch,
 }
 
 impl ModesBinding {
@@ -451,12 +484,14 @@ impl ModesBinding {
         session: SessionRef,
         runtime: tokio::runtime::Handle,
         banner: BannerBinding,
+        dispatch: Dispatch,
     ) -> Self {
         Self {
             session,
             runtime,
             state: Arc::new(Mutex::new(ModesState::default())),
             banner,
+            dispatch,
         }
     }
 
@@ -552,18 +587,31 @@ impl ModesBinding {
         )
     }
 
-    /// Drops the tray panel's pending mode and notice when the target or attempt changes.
+    /// Drops the tray panel's pending mode, notice, retry and strength memory when the target or attempt changes.
     pub(super) fn clear_tray(&self) {
         let mut state = self.lock();
         state.tray_pending = None;
         state.tray_notice = TrayPanelNotice::None;
         state.tray_seen = None;
+        state.tray_retry = None;
+        state.strengths = RememberedStrengths::default();
+        state.generation = 0;
+    }
+
+    /// The stable key of the failed tray mode selection the panel's Retry may repeat, while the confirmed
+    /// snapshot still offers that mode.
+    pub(super) fn tray_retry_key(&self) -> Option<String> {
+        let state = self.lock();
+        let key = state.tray_retry.as_ref()?;
+        state.mode_offered(key).then(|| key.clone())
     }
 
     /// Records a refusal of a tray mode selection that never reached the session.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_refused(&self) {
-        self.lock().tray_notice = TrayPanelNotice::CommandFailed;
+        let mut state = self.lock();
+        state.tray_notice = TrayPanelNotice::CommandFailed;
+        state.tray_retry = None;
     }
 
     /// Selects the ambient mode with the stable key the tray panel offered.
@@ -575,7 +623,12 @@ impl ModesBinding {
     /// the one session. Selecting the already confirmed mode, an unknown key or a missing confirmed state sends no
     /// frame. Returns whether the request was accepted.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn choose_tray_mode(&self, window: &AppWindow, request: TrayPanelRequest) -> bool {
+    pub(super) fn choose_tray_mode(
+        &self,
+        window: &AppWindow,
+        request: TrayPanelRequest,
+        epoch: u64,
+    ) -> bool {
         let TrayPanelAction::ChooseMode(key) = &request.action else {
             return false;
         };
@@ -584,6 +637,8 @@ impl ModesBinding {
             if state.tray_pending.is_some() {
                 return false;
             }
+            // A new selection supersedes the failed one: Retry repeats only the last failed tray selection.
+            state.tray_retry = None;
             let Some(confirmed) = state.confirmed else {
                 state.tray_notice = TrayPanelNotice::CommandFailed;
                 return false;
@@ -603,12 +658,15 @@ impl ModesBinding {
                 state.tray_notice = TrayPanelNotice::None;
                 return true;
             }
+            // The one strength memory of this connection generation: it was updated by confirmed Ready
+            // snapshots only, so returning to a mode restores the strength the device confirmed for it.
+            let strengths = state.strengths;
             let command = catalog::command(
                 &confirmed,
                 &Readout::default(),
                 SettingId::AmbientSoundMode,
                 &Value::String(key.clone().into()),
-                &RememberedStrengths::from_state(&confirmed),
+                &strengths,
             );
             let Ok(catalog::Command::Session(command)) = command else {
                 state.tray_notice = TrayPanelNotice::CommandFailed;
@@ -629,7 +687,7 @@ impl ModesBinding {
             window,
             mode_request,
             None,
-            Some((request.clone(), key.clone())),
+            Some((request.clone(), key.clone(), epoch)),
         )
     }
 
@@ -642,6 +700,9 @@ impl ModesBinding {
             .is_some_and(|pending| pending.request == *request)
         {
             state.tray_pending = None;
+        }
+        if let TrayPanelAction::ChooseMode(key) = &request.action {
+            state.tray_retry = Some(key.clone());
         }
         state.tray_notice = TrayPanelNotice::CommandFailed;
     }
@@ -665,11 +726,11 @@ impl ModesBinding {
         window: &AppWindow,
         request: ModeRequest,
         retry: Option<CommandToken>,
-        tray: Option<(TrayPanelRequest, String)>,
+        tray: Option<(TrayPanelRequest, String, u64)>,
     ) -> bool {
         let generation = self.lock().generation;
         let Some(handle) = self.session.handle() else {
-            if let Some((tray_request, _)) = tray {
+            if let Some((tray_request, ..)) = tray {
                 self.fail_tray(&tray_request);
             }
             return false;
@@ -680,26 +741,29 @@ impl ModesBinding {
         });
         match handle.dispatch_in_generation(request.command(), generation) {
             Ok(pending) => {
-                let tray_request = tray.map(|(tray_request, key)| {
+                let tray_submission = tray.map(|(tray_request, key, epoch)| {
                     let mut state = self.lock();
                     state.tray_pending = Some(TrayPendingMode {
-                        key,
+                        key: key.clone(),
                         request: tray_request.clone(),
                         confirmed: state.confirmed_mode_key(),
                         generation,
                     });
                     state.tray_notice = TrayPanelNotice::None;
-                    tray_request
+                    state.tray_retry = None;
+                    (tray_request, key, epoch)
                 });
                 let banner = self.banner.clone();
+                let dispatch = Arc::clone(&self.dispatch);
                 let weak = window.as_weak();
-                let tray_state =
-                    tray_request.map(|tray_request| (Arc::clone(&self.state), tray_request));
+                let tray_state = tray_submission.map(|(tray_request, key, epoch)| {
+                    (Arc::clone(&self.state), tray_request, key, epoch)
+                });
                 self.runtime.spawn(async move {
                     let (result, _revision) = pending.wait_with_admission_and_revision().await;
                     let tone = super::banner::tone_of_outcome(&result);
                     if tone.is_some()
-                        && let Some((state, tray_request)) = &tray_state
+                        && let Some((state, tray_request, ..)) = &tray_state
                     {
                         // The write did not confirm: the pending key is not a selection. This shared state is the
                         // tray view's source, so it is updated even when the write ended without a new snapshot.
@@ -709,9 +773,20 @@ impl ModesBinding {
                             .as_ref()
                             .is_some_and(|pending| pending.request == *tray_request)
                         {
-                            state.tray_pending = None;
+                            if let Some(pending) = state.tray_pending.take() {
+                                state.tray_retry = Some(pending.key);
+                            }
                             state.tray_notice = TrayPanelNotice::CommandFailed;
                         }
+                    }
+                    if let Some((_, _, key, epoch)) = tray_state {
+                        // The tray view changed without a new session snapshot (an unconfirmed write keeps the
+                        // connection Ready): the panel must re-read `tray_panel_view` on this event.
+                        dispatch(Event::TrayModeFinished {
+                            epoch,
+                            generation,
+                            key,
+                        });
                     }
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
@@ -727,7 +802,7 @@ impl ModesBinding {
             Err(error) => {
                 self.banner
                     .fail(window, token, tone_of_dispatch_error(&error));
-                if let Some((tray_request, _)) = tray {
+                if let Some((tray_request, ..)) = tray {
                     self.fail_tray(&tray_request);
                 }
                 tracing::debug!("the pilot refused the sound-mode change: {error:?}");
@@ -1945,5 +2020,72 @@ mod tests {
         modes.apply_view(&next);
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::CommandFailed, modes.tray_notice);
+    }
+
+    #[test]
+    fn the_strength_memory_is_reset_by_a_new_connection_generation() {
+        use openscl4_protocol::FrameDecoder;
+
+        // A valid Normal state at its measured position 6 from the same captured A3954 state.
+        let mut decoder = FrameDecoder::default();
+        decoder.push(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3954-pilot-state.bin"
+        )));
+        let mut body = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame")
+            .body
+            .to_vec();
+        a3954_state()
+            .sound_mode_write(SoundModeSetting::NORMAL)
+            .expect("the measured Normal write")
+            .apply_to_state(&mut body)
+            .expect("the A3954 state applies the sound mode");
+        let normal = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("the Normal state decodes");
+        assert_eq!(Some(SoundModeSetting::NORMAL), normal.sound_mode_setting());
+
+        let mut modes = ModesState::default();
+        modes.apply_view(&ready(a3954_state())); // generation 1 confirms NoiseCanceling at 11 (strength 5)
+        modes.apply_view(&ready(normal)); // the same generation confirms Normal at 6; the memory keeps 5 for NC
+        let noise_canceling_command = |strengths: &RememberedStrengths| {
+            let Ok(catalog::Command::Session(SessionCommand::SetSoundMode(setting))) =
+                catalog::command(
+                    &normal,
+                    &Readout::default(),
+                    SettingId::AmbientSoundMode,
+                    &Value::String("NoiseCanceling".into()),
+                    strengths,
+                )
+            else {
+                panic!("the catalog selects the positioned sound mode");
+            };
+            setting
+        };
+        assert_eq!(
+            SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            },
+            noise_canceling_command(&modes.strengths),
+            "the same generation keeps the confirmed strength 5"
+        );
+
+        // A new connection generation resets the memory before it remembers its own confirmed state.
+        let mut next = ready(normal);
+        next.generation = 2;
+        next.revision = 2;
+        modes.apply_view(&next);
+        assert_eq!(
+            SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 7,
+            },
+            noise_canceling_command(&modes.strengths),
+            "the old generation's strength does not leak into a new connection"
+        );
     }
 }

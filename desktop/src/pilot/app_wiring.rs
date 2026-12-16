@@ -357,7 +357,12 @@ fn start(
         numbers,
         banner.clone(),
     );
-    let modes = ModesBinding::new(session.clone(), runtime.handle().clone(), banner.clone());
+    let modes = ModesBinding::new(
+        session.clone(),
+        runtime.handle().clone(),
+        banner.clone(),
+        dispatch.clone(),
+    );
     let settings = SettingsBinding::new(
         session.clone(),
         runtime.handle().clone(),
@@ -7083,6 +7088,16 @@ mod tests {
         execute_tray_request(request)
     }
 
+    /// Runs the backend's Retry for the failed tray mode selection.
+    fn retry_tray_mode() -> bool {
+        BACKEND.with(|cell| {
+            cell.borrow_mut()
+                .as_mut()
+                .expect("the pilot backend runs")
+                .tray_retry()
+        })
+    }
+
     #[test]
     fn the_pilot_tray_mode_choice_confirms_the_stable_key_from_a_fresh_snapshot_and_one_session() {
         let window = seeded_headless_window();
@@ -7126,13 +7141,32 @@ mod tests {
         assert!(pending.busy());
         assert_eq!(1, opener.opens(), "the write reuses the one session");
 
-        wait(&window, &events, "the confirmed Normal mode", |_| {
+        // The confirmed snapshot changes the view and the asynchronous mode result delivers the tray refresh
+        // event: both reach the W7-level per-event handler without any polling.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut refreshed = false;
+        loop {
+            let event = events
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .expect("the confirmed Normal mode and its tray refresh arrive");
+            if matches!(&event, Event::TrayModeFinished { .. }) {
+                refreshed = true;
+            }
+            dispatch(event);
             let view = tray_panel_view();
-            view.pending_mode.is_none()
+            if refreshed
+                && view.pending_mode.is_none()
                 && view
                     .mode_index
                     .is_some_and(|index| view.modes[index].key == "Normal")
-        });
+            {
+                break;
+            }
+        }
+        assert!(
+            refreshed,
+            "the async mode result delivers the tray refresh event"
+        );
         let frames = ledger.mode_frames();
         assert_eq!(
             1,
@@ -7155,7 +7189,8 @@ mod tests {
         );
         assert_eq!(1, opener.opens());
 
-        // Normal -> back to the mode the transition started from.
+        // Normal -> back to the mode the transition started from. The confirmed NoiseCanceling strength (5 at
+        // position 11) was remembered from the initial Ready snapshot, so the return restores position 11.
         assert!(choose_tray_mode("NoiseCanceling"));
         let pending = tray_panel_view();
         assert_eq!(Some("NoiseCanceling".into()), pending.pending_mode);
@@ -7172,14 +7207,68 @@ mod tests {
         });
         let frames = ledger.mode_frames();
         assert_eq!(2, frames.len(), "the return write reached the device");
-        assert_eq!(vec![0x00, 0x07, 0x00, 0x01], frames[1].body);
-        assert_eq!(7, window.global::<AppState>().get_scale_position());
+        assert_eq!(
+            vec![0x00, 0x0b, 0x00, 0x01],
+            frames[1].body,
+            "NoiseCanceling returns at the confirmed position 11 (strength 5), not a default"
+        );
+        assert_eq!(11, window.global::<AppState>().get_scale_position());
         assert_eq!(1, opener.opens(), "both writes stayed in the one session");
         assert_eq!(
             1,
             ledger.links_opened(),
             "the mode writes opened no second link or subscription"
         );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_mode_cycle_remembers_a_strength_confirmed_from_the_main_window() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+
+        // The main window's scale confirms NoiseCanceling at position 9 (strength 3).
+        window.global::<Actions>().invoke_set_scale(9);
+        wait(&window, &events, "the confirmed position 9", |window| {
+            window.global::<AppState>().get_scale_position() == 9
+        });
+        assert_eq!(TrayPanelConnection::Ready, tray_panel_view().connection);
+
+        // The panel's Normal, then NoiseCanceling again: the confirmed strength 3 is restored at position 9.
+        assert!(choose_tray_mode("Normal"));
+        wait(&window, &events, "the confirmed Normal mode", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none()
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == "Normal")
+        });
+        assert!(choose_tray_mode("NoiseCanceling"));
+        wait(&window, &events, "the restored NoiseCanceling mode", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none()
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == "NoiseCanceling")
+        });
+        let frames = ledger.mode_frames();
+        assert_eq!(3, frames.len());
+        assert_eq!(
+            vec![0x00, 0x09, 0x00, 0x01],
+            frames[0].body,
+            "the main window's scale write confirms strength 3"
+        );
+        assert_eq!(vec![0x02, 0x06, 0x00, 0x01], frames[1].body);
+        assert_eq!(
+            vec![0x00, 0x09, 0x00, 0x01],
+            frames[2].body,
+            "the panel's return to NoiseCanceling restores the confirmed position 9"
+        );
+        assert_eq!(9, window.global::<AppState>().get_scale_position());
+        assert_eq!(1, opener.opens());
         super::stop();
     }
 
@@ -7425,6 +7514,48 @@ mod tests {
         );
         assert!(!refused.busy());
         assert!(refused.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+        assert!(refused.can_retry);
+        assert!(refused.accepts(&TrayPanelAction::Retry));
+        // Retrying with the handle still gone is refused before any frame again and keeps the failure notice.
+        assert!(!retry_tray_mode());
+        assert_eq!(None, tray_panel_view().pending_mode);
+        assert_eq!(TrayPanelNotice::CommandFailed, tray_panel_view().notice);
+        assert!(ledger.mode_frames().is_empty());
+        super::stop();
+    }
+
+    #[test]
+    fn a_foreign_failed_command_does_not_enable_the_tray_panels_mode_retry() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        with_backend(|backend| {
+            let token = backend.banner.submit(
+                backend.generation,
+                RetryAction::Equalizer(EqualizerSetting {
+                    preset_id: 0,
+                    volume_adjustments: [0; 10],
+                }),
+            );
+            backend
+                .banner
+                .fail(&window, token, banner::FailureTone::Refused);
+        });
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE,
+            window.global::<AppState>().get_error_message().key.as_str(),
+            "the window's own banner shows the foreign failure and keeps its Retry"
+        );
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelNotice::None, view.notice);
+        assert!(
+            !view.can_retry,
+            "another area's banner retry is not the tray panel's failed mode selection"
+        );
+        assert!(!view.accepts(&TrayPanelAction::Retry));
+        assert!(!retry_tray_mode());
+        assert_eq!(1, opener.opens());
         super::stop();
     }
 
@@ -7637,14 +7768,18 @@ mod tests {
         ledger.swallow_next_mode_write.store(true, SeqCst);
         assert!(choose_tray_mode("Normal"));
         assert_eq!(Some("Normal".into()), tray_panel_view().pending_mode);
-        let deadline = std::time::Instant::now() + Duration::from_secs(15);
-        while tray_panel_view().pending_mode.is_some() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the unconfirmed write must resolve its pending selection"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        // A W7-level handler that refreshes on backend events alone observes pending -> CommandFailed: the
+        // unconfirmed write publishes no new session snapshot, so the tray refresh event is the one that delivers
+        // the change. No polling of the view is involved.
+        wait(
+            &window,
+            &events,
+            "the tray refresh after the unconfirmed write",
+            |_| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none() && view.notice == TrayPanelNotice::CommandFailed
+            },
+        );
         let failed = tray_panel_view();
         assert_eq!(
             TrayPanelConnection::Ready,
@@ -7659,7 +7794,12 @@ mod tests {
                 .map(|index| failed.modes[index].key.as_str()),
             "the unconfirmed request is not a confirmed mode"
         );
+        assert!(!failed.busy());
         assert!(failed.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert!(
+            failed.accepts(&TrayPanelAction::Retry),
+            "the failed tray mode selection is retryable"
+        );
         assert_eq!(
             1,
             ledger.mode_frames().len(),
@@ -7672,6 +7812,44 @@ mod tests {
             ledger.mode_frames().len(),
             "the unconfirmed write is not repeated automatically"
         );
+        assert_eq!(1, opener.opens());
+
+        // The panel's Retry repeats the failed tray key as a fresh pending selection; while it is pending a second
+        // Retry sends nothing and another mode cannot start a second write.
+        assert!(retry_tray_mode());
+        let retried = tray_panel_view();
+        assert_eq!(Some("Normal".into()), retried.pending_mode);
+        assert!(retried.busy());
+        assert_eq!(TrayPanelNotice::None, retried.notice);
+        assert!(
+            !retried.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())),
+            "another mode cannot start while the retry is pending"
+        );
+        assert!(!retried.accepts(&TrayPanelAction::Retry));
+        assert!(
+            !retry_tray_mode(),
+            "a repeated Retry while the retry is pending sends nothing"
+        );
+        wait(
+            &window,
+            &events,
+            "the confirmed retried Normal mode",
+            |_| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none()
+                    && view
+                        .mode_index
+                        .is_some_and(|index| view.modes[index].key == "Normal")
+            },
+        );
+        let confirmed = tray_panel_view();
+        assert_eq!(TrayPanelNotice::None, confirmed.notice);
+        assert!(!confirmed.can_retry);
+        assert!(!confirmed.accepts(&TrayPanelAction::Retry));
+        let frames = ledger.mode_frames();
+        assert_eq!(2, frames.len(), "the retry sent exactly one more write");
+        assert_eq!(vec![0x02, 0x06, 0x00, 0x01], frames[1].body);
+        assert_eq!(6, window.global::<AppState>().get_scale_position());
         assert_eq!(1, opener.opens());
         super::stop();
     }

@@ -125,6 +125,20 @@ fn command_edits_ambient_mode(command: &Command) -> bool {
     )
 }
 
+/// Whether the window's failed command is the ambient-mode write of the tray's failed `key` selection.
+fn failed_command_is_tray_mode(command: Option<&Command>, key: &str) -> bool {
+    match command {
+        Some(Command::SetSettings(values)) => values.iter().any(|(setting, value)| {
+            *setting == SettingId::AmbientSoundMode
+                && matches!(
+                    value,
+                    openscq30_lib::settings::Value::String(selected) if selected.as_ref() == key
+                )
+        }),
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct AddFlow {
     model: Option<DeviceModel>,
@@ -178,6 +192,8 @@ pub struct App {
     tray_mode_pending: Option<TrayPendingMode>,
     /// The result the tray panel shows for the last mode selection; waiting is not a failure.
     tray_mode_notice: tray::TrayPanelNotice,
+    /// The stable key of the last failed tray mode selection the panel's Retry may repeat.
+    tray_mode_retry: Option<String>,
     /// The confirmed mode key the last settled snapshot showed, so a mode changed from the main window clears an
     /// older failure notice.
     tray_mode_seen: Option<String>,
@@ -261,6 +277,7 @@ fn start_with_dispatch(
         tray_epoch: 0,
         tray_mode_pending: None,
         tray_mode_notice: tray::TrayPanelNotice::None,
+        tray_mode_retry: None,
         tray_mode_seen: None,
         #[cfg(test)]
         sent_commands: Vec::new(),
@@ -860,6 +877,17 @@ impl App {
     }
 
     fn retry(&mut self) {
+        if matches!(self.connection, Connection::Connected(_))
+            && self
+                .tray_mode_retry
+                .as_deref()
+                .is_some_and(|key| failed_command_is_tray_mode(self.failed_command.as_ref(), key))
+        {
+            // The banner's failed command is the tray panel's mode selection: repeat it through the tray
+            // handler so the retry is pending/busy exactly like the original click.
+            let _ = self.tray_retry();
+            return;
+        }
         self.failed_unconfirmed = false;
         if let Some(command) = self.failed_command.take() {
             self.controller.send(command);
@@ -2898,6 +2926,148 @@ mod tests {
                     app.sent_commands.len(),
                     "the refused action sent no command"
                 );
+            });
+        });
+    }
+
+    #[test]
+    fn the_release_tray_mode_retry_is_a_fresh_pending_selection_and_only_its_own_failure() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::device::{SettingWriteOutcome, WriteOutcome};
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+
+                // A failure of another command (an equalizer write from the main window) is not the tray
+                // mode's retry: its own failed_command is not the panel's failed selection.
+                app.on_event(Event::CommandFailed {
+                    command: Command::SetSettings(vec![(
+                        SettingId::VolumeAdjustments,
+                        Value::I32(0),
+                    )]),
+                    failure: Failure::Other("other".into()),
+                });
+                let foreign = app.tray_panel_view();
+                assert!(!foreign.can_retry);
+                assert!(!foreign.accepts(&TrayPanelAction::Retry));
+                assert!(!app.tray_retry());
+                assert_eq!(0, app.sent_commands.len());
+
+                // A tray mode selection the device did not confirm is the panel's own failed selection.
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits the mode");
+                assert!(app.tray_choose_mode(request));
+                app.on_event(Event::SettingsNotApplied {
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("Normal".into()),
+                    )]),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                });
+                let failed = app.tray_panel_view();
+                assert_eq!(None, failed.pending_mode);
+                assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+                assert!(failed.can_retry);
+                assert!(failed.accepts(&TrayPanelAction::Retry));
+                assert_eq!(1, app.sent_commands.len());
+
+                // Another command's later failure does not replace the tray panel's own failed key.
+                app.on_event(Event::CommandFailed {
+                    command: Command::SetSettings(vec![(
+                        SettingId::VolumeAdjustments,
+                        Value::I32(0),
+                    )]),
+                    failure: Failure::Other("other".into()),
+                });
+                let still = app.tray_panel_view();
+                assert!(
+                    still.can_retry,
+                    "the tray mode retry survives another command's failure"
+                );
+                assert_eq!(TrayPanelNotice::CommandFailed, still.notice);
+                assert_eq!(1, app.sent_commands.len());
+
+                // The panel's Retry is a fresh pending selection of its own key: notice clears, busy is true,
+                // another mode cannot start, and a repeated Retry sends nothing.
+                assert!(app.tray_retry());
+                let retried = app.tray_panel_view();
+                assert_eq!(Some("Normal".into()), retried.pending_mode);
+                assert!(retried.busy());
+                assert_eq!(TrayPanelNotice::None, retried.notice);
+                assert!(!retried.can_retry);
+                assert!(!retried.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+                assert!(!retried.accepts(&TrayPanelAction::Retry));
+                assert!(
+                    !app.tray_retry(),
+                    "a repeated Retry sends nothing while pending"
+                );
+                assert_eq!(
+                    2,
+                    app.sent_commands.len(),
+                    "the retry sent exactly one more mode command"
+                );
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("Normal")),
+                )));
+                let confirmed = app.tray_panel_view();
+                assert_eq!(None, confirmed.pending_mode);
+                assert_eq!(Some(2), confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, confirmed.notice);
+                assert!(!confirmed.can_retry);
+                assert!(!confirmed.accepts(&TrayPanelAction::Retry));
+                assert_eq!(2, app.sent_commands.len());
+
+                // The window's banner Retry for the tray mode's own failed command goes through the same tray
+                // handler: it restores pending/busy and clears the notice instead of resending beside the panel.
+                let request = confirmed
+                    .admit(TrayPanelAction::ChooseMode("NoiseCanceling".into()))
+                    .expect("the restored mode is offered");
+                assert!(app.tray_choose_mode(request));
+                app.on_event(Event::SettingsNotApplied {
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("NoiseCanceling".into()),
+                    )]),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                });
+                assert!(app.tray_panel_view().can_retry);
+                app.retry();
+                let via_banner = app.tray_panel_view();
+                assert_eq!(Some("NoiseCanceling".into()), via_banner.pending_mode);
+                assert!(via_banner.busy());
+                assert_eq!(TrayPanelNotice::None, via_banner.notice);
+                assert_eq!(4, app.sent_commands.len());
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                assert_eq!(Some(0), app.tray_panel_view().mode_index);
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert_eq!(4, app.sent_commands.len());
             });
         });
     }

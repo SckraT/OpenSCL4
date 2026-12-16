@@ -374,8 +374,12 @@ impl App {
             .as_ref()
             .map(|pending| pending.key.clone());
         view.notice = self.tray_mode_notice;
-        view.can_retry |=
-            view.connection == TrayPanelConnection::Ready && self.failed_command.is_some();
+        let retry_offered = self.tray_mode_retry.as_deref().is_some_and(|key| {
+            view.modes
+                .iter()
+                .any(|mode| mode.enabled && mode.key == key)
+        });
+        view.can_retry |= view.connection == TrayPanelConnection::Ready && retry_offered;
         view
     }
 
@@ -402,6 +406,8 @@ impl App {
             // A selection is already waiting for its confirmation; a second click changes nothing.
             return false;
         }
+        // A new admitted selection supersedes the failed one; Retry repeats only the last failed tray selection.
+        self.tray_mode_retry = None;
         if !view.accepts(&request.action) {
             // The same view no longer offers the action (the link closed or the mode became unavailable): refuse
             // before any frame and show the failure.
@@ -479,11 +485,13 @@ impl App {
             if still_admitted && current.as_deref() == Some(pending.key.as_str()) {
                 // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.
                 self.tray_mode_notice = TrayPanelNotice::None;
+                self.tray_mode_retry = None;
             } else if !still_admitted || !offered || current != pending.confirmed {
                 // The device moved to another value (or the list no longer offers the key): the selection was not
                 // confirmed. The outcome event of the write reports its own failure; this keeps the panel honest
                 // even when the snapshot arrived first.
                 self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+                self.tray_mode_retry = Some(pending.key);
             } else {
                 self.tray_mode_pending = Some(pending);
             }
@@ -491,20 +499,23 @@ impl App {
             // The confirmed mode changed elsewhere (for example the main window); an old failure notice no
             // longer describes the device state and is resolved.
             self.tray_mode_notice = TrayPanelNotice::None;
+            self.tray_mode_retry = None;
         }
     }
 
     /// A link loss ends the pending selection: its confirmation was lost.
     pub(super) fn tray_mode_lost(&mut self) {
-        if self.tray_mode_pending.take().is_some() {
+        if let Some(pending) = self.tray_mode_pending.take() {
             self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.tray_mode_retry = Some(pending.key);
         }
     }
 
     /// The outcome event of a mode write the panel is waiting for reports that it was not applied.
     pub(super) fn tray_mode_failed(&mut self) {
-        if self.tray_mode_pending.take().is_some() {
+        if let Some(pending) = self.tray_mode_pending.take() {
             self.tray_mode_notice = TrayPanelNotice::CommandFailed;
+            self.tray_mode_retry = Some(pending.key);
         }
     }
 
@@ -512,7 +523,29 @@ impl App {
     pub(super) fn tray_mode_reset(&mut self) {
         self.tray_mode_pending = None;
         self.tray_mode_notice = TrayPanelNotice::None;
+        self.tray_mode_retry = None;
         self.tray_mode_seen = None;
+    }
+
+    /// Repeats the failed tray mode selection from the panel's notice as a fresh request of the current view.
+    ///
+    /// The key comes from the tray's own failed selection, not from the window's `failed_command`: another
+    /// command's failure cannot make the panel retry a different command. The request is admitted again from the
+    /// current view (a new stamp for the current target and connection generation), so Retry while a retry is
+    /// pending, a stale view or an unavailable mode sends nothing. Returns whether a retry was started.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_retry(&mut self) -> bool {
+        let view = self.tray_panel_view();
+        if view.connection != TrayPanelConnection::Ready || view.busy() {
+            return false;
+        }
+        let Some(key) = self.tray_mode_retry.clone() else {
+            return false;
+        };
+        let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) else {
+            return false;
+        };
+        self.tray_choose_mode(request)
     }
 
     /// Shows or takes away the tray icon, as the settings say.

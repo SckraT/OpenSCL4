@@ -95,6 +95,14 @@ enum Event {
     },
     /// The session published a new snapshot; it may retain its last confirmed state through a loss.
     ViewChanged { epoch: u64, view: Arc<SessionView> },
+    /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
+    /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
+    /// this event is what tells W7 to re-read `tray_panel_view()` and republish the panel.
+    TrayModeFinished {
+        epoch: u64,
+        generation: u64,
+        key: String,
+    },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },
     /// A submitted device-settings action reached its typed end.
@@ -773,6 +781,7 @@ impl Pilot {
             | Event::Paired { .. }
             | Event::Cancelled
             | Event::ForgottenForCatalog
+            | Event::TrayModeFinished { .. }
             | Event::RecordRemoved { .. } => {}
             Event::TrayStatus(status) => {
                 let lost = self.tray.apply(status);
