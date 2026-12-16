@@ -633,8 +633,11 @@ read/write/notification/widget rows and the system actions and storages, with
 `scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
 as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; with #424 the
 closed-mode standard screen consumes the shared catalog and session, while the default path still
-uses the legacy backend. The #431 gate is green in strict mode: 68 rows are verified, 126 rows are
-owner-approved Android exceptions (AEXC-001…AEXC-005; OD-001 #138 privacy and OD-002 #372
-technical/capture limits), and all 87 shared-surface capability gaps are resolved. The evidence,
-including the 40-model real-snapshot notification/widget projection tests, is recorded in
-[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+uses the legacy backend. The #431 strict gate is **not accepted yet**: 167 rows are verified,
+27 rows are gap, 0 rows are row-level exceptions; 82 shared-surface capability gaps are
+63 resolved and 19 gap. The only Android exception is capability-scoped AEXC-001 for
+serialNumber/caseSerialNumber under OD-001 #138 privacy (123 capability-level entries). The owner
+rejected Android exceptions for five technical groups on 2026-12-16, so `--check` (A0) is green
+while `--check --strict` is intentionally red with 46 blocking items (27 row gaps + 19 open
+capabilityGaps). The evidence, including the 40-model real-snapshot notification/widget projection
+tests, is recorded in [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).

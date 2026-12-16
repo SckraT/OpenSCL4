@@ -193,8 +193,9 @@ ROW_FIELDS = {
     "evidence",
     "gap",
     "exception",
+    "capabilityExceptions",
 }
-APPLICATION_ROW_FIELDS = ROW_FIELDS - {"capabilities"}
+APPLICATION_ROW_FIELDS = ROW_FIELDS - {"capabilities", "capabilityExceptions"}
 
 class GateError(Exception):
     """A structurally unreadable document or registry."""
@@ -331,6 +332,8 @@ class AndroidGate:
         totals = Counter()
         gaps: list[dict] = []
         exceptions_used = Counter()
+        capability_exceptions_used = Counter()
+        capability_exceptions = 0
         by_operation = defaultdict(Counter)
         capability_gaps = 0
         open_capability_gaps = 0
@@ -355,6 +358,11 @@ class AndroidGate:
                     )
                 if status == "exception":
                     exceptions_used[row.get("exception")] += 1
+                row_capability_exceptions = row.get("capabilityExceptions")
+                if isinstance(row_capability_exceptions, dict):
+                    for exception_id in row_capability_exceptions.values():
+                        capability_exceptions += 1
+                        capability_exceptions_used[exception_id] += 1
             for entry in model.get("capabilityGaps", []):
                 capability_gaps += 1
                 if entry.get("status") == "resolved":
@@ -416,6 +424,8 @@ class AndroidGate:
                 for operation, counts in sorted(by_operation.items())
             },
             "exceptionsUsed": dict(sorted(exceptions_used.items())),
+            "capabilityExceptions": capability_exceptions,
+            "capabilityExceptionsUsed": dict(sorted(capability_exceptions_used.items())),
             "blockingA0": sum(totals[status] for status in FAILING_A0),
             "blockingA6": sum(totals[status] for status in FAILING_A6) + open_capability_gaps,
             "gaps": gaps,
@@ -927,6 +937,35 @@ class AndroidGate:
         if status not in STATUSES:
             self.errors.append(f"{label}: status {status!r} is not in {list(STATUSES)}")
             return
+        capability_exceptions = row.get("capabilityExceptions")
+        if capability_exceptions is not None:
+            if status not in ("verified", "gap"):
+                self.errors.append(
+                    f"{label}: capabilityExceptions is only valid on verified or gap rows"
+                )
+            if "exception" in row:
+                self.errors.append(
+                    f"{label}: capabilityExceptions cannot be combined with a row exception"
+                )
+            if not isinstance(capability_exceptions, dict) or not capability_exceptions:
+                self.errors.append(
+                    f"{label}: capabilityExceptions must be a non-empty object"
+                )
+            else:
+                capabilities_value = row.get("capabilities")
+                capabilities_value = (
+                    capabilities_value if isinstance(capabilities_value, list) else []
+                )
+                for capability, exception_id in capability_exceptions.items():
+                    if capability not in capabilities_value:
+                        self.errors.append(
+                            f"{label}: capabilityExceptions names {capability!r} "
+                            "outside the row capabilities"
+                        )
+                    if not isinstance(exception_id, str) or not EXCEPTION_ID.match(exception_id):
+                        self.errors.append(
+                            f"{label}: capabilityExceptions[{capability!r}] needs an AEXC-NNN id"
+                        )
         evidence = row.get("evidence", [])
         if not isinstance(evidence, list) or not all(isinstance(item, str) for item in evidence):
             self.errors.append(f"{label}: evidence must be a list of strings")
@@ -1141,28 +1180,18 @@ class AndroidGate:
                 rows.append((model.get("code"), row))
         for row in self.data.get("application", []):
             rows.append((None, row))
-        for code, row in rows:
-            if row.get("status") != "exception":
-                if row.get("exception"):
-                    self.errors.append(
-                        f"{self._row_label(code, row)}: exception is only valid with status exception"
-                    )
-                continue
-            exception_id = row.get("exception")
-            if not isinstance(exception_id, str):
-                continue
-            used[exception_id].append((code, row))
+
+        def check_grant(code, row, exception_id, capabilities, label):
             if exception_id not in declared:
                 self.errors.append(
                     f"{exception_id} is not declared in {EXCEPTIONS_RELATIVE}"
                 )
-                continue
+                return
             rule = declared[exception_id]
-            label = self._row_label(code, row)
             if code is not None:
                 if rule["models"] is not None and code not in rule["models"]:
                     self.errors.append(f"{label}: exception {exception_id} does not cover this model")
-                for capability in row.get("capabilities", []):
+                for capability in capabilities:
                     if rule["capabilities"] is not None and capability not in rule["capabilities"]:
                         self.errors.append(
                             f"{label}: exception {exception_id} does not cover capability "
@@ -1183,6 +1212,29 @@ class AndroidGate:
                     f"{label}: exception {exception_id} does not cover call site "
                     f"{row.get('callSite')}"
                 )
+
+        for code, row in rows:
+            label = self._row_label(code, row)
+            if row.get("status") == "exception":
+                exception_id = row.get("exception")
+                if isinstance(exception_id, str):
+                    capabilities = row.get("capabilities", [])
+                    used[exception_id].append((code, row, capabilities))
+                    check_grant(code, row, exception_id, capabilities, label)
+                continue
+            if row.get("exception"):
+                self.errors.append(
+                    f"{label}: exception is only valid with status exception"
+                )
+            capability_exceptions = row.get("capabilityExceptions")
+            if not isinstance(capability_exceptions, dict):
+                continue
+            for capability, exception_id in capability_exceptions.items():
+                if not isinstance(exception_id, str):
+                    continue
+                used[exception_id].append((code, row, [capability]))
+                check_grant(code, row, exception_id, [capability], f"{label} [{capability}]")
+
         for exception_id, rule in declared.items():
             rows_used = used[exception_id]
             if not rows_used:
@@ -1190,12 +1242,12 @@ class AndroidGate:
                     f"exception {exception_id} is declared but never used ({rule['reason']})"
                 )
                 continue
-            used_models = {code for code, _row in rows_used if code is not None}
+            used_models = {code for code, _row, _caps in rows_used if code is not None}
             used_capabilities = {
-                capability for _code, row in rows_used for capability in row.get("capabilities", [])
+                capability for _code, _row, caps in rows_used for capability in caps
             }
-            used_operations = {row.get("operation") for _code, row in rows_used}
-            used_call_sites = {row.get("callSite") for _code, row in rows_used}
+            used_operations = {row.get("operation") for _code, row, _caps in rows_used}
+            used_call_sites = {row.get("callSite") for _code, row, _caps in rows_used}
             for dimension, declared_values, used_values in (
                 ("model", rule["models"], used_models),
                 ("capability", rule["capabilities"], used_capabilities),
@@ -1280,10 +1332,12 @@ def print_report(report: dict, max_gaps: int) -> None:
         f"  blocking:    A0 {report['blockingA0']}, A6 strict {report['blockingA6']} "
         f"(rows + open capabilityGaps; verified + owner-approved exception only)"
     )
-    if report["exceptionsUsed"]:
+    if report["exceptionsUsed"] or report["capabilityExceptionsUsed"]:
         print("Exceptions used:")
         for exception_id, count in report["exceptionsUsed"].items():
             print(f"  {exception_id:8s} {count} rows")
+        for exception_id, count in report["capabilityExceptionsUsed"].items():
+            print(f"  {exception_id:8s} {count} capability rows")
     else:
         print("Exceptions used: none (Desktop/CLI exceptions are not inherited)")
     gaps = report["gaps"]

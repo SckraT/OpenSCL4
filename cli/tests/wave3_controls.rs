@@ -21,6 +21,7 @@ mod tests {
     const A3330: &str = "SoundcoreA3330";
     const A3388: &str = "SoundcoreA3388";
     const A3947: &str = "SoundcoreA3947";
+    const A3954: &str = "SoundcoreA3954";
     const D1202: &str = "SoundcoreD1202";
     const D1202C: &str = "SoundcoreD1202C";
 
@@ -45,6 +46,7 @@ mod tests {
             A3330 => "00:00:00:00:00:34",
             A3388 => "00:00:00:00:00:35",
             A3947 => "00:00:00:00:00:38",
+            A3954 => "00:00:00:00:00:00",
             D1202 => "00:00:00:00:00:36",
             D1202C => "00:00:00:00:00:37",
             _ => panic!("the test has no address for {model}"),
@@ -364,6 +366,60 @@ mod tests {
                 .collect();
             let values = write_and_read_back(dir.path(), &mac, writes, &ids);
             assert_reported(&values, reads);
+        }
+    }
+
+    /// The restored A3954 shared-catalog rows: airplane mode, wind-noise
+    /// suppression and the read-only wind-noise detection bit. The writes are
+    /// confirmed by fresh state; detection stays at its reported value.
+    #[test]
+    fn the_a3954_airplane_and_wind_rows_are_in_the_shared_catalog() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        let settings = list_settings(dir.path(), &mac);
+        let ids = settings.as_object().expect("no-categories is an object");
+        for id in ["airplaneMode", "windNoiseSuppression", "windNoiseDetected"] {
+            assert!(ids.contains_key(id), "A3954 lists {id}");
+        }
+        assert_eq!(get(dir.path(), &mac, "airplaneMode"), json!("ManualUpdate"));
+        assert_eq!(get(dir.path(), &mac, "windNoiseSuppression"), json!(true));
+        assert_eq!(get(dir.path(), &mac, "windNoiseDetected"), json!("false"));
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &["airplaneMode=AutomaticUpdate", "windNoiseSuppression=false"],
+            &["airplaneMode", "windNoiseSuppression", "windNoiseDetected"],
+        );
+        assert_reported(
+            &values,
+            &[json!("AutomaticUpdate"), json!(false), json!("false")],
+        );
+        let values = write_and_read_back(
+            dir.path(),
+            &mac,
+            &["airplaneMode=ManualUpdate", "windNoiseSuppression=true"],
+            &["airplaneMode", "windNoiseSuppression", "windNoiseDetected"],
+        );
+        assert_reported(
+            &values,
+            &[json!("ManualUpdate"), json!(true), json!("false")],
+        );
+    }
+
+    /// D1202/D1202C expose the wind-noise detection information row from their
+    /// seven-byte sound-mode block; their suppression writes do not clear it.
+    #[test]
+    fn the_d1202_family_exposes_its_wind_detection_information() {
+        let dir = tempdir().expect("temporary directory");
+        for model in [D1202, D1202C] {
+            let mac = add_demo(dir.path(), model);
+            let settings = list_settings(dir.path(), &mac);
+            let ids = settings.as_object().expect("no-categories is an object");
+            assert!(
+                ids.contains_key("windNoiseDetected"),
+                "{model} lists windNoiseDetected"
+            );
+            assert_eq!(get(dir.path(), &mac, "windNoiseDetected"), json!("false"));
         }
     }
 }

@@ -428,6 +428,9 @@ impl SessionMachine {
                 SessionCommand::SetSoundModeStrength(setting) => {
                     (WriteTarget::SoundModeStrength(setting), None)
                 }
+                SessionCommand::SetA3909CustomPreset(setting) => {
+                    (WriteTarget::A3909CustomPreset(setting), None)
+                }
                 SessionCommand::SetManagedSoundMode(write) => {
                     (WriteTarget::ManagedSoundMode(write), None)
                 }

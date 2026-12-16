@@ -9,13 +9,13 @@ use openscl4_models::{
     BUTTONS_ENABLED_COMMAND, ButtonAction, CALL_BUTTON_CONFIGURATION_COMMAND,
     CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND,
     DoublePressConfiguration, EASY_CHAT_COMMAND, ExtendedSoundModeSetting, ExtendedSubmodeControls,
-    IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, PRESS_SENSITIVITY_COMMAND, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SURROUND_SOUND_COMMAND, SpatialAudioCommand,
-    SpatialAudioState, SpatialAudioWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
-    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
-    d1301::D1301Setting,
+    IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LEGACY_CUSTOM_PRESET_ID,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND,
+    LimitHighVolume, ModelError, PRESS_SENSITIVITY_COMMAND, SIDE_TONE_COMMAND,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
+    SURROUND_SOUND_COMMAND, SpatialAudioCommand, SpatialAudioState, SpatialAudioWrite,
+    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND,
+    WEARING_TONE_COMMAND, WireRequest, d1301::D1301Setting,
 };
 
 use crate::command::{Confirmation, ExpectedValues, ResolvedWrite, WriteTarget};
@@ -207,6 +207,7 @@ impl WriteTarget {
             | Self::Volume(_)
             | Self::PowerOff
             | Self::Equalizer(_)
+            | Self::A3909CustomPreset(_)
             | Self::ButtonAction { .. }
             | Self::CallButtonAction { .. }
             | Self::DualButtonAction { .. }
@@ -526,6 +527,12 @@ impl WriteTarget {
                     .map(WriteStep::from_wire)
                     .collect()
             }
+            Self::A3909CustomPreset(setting) => state
+                .model
+                .equalizer_write_requests(setting, raw_state)?
+                .into_iter()
+                .map(WriteStep::from_wire)
+                .collect(),
             Self::ButtonAction {
                 button,
                 gesture,
@@ -860,6 +867,12 @@ impl WriteTarget {
             Self::Equalizer(_) => expected
                 .equalizer
                 .is_some_and(|expected| state.equalizer_matches(expected)),
+            Self::A3909CustomPreset(_) => {
+                matches!(state.model, ModelDriver::A3909)
+                    && state
+                        .equalizer
+                        .is_some_and(|setting| setting.preset_id == LEGACY_CUSTOM_PRESET_ID)
+            }
             Self::ButtonAction { .. } => {
                 if let Some(expected) = expected.paired_button {
                     state.paired_button_write_matches(expected)
@@ -947,6 +960,13 @@ impl WriteTarget {
                     return Some(ModelError::EqualizerUnavailable);
                 }
                 None
+            }
+            Self::A3909CustomPreset(_) => {
+                if !state.equalizer_write_available() {
+                    Some(ModelError::EqualizerUnavailable)
+                } else {
+                    None
+                }
             }
             Self::Ldac(_) if !state.ldac_write_available() => Some(ModelError::LdacUnavailable),
             Self::ButtonAction {

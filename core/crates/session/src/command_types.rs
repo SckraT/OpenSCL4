@@ -433,4 +433,7 @@ pub enum SessionCommand {
     DeleteAlarm(u8),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
+    /// Restore the A3909 custom preset marker (`presetEqualizerProfile = None`)
+    /// while keeping the current curve; a fresh state confirms only the preset id.
+    SetA3909CustomPreset(EqualizerSetting),
 }

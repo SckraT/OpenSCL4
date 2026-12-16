@@ -154,9 +154,10 @@ A3947/A3955 и родственных семейств на странице п�
   владельца.
 - **A3951 под-режимы — 6 клеток** (`unknown`): состояние повторяет под-режимы, но
   сессионной команды выбора у separate-identity семейства нет; каталог их не публикует.
-- **A3954 `airplaneMode` и `windNoiseSuppression` — 4 клетки** (`unknown`): у
-  позиционного блока A3954 нет команды самолётного режима, а флаг ветра не выведен
-  каталогом в общую запись; оставлено документированным пробелом.
+- **A3954 `airplaneMode` и `windNoiseSuppression` — 4 клетки**: **обновление #431** —
+  восстановлены (`A3954SoundModeControls.airplane_mode`/`wind_noise_suppression`,
+  `SetAirplaneMode` и extended sub-mode путь); клетки `desktop-pilot`/`cli`
+  переведены в `verified`, `EXC-012` удалён.
 - **A3909 — 5 клеток** (`batteryLevelLeft` на обеих поверхностях, `presetEqualizerProfile`
   и `volumeAdjustments` на пилоте): захваченная пара сообщает наушники как не соединённые
   между собой, поэтому пилот применяет правило one-earbud; нужен захват с соединённой парой.
@@ -228,8 +229,8 @@ cargo build --locked -p openscq30-desktop --bin openscl4
   в демо-responder'е модульных поверхностей), чтобы закрыть четыре клетки `autoPowerOff`.
 - Захват A3909 с соединённой парой для пилотных `presetEqualizerProfile`/`volumeAdjustments`
   и `batteryLevelLeft`.
-- Решение по кнопкам A3931/A3935 (исключение владельца уже названо в реестре) и по
-  A3954 `airplaneMode`/`windNoiseSuppression`.
+- Решение по кнопкам A3931/A3935 (исключение владельца уже названо в реестре).
+  A3954 `airplaneMode`/`windNoiseSuppression` восстановлены в #431.
 - Захват/решение по под-режимам A3951: каталог не публикует их без сессионной команды.
 
 ## 8. Ссылки

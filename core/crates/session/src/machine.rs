@@ -223,6 +223,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 confirmed: Box::new(state),
             }
         }
+        WriteTarget::A3909CustomPreset(_) => CommandError::Model(ModelError::InvalidEqualizerWrite),
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
             observed: state.gaming_mode,

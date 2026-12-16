@@ -210,7 +210,7 @@ class ValidDocumentTest(unittest.TestCase):
             with self.subTest(model=model["code"]):
                 self.assertEqual(expected.get(model["code"], {}), actual)
             total += len(actual)
-        self.assertEqual(87, total)
+        self.assertEqual(82, total)
 
     def test_application_inventory_is_fixed(self):
         keys = [
@@ -332,14 +332,7 @@ class ValidDocumentTest(unittest.TestCase):
                 self.assertTrue(model["notes"])
         a3954 = _model(self.gate.data, "A3954")
         self.assertEqual(
-            {
-                "airplaneMode",
-                "caseSerialNumber",
-                "dualConnectionsDevices",
-                "serialNumber",
-                "windNoiseDetected",
-                "windNoiseSuppression",
-            },
+            {"caseSerialNumber", "dualConnectionsDevices", "serialNumber"},
             {entry["capability"] for entry in a3954["capabilityGaps"]},
         )
         d1202 = _model(self.gate.data, "D1202")
@@ -376,55 +369,100 @@ class ValidDocumentTest(unittest.TestCase):
         self.assertEqual(194, report["rows"])
         self.assertEqual(1131, report["capabilities"])
         self.assertEqual(1131, report["coveredCapabilities"])
-        self.assertEqual(87, report["capabilityGaps"])
-        self.assertEqual(0, report["openCapabilityGaps"])
-        self.assertEqual(87, report["resolvedCapabilityGaps"])
+        self.assertEqual(82, report["capabilityGaps"])
+        self.assertEqual(19, report["openCapabilityGaps"])
+        self.assertEqual(63, report["resolvedCapabilityGaps"])
         self.assertEqual(report["rows"], sum(report["byStatus"].values()))
         self.assertEqual(0, report["blockingA0"])
-        self.assertEqual(0, report["blockingA6"])
-        self.assertEqual(0, len(report["gaps"]))
-        self.assertEqual(68, report["byStatus"]["verified"])
-        self.assertEqual(0, report["byStatus"]["gap"])
-        self.assertEqual(126, report["byStatus"]["exception"])
+        self.assertEqual(46, report["blockingA6"])
+        self.assertEqual(27, len(report["gaps"]))
+        self.assertEqual(167, report["byStatus"]["verified"])
+        self.assertEqual(27, report["byStatus"]["gap"])
+        self.assertEqual(0, report["byStatus"]["exception"])
         self.assertEqual(0, report["byStatus"]["unknown"])
+        self.assertEqual({}, report["exceptionsUsed"])
+        self.assertEqual(123, report["capabilityExceptions"])
+        self.assertEqual({"AEXC-001": 123}, report["capabilityExceptionsUsed"])
+        self.assertEqual({"OD-001"}, set(self.gate.data["ownerDecisions"]))
         self.assertEqual(
-            {"AEXC-001": 120, "AEXC-002": 2, "AEXC-003": 2, "AEXC-004": 1, "AEXC-005": 1},
-            report["exceptionsUsed"],
+            {"leftDoublePress", "leftLongPress", "leftSinglePress",
+             "rightDoublePress", "rightLongPress", "rightSinglePress"},
+            {g["capability"] for m in self.gate.data["models"] if m["code"] in ("A3931", "A3935")
+             for g in m["capabilityGaps"] if g["status"] == "gap"},
         )
+        expected_gap_caps = {
+            "A3028": {"autoPowerOff"},
+            "A3029": {"autoPowerOff"},
+            "A3951": {"noiseCancelingMode", "transparencyMode", "customNoiseCanceling"},
+            "A3955": {"immersiveExperience"},
+            "A3909": {"batteryLevelLeft"},
+        }
+        expected_write_gap_models = {"A3028", "A3029", "A3951", "A3955", "A3931", "A3935"}
+        gap_caps_total = 0
         for model in self.gate.data["models"]:
+            code = model["code"]
+            caps = {g["capability"] for g in model["capabilityGaps"] if g["status"] == "gap"}
+            if code in ("A3931", "A3935"):
+                expected = {"leftDoublePress", "leftLongPress", "leftSinglePress",
+                            "rightDoublePress", "rightLongPress", "rightSinglePress"}
+            else:
+                expected = expected_gap_caps.get(code, set())
+            self.assertEqual(expected, caps, code)
+            gap_caps_total += len(caps)
+            for entry in model["capabilityGaps"]:
+                if entry["status"] == "gap":
+                    self.assertEqual("#431", entry["ticket"])
+                    self.assertNotIn("evidence", entry)
+                    self.assertIn("владелец", entry["reason"])
+                else:
+                    self.assertEqual("resolved", entry["status"])
             for row in model["rows"]:
-                with self.subTest(model=model["code"], operation=row["operation"]):
-                    if row["operation"] == "write-settings" and model["code"] in {
-                        "A3931", "A3935", "A3028", "A3029", "A3951", "A3955"
-                    }:
-                        self.assertEqual("exception", row["status"])
-                    elif row["operation"] != "write-settings":
-                        self.assertEqual("exception", row["status"])
+                with self.subTest(model=code, operation=row["operation"]):
+                    if row["operation"] == "write-settings":
+                        expected_status = "gap" if code in expected_write_gap_models else "verified"
+                        self.assertEqual(expected_status, row["status"])
+                        if expected_status == "gap":
+                            self.assertEqual("#431", row["gap"]["ticket"])
+                            self.assertNotIn("evidence", row)
                     else:
-                        self.assertEqual("verified", row["status"])
-                    if row["status"] == "exception":
-                        self.assertIn(row["exception"], {exception["id"] for exception in self.gate.exceptions})
+                        expected_status = "gap" if code in expected_gap_caps or code in ("A3931", "A3935") else "verified"
+                        self.assertEqual(expected_status, row["status"])
+                        self.assertIn("capabilityExceptions", row)
+                        expected_serial = {"serialNumber": "AEXC-001"}
+                        if code == "A3954":
+                            expected_serial["caseSerialNumber"] = "AEXC-001"
+                        self.assertEqual(expected_serial, row["capabilityExceptions"])
+                        if expected_status == "verified":
+                            self.assertTrue(row["evidence"])
+                            self.assertTrue(any(r.startswith(("test:", "run:")) for r in row["evidence"]))
+        self.assertEqual(19, gap_caps_total)
         for row in self.gate.data["application"]:
             self.assertEqual("verified", row["status"], row["operation"])
-        for model in self.gate.data["models"]:
-            for entry in model["capabilityGaps"]:
-                self.assertEqual("resolved", entry["status"], (model["code"], entry["capability"]))
 
     def test_owner_approved_exception_is_accepted_when_its_scope_matches(self):
         self.assertEqual([], self.gate.validate())
         report = self.gate.report()
-        self.assertEqual(
-            ["AEXC-001", "AEXC-002", "AEXC-003", "AEXC-004", "AEXC-005"],
-            sorted(report["exceptionsUsed"]),
-        )
-        self.assertEqual(120, report["exceptionsUsed"]["AEXC-001"])
+        self.assertEqual({}, report["exceptionsUsed"])
+        self.assertEqual({"AEXC-001": 123}, report["capabilityExceptionsUsed"])
+        self.assertEqual({"OD-001"}, set(self.gate.data["ownerDecisions"]))
+        self.assertNotIn("OD-002", self.gate.data["ownerDecisions"])
+        self.assertEqual(["AEXC-001"], [e["id"] for e in self.gate.exceptions])
         a3954_read = _row(
             _model(self.gate.data, "A3954"), "read-settings", "device-settings-read"
         )
-        self.assertEqual("exception", a3954_read["status"])
-        self.assertEqual("AEXC-001", a3954_read["exception"])
-        self.assertIn("OD-001", self.gate.data["ownerDecisions"])
-        self.assertIn("OD-002", self.gate.data["ownerDecisions"])
+        self.assertEqual("verified", a3954_read["status"])
+        self.assertEqual(
+            {"serialNumber": "AEXC-001", "caseSerialNumber": "AEXC-001"},
+            a3954_read["capabilityExceptions"],
+        )
+        self.assertNotIn("exception", a3954_read)
+        self.assertTrue(a3954_read["evidence"])
+        a3931_read = _row(
+            _model(self.gate.data, "A3931"), "read-settings", "device-settings-read"
+        )
+        self.assertEqual("gap", a3931_read["status"])
+        self.assertEqual({"serialNumber": "AEXC-001"}, a3931_read["capabilityExceptions"])
+        self.assertEqual("#431", a3931_read["gap"]["ticket"])
 
 
 class InvalidDocumentTest(unittest.TestCase):
@@ -849,6 +887,90 @@ class InvalidDocumentTest(unittest.TestCase):
         self.gate.exceptions.append(copy.deepcopy(self.gate.exceptions[0]))
         self.assertIn("duplicate exception AEXC-099", self.errors())
 
+    # -- capability-level exceptions -------------------------------------
+
+    def test_capability_exception_outside_its_capability_scope_is_reported(self):
+        row = _row(
+            _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
+        )
+        row["capabilityExceptions"]["batteryLevel"] = "AEXC-001"
+        errors = self.errors()
+        self.assertIn("does not cover capability batteryLevel", errors)
+
+    def test_capability_exception_names_a_capability_outside_the_row_is_reported(self):
+        row = _row(
+            _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
+        )
+        row["capabilityExceptions"]["noSuchSetting"] = "AEXC-001"
+        errors = self.errors()
+        self.assertIn("capabilityExceptions names 'noSuchSetting' outside the row capabilities", errors)
+
+    def test_capability_exception_with_an_undeclared_id_is_reported(self):
+        row = _row(
+            _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
+        )
+        row["capabilityExceptions"]["serialNumber"] = "AEXC-999"
+        errors = self.errors()
+        self.assertIn("AEXC-999 is not declared", errors)
+
+    def test_capability_exception_on_an_unknown_row_is_reported(self):
+        row = _row(
+            _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
+        )
+        row["status"] = "unknown"
+        row["evidence"] = []
+        errors = self.errors()
+        self.assertIn("capabilityExceptions is only valid on verified or gap rows", errors)
+
+    def test_capability_exception_cannot_be_combined_with_a_row_exception(self):
+        row = _row(
+            _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
+        )
+        row["status"] = "exception"
+        row["exception"] = "AEXC-001"
+        errors = self.errors()
+        self.assertIn("capabilityExceptions cannot be combined with a row exception", errors)
+
+    def test_verified_row_with_capability_exception_still_needs_test_evidence(self):
+        row = _row(
+            _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
+        )
+        self.assertIn("serialNumber", row["capabilityExceptions"])
+        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        errors = self.errors()
+        self.assertIn("verified needs test: or run: evidence", errors)
+
+    def test_application_row_cannot_carry_capability_exception(self):
+        self.gate.data["application"][0]["capabilityExceptions"] = {"serialNumber": "AEXC-001"}
+        errors = self.errors()
+        self.assertIn("unexpected row field(s) ['capabilityExceptions']", errors)
+
+    def test_capability_exception_capability_scope_drift_is_reported(self):
+        rule = next(exception for exception in self.gate.exceptions if exception["id"] == "AEXC-001")
+        rule["capabilities"] = "serialNumber"
+        errors = self.errors()
+        self.assertIn("does not cover capability caseSerialNumber", errors)
+
+    def test_capability_exception_operation_scope_drift_is_reported(self):
+        rule = next(exception for exception in self.gate.exceptions if exception["id"] == "AEXC-001")
+        rule["operations"] = "read-settings"
+        errors = self.errors()
+        self.assertIn("does not cover operation read-settings-notification", errors)
+
+    def test_capability_exception_call_site_scope_drift_is_reported(self):
+        rule = next(exception for exception in self.gate.exceptions if exception["id"] == "AEXC-001")
+        rule["call_sites"] = "device-settings-read"
+        errors = self.errors()
+        self.assertIn("does not cover call site notification", errors)
+
+    def test_owner_rejected_gap_must_not_be_a_capability_exception(self):
+        model = _model(self.gate.data, "A3931")
+        row = _row(model, "read-settings", "device-settings-read")
+        row["capabilityExceptions"]["leftDoublePress"] = "AEXC-001"
+        errors = self.errors()
+        self.assertIn("does not cover capability leftDoublePress", errors)
+        self.assertEqual("gap", row["status"])
+
     # -- header / policy ------------------------------------------------
 
     def test_bad_schema_version_is_reported(self):
@@ -914,24 +1036,29 @@ class DriverTest(unittest.TestCase):
         self.assertIn("40 models", result.stdout)
         self.assertIn("1131 capabilities", result.stdout)
         self.assertIn("160 model rows + 34 application rows = 194", result.stdout)
-        self.assertIn("blocking:    A0 0, A6 strict 0", result.stdout)
-        self.assertIn("87 shared-surface capability gaps (0 open, 87 resolved)", result.stdout)
-        self.assertRegex(result.stdout, r"verified\s+68\b")
-        self.assertRegex(result.stdout, r"exception\s+126\b")
-        self.assertNotIn("Tracked gaps:", result.stdout)
+        self.assertIn("blocking:    A0 0, A6 strict 46", result.stdout)
+        self.assertIn("82 shared-surface capability gaps (19 open, 63 resolved)", result.stdout)
+        self.assertRegex(result.stdout, r"verified\s+167\b")
+        self.assertRegex(result.stdout, r"gap\s+27\b")
+        self.assertRegex(result.stdout, r"exception\s+0\b")
+        self.assertIn("Tracked gaps: 27", result.stdout)
         self.assertIn("Exceptions used:", result.stdout)
         self.assertIn("AEXC-001", result.stdout)
+        self.assertIn("123 capability rows", result.stdout)
 
     def test_a0_check_is_green_on_the_complete_inventory(self):
         result = self.run_script("--check")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("green in A0 mode", result.stdout)
-        self.assertIn("0 blocking item(s) remain for A6: 0 row gap(s), 0 open capabilityGap(s)", result.stdout)
+        self.assertIn("46 blocking item(s) remain for A6: 27 row gap(s), 19 open capabilityGap(s)", result.stdout)
 
-    def test_a6_strict_check_is_green_on_the_complete_inventory(self):
+    def test_a6_strict_check_is_red_with_owner_rejected_gaps(self):
         result = self.run_script("--check", "--strict")
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("green in A6 strict mode", result.stdout)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn("green in A6 strict mode", result.stdout)
+        self.assertIn("46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))", result.stderr)
+        for gap in ("A3028/read-settings/device-settings-read", "A3951/write-settings/device-settings-write"):
+            self.assertIn(gap, result.stderr)
 
     def test_json_report_contains_the_counts(self):
         result = self.run_script("--report", "--json")
@@ -941,13 +1068,18 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(194, payload["rows"])
         self.assertEqual(160, payload["modelRows"])
         self.assertEqual(34, payload["applicationRows"])
-        self.assertEqual(87, payload["capabilityGaps"])
-        self.assertEqual(0, payload["openCapabilityGaps"])
-        self.assertEqual(87, payload["resolvedCapabilityGaps"])
+        self.assertEqual(82, payload["capabilityGaps"])
+        self.assertEqual(19, payload["openCapabilityGaps"])
+        self.assertEqual(63, payload["resolvedCapabilityGaps"])
         self.assertEqual(1131, payload["coveredCapabilities"])
-        self.assertEqual(0, payload["blockingA6"])
+        self.assertEqual(46, payload["blockingA6"])
         self.assertEqual(0, payload["blockingA0"])
-        self.assertEqual(0, len(payload["gaps"]))
+        self.assertEqual(27, len(payload["gaps"]))
+        self.assertEqual(167, payload["byStatus"]["verified"])
+        self.assertEqual(27, payload["byStatus"]["gap"])
+        self.assertEqual(0, payload["byStatus"]["exception"])
+        self.assertEqual(123, payload["capabilityExceptions"])
+        self.assertEqual({"AEXC-001": 123}, payload["capabilityExceptionsUsed"])
 
     def make_root(self, directory, mutate=None, corrupt_json=False):
         root = Path(directory)
@@ -1086,14 +1218,14 @@ class DriverTest(unittest.TestCase):
             root = self.make_root(directory, mutate=reopen_gaps)
             result = self.run_script("--root", str(root), "--check", "--strict")
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("0 row(s), 87 open capabilityGap(s)", result.stderr)
+        self.assertIn("27 row(s), 82 open capabilityGap(s)", result.stderr)
 
-    def test_strict_copy_with_resolved_capability_gaps_is_green(self):
+    def test_strict_copy_reports_the_same_owner_rejected_gaps(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_root(directory)
             result = self.run_script("--root", str(root), "--check", "--strict")
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("green in A6 strict mode", result.stdout)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))", result.stderr)
 
 
 class AndroidWorkflowTest(unittest.TestCase):

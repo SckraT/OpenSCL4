@@ -13,17 +13,17 @@
 
 ## Файлы
 
-| Файл                                                                                                          | Роль                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.                               |
-| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений: AEXC-001…AEXC-005, owner decisions OD-001 (#138) и OD-002 (#372). |
-| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                                              |
-| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                                                |
-| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.                                    |
-| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.                                     |
-| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция.                              |
-| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.                                  |
-| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.                                        |
+| Файл                                                                                                          | Роль                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.                                          |
+| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений: capability-scoped AEXC-001 для serialNumber/caseSerialNumber (OD-001, #138). |
+| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                                                         |
+| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                                                           |
+| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.                                               |
+| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.                                                |
+| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция.                                         |
+| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.                                             |
+| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.                                                   |
 
 ## Что зафиксировано на ROOT_SHA
 
@@ -44,22 +44,24 @@
 - **37 операций** (4 операции моделей и 33 прикладные), **22 места вызова**,
   **15 тикетов** (#297, #421–#431, #276, #278, #279).
 
-Итог по статусам матрицы после второго раунда ревью #431: `verified` 68 (34
-модельные строки записи и 34 прикладные), `exception` 126, `gap` 0, `unknown` 0.
-Все 87 `capabilityGaps` разрешены (`resolved`, 0 открытых): они либо подтверждены
-реальными тестами чтения/записи/peer-проекции, либо закрыты Android-исключением с
-настоящим owner decision (OD-001 #138 о приватности серийных номеров и OD-002 #372
-о технических/capture-ограничениях shared-слоя). Строки чтения помечены
-`exception` AEXC-001, потому что каждая содержит `serialNumber`, а гейт допускает
-исключение только на всю строку; остальные возможности этих строк подтверждены
-граничными и per-model тестами. Шесть write-строк (A3931/A3935, A3028/A3029,
-A3951, A3955) — AEXC-002…AEXC-005. Desktop/CLI-исключения не наследуются.
-`--check` (A0) и `--check --strict` (A6) зелёные, `blockingA6` = 0. На ROOT_SHA
-штатный Android ещё работал через legacy `OpenScq30Session`; на этой
+Итог по статусам матрицы после третьего раунда ревью #431: `verified` 167 (99
+read-строк, 34 write-строки и 34 прикладные), `gap` 27, `exception` 0 (row-level),
+`unknown` 0. Единственное Android-исключение — capability-level `AEXC-001` по
+OD-001 (#138): только `serialNumber` (все 40 моделей) и `caseSerialNumber`
+(A3954) на read-строках, всего 123 capability-записи; остальные возможности этих
+строк остаются `verified` или `gap` по собственным доказательствам. Владелец
+2026-12-16 отклонил Android-исключения для пяти технических групп, поэтому 19
+`capabilityGaps` и 6 write-строк — `gap` с тикетом #431; еще 21 read-строка этих
+семи моделей — `gap` из-за того же неподтверждённого capability. Итого 27 gap-строк,
+82 `capabilityGaps`: **63 resolved** (41 serial/case, 17 peer, 5 present),
+**19 gap**. `--check` (A0) зелёный; `--check --strict` **ожидаемо красный**:
+46 blocking = 27 row gap + 19 open capabilityGap. `blockingA6` не 0; PR #464
+остаётся draft и не готов к merge до отдельного решения владельца.
+OD-002 (#372) удалён и не используется. Desktop/CLI-исключения не наследуются.
+На ROOT_SHA штатный Android ещё работал через legacy `OpenScq30Session`; на этой
 интеграционной базе закрытый режим читает общий каталог #423/#424 и общие
-поверхности #425–#430. Строка становится `verified` только с `test:`/`run:`
-доказательством на границе Android. Отчёт #431 —
-[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+поверхности #425–#430. Строка с не-gap возможностями становится `verified` только
+с `test:`/`run:` доказательством на границе Android. Отчёт #431 —
 
 Типы `Setting`, диапазоны, варианты и зависимые `Hidden`/`Disabled` в полях
 `values`/`availability` получены из фактического legacy-каталога Android на
@@ -119,7 +121,16 @@ MAC-литералы списка peer-записей A3936 заменены к�
   `verified` обязательны `test:` или `run:`;
 - `gap` — `{ticket, reason}` для `gap`; тикет обязан быть в `tickets`, причина
   непустая;
-- `exception` — id `AEXC-NNN` только для `exception`.
+- `exception` — id `AEXC-NNN` только для row-level `exception` (сейчас таких строк
+  нет; схема сохранена для будущего решения владельца);
+- `capabilityExceptions` — необязательная карта `capability -> AEXC-NNN` на
+  `verified` или `gap` строке. Она сужает исключение только до названной
+  возможности; все остальные возможности строки остаются под обычным контрактом
+  `verified` (с обязательным `test:`/`run:` evidence) или `gap`. Гейт проверяет,
+  что ключ есть в `capabilities` строки, строка не `exception`/`unknown`,
+  `capabilityExceptions` не сочетается с row-level `exception`, а область
+  исключения покрывает модель, эту возможность, операцию и место вызова. При
+  `verified` строка всё равно обязана иметь разрешающее `test:`/`run:` evidence.
 
 `capabilityGaps[]` содержит `capability`, `status` (`gap` или `resolved`),
 `ticket`, `reason`, `sharedExceptions`; для `resolved` обязательны `evidence` с
@@ -143,7 +154,7 @@ MAC-литералы списка peer-записей A3936 заменены к�
   (добавление `information` в запись — ошибка);
 - `capabilityGaps` модели **точно** совпадает с возможностями, которые не
   подтверждены на обеих shared-поверхностях `desktop-pilot` и `cli` в
-  `docs/model-parity-surfaces.json` (87 возможностей у 40 моделей), вместе с
+  `docs/model-parity-surfaces.json` (82 возможности у 40 моделей), вместе с
   их `sharedExceptions`.
 
 Поэтому удаление модели, строки, одного id возможности из строки или из
@@ -162,21 +173,35 @@ MAC-литералы списка peer-записей A3936 заменены к�
 
 ### Исключения
 
-Реестр Android-исключений пуст: решения владельца именно для Android пока
-нет. Desktop/CLI-исключения не наследуются: 87 возможностей, на которых
-`desktop-pilot`/`cli` не подтверждены, записаны в `capabilityGaps` с тикетом
-#431 и списком shared-исключений — это **пробелы Android**, а не исключения.
-Чтобы строка стала `exception`, нужна запись в
-[`model-parity-android-exceptions.md`](model-parity-android-exceptions.md) с
-областью (модели, возможности, операции, места вызова), причиной и
-доказательством, а колонка `Decision` должна называть запись `OD-NNN` из
-верхнеуровневого объекта `ownerDecisions` в `model-parity-android.json`.
-Запись `ownerDecisions` содержит `owner`, `decidedAt` (ГГГГ-ММ-ДД),
-`reference` (ссылку на конкретный комментарий issue/pull GitHub с якорем
-`#issuecomment-…` или `#discussion_r…`) и `summary`. Произвольный `#NNN` или
-простая ссылка на issue решением владельца не считаются; гейт отклоняет
-неизвестный, неуказанный или неиспользованный `OD-NNN`. Неиспользованное
-исключение, устаревшая область, строка вне области — тоже ошибки гейта.
+Единственное Android-исключение — **capability-level** `AEXC-001` по owner decision
+`OD-001` (#138): оно покрывает только `serialNumber` (все 40 моделей) и
+`caseSerialNumber` (A3954) на read-строках, 123 capability-записи. Это не
+row-level исключение: каждая read-строка имеет обычный `status` (`verified` для
+моделей без других пробелов, `gap` для семи моделей с отклонёнными владельцем
+группами), а `capabilityExceptions` указывает серийные возможности. Все прочие
+возможности строки подтверждаются per-model/boundary тестами или остаются
+собственным `gap`. Row-level `exception` в текущей матрице не используется.
+
+Владелец 2026-12-16 **отклонил** Android-исключения для пяти групп
+(`A3931`/`A3935` disabled gestures; `A3028`/`A3029` `autoPowerOff`; `A3951`
+sub-modes; `A3955` `immersiveExperience`; `A3909` `batteryLevelLeft`). Эти
+19 `capabilityGaps` и 6 write-строк — `status: gap` с `ticket: #431`, без
+`evidence` и без `ownerDecision`/exception. Это ставит `--check --strict` в
+ожидаемо красное состояние (46 blocking). OD-002 (#372, Desktop/CLI-исключения)
+удалён и для Android не используется. `AEXC-001` и `OD-001` остаются в
+[`model-parity-android-exceptions.md`](model-parity-android-exceptions.md) и
+верхнеуровневом `ownerDecisions`.
+
+Чтобы строка стала row-level `exception` в будущем, нужна запись в
+реестре с областью (модели, возможности, операции, места вызова), причиной и
+доказательством, а `Decision` должна называть `OD-NNN` из `ownerDecisions`.
+Запись `ownerDecisions` содержит `owner`, `decidedAt` (ГГГГ-ММ-ДД), `reference`
+(ссылку на конкретный комментарий issue/pull GitHub с якорем `#issuecomment-…` или
+`#discussion_r…`) и `summary`. Произвольный `#NNN` или простая ссылка на issue
+решением владельца не считаются; гейт отклоняет неизвестный, неуказанный или
+неиспользованный `OD-NNN`. Неиспользованное исключение, устаревшая область,
+строка вне области — ошибки гейта. Для capability-level исключений действуют те
+же требования плюс проверка области по каждой названной capability.
 
 ## Системные действия и хранилища
 
@@ -380,8 +405,10 @@ cargo test --locked -p openscq30-lib --test android_parity_demo_catalog
 В CI #431 обязательна строгая команда `--check --strict` (шаг
 `.github/workflows/test-android.yml`): она проверяет структуру, полноту, все
 ссылки доказательств и отсутствие открытых `gap`/`capabilityGap`. На итоговой
-ревизии `--check` и `--check --strict` зелёные: 68 `verified`, 126
-owner-approved `exception`, 0 `gap`, 87 `capabilityGaps` разрешены. Там же запускаются Python-тесты
+ревизии `--check` (A0) зелёный, а `--check --strict` ожидаемо красный: 46
+blocking = 27 row gap + 19 open capabilityGap (167 `verified`, 0 row-level
+`exception`, 27 `gap`, 82 `capabilityGaps`: 63 resolved / 19 gap, 123
+capability-level записи AEXC-001). Там же запускаются Python-тесты
 скриптов (включая отрицательные мутации копии матрицы), Rust boundary-тесты
 Android и корпус 503 кадров.
 
@@ -427,11 +454,12 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 
 ## Ограничения A0
 
-Матрица фиксирует исходное поведение и целевой результат, а #431 подтвердил на
-одной ревизии все 194 строки (68 `verified`, 126 owner-approved `exception`) и 87
-`capabilityGaps`; открытых строк или gap нет.
-Строгий gate в CI зелёный; это виртуальная приёмка, она не заменяет
-аппаратную #276.
+Матрица фиксирует исходное поведение и целевой результат. На ревизии третьего
+раунда 194 строки: 167 `verified`, 27 `gap`, 0 row-level `exception`; 82
+`capabilityGaps`: 63 resolved и 19 gap. `--check` (A0) зелёный, `--check --strict`
+красный с 46 blocking (27 row gap + 19 open capabilityGap) — это честный список
+ожидающих владельческого решения/независимого подтверждения, а не приёмка.
+Это виртуальная приёмка, она не заменяет аппаратную #276.
 Виртуальные доказательства не заменяют аппаратную приёмку #276; UIA и
 эмулятор в #421 не требуются. В матрице нет MAC, серийников, имён источников
 и их байтовых представлений.
@@ -573,47 +601,45 @@ P2-фикса и добавления теста closed→legacy — 49/49. Ст
 `aServiceStopStillUnbindsTheClosedModeScreen`, а на эмуляторе —
 `closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection` (49/49 после P2-фикса).
 
-## Состояние после второго раунда ревью #431
+## Состояние после третьего раунда ревью #431
 
-Второй раунд ревью PR #464 закрыл три P1/P2-замечания и устаревшие документы.
-Фейковое «подтверждение» отсутствующих возможностей отказом записи по
-несуществующему id удалено: 17 legacy-строк `dualConnectionsDevices` проверены
-реальным opaque-списком `ModularSnapshot.peers` (включая включение multipoint для
-A3035/A3330/A3953 и peer-sync A3936/A3968), 5 присутствующих возможностей — их
-реальными тестами, а 60 отсутствующих строк имеют явные owner decisions:
-OD-001 (#138, приватность `serialNumber`/`caseSerialNumber`) и OD-002 (#372,
-технические/capture-ограничения). Вместо принятия отсутствия по матричному
-списку boundary-тест сравнивает каталог с независимым явным набором исключений и
-владельческих ограничений.
+Третий раунд ревью вернул два P1 по истинности owner decisions и широте
+исключения. Владелец 2026-12-16 **не утвердил** Android-исключения для пяти
+технических групп («Не утверждаю — оставить gap»). Поэтому `OD-002` (#372) и
+`AEXC-002…AEXC-005` удалены, 19 `capabilityGaps` и 6 write-строк пяти групп
+оставлены `gap` с тикетом #431; без GitHub owner-decision anchor они не записаны
+как owner decisions. `--check --strict` снова красный: **46 blocking =
+27 row gap + 19 open capabilityGap** (167 verified, 0 row-level exception,
+27 gap, 123 capability-level AEXC-001, 82 capabilityGaps = 63 resolved + 19 gap).
+`--check` (A0) зелёный только как структурный/advisory режим, не как приёмка.
 
-Четыре возможности восстановлены в shared-слое и Android-каталоге: A3954
-`airplaneMode` (новый `SessionCommand::SetAirplaneMode` с подтверждением свежим
-состоянием), A3954 `windNoiseSuppression`, а также `windNoiseDetected` у A3954,
-D1202 и D1202C (бит обнаружения сохранён в `A3954SoundModeControls` и читается
-из D1202). Android-матрица теперь: `verified` 68, `exception` 126, `gap` 0,
-`unknown` 0; 87 `capabilityGaps` `resolved`. Реестр исключений —
-[`docs/model-parity-android-exceptions.md`](model-parity-android-exceptions.md):
-AEXC-001 — 120 read-строк (row-scoped из-за `serialNumber` по OD-001);
-AEXC-002 — A3931/A3935, AEXC-003 — A3028/A3029, AEXC-004 — A3951,
-AEXC-005 — A3955 (write-строки по OD-002). Read-строки не переписывают
-capability-гейт: остальные возможности каждой строки покрыты тестами, а
-capabilityGaps содержат ссылки на конкретные тесты.
+`OD-001` (#138) остался единственным owner decision. `AEXC-001` стал
+capability-scoped: в строке новое поле `capabilityExceptions: {"serialNumber":
+"AEXC-001", ...}`, только для serialNumber/caseSerialNumber; гейт валидирует
+область по каждой capability, запрещает неизвестные/вне-строчные ключи, сочетание
+с row-level exception и требует обычное `test:`/`run:` evidence для `verified`
+строки. `exception` row-level больше нет; 120 read-строк имеют обычный статус
+`verified`/`gap`. Добавлены negative-мутации на область capability, неизвестный
+id, unknown-строку, evidence и application-row; Python-набор — 103 теста в
+модуле и [полный набор прогоняется в evidence](evidence/431-android-parity.md).
 
-Системные поверхности: `OpenSCQ30RootViewModel` всегда отдаёт два слота
-уведомления (пустые значения при пустых Room-таблицах — новый профиль или
-удалённый последний слот), а изменение любого слота вызывает
-`ModularPilotSurfacePresenter.refresh()`, без второй подписки. Per-model
-поверхности проверены на всех 40 реальных подтверждённых каталогах: Rust
-генерирует и сверяет `android/app/src/test/resources/android-parity-snapshots.json`,
-JVM-тест `ModularParitySurfacesTest` прогоняет через presenter-проекцию и
-`modularWidgetRows`, а Robolectric-тест строит уведомление для каждого кода из его
-собственных строк (`all_forty_confirmed_model_catalogs_build_their_own_device_notification`).
+Shared-слой и Desktop/CLI матрица приведены в согласованность: A3954
+`airplaneMode`/`windNoiseSuppression`/`windNoiseDetected` и D1202/D1202C
+`windNoiseDetected` реально публикуются общим каталогом, поэтому 10 клеток
+`desktop-pilot`/`cli` переведены из исключений в `verified` с CLI/Desktop
+тестами, а устаревшие `EXC-005` и `EXC-012` удалены; знаменатель остался
+**3403/3403**, `model_parity_surfaces.py --check` зелёный. Desktop-матрица
+изменена только ради истинности shared-изменений, не ради Android-гейта.
 
-Round-trip больше не перебирает кандидатов и не пропускает неожиданный отказ:
-39 моделей имеют явную карту контроля, запись обязана быть `Applied` и
-подтверждена свежим снимком с восстановлением исходного значения; A3909 проходит
-отдельный подключённый сценарий с подтверждённым factory preset и честным
-ACK-only `Accepted` для custom curve. Документы `docs/android-interface.md`,
-`docs/development.md` и этот файл обновлены под фактическое состояние. Команды,
-числа проверок и ссылки на эмулятор/CI — в
-[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+A3909 preset restore исправлен: `presetEqualizerProfile` принимает
+`optionalString null` и переводит его в custom preset с текущей кривой; для
+нулевой custom-кривой свежее состояние подтверждает `Applied` (ненулевая
+остаётся ACK-only `Accepted`). Тест всегда отправляет null для исходного `None`
+и проверяет `Applied` + точное равенство исходному снимку. A3954-тест теперь
+проверяет значение `windNoiseDetected` до/после записей airplane/wind, а не только
+наличие типа. Системные поверхности второго раунда (два слота, refresh, 40
+каталожных JVM/Robolectric проекций) не менялись. A3876 `Lights` и UI слотов
+остаются описанными как найденные parity-дефекты в scope PR.
+
+Команды, результаты, точный список 19 gap-capability + 6 gap-строк и
+owner/hardware ограничения — в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).

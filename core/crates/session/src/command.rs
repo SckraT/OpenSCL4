@@ -220,6 +220,9 @@ pub enum WriteTarget {
     D1301(D1301Setting),
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
+    /// The A3909 custom-preset selection restored from `None`; the read-back
+    /// confirms the custom preset id, not the user gains.
+    A3909CustomPreset(EqualizerSetting),
     /// One button's action change.
     ButtonAction {
         /// The earbud whose button changes.

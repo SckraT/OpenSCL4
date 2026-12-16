@@ -314,6 +314,11 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidEqualizerWrite)
             }
+            Self::SetA3909CustomPreset(_)
+                if device.model != openscl4_models::ModelDriver::A3909 =>
+            {
+                Err(ModelError::InvalidEqualizerWrite)
+            }
             Self::SetImmersiveExperience(_) if !capabilities.immersive_experience_write => {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
@@ -403,7 +408,8 @@ impl SessionCommand {
             | Self::ReadAlarms
             | Self::DiagnosticProbe(_)
             | Self::DeleteAlarm(_)
-            | Self::ApplyQuickPreset(_) => Ok(()),
+            | Self::ApplyQuickPreset(_)
+            | Self::SetA3909CustomPreset(_) => Ok(()),
         }
     }
 

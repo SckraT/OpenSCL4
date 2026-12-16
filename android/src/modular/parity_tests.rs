@@ -860,6 +860,13 @@ const PEER_MODELS: [&str; 17] = [
     "A3955", "A3957", "A3959", "A3968", "D1101", "D1202", "D1202C",
 ];
 
+fn information_value(snapshot: &ModularSnapshot, id: &str) -> String {
+    match catalog_entry(snapshot, id).map(|entry| &entry.setting.0) {
+        Some(Setting::Information { value, .. }) => value.to_string(),
+        other => panic!("{id} must be a confirmed information row: {other:?}"),
+    }
+}
+
 /// Capabilities that remain absent on the Android boundary for a recorded owner
 /// decision or because the legacy row is replaced by the opaque peer projection.
 /// This is deliberately an explicit, reviewed list: a new absence must not be
@@ -1330,18 +1337,24 @@ fn a3909_connected_pair_confirms_a_factory_preset_and_acknowledges_the_custom_cu
         Some(value) => string_json(value),
         None => "{\"type\":\"optionalString\",\"value\":null}".to_owned(),
     };
-    if initial_preset_value.is_some() {
-        let restored = write_setting(
-            &open.service,
-            &first_view,
-            "presetEqualizerProfile",
-            &restore,
-        );
-        assert!(
-            matches!(restored, ModularWriteResult::Applied { .. }),
-            "A3909 factory preset round trip restores its previous selected value"
-        );
-    }
+    let restored = write_setting(
+        &open.service,
+        &first_view,
+        "presetEqualizerProfile",
+        &restore,
+    );
+    let restored_snapshot = match restored {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!(
+            "A3909 previous preset selection (including None) must be restorable by fresh state: {other:?}"
+        ),
+    };
+    let restored_entry = catalog_entry(&restored_snapshot, "presetEqualizerProfile")
+        .expect("the preset row remains after the restore");
+    assert_eq!(
+        restored_entry.setting.0, preset.setting.0,
+        "A3909 preset round trip restores the exact previous selection (None when custom)"
+    );
     let _ = open.service.close_session();
 }
 
@@ -1412,6 +1425,7 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
     let open = open_case("A3954");
     let first = open.ready.clone();
     let snapshot = snapshot_of(&first);
+    let detected_initial = information_value(snapshot, "windNoiseDetected");
     let wind = catalog_entry(snapshot, "windNoiseSuppression")
         .expect("the restored A3954 wind-noise suppression row is published");
     let Setting::Toggle {
@@ -1439,6 +1453,11 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
         Setting::Toggle { value } => assert_eq!(*value, !wind_initial),
         other => panic!("windNoiseSuppression is a toggle: {other:?}"),
     }
+    assert_eq!(
+        information_value(&wind_changed, "windNoiseDetected"),
+        detected_initial,
+        "the wind-noise detection value survives a wind-suppression write"
+    );
     let second = wait_for(&open.service, |view| {
         view.revision > first.revision && matches!(view.connection, ModularConnection::Ready { .. })
     });
@@ -1453,6 +1472,11 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
         view.revision > second.revision
             && matches!(view.connection, ModularConnection::Ready { .. })
     });
+    assert_eq!(
+        information_value(snapshot_of(&third), "windNoiseDetected"),
+        detected_initial,
+        "the restored wind value keeps its detection bit reported before the write"
+    );
 
     let airplane = catalog_entry(snapshot_of(&third), "airplaneMode")
         .expect("the restored A3954 airplane-mode row is published");
@@ -1488,6 +1512,11 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
         Setting::Select { value, .. } => assert_eq!(value.as_ref(), airplane_next),
         other => panic!("airplaneMode is a select: {other:?}"),
     }
+    assert_eq!(
+        information_value(&airplane_changed, "windNoiseDetected"),
+        detected_initial,
+        "the wind-noise detection value survives an airplane-mode write"
+    );
     let fourth = wait_for(&open.service, |view| {
         view.revision > third.revision && matches!(view.connection, ModularConnection::Ready { .. })
     });
@@ -1497,13 +1526,22 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
         "airplaneMode",
         &string_json(&airplane_initial),
     );
-    assert!(matches!(
-        airplane_restore,
-        ModularWriteResult::Applied { .. }
-    ));
-    assert!(
-        catalog_entry(snapshot_of(&first), "windNoiseDetected").is_some(),
-        "the restored wind-noise detection information row is published"
+    let airplane_restored = match airplane_restore {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("A3954 airplane-mode restore must be confirmed: {other:?}"),
+    };
+    assert_eq!(
+        information_value(&airplane_restored, "windNoiseDetected"),
+        detected_initial,
+        "the wind-noise detection value is preserved after restoring the airplane mode"
+    );
+    let fifth = wait_for(&open.service, |view| {
+        view.revision > fourth.revision
+            && matches!(view.connection, ModularConnection::Ready { .. })
+    });
+    assert_eq!(
+        information_value(snapshot_of(&fifth), "windNoiseDetected"),
+        detected_initial
     );
     let _ = open.service.close_session();
 

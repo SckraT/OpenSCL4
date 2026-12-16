@@ -1241,8 +1241,24 @@ pub fn command(
         Id::PresetEqualizerProfile => {
             let name = value
                 .try_as_optional_str()
-                .map_err(|_| CommandTranslationError)?
-                .ok_or(CommandTranslationError)?;
+                .map_err(|_| CommandTranslationError)?;
+            let Some(name) = name else {
+                // The legacy handler treats an absent preset as the custom
+                // preset: it keeps the device's current curve and only selects
+                // its custom preset id. A fresh state then reports no factory
+                // preset; this dedicated target confirms only that custom preset
+                // id (custom gains themselves remain acknowledgement-only).
+                if state.model != ModelDriver::A3909 {
+                    return Err(CommandTranslationError);
+                }
+                let bands = equalizer_bands(state.model).ok_or(CommandTranslationError)?;
+                let current = state.equalizer.ok_or(CommandTranslationError)?;
+                let visible = user_curve(state.model, &current.volume_adjustments[..bands.len()]);
+                let curve = custom_curve(state, &visible)?;
+                return Ok(Command::Session(SessionCommand::SetA3909CustomPreset(
+                    curve,
+                )));
+            };
             let profile = preset_equalizer_profile(state, name).ok_or(CommandTranslationError)?;
             SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(profile),
