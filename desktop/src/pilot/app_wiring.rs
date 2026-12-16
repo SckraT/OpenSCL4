@@ -1351,13 +1351,15 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
+    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_COMMAND, ModelDriver};
     use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
         SessionHandle, SessionRunner, SessionView,
     };
-    use openscl4_transport::{ConnectTarget, LinkRx, LinkTx, TransportLink, TransportProvider};
+    use openscl4_transport::{
+        ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
+    };
     use openscl4_transport_mock::{
         VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
         VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
@@ -1380,7 +1382,8 @@ mod tests {
     use crate::PilotText;
     use crate::TransferNote;
     use crate::app::tray::{
-        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelView, TrayPresetState,
+        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
+        TrayPanelView, TrayPresetState, TrayPresetStopReason,
     };
     use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
@@ -6262,6 +6265,20 @@ mod tests {
         })
     }
 
+    /// The tray panel's apply-preset handler on the running backend.
+    fn tray_apply_preset(key: &str) -> bool {
+        let mut applied = false;
+        with_backend(|backend| applied = backend.tray_apply_preset(key));
+        applied
+    }
+
+    /// The tray panel's apply-preset handler for a request admitted from an earlier view.
+    fn tray_apply_preset_request(request: &crate::app::tray::TrayPanelRequest) -> bool {
+        let mut applied = false;
+        with_backend(|backend| applied = backend.tray_apply_preset_request(request));
+        applied
+    }
+
     #[test]
     fn the_pilot_tray_panel_publishes_the_confirmed_snapshot_without_a_new_connection() {
         let window = seeded_headless_window();
@@ -6821,6 +6838,982 @@ mod tests {
         assert!(
             duplicate.enabled,
             "a duplicate enabled field still leaves one written field"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_applies_a_saved_preset_through_the_one_session_while_the_window_is_hidden() {
+        let (_directory, window, events, opener) = migrated_window();
+        let actions = window.global::<Actions>();
+
+        // The saved preset and a second user-named preset are the same list the presets page shows.
+        actions.invoke_preset_create("Второй".into(), false);
+        wait(&window, &events, "the second saved preset", |window| {
+            window.global::<AppState>().get_preset_cards().row_count() == 2
+        });
+        let before = tray_panel_view();
+        assert_eq!(2, before.presets.len());
+        assert!(
+            before
+                .presets
+                .iter()
+                .any(|preset| preset.name == "Второй"
+                    && preset.state == TrayPresetState::MatchesCurrent),
+            "a preset created from the current settings matches without being applied: {before:?}"
+        );
+        assert!(
+            before
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "nothing was applied on this connection"
+        );
+        let admitted = before
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .expect("the ready view admits the saved preset");
+
+        window.hide().expect("the headless main window hides");
+        assert!(
+            tray_apply_preset(PRESET),
+            "the existing apply path accepted the tray request"
+        );
+        let pending = tray_panel_view();
+        assert!(pending.busy());
+        assert_eq!(Some(PRESET), pending.pending_preset.as_deref());
+        assert_eq!(TrayPanelNotice::None, pending.notice);
+        assert!(pending.preset_result.is_none());
+        assert_eq!(
+            1, pending.preset_skipped,
+            "the migrated preset names the enabled field outside the modular write path"
+        );
+        assert!(!pending.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        // Neither a repeat nor another preset enters the queue while the application is pending.
+        assert!(!tray_apply_preset(PRESET));
+        assert!(!tray_apply_preset("Второй"));
+        assert!(
+            !tray_apply_preset_request(&admitted),
+            "the admitted request is refused while the application is busy"
+        );
+        assert_eq!(1, opener.opens(), "nothing opened a second session");
+
+        wait(&window, &events, "the tray preset applied", |_| {
+            let panel = tray_panel_view();
+            panel.pending_preset.is_none()
+                && panel.presets.iter().any(|preset| {
+                    preset.name == PRESET && preset.state == TrayPresetState::AppliedLast
+                })
+        });
+        let applied = tray_panel_view();
+        assert_eq!(TrayPanelNotice::None, applied.notice);
+        assert_eq!(None, applied.notice_owner);
+        assert!(applied.preset_notice().is_none());
+        assert!(applied.preset_result.is_none());
+        assert_eq!(
+            1, applied.preset_skipped,
+            "the skipped-field count stays after the supported fields were applied"
+        );
+        assert_eq!(TrayPanelConnection::Ready, applied.connection);
+        assert!(applied.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert!(
+            preset_marks(&window).contains(&(PRESET.to_owned(), 2)),
+            "the presets page shows the same applied preset"
+        );
+        assert!(
+            applied
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast
+                    || preset.name == PRESET),
+            "no other preset is marked as applied"
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "applying a preset while hidden opened no second session"
+        );
+
+        // A value changed from the main window moves the same view: the applied mark clears and the preset no
+        // longer matches, while an untouched preset that still matches would stay `MatchesCurrent`.
+        let gain = {
+            let app = window.global::<AppState>();
+            let band = app.get_eq_bands().row_data(0).expect("the first band");
+            if band.value < app.get_eq_max() - 10 {
+                band.value + 10
+            } else {
+                band.value - 10
+            }
+        };
+        actions.invoke_eq_preview(0, gain);
+        wait(
+            &window,
+            &events,
+            "the main window value change clears the applied mark",
+            |_| {
+                let panel = tray_panel_view();
+                panel.pending_preset.is_none()
+                    && !panel.busy()
+                    && panel
+                        .presets
+                        .iter()
+                        .all(|preset| preset.state != TrayPresetState::AppliedLast)
+            },
+        );
+        let changed = tray_panel_view();
+        assert!(changed.presets.iter().any(|preset| {
+            preset.name == PRESET && preset.state == TrayPresetState::NotApplied
+        }));
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "the page and the tray view agree after the main-window change"
+        );
+        actions.invoke_preset_create("Третий".into(), false);
+        wait(&window, &events, "the third saved preset", |window| {
+            window.global::<AppState>().get_preset_cards().row_count() == 3
+        });
+        let with_third = tray_panel_view();
+        assert!(
+            with_third
+                .presets
+                .iter()
+                .any(|preset| preset.name == "Третий"
+                    && preset.state == TrayPresetState::MatchesCurrent),
+            "a preset created after the main-window change matches without being applied: {with_third:?}"
+        );
+        assert!(
+            with_third
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast)
+        );
+        assert_eq!(1, opener.opens(), "the change used the one open session");
+        super::stop();
+    }
+
+    #[test]
+    fn a_tray_partial_preset_names_the_confirmed_fields_and_where_it_stopped() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let (library, store_path) = p30i_library(directory.path());
+        let window = seeded_headless_window();
+        let events = start_for_test_with_catalog(
+            &window,
+            Arc::new(ModelsOpener),
+            p30i_catalog(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        // The window starts on the virtual Liberty 4 Pro; the P30i is the saved card beside it.
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(&window, &events, "the P30i session", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_preset_cards().row_count() == 1
+        });
+
+        let before = tray_panel_view();
+        let preset = before
+            .presets
+            .iter()
+            .find(|preset| preset.name == "Работа")
+            .expect("the saved P30i preset is offered by the tray");
+        assert!(preset.enabled);
+        assert_ne!(TrayPresetState::AppliedLast, preset.state);
+
+        assert!(tray_apply_preset("Работа"));
+        assert_eq!(
+            Some("Работа"),
+            tray_panel_view().pending_preset.as_deref(),
+            "the applied preset is pending until its typed result arrives"
+        );
+        wait(&window, &events, "the partly applied tray preset", |_| {
+            let panel = tray_panel_view();
+            panel.pending_preset.is_none() && panel.notice == TrayPanelNotice::PartialPreset
+        });
+        let after = tray_panel_view();
+        let result = after
+            .preset_result
+            .as_ref()
+            .expect("the partial result carries its typed detail");
+        assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
+        assert_eq!("Работа", result.preset);
+        assert_eq!(
+            vec![SettingId::AmbientSoundMode],
+            result
+                .confirmed_fields
+                .iter()
+                .map(|field| field.setting)
+                .collect::<Vec<_>>(),
+            "only the mode field the confirmed snapshot carries was confirmed"
+        );
+        assert_eq!(
+            SettingId::AmbientSoundMode.translate(),
+            result.confirmed_fields[0].label(),
+            "the field carries its localized name for the panel"
+        );
+        assert_eq!(
+            Some(SettingId::VolumeAdjustments),
+            result.unconfirmed_field.as_ref().map(|field| field.setting),
+            "the curve is the field whose read-back did not confirm"
+        );
+        assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+        assert_eq!(Some(TrayPanelNoticeOwner::Preset), after.notice_owner);
+        assert!(after.preset_notice().is_some());
+        assert!(
+            after
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "a partial application is not the applied mark"
+        );
+        assert!(
+            after.accepts(&TrayPanelAction::ApplyPreset("Работа".into())),
+            "after reporting the stop the panel admits the saved preset again"
+        );
+        // The detail stores setting ids, not a frozen translation: switching the language re-localizes it in the
+        // view and on the presets page without re-applying the preset.
+        let english_label = after.preset_result.as_ref().unwrap().confirmed_fields[0].label();
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        window.global::<Actions>().invoke_set_language(ru);
+        let russian_label = tray_panel_view()
+            .preset_result
+            .as_ref()
+            .expect("the result survives a language change")
+            .confirmed_fields[0]
+            .label();
+        assert_ne!(english_label, russian_label);
+        assert_eq!(SettingId::AmbientSoundMode.translate(), russian_label);
+        assert_eq!(
+            russian_label,
+            window.global::<AppState>().get_preset_confirmed().as_str(),
+            "the presets page and the tray detail use the current language"
+        );
+        let stored = openscl4_profiles::ProfileStore::new(store_path)
+            .load()
+            .expect("the store still reads")
+            .expect("the store still exists");
+        assert!(
+            stored.quick_preset("A3936", "Работа").is_some(),
+            "the saved preset stays in the library after a partial application"
+        );
+        super::stop();
+    }
+
+    /// Opens the saved A3062 record through the virtual A3062 transport whose equalizer write fails with a lost link.
+    /// The virtual Liberty 4 Pro remains on the window's first catalog card.
+    #[derive(Default)]
+    struct DisconnectOnEqOpener {
+        opens: AtomicUsize,
+    }
+
+    impl DisconnectOnEqOpener {
+        fn opens(&self) -> usize {
+            self.opens.load(SeqCst)
+        }
+    }
+
+    impl SessionOpener for DisconnectOnEqOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.opens.fetch_add(1, SeqCst);
+            let handle = if entry.model == ModelDriver::A3062 {
+                SessionRunner::start_with_policy(
+                    DisconnectOnEqualizer,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                )
+            } else {
+                lifecycle::start_virtual_session(entry.model)
+                    .expect("the test model has a virtual responder")
+            };
+            Box::pin(async move { Ok(handle) })
+        }
+    }
+
+    struct DisconnectOnEqualizer;
+
+    #[async_trait]
+    impl TransportProvider for DisconnectOnEqualizer {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            Ok(Box::new(DisconnectingLink(
+                VirtualA3062.connect(target).await?,
+            )))
+        }
+    }
+
+    struct DisconnectingLink(Box<dyn TransportLink>);
+
+    impl TransportLink for DisconnectingLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            let (tx, rx) = self.0.split();
+            (Box::new(DisconnectingTx(tx)), rx)
+        }
+    }
+
+    struct DisconnectingTx(Box<dyn LinkTx>);
+
+    #[async_trait]
+    impl LinkTx for DisconnectingTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+            if data.get(5..7) == Some(&EQUALIZER_COMMAND) {
+                return Err(TransportError::Disconnected);
+            }
+            self.0.send(data).await
+        }
+
+        async fn close(&mut self) {
+            self.0.close().await;
+        }
+    }
+
+    #[test]
+    fn a_tray_preset_interrupted_on_its_curve_is_partial_and_interrupted() {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
+            QuickPresetField as StoredField,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join("profiles.json");
+        let preset_name = "Прерванный";
+        ProfileStore::new(path.clone())
+            .replace(&ProfileSnapshot {
+                quick_presets: vec![StoredPreset {
+                    key: ProfileKey {
+                        model: "A3062".to_owned(),
+                        name: preset_name.to_owned(),
+                    },
+                    fields: vec![
+                        StoredField {
+                            setting_id: "ambientSoundMode".to_owned(),
+                            value: PresetValue::String("Transparency".to_owned()),
+                            is_enabled: true,
+                        },
+                        StoredField {
+                            setting_id: "volumeAdjustments".to_owned(),
+                            value: PresetValue::I16Vec(vec![10, 0, -20, 0, 0, 0, 0, 0, 0, 0]),
+                            is_enabled: true,
+                        },
+                    ],
+                }],
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test profile store writes");
+        let library = crate::pilot::profiles::Store::open(ProfileStore::new(path));
+        let window = seeded_headless_window();
+        let opener = Arc::new(DisconnectOnEqOpener::default());
+        let events = start_for_test_with_catalog(
+            &window,
+            opener.clone(),
+            catalog_with(vec![saved_entry(
+                ModelDriver::A3062,
+                "Space One Pro · saved",
+                2,
+            )]),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(&window, &events, "the virtual A3062 session", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+                && card(window, 1).current
+        });
+        let before = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, before.connection);
+        assert!(
+            before
+                .presets
+                .iter()
+                .any(|preset| preset.name == preset_name && preset.enabled)
+        );
+        assert_eq!(2, opener.opens());
+
+        // The ambient field is confirmed; the equalizer write then loses the link inside the session, so the real
+        // typed PresetInterrupted arrives through the normal report path.
+        assert!(tray_apply_preset(preset_name));
+        assert_eq!(
+            Some(preset_name),
+            tray_panel_view().pending_preset.as_deref()
+        );
+        wait(&window, &events, "the interrupted tray preset", |_| {
+            let panel = tray_panel_view();
+            panel.pending_preset.is_none() && panel.notice == TrayPanelNotice::PartialPreset
+        });
+        let after = tray_panel_view();
+        assert_eq!(Some(TrayPanelNoticeOwner::Preset), after.notice_owner);
+        assert!(after.preset_notice().is_some());
+        let result = after
+            .preset_result
+            .as_ref()
+            .expect("the interrupted result carries its typed detail");
+        assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
+        assert_eq!(preset_name, result.preset);
+        assert_eq!(
+            TrayPresetStopReason::Interrupted {
+                may_have_written: true
+            },
+            result.reason,
+            "the session reported a write whose send was interrupted"
+        );
+        assert_eq!(
+            vec![SettingId::AmbientSoundMode],
+            result
+                .confirmed_fields
+                .iter()
+                .map(|field| field.setting)
+                .collect::<Vec<_>>(),
+            "the mode write was confirmed before the curve write was interrupted"
+        );
+        assert_eq!(
+            Some(SettingId::VolumeAdjustments),
+            result.unconfirmed_field.as_ref().map(|field| field.setting)
+        );
+        assert!(
+            after
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "an interrupted application is not the applied mark"
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the interruption opened no extra session by itself"
+        );
+
+        // Let recovery run: the interrupted preset is not replayed automatically.
+        std::thread::sleep(Duration::from_millis(250));
+        while let Ok(event) = events.try_recv() {
+            dispatch(event);
+        }
+        let settled = tray_panel_view();
+        assert_eq!(None, settled.pending_preset);
+        assert!(
+            settled
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "recovery does not apply the interrupted preset again"
+        );
+        assert!(
+            settled
+                .presets
+                .iter()
+                .any(|preset| preset.name == preset_name),
+            "the saved preset stays listed after the interruption"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_reports_a_refused_preset_as_command_failed_and_clears_pending() {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
+            QuickPresetField as StoredField,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join("profiles.json");
+        ProfileStore::new(path.clone())
+            .replace(&ProfileSnapshot {
+                quick_presets: vec![StoredPreset {
+                    key: ProfileKey {
+                        model: "A3954".to_owned(),
+                        name: "Invalid".to_owned(),
+                    },
+                    fields: vec![StoredField {
+                        setting_id: "volumeAdjustments".to_owned(),
+                        value: PresetValue::I16Vec(vec![200, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+                        is_enabled: true,
+                    }],
+                }],
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test profile store writes");
+        let library = crate::pilot::profiles::Store::open(ProfileStore::new(path));
+        let window = seeded_headless_window();
+        let events = start_for_test_with(
+            &window,
+            Arc::new(VirtualTestOpener::new()),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let before = tray_panel_view();
+        let invalid = before
+            .presets
+            .iter()
+            .find(|preset| preset.name == "Invalid")
+            .expect("the saved preset with the out-of-range curve is listed");
+        assert!(invalid.enabled, "the stored curve is an effective field");
+
+        // The session refuses the out-of-range curve before any frame. Whether the refusal is synchronous or
+        // arrives as the command's typed end, the pending mark clears and the error is named, not marked applied.
+        if tray_apply_preset("Invalid") {
+            wait(&window, &events, "the refused preset", |_| {
+                let panel = tray_panel_view();
+                panel.pending_preset.is_none() && panel.notice == TrayPanelNotice::CommandFailed
+            });
+        }
+        let after = tray_panel_view();
+        assert_eq!(None, after.pending_preset);
+        assert_eq!(TrayPanelNotice::CommandFailed, after.notice);
+        let result = after
+            .preset_result
+            .as_ref()
+            .expect("the failed result carries its typed detail");
+        assert_eq!("Invalid", result.preset);
+        assert_eq!(TrayPanelNotice::CommandFailed, result.notice);
+        assert_eq!(TrayPresetStopReason::Failed, result.reason);
+        assert!(result.confirmed_fields.is_empty());
+        assert_eq!(None, result.unconfirmed_field);
+        assert!(
+            after
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "a refused preset is not marked applied"
+        );
+        assert!(
+            after.accepts(&TrayPanelAction::ApplyPreset("Invalid".into())),
+            "the pending mark is cleared after the failure"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_refuses_a_stale_request_after_the_list_or_target_changes() {
+        let (_directory, window, events, opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let first = tray_panel_view();
+        let request = first
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .expect("the ready view admits the migrated preset");
+
+        // Adding another preset changes the list without changing the saved record: the same request still names
+        // the same unchanged preset on the same target.
+        actions.invoke_preset_create("Второй".into(), false);
+        wait(&window, &events, "the second saved preset", |window| {
+            window.global::<AppState>().get_preset_cards().row_count() == 2
+        });
+        assert!(tray_panel_view().still_admits(&request));
+        assert!(tray_apply_preset_request(&request));
+        wait(
+            &window,
+            &events,
+            "the preset applied from the admitted request",
+            |_| {
+                tray_panel_view().presets.iter().any(|preset| {
+                    preset.name == PRESET && preset.state == TrayPresetState::AppliedLast
+                })
+            },
+        );
+
+        // The page has no rename action: a rename is the removed old name and a newly created record. A request
+        // naming the removed record is refused and no neighbouring preset is applied in its place.
+        let listed = tray_panel_view();
+        assert!(
+            listed
+                .presets
+                .iter()
+                .any(|preset| preset.name == "Второй" && preset.enabled)
+        );
+        let removed = listed
+            .admit(TrayPanelAction::ApplyPreset("Второй".into()))
+            .expect("the ready view admits the other saved preset");
+        actions.invoke_preset_delete("Второй".into());
+        wait(
+            &window,
+            &events,
+            "the removed preset leaves the view",
+            |_| {
+                tray_panel_view()
+                    .presets
+                    .iter()
+                    .all(|preset| preset.name != "Второй")
+            },
+        );
+        let after_delete = tray_panel_view();
+        assert!(!after_delete.still_admits(&removed));
+        assert!(!tray_apply_preset_request(&removed));
+        assert!(!tray_apply_preset("Второй"));
+        assert_eq!(None, after_delete.pending_preset);
+        assert!(
+            after_delete
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET)
+        );
+
+        // A request from the first record is refused after switching to a second record of the same model, even
+        // though the new device's view offers the same saved preset name. A fresh key on the new target works.
+        let stale = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .expect("the first record's ready view admits the preset");
+        actions.invoke_connect("1".into());
+        wait(
+            &window,
+            &events,
+            "the saved record of the same model",
+            |window| {
+                card(window, 1).current
+                    && window.global::<AppState>().get_connection() == ConnectionView::Connected
+            },
+        );
+        let second_target = tray_panel_view();
+        assert_ne!(first.stamp, second_target.stamp);
+        assert!(second_target.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert!(!second_target.still_admits(&stale));
+        assert!(!tray_apply_preset_request(&stale));
+        assert_eq!(None, second_target.pending_preset);
+        assert!(
+            second_target
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "the second record starts without the previous target's applied mark"
+        );
+
+        assert!(tray_apply_preset(PRESET));
+        wait(
+            &window,
+            &events,
+            "the preset applied on the second record",
+            |_| {
+                tray_panel_view().presets.iter().any(|preset| {
+                    preset.name == PRESET && preset.state == TrayPresetState::AppliedLast
+                })
+            },
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the record switch opened one session per record and the stale request opened none"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_lists_long_and_many_saved_presets_for_two_devices_of_one_model() {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
+            QuickPresetField as StoredField,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let store = ProfileStore::new(directory.path().join("profiles.json"));
+        let long_name = format!("Очень длинное имя пресета — {}", "x".repeat(180));
+        let names = vec![
+            "Alpha".to_owned(),
+            long_name.clone(),
+            "Gamma".to_owned(),
+            "Delta".to_owned(),
+        ];
+        let presets = names
+            .iter()
+            .map(|name| StoredPreset {
+                key: ProfileKey {
+                    model: "A3954".to_owned(),
+                    name: name.clone(),
+                },
+                fields: vec![StoredField {
+                    setting_id: "ambientSoundMode".to_owned(),
+                    value: PresetValue::String("Normal".to_owned()),
+                    is_enabled: true,
+                }],
+            })
+            .collect();
+        store
+            .replace(&ProfileSnapshot {
+                quick_presets: presets,
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test profile store writes");
+        let library = crate::pilot::profiles::Store::open(ProfileStore::new(
+            directory.path().join("profiles.json"),
+        ));
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+
+        let view = tray_panel_view();
+        let mut sorted_names = names.clone();
+        sorted_names.sort();
+        assert_eq!(
+            sorted_names,
+            view.presets
+                .iter()
+                .map(|preset| preset.name.clone())
+                .collect::<Vec<_>>(),
+            "all saved presets are offered with the user's full names, including the long one"
+        );
+        assert!(view.presets.iter().all(|preset| preset.enabled));
+
+        // The second record has the same public model code. Its own view offers the same saved names, but a request
+        // admitted for the first record is stale by its stamp.
+        let request = view
+            .admit(TrayPanelAction::ApplyPreset(long_name.clone()))
+            .expect("the ready view admits the long-named preset");
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(
+            &window,
+            &events,
+            "the saved record of the same model",
+            |window| {
+                card(window, 1).current
+                    && window.global::<AppState>().get_connection() == ConnectionView::Connected
+            },
+        );
+        let second = tray_panel_view();
+        assert_eq!(names.len(), second.presets.len());
+        assert_ne!(view.stamp, second.stamp);
+        assert!(!second.still_admits(&request));
+        assert!(!tray_apply_preset_request(&request));
+        assert_eq!(None, second.pending_preset);
+        assert!(tray_apply_preset(&long_name));
+        assert_eq!(
+            Some(long_name.as_str()),
+            tray_panel_view().pending_preset.as_deref()
+        );
+        wait(&window, &events, "the long-named preset applied", |_| {
+            tray_panel_view().presets.iter().any(|preset| {
+                preset.name == long_name && preset.state == TrayPresetState::AppliedLast
+            })
+        });
+        assert_eq!(2, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_clears_the_applied_mark_on_disconnect_and_does_not_replay_the_preset() {
+        let (directory, window, events, opener) = migrated_window();
+        assert!(tray_apply_preset(PRESET));
+        wait(&window, &events, "the tray preset applied", |_| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET && preset.state == TrayPresetState::AppliedLast)
+        });
+
+        window.global::<Actions>().invoke_disconnect();
+        wait(&window, &events, "the released session", |_| {
+            tray_panel_view().connection != TrayPanelConnection::Ready
+        });
+        let disconnected = tray_panel_view();
+        assert_eq!(None, disconnected.pending_preset);
+        assert!(
+            disconnected
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast)
+        );
+        assert_eq!(TrayPanelNotice::None, disconnected.notice);
+
+        // Reopening the same target through the existing action lists the saved preset again, with no applied mark
+        // and nothing submitted automatically.
+        window.global::<Actions>().invoke_connect("0".into());
+        wait(
+            &window,
+            &events,
+            "the reopened virtual Liberty 4 Pro",
+            |window| window.global::<AppState>().get_connection() == ConnectionView::Connected,
+        );
+        let reopened = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, reopened.connection);
+        assert_eq!(None, reopened.pending_preset);
+        assert_eq!(TrayPanelNotice::None, reopened.notice);
+        assert!(reopened.presets.iter().any(|preset| preset.name == PRESET));
+        assert!(
+            reopened
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "the reconnected connection does not carry the previous applied mark"
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "only the explicit reopen opened a session"
+        );
+        super::stop();
+        let stored = crate::pilot::open_library(directory.path());
+        assert!(
+            stored.library.preset(ModelDriver::A3954, PRESET).is_some(),
+            "the saved preset survives the disconnect"
+        );
+    }
+
+    #[test]
+    fn a_closed_pilot_session_clears_the_applied_mark_and_keeps_the_saved_entries() {
+        let (_directory, window, events, opener) = migrated_window();
+        assert!(tray_apply_preset(PRESET));
+        wait(&window, &events, "the tray preset applied", |_| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET && preset.state == TrayPresetState::AppliedLast)
+        });
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state after the preset")
+        });
+        let epoch = current_epoch();
+        let generation = tray_generation();
+        let closed = SessionView {
+            revision: 30,
+            generation: generation + 1,
+            connection: ConnectionState::Closed,
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(closed),
+            });
+        });
+        let disconnected = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Disconnected, disconnected.connection);
+        assert!(
+            disconnected
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET),
+            "the saved record stays listed while the ended session's state is stale"
+        );
+        assert!(
+            disconnected
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "the ended connection clears the applied mark"
+        );
+
+        // Even a Ready snapshot of the same ended connection (no new attempt) does not restore the old applied mark.
+        let ready_again = SessionView {
+            revision: 31,
+            generation: generation + 2,
+            connection: ConnectionState::Ready(confirmed),
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(ready_again),
+            });
+        });
+        let ready = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, ready.connection);
+        assert!(ready.presets.iter().any(|preset| preset.name == PRESET));
+        assert!(
+            ready
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "the mark does not come back without a new confirmed application"
+        );
+        assert_eq!(1, opener.opens(), "the synthetic views opened no session");
+        super::stop();
+    }
+
+    #[test]
+    fn a_pilot_link_that_leaves_ready_clears_the_pending_preset_without_marking_it_applied() {
+        let (_directory, _window, _events, opener) = migrated_window();
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state before the application")
+        });
+        let epoch = current_epoch();
+        let generation = tray_generation();
+        assert!(tray_apply_preset(PRESET));
+        assert_eq!(
+            Some(PRESET),
+            tray_panel_view().pending_preset.as_deref(),
+            "the request is pending until its typed result"
+        );
+
+        let recovering = SessionView {
+            revision: 40,
+            generation: generation + 1,
+            connection: ConnectionState::Reconnecting {
+                last_confirmed: confirmed,
+                reason: SessionError::Closed,
+            },
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(recovering),
+            });
+        });
+        let lost = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Recovering, lost.connection);
+        assert_eq!(
+            None, lost.pending_preset,
+            "a link that left Ready can no longer show the write as pending"
+        );
+        assert!(
+            lost.presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "a lost confirmation is not the applied mark"
+        );
+        assert!(!lost.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the pending loss opened no second session"
         );
         super::stop();
     }
