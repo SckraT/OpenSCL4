@@ -9,7 +9,7 @@
   целевая ветка PR — `codex/android-424-screen`. Legacy-путь по умолчанию, `master` и
   Desktop/CLI-матрица не менялись.
 - Эмулятор: `Pixel_8_Pro` x86_64, API 37, AVD; слот получен после первого JVM-прогона.
-  `connectedX86_64DebugAndroidTest` выполнен, к существующим 41 тесту добавлены 7
+  `connectedX86_64DebugAndroidTest` выполнен, к существующим 41 тесту добавлены 8
   инструментальных тестов #430 (`ModularSystemSurfacesInstrumentedTest`).
 
 ## Что изменено
@@ -78,18 +78,18 @@
   исключения не менялись; A0 зелёный, A6 strict по-прежнему 281 блокирующий элемент
   (194 row gap + 87 open capabilityGap).
 
-## Эмуляторный прогон (#430) — head `4f84e070e`, до unbind-фикса
+## Эмуляторный прогон (#430) — после P2 unbind-фикса
 
-Прогон выполнен после исправлений первого ревью на `4f84e070e4ceb24acc4f01934e67427f86aea39e`, до последующего P2-фикса unbind при closed→legacy. Повторный `connectedX86_64DebugAndroidTest` для нового head нужен в выделенном слоте.
-`ModularSystemSurfacesInstrumentedTest` усилен (ожидание записи `Ignored` по logcat вместо
-fixed sleep, проверка канала и обновления уведомления, read-only строки и попытка записи в
-`Reconnecting`, типизированные исходы Disconnect и privacy с реальным адресом/серийником).
+Прогон выполнен после P2-исправления unbind и добавления instrumentation-теста живого перехода
+closed→legacy; `ModularSystemSurfacesInstrumentedTest` содержит 8 тестов. Предыдущие исправления
+первого ревью (типизированный Disconnect, ревизия пресета, Reconnecting-строки виджета,
+Robolectric-гейты) входят в тот же прогон.
 
 Команда: `.\gradlew.bat :app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
 на `Pixel_8_Pro(AVD) - 17` (x86_64, API 37), Hilt-приложение теста. До новых тестов на том же AVD
 прошёл исходный набор: **41/41**. После добавления `ModularSystemSurfacesInstrumentedTest` полный
-прогон: **48/48** (41 прежний + 7 новых), 0 failures/errors/skipped. Отдельный прогон нового
-класса — 7/7. Эмулятор остановлен после прогона.
+прогон: **49/49** (41 прежний + 8 новых), 0 failures/errors/skipped. Новый closed→legacy тест
+отдельно — 1/1 (10.05s), затем полный 49/49. Эмулятор остановлен после прогона.
 
 `ModularSystemSurfacesInstrumentedTest` использует реальный `DeviceService`/`ModularDeviceService`
 закрытого режима и виртуальный A3954. Hilt-тестовое приложение не выполняет
@@ -149,15 +149,25 @@ expectedRevision, expectedSession)` (тот же вызов, который де
    уведомление остаётся; после `RESUMED` токен/sequence/подписка прежние; после
    `scenario.recreate()` — тот же токен/sequence/подписка и одно уведомление.
 
-После review-фиксов первого раунда на head `4f84e070e` полный `connectedX86_64DebugAndroidTest` прошёл:
-**48/48** (41 прежний + 7 усиленных новых), 0 failures/errors/skipped, 5m54s; эмулятор остановлен
-после прогона. В усиленных тестах проверены: ожидание записи `ignored a stale pilot action:
+8. `closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection` — живой переход
+   closed→legacy на том же `DeviceService`: подключён demo A3954 в closed mode, затем
+   `preferences.modularSession=false`, через session API добавлен второй demo A3062, и
+   `viewModel.selectDevice(secondAddress)` вызывает реальный
+   `DeviceServiceConnections.switchToLegacy` (освобождение modular-сессии, затем `legacy.connect`).
+   Проверено: `connectionStatusFlow` = `Connected(secondAddress)`, `modularScreenState=null`,
+   `deviceSettingsManager != null`, `DeviceService.isRunning=true`, `modularDeviceService.isOpen=false`;
+   второй demo удалён в `finally`, сервис остановлен в `@After`.
+
+После P2-фикса полный `connectedX86_64DebugAndroidTest` на текущем head прошёл: **49/49**
+(41 прежний + 8 новых), 0 failures/errors/skipped, 2m55s; эмулятор остановлен после прогона. В
+усиленных тестах проверены: ожидание записи `ignored a stale pilot action:
 STALE_REVISION`/`STALE_SESSION` в logcat вместо `Thread.sleep`; канал уведомления, один активный
 элемент на канале и `postTime` обновления; реальный адрес сохранённого устройства и demo-серийник
 в privacy-проверках UI/JSON; типизированные `DisconnectOutcome` (`STALE_REVISION`/`STALE_SESSION`
 не закрывают сессию и не останавливают службу, свежий Disconnect — `DISCONNECTED`); read-only
 строки виджета в `Reconnecting` (без `Editable`) и отказ записи по синтетической ревизии;
-отсутствие кнопок пресетов в `Reconnecting`.
+отсутствие кнопок пресетов в `Reconnecting`; живой closed→legacy handover на той же службе с
+`legacy.connect`, без unbind (тест 8).
 
 ## JVM-доказательства по критериям
 
@@ -252,14 +262,10 @@ BOOT_COMPLETED/MY_PACKAGE_REPLACED и отзыв разрешений на ле�
 | `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (сигнатура `apply_stored_quick_preset` изменена, Kotlin bindings перегенерированы)                                   |
 | `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 586 JVM (21 новый: 19 в `ModularSystemSurfacesTest` + 2 в `OpenSCQ30RootViewModelTest`) + 6 Robolectric; buildSrc 4 |
 | `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                                      |
-| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS на `4f84e070e` (до unbind-фикса): 48/48, 5m54s, `Pixel_8_Pro` x86_64 API 37; новый head ждёт слота                   |
+| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS после P2-фикса: 49/49 (41 прежний + 8 новых), 2m55s, `Pixel_8_Pro` x86_64 API 37                                     |
 
 ## Ограничения и что остаётся ручным/непроверяемым на эмуляторе
 
-- P2-фикс unbind (binding остаётся при закрытом переходе closed→legacy, снимается только по
-  остановке службы) после эмуляторного прогона `4f84e070e` проверен JVM-тестами
-  `OpenSCQ30RootViewModelTest`; повторный полный `connectedX86_64DebugAndroidTest` на новом head
-  ожидает выделенного слота.
 - Реальный RFCOMM, потеря связи при активном ACL, 30-секундное окно восстановления и запись после
   свежей синхронизации на устройстве — только #276; на эмуляторе Reconnecting/ReadOnly проверены
   через реальный presenter/sink с синтетической проекцией, без реального транспорта.

@@ -45,6 +45,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.bindings.translateValue
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
@@ -67,6 +68,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -456,6 +458,41 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
                 updateAppWidgetState(context, glanceId) { preferences ->
                     preferences.remove(SettingWidget.STATE_KEY)
                     preferences.remove(SettingWidget.settingIdsKey(slotModel))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection() {
+        val connected = connectReady()
+        val activity = composeRule.activity
+        val viewModel = connected.viewModel
+        val secondModel = "SoundcoreA3062"
+        val secondAddress = runBlocking { activity.session.listDemoDevices(secondModel).first().macAddress }
+        runBlocking {
+            if (activity.session.pairedDevices().none { it.macAddress.equals(secondAddress, ignoreCase = true) }) {
+                activity.session.pair(PairedDevice(secondAddress, secondModel, true))
+            }
+        }
+        try {
+            composeRule.runOnIdle { activity.preferences.modularSession = false }
+
+            // The same live DeviceService releases the modular session and then connects the legacy path.
+            composeRule.runOnIdle { viewModel.selectDevice(secondAddress) }
+
+            await("the legacy connection takes over the same service") {
+                val status = viewModel.connectionStatusFlow.value
+                status is ConnectionStatus.Connected && status.macAddress == secondAddress
+            }
+            await("the modular session is released") { !connected.service.isOpen }
+            await("the legacy settings manager is visible") { viewModel.deviceSettingsManager.value != null }
+            assertTrue("the handover must not stop the live service", DeviceService.isRunning.value)
+            assertNull("the modular screen is released", viewModel.modularScreenState.value)
+        } finally {
+            runBlocking {
+                if (activity.session.pairedDevices().any { it.macAddress.equals(secondAddress, ignoreCase = true) }) {
+                    activity.session.unpair(secondAddress)
                 }
             }
         }

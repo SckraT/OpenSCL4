@@ -406,8 +406,8 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 элементом. Для `ldac-tile.write` обновлена ссылка на `modularService.writeSetting` вместо
 прежнего `setLdac`: клик плитки теперь передаёт ревизию снимка вместе с токеном сессии.
 
-На эмуляторе `Pixel_8_Pro` (x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` (7 тестов;
-полный набор 48/48, базовый прогон до них 41/41) проверил на виртуальном A3954 закрытый
+На эмуляторе `Pixel_8_Pro` (x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` (8 тестов;
+полный набор 49/49, базовый прогон до них 41/41) проверил на виртуальном A3954 закрытый
 foreground-`DeviceService`, одно модульное уведомление и его смену с новой ревизией, избранный
 заряд из каталога, `PendingIntent` уведомления (включая отказ устаревшим sequence/viewRevision/
 поколению сессии), остановку службы по Disconnect и повторный выбор устройства, Glance-строки
@@ -423,8 +423,8 @@ Disconnect получил типизированный `DisconnectOutcome` и о
 `INFORMATION`-строки всегда являются значением без контроля; неизвестная библиотека пресетов
 скрывает кнопки. Добавлены Robolectric-тесты на канал/уведомление, гейты POST_NOTIFICATIONS для
 BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-подмены. Усиленный
-`ModularSystemSurfacesInstrumentedTest` прошёл на эмуляторе 48/48 на head `4f84e070e`. Статусы
-строк по-прежнему не менялись.
+`ModularSystemSurfacesInstrumentedTest` прошёл на эмуляторе 48/48 на head `4f84e070e`, а после
+P2-фикса и добавления теста closed→legacy — 49/49. Статусы строк по-прежнему не менялись.
 
 Повторное ревью P2: `OpenSCQ30RootViewModel` больше не снимает binding по `Closed` +
 `wasExplicitlyDisconnected()` — на живом сервисе `switchToLegacy` освобождает modular-сессию и
@@ -432,5 +432,5 @@ BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-�
 `isRunning=false` до `stopSelf()`, поэтому явный Disconnect из уведомления/виджета по-прежнему
 освобождает binding и даёт сервису дойти до `onDestroy`. JVM-тесты:
 `aClosedToLegacyHandoverKeepsTheBoundServiceAndShowsTheLegacyConnection` и
-`aServiceStopStillUnbindsTheClosedModeScreen`. Эмуляторный прогон 48/48 относится к head
-`4f84e070e` до этого фикса; новый head ждёт слота.
+`aServiceStopStillUnbindsTheClosedModeScreen`, а на эмуляторе —
+`closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection` (49/49 после P2-фикса).
