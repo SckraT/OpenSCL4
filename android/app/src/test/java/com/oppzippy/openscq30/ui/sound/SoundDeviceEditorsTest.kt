@@ -3,7 +3,6 @@ package com.oppzippy.openscq30.ui.sound
 import com.oppzippy.openscq30.lib.bindings.ControlSide
 import com.oppzippy.openscq30.lib.wrapper.Range
 import com.oppzippy.openscq30.lib.wrapper.Select
-import com.oppzippy.openscq30.lib.wrapper.Setting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,41 +48,5 @@ class SoundDeviceEditorsTest {
         assertFalse(isSideControl("rightSlideUp", ControlSide.LEFT))
         assertFalse(isSideControl("batteryLevelLeft", ControlSide.LEFT))
         assertFalse(isSideControl("leftFutureFeature", ControlSide.LEFT))
-    }
-
-    @Test
-    fun allowedControlSidesRequireTheConfirmedTwsAndHost() {
-        fun info(value: String) = Setting.InformationSetting(value, value)
-
-        assertNull(
-            "a model without the TWS information row keeps both sides",
-            allowedControlSides(mapOf("hostDevice" to info("Right"))),
-        )
-        assertNull(
-            "both connected earbuds admit both sides",
-            allowedControlSides(mapOf("twsStatus" to info("Connected"), "hostDevice" to info("Right"))),
-        )
-        assertEquals(
-            setOf(ControlSide.RIGHT),
-            allowedControlSides(mapOf("twsStatus" to info("Disconnected"), "hostDevice" to info("Right"))),
-        )
-        assertEquals(
-            setOf(ControlSide.LEFT),
-            allowedControlSides(mapOf("twsStatus" to info("Disconnected"), "hostDevice" to info("Left"))),
-        )
-        assertTrue(
-            "one earbud without a host cannot activate either side",
-            allowedControlSides(mapOf("twsStatus" to info("Disconnected"))).orEmpty().isEmpty(),
-        )
-        assertTrue(
-            "an unknown host cannot activate either side",
-            allowedControlSides(
-                mapOf("twsStatus" to info("Disconnected"), "hostDevice" to info("Unknown")),
-            ).orEmpty().isEmpty(),
-        )
-        assertTrue(
-            "an unknown TWS byte cannot activate either side",
-            allowedControlSides(mapOf("twsStatus" to info("Unknown"))).orEmpty().isEmpty(),
-        )
     }
 }

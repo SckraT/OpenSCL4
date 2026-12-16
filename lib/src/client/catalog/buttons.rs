@@ -1,6 +1,8 @@
 //! The button and call-button helpers of the setting catalog.
 
-use openscl4_models::{Button, DeviceState, DualButton, FamilyButton, Gesture};
+use openscl4_models::{
+    Button, DeviceState, DualButton, FamilyButton, Gesture, HostDevice, ModelDriver,
+};
 use openscl4_session::SessionCommand;
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
@@ -119,12 +121,36 @@ fn action_id(name: &str) -> Option<u8> {
         .map(|(id, _)| *id)
 }
 
+/// Whether the confirmed state admits a button write for this gesture.
+///
+/// The A3949 stores an independent action in the disconnected half of the
+/// present earbud's entry, so its one-earbud writes require the confirmed host
+/// side to match the gesture's side. Every other model ignores the host for
+/// button writes, and with both earbuds connected the A3949 admits both sides.
+/// Keeping the rule here makes the shared catalog omit the absent A3949 side
+/// instead of each client guessing which rows are writable.
+fn button_side_admitted(state: &DeviceState, setting_id: SettingId) -> bool {
+    if state.model != ModelDriver::A3949 || state.tws_connected != Some(false) {
+        return true;
+    }
+    let Some((button, _)) = button_and_gesture(setting_id) else {
+        return true;
+    };
+    matches!(
+        (state.host_device, button),
+        (Some(HostDevice::Left), Button::Left) | (Some(HostDevice::Right), Button::Right)
+    )
+}
+
 /// Builds the optional-select setting of one button action.
 pub(super) fn button_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
     // The A3330 call buttons are a second legacy table of the same paired
     // state, so they are read before the layout dispatch.
     if let Some(setting) = call_button_setting(state, setting_id) {
         return Some(setting);
+    }
+    if !button_side_admitted(state, setting_id) {
+        return None;
     }
     let layout = button_layout(state)?;
     match layout {
@@ -207,6 +233,9 @@ pub(super) fn button_command(
     setting_id: SettingId,
     value: &Value,
 ) -> Result<Option<SessionCommand>, CommandTranslationError> {
+    if !button_side_admitted(state, setting_id) {
+        return Err(CommandTranslationError);
+    }
     let Some(layout) = button_layout(state) else {
         return Ok(None);
     };

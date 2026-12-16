@@ -321,20 +321,25 @@ it opens the explicit confirmation dialog, and only confirming sends `resetButto
 device acknowledgement is shown as the typed `Accepted` outcome, never as a confirmed `Applied` new
 value, and a lost acknowledgement is a typed failure with no automatic retry.
 
-For a TWS model the screen reads the confirmed `twsStatus` and `hostDevice` information rows from
-the same catalog. With both earbuds connected both sides remain available. When the confirmed state
-reports one earbud (`twsStatus=Disconnected`), `allowedControlSides` restricts the page to the
-reported host side; without a confirmed host (or with an unknown TWS byte) the page offers no
-gesture side rather than an absent earbud (the side tabs, side banner and side rows are all
-omitted, with no fallback to the default left side), while the non-side rows such as reset remain.
-This
-matches the shared session's fresh-pre-read rule: an A3949 one-earbud button write addresses the
-present host side only. If the host changes between the displayed snapshot and the fresh read
-before transmission, the session refuses the write before any frame as `UnavailableSetting` (the
-adapter maps a fresh `ButtonUnavailable` to that reason instead of malformed input). An unknown
-button action hides only that button; the neighbouring assignments remain readable and writable,
-and their untouched halves/sentinels are preserved. Enabling a disabled A3945 button is the shared
-session's two-frame `04 81` + `04 83` operation, read back from a fresh state.
+The shared catalog decides which gesture rows exist for the confirmed state; Kotlin does not
+substitute its own availability or side rule. Only the A3949 ties a one-earbud button write to the
+host side: with `twsConnected=false` the catalog omits the absent side's gesture rows when the host
+is Left or Right, and omits all A3949 gesture rows when the host is unconfirmed, while the non-side
+rows such as reset remain. Other models keep both sides available and writable in a one-earbud
+state (including with a reported host or an unconfirmed host byte), because their shared button
+writes do not depend on the host; `setting_availability` likewise leaves those rows available.
+`SoundControlsPage` only groups the rows the catalog delivered. For the A3949 it therefore shows
+only the present host side's tab and rows; if no side rows arrive (unknown host or TWS byte), the
+side tabs, side banner and side rows are all omitted with no fallback to the default left side.
+This matches the shared session's fresh-pre-read rule: if the host changes between the displayed
+snapshot and the fresh read before transmission, the session refuses the write before any frame as
+`UnavailableSetting` (the adapter maps a fresh `ButtonUnavailable` to that reason instead of
+malformed input). An unknown button action hides only that button; the neighbouring assignments
+remain readable and writable, and their untouched halves/sentinels are preserved. Enabling a
+disabled A3945 button is the shared session's two-frame `04 81` + `04 83` operation, read back from
+a fresh state. The shared catalog also resolves the localized option labels (button actions, modes
+and ordinary selects) from the library's Fluent catalog; English preserves the existing display
+strings, and the UI continues to draw `localizedOptions` without a Kotlin translation table.
 
 The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
 revision, pending marker, typed results, old-session result dropping and fresh-revision batches;

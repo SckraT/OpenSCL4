@@ -465,7 +465,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
                     else -> entry
                 }
-            },
+            }.filterNot { it.settingId.startsWith("left") },
         )
         var current by mutableStateOf(readyState(oneEarbud))
         val written = mutableListOf<List<Pair<String, Value>>>()
@@ -532,6 +532,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     @Test
     fun a3949OneEarbudWithoutAConfirmedHostOffersNoGestureRowsButKeepsReset() {
         val base = a3949Snapshot()
+        val gestureIds = setOf(
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        )
         val unknownHost = base.copy(
             catalog = base.catalog.map { entry ->
                 if (entry.settingId == "twsStatus") {
@@ -539,7 +547,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 } else {
                     entry
                 }
-            }.filterNot { it.settingId == "hostDevice" },
+            }.filterNot { it.settingId == "hostDevice" || it.settingId in gestureIds },
         )
         show(readyState(unknownHost))
 
@@ -566,7 +574,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
-    fun russianControlsPageKeepsItsLocalizedChromeAndSideLabels() {
+    fun russianControlsPageKeepsItsLocalizedChromeSideLabelsAndGestureOptions() {
         val activity = composeRule.activity
         val russianContext = activity.createConfigurationContext(
             Configuration(activity.resources.configuration).apply {
@@ -580,7 +588,11 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             ) {
                 OpenSCQ30Theme(dynamicColor = false) {
                     ModularDeviceSettingsScreen(
-                        pilotState = readyState(a3949Snapshot()),
+                        pilotState = readyState(
+                            a3949Snapshot(
+                                gestureLabels = listOf("Воспроизведение / пауза", "Предыдущий трек"),
+                            ),
+                        ),
                         pendingWrites = emptyMap(),
                         writeFeedback = null,
                         onBack = {},
@@ -603,6 +615,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             hasText(russianContext.getString(R.string.sound_device_right_earbud)) and hasClickAction(),
         ).assertExists()
         composeRule.onNodeWithContentDescription(russianContext.getString(R.string.back)).assertExists()
+
+        composeRule.onNodeWithTag("sound_setting_rightSinglePress").performScrollTo().performClick()
+        waitFor(hasText("Предыдущий трек") and isSelectable())
+        composeRule.onNode(hasText("Предыдущий трек") and isSelectable()).assertExists()
+        assertTrue(
+            "the gesture sheet uses localized option labels instead of the English catalog fallback",
+            composeRule.onAllNodesWithText("Previous song").fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
@@ -688,7 +708,9 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         ),
     )
 
-    private fun a3949Snapshot(): ModularPilotSnapshot {
+    private fun a3949Snapshot(
+        gestureLabels: List<String> = listOf("Play/pause", "Previous song"),
+    ): ModularPilotSnapshot {
         val profiles = listOf("Balanced")
         return snapshot(
             model = "A3949",
@@ -745,12 +767,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                     setting = Setting.ImportStringSetting(null),
                     availability = ModularPilotAvailability.Available,
                 ),
-                gesture("leftSinglePress"),
-                gesture("rightSinglePress"),
-                gesture("leftDoublePress"),
-                gesture("rightDoublePress"),
-                gesture("leftLongPress"),
-                gesture("rightLongPress"),
+                gesture("leftSinglePress", gestureLabels),
+                gesture("rightSinglePress", gestureLabels),
+                gesture("leftDoublePress", gestureLabels),
+                gesture("rightDoublePress", gestureLabels),
+                gesture("leftLongPress", gestureLabels),
+                gesture("rightLongPress", gestureLabels),
                 toggle("touchTone", "miscellaneous", false),
                 info("firmwareVersionLeft", "deviceInformation", "01.20"),
                 info("firmwareVersionRight", "deviceInformation", "01.20"),
@@ -764,12 +786,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
     }
 
-    private fun gesture(id: String) = ModularPilotCatalogEntry(
+    private fun gesture(id: String, labels: List<String>) = ModularPilotCatalogEntry(
         settingId = id,
         category = "buttonConfiguration",
         kind = ModularPilotSettingKind.CONTROL,
         setting = Setting.OptionalSelectSetting(
-            Select(listOf("PlayPause", "PreviousSong"), listOf("Play/pause", "Previous song")),
+            Select(listOf("PlayPause", "PreviousSong"), labels),
             null,
         ),
         availability = ModularPilotAvailability.Available,

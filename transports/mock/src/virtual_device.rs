@@ -4093,6 +4093,12 @@ impl DeviceResponder {
             (d1301::NOISE_CANCELING_PROMPT_COMMAND, [enabled @ 0..=1]) => {
                 (d1301::NOISE_CANCELING_PROMPT, *enabled)
             }
+            (d1301::LOW_BATTERY_PROMPT_COMMAND, [enabled @ 0..=1]) => {
+                (d1301::LOW_BATTERY_PROMPT, *enabled)
+            }
+            (d1301::TAP_CONTROLS_DISABLED_COMMAND, [disabled @ 0..=1]) => {
+                (d1301::TAP_CONTROLS_DISABLED, *disabled)
+            }
             (d1301::INCOMING_CALLS_DURING_BLUETOOTH_MODE_COMMAND, [enabled @ 0..=1]) => {
                 (d1301::INCOMING_CALLS_DURING_BLUETOOTH_MODE, *enabled)
             }

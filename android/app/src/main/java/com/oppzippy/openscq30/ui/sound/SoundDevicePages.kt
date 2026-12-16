@@ -138,18 +138,12 @@ internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = f
 }
 
 @Composable
-fun SoundControlsPage(
-    settings: List<Pair<String, Setting>>,
-    setSettings: (List<Pair<String, Value>>) -> Unit,
-    allowedSides: Set<ControlSide>? = null,
-) {
-    val hasLeftSetting = settings.any { isSideControl(it.first, ControlSide.LEFT) }
-    val hasRightSetting = settings.any { isSideControl(it.first, ControlSide.RIGHT) }
-    // A confirmed one-earbud state makes only the present (host) earbud's
-    // gestures writable. The modular screen passes that confirmed set; null
-    // keeps the existing two-sided page for callers without a one-earbud filter.
-    val hasLeft = hasLeftSetting && (allowedSides == null || ControlSide.LEFT in allowedSides)
-    val hasRight = hasRightSetting && (allowedSides == null || ControlSide.RIGHT in allowedSides)
+fun SoundControlsPage(settings: List<Pair<String, Setting>>, setSettings: (List<Pair<String, Value>>) -> Unit) {
+    // The shared catalog already omits gesture rows the confirmed state does not
+    // admit (for example the absent A3949 side on one earbud). The page only
+    // groups the rows it receives by their side.
+    val hasLeft = settings.any { isSideControl(it.first, ControlSide.LEFT) }
+    val hasRight = settings.any { isSideControl(it.first, ControlSide.RIGHT) }
     var rightSelected by rememberSaveable { mutableStateOf(false) }
     val selectedSide = when {
         hasRight && !hasLeft -> ControlSide.RIGHT
@@ -201,36 +195,14 @@ fun SoundControlsPage(
                     )
                 }
             }
-            // No admitted side (unknown TWS/host) must not fall back to rendering
-            // the left-hand gesture rows through the default selectedSide.
+            // With no admitted side rows there is no side block to render; never
+            // fall back to the default selectedSide.
             settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
                 SoundSettingEditor(id, setting, setSettings)
             }
         }
         settings.filterNot { (id, _) -> isSideControl(id, ControlSide.LEFT) || isSideControl(id, ControlSide.RIGHT) }
             .forEach { (id, setting) -> SoundSettingEditor(id, setting, setSettings) }
-    }
-}
-
-/**
- * The earbud sides whose gesture controls the confirmed state admits.
- *
- * `null` means both sides (a two-earbud state or a model without a TWS status row). When the confirmed
- * TWS status is `Disconnected`, only the reported host side is present and writable; a missing or
- * unknown host side admits none rather than falling back to an absent earbud.
- */
-internal fun allowedControlSides(settings: Map<String, Setting>): Set<ControlSide>? {
-    val twsStatus = (settings["twsStatus"] as? Setting.InformationSetting)?.value ?: return null
-    return when (twsStatus) {
-        "Connected" -> null
-
-        "Disconnected" -> when ((settings["hostDevice"] as? Setting.InformationSetting)?.value) {
-            "Left" -> setOf(ControlSide.LEFT)
-            "Right" -> setOf(ControlSide.RIGHT)
-            else -> emptySet()
-        }
-
-        else -> emptySet()
     }
 }
 

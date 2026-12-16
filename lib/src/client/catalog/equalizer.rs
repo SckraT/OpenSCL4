@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use openscl4_models::{A3116_CUSTOM_PRESET_ID, DeviceState, EqualizerSetting, ModelDriver};
 use openscq30_lib::settings::{Equalizer, Select, Setting};
 
+use super::labels::localized_option_label;
 use super::{CUSTOM_PRESET_ID, CommandTranslationError, NINE_BAND_HZ, Readout};
 
 /// The visible equalizer bands of the model, in hertz.
@@ -227,7 +228,13 @@ pub(super) fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Se
             max,
         },
         select: Select {
-            localized_options: options.iter().map(|name| (*name).to_owned()).collect(),
+            localized_options: options
+                .iter()
+                .map(|name| {
+                    openscq30_lib::client::equalizer::factory_preset_label(name)
+                        .unwrap_or_else(|| localized_option_label(name))
+                })
+                .collect(),
             options: options
                 .iter()
                 .map(|name| Cow::Owned((*name).to_owned()))

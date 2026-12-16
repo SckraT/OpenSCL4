@@ -1981,7 +1981,9 @@ fn a3949_catalog_contains_only_its_own_rows_and_keeps_the_read_only_curve() {
 /// The #427 rows of the shared catalog: buttons, gestures and the ordinary
 /// headphone switches. The expected membership comes from the legacy Android
 /// inventory (`docs/model-parity-1.2.json`) filtered to this ticket's rows,
-/// not from the catalog under test.
+/// plus the two documented state-backed extensions that the legacy inventory
+/// does not contain (`voicePrompt` on A3116 and `gamingMode` on A3959); their
+/// catalog rows and writes are checked separately below.
 const BUTTON_AND_HEADPHONE_IDS: &[&str] = &[
     "ambientSoundPrompt",
     "autoPlayPause",
@@ -3110,6 +3112,51 @@ fn paired_and_dual_buttons_ordinary_controls_write_through_the_catalog() {
     let _ = service.close_session();
 }
 
+#[test]
+fn state_backed_extensions_beyond_the_legacy_android_inventory_are_writable() {
+    // The A3116 voice prompt is read and written through its targeted command;
+    // the legacy Android demo inventory does not list it. The A3959 gaming mode
+    // (firmware >= 1.60) is likewise a state-backed row beyond that inventory.
+    let (service, _frames) = open_recorded(openscl4_transport_mock::VirtualA3116, model_target());
+    let mut view = wait_for_ready(&service);
+    let initial = toggle_value(snapshot_of(&view), "voicePrompt");
+    let snapshot = applied_and_settled(&service, &mut view, "voicePrompt", &bool_json(!initial));
+    assert_eq!(toggle_value(&snapshot, "voicePrompt"), !initial);
+    let _ = service.close_session();
+
+    let (service, _frames) = open_recorded(openscl4_transport_mock::VirtualA3959, model_target());
+    let mut view = wait_for_ready(&service);
+    let initial = toggle_value(snapshot_of(&view), "gamingMode");
+    let snapshot = applied_and_settled(&service, &mut view, "gamingMode", &bool_json(!initial));
+    assert_eq!(toggle_value(&snapshot, "gamingMode"), !initial);
+    let _ = service.close_session();
+}
+
+#[test]
+fn d1301_buttons_enabled_prompts_and_reset_write_through_the_adapter() {
+    let (service, _frames) = open_recorded(openscl4_transport_mock::VirtualD1301, model_target());
+    let mut view = wait_for_ready(&service);
+    let initial = toggle_value(snapshot_of(&view), "buttonsEnabled");
+    let snapshot = applied_and_settled(&service, &mut view, "buttonsEnabled", &bool_json(!initial));
+    assert_eq!(toggle_value(&snapshot, "buttonsEnabled"), !initial);
+    for id in [
+        "lowBatteryPrompt",
+        "autoPowerOffPrompt",
+        "listeningModePrompt",
+        "noiseCancelingPrompt",
+    ] {
+        let initial = toggle_value(snapshot_of(&view), id);
+        let snapshot = applied_and_settled(&service, &mut view, id, &bool_json(!initial));
+        assert_eq!(toggle_value(&snapshot, id), !initial, "{id}");
+    }
+    let reset = write_setting(&service, &view, "resetButtonsToDefault", &bool_json(true));
+    assert!(
+        matches!(reset, ModularWriteResult::Accepted { .. }),
+        "the D1301 reset is acknowledged without a confirmed new button state: {reset:?}"
+    );
+    let _ = service.close_session();
+}
+
 fn rewrite_a3949_connection(bytes: &mut [u8], tws: u8, host: u8) {
     rewrite_a3954_state_frame(bytes, 1, tws);
     rewrite_a3954_state_frame(bytes, 0, host);
@@ -3136,6 +3183,16 @@ fn a3949_one_earbud_uses_the_present_host_side_and_refuses_the_absent_side_befor
     };
     assert_eq!(info("twsStatus"), "Disconnected");
     assert_eq!(info("hostDevice"), "Right");
+    for id in ["leftSinglePress", "leftDoublePress", "leftLongPress"] {
+        assert!(
+            catalog_entry(&ready, id).is_none(),
+            "the absent A3949 side is omitted from the shared catalog: {id}"
+        );
+        assert!(
+            catalog_entry(&ready, &id.replacen("left", "right", 1)).is_some(),
+            "the present A3949 side stays visible beside {id}"
+        );
+    }
     let before = frames.bodies(BUTTON_CONFIGURATION_COMMAND).len();
     let entry =
         catalog_entry(&ready, "rightSinglePress").expect("the present side reports its gesture");
@@ -3184,14 +3241,10 @@ fn a3949_one_earbud_uses_the_present_host_side_and_refuses_the_absent_side_befor
         matches!(
             absent,
             ModularWriteResult::Rejected {
-                reason: ModularRejection::UnavailableSetting
-            } | ModularWriteResult::Failed {
-                failure: ModularCommandFailure::Rejected {
-                    reason: ModularRejection::UnavailableSetting
-                }
+                reason: ModularRejection::UnsupportedSetting
             }
         ),
-        "the absent side of a one-earbud A3949 is refused as unavailable: {absent:?}"
+        "the omitted side of a one-earbud A3949 is not a catalog setting: {absent:?}"
     );
     assert_eq!(
         frames.bodies(BUTTON_CONFIGURATION_COMMAND).len(),
@@ -3223,6 +3276,8 @@ fn a3949_one_earbud_refuses_a_host_side_change_on_the_fresh_read_before_a_frame(
             other => panic!("hostDevice is information: {other:?}"),
         };
     assert_eq!(host(&ready), "Left");
+    assert!(catalog_entry(&ready, "leftSinglePress").is_some());
+    assert!(catalog_entry(&ready, "rightSinglePress").is_none());
     let before = frames.bodies(BUTTON_CONFIGURATION_COMMAND).len();
     // The displayed snapshot belongs to host Left; the fresh pre-read before
     // the write now reports host Right.
@@ -3268,6 +3323,23 @@ fn a3949_unknown_host_refuses_a_button_action_before_a_frame() {
         catalog_entry(&ready, "hostDevice").is_none(),
         "an unconfirmed host byte is not published as a side"
     );
+    for id in [
+        "leftSinglePress",
+        "rightSinglePress",
+        "leftDoublePress",
+        "rightDoublePress",
+        "leftLongPress",
+        "rightLongPress",
+    ] {
+        assert!(
+            catalog_entry(&ready, id).is_none(),
+            "an A3949 with no confirmed host admits no side gesture: {id}"
+        );
+    }
+    assert!(
+        catalog_entry(&ready, "resetButtonsToDefault").is_some(),
+        "the non-side reset row remains available"
+    );
     let before = frames.count();
     let result = write_setting(
         &service,
@@ -3279,14 +3351,10 @@ fn a3949_unknown_host_refuses_a_button_action_before_a_frame() {
         matches!(
             result,
             ModularWriteResult::Rejected {
-                reason: ModularRejection::UnavailableSetting
-            } | ModularWriteResult::Failed {
-                failure: ModularCommandFailure::Rejected {
-                    reason: ModularRejection::UnavailableSetting
-                }
+                reason: ModularRejection::UnsupportedSetting
             }
         ),
-        "an unknown host cannot select the write side: {result:?}"
+        "the omitted A3949 gesture is refused as an unsupported catalog setting: {result:?}"
     );
     assert_eq!(
         frames.count(),
@@ -3294,6 +3362,81 @@ fn a3949_unknown_host_refuses_a_button_action_before_a_frame() {
         "no frame is sent for an unknown host"
     );
     let _ = service.close_session();
+}
+
+#[test]
+fn non_a3949_one_earbud_without_a_host_keeps_both_sides_and_accepts_writes() {
+    // Only the A3949 ties its one-earbud button side to the host. On the A3954
+    // a one-earbud state with host Right, or with an unconfirmed host byte,
+    // keeps both sides available and the session accepts writes on either side.
+    for (host_byte, expected_host) in [(1u8, Some("Right")), (0xff, None)] {
+        let rewrite: Arc<RewriteFn> = Arc::new(move |bytes| {
+            rewrite_a3954_state_frame(bytes, 0, host_byte);
+            rewrite_a3954_state_frame(bytes, 1, 0);
+        });
+        let provider = RewriteProvider {
+            inner: VirtualSoundcoreDevice,
+            rewrite,
+        };
+        let (service, frames) = open_recorded(provider, virtual_a3954_target());
+        let ready = wait_for_ready(&service);
+        let tws = match &catalog_entry(&ready, "twsStatus")
+            .expect("the TWS row")
+            .setting
+            .0
+        {
+            Setting::Information { value, .. } => value.clone(),
+            other => panic!("the TWS row is information: {other:?}"),
+        };
+        assert_eq!(tws, "Disconnected");
+        let host = catalog_entry(&ready, "hostDevice").map(|entry| match &entry.setting.0 {
+            Setting::Information { value, .. } => value.clone(),
+            other => panic!("the host row is information: {other:?}"),
+        });
+        assert_eq!(host.as_deref(), expected_host, "host byte {host_byte:#x}");
+        for id in ["leftSinglePress", "rightSinglePress"] {
+            let entry =
+                catalog_entry(&ready, id).unwrap_or_else(|| panic!("{id} stays in the catalog"));
+            assert_eq!(entry.availability, ClientSettingAvailability::Available);
+        }
+
+        let left = catalog_entry(&ready, "leftSinglePress").unwrap();
+        let left_action = changed_optional_value(&left.setting.0);
+        let applied_left = expect_applied(write_setting(
+            &service,
+            &ready,
+            "leftSinglePress",
+            &string_json(&left_action),
+        ));
+        assert_eq!(
+            optional_select_value(&applied_left, "leftSinglePress"),
+            Some(left_action.as_str())
+        );
+        let left_view = wait_settled(&service, |view| {
+            view.revision > ready.revision
+                && optional_select_value(snapshot_of(view), "leftSinglePress")
+                    == Some(left_action.as_str())
+        });
+
+        let right = catalog_entry(&left_view, "rightSinglePress").unwrap();
+        let right_action = changed_optional_value(&right.setting.0);
+        let applied_right = expect_applied(write_setting(
+            &service,
+            &left_view,
+            "rightSinglePress",
+            &string_json(&right_action),
+        ));
+        assert_eq!(
+            optional_select_value(&applied_right, "rightSinglePress"),
+            Some(right_action.as_str())
+        );
+        assert_eq!(
+            frames.bodies(BUTTON_CONFIGURATION_COMMAND).len(),
+            2,
+            "both sides of a one-earbud non-A3949 state reach the family command (host {host_byte:#x})"
+        );
+        let _ = service.close_session();
+    }
 }
 
 #[test]
