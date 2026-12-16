@@ -91,6 +91,18 @@ function Get-PilotSessionEvents {
     return $events.ToArray()
 }
 
+# Extracts the legacy release controller's lifecycle lines (target `openscq30_desktop::lifecycle`).
+function Get-ReleaseLifecycleEvents {
+    param([string[]]$Lines)
+    $events = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $Lines) {
+        if ($line -match 'release session opened') { $events.Add('opened') }
+        elseif ($line -match 'release session closed') { $events.Add('closed') }
+        elseif ($line -match 'release transport released') { $events.Add('released') }
+    }
+    return $events.ToArray()
+}
+
 # Whether an explicit Quit produced a natural, successful exit. The app must have been alive before the click, the
 # Quit control must have been invoked, the process must have exited while the harness waited for it, and its exit code
 # must be 0. A forced kill, a still-running process or a non-zero code all fail.

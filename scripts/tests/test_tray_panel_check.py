@@ -171,6 +171,21 @@ $lines = @(
         self.assertEqual(["opened", "closed"], result["Events"])
         self.assertEqual([], result["Empty"])
 
+    def test_release_lifecycle_events_parse_in_order(self):
+        result = self.run_ps(
+            """
+$lines = @(
+    '2026-12-16T17:48:21Z DEBUG openscq30_desktop::lifecycle: release session opened',
+    '2026-12-16T17:48:22Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1',
+    '2026-12-16T17:48:59Z DEBUG openscq30_desktop::lifecycle: release transport released',
+    '2026-12-16T17:48:59Z DEBUG openscq30_desktop::lifecycle: release session closed',
+    '2026-12-16T17:48:59Z DEBUG openscq30_desktop: unrelated line'
+)
+[pscustomobject]@{ Events = @(Get-ReleaseLifecycleEvents -Lines $lines) } | ConvertTo-Json -Compress
+"""
+        )
+        self.assertEqual(result["Events"], ["opened", "released", "closed"])
+
     def test_evidence_text_scrubs_known_machine_paths(self):
         result = self.run_ps(
             r"""
@@ -423,6 +438,31 @@ $errors = $null
         self.assertIn("<build>/debug/openscl4.exe", source)
         self.assertIn("carries no MAC-like address or drive path", source)
         self.assertIn("carries no MAC-like device address", source)
+        self.assertIn("Invoke-TrayFaultAcceptance", source)
+        self.assertIn("ValidateSet('virtual', 'virtual-one-earbud', 'virtual-fault')", source)
+        self.assertIn("ValidateSet('tray', 'fault')", source)
+        self.assertIn("OPENSCL4_PILOT_TEST_FAULT_DIR", source)
+        self.assertIn("Get-ReleaseLifecycleEvents", source)
+        self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'drop')", source)
+        self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'recover')", source)
+        for expected in (
+            "the pilot log records the initial A3954 session opened before any target switch",
+            "the target switch closed the initial A3954 session before opening the saved $Device session",
+            "the main window confirms the A3949 one-earbud state and the missing right battery",
+            "the one-earbud main window explains the unavailable equalizer/LDAC and that both earbuds are needed",
+            "the panel after the target switch shows only the new target, without the previous A3954 name or case battery",
+            "the native menu after the target switch shows only the new target, without the previous A3954 name or case battery",
+            "the release log records one session opened, the transport released and the session closed after the explicit Quit",
+            "the open tray panel switches to Reconnecting after the drop",
+            "the reconnecting panel keeps the three mode tiles visible but disables every one",
+            "the disabled Normal click was delivered to the panel without leaving the Reconnecting state",
+            "the recovered panel keeps Noise Canceling selected and Normal unselected: the refused command was not replayed",
+            "recovery stays inside the one opened pilot session (no second opened or closed event)",
+            "the pilot fault scenario keeps one session: opened once and closed once after the final Quit",
+            "the fault log records exactly one requested link drop and one allowed reconnect",
+        ):
+            self.assertIn(expected, source)
+        self.assertNotIn("the legacy controller emits no opened/closed lifecycle lines", source)
 
 
 if __name__ == "__main__":

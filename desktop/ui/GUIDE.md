@@ -232,8 +232,25 @@ with `-ReleaseWindow`, in the release window, and the two runs must agree.
    the release path with `OPENSCQ30_DEMO=A3954` (`-Mode release`) or `--desktop-pilot` with the virtual responder
    (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954` (`-Mode release` or `pilot`),
    `-Device A3062|A3949` only with `-Mode pilot` (their saved virtual records), `-ContentScale 100|110|125` (the
-   application content scale) and `-EndWith panel|menu`. Evidence is named
-   `docs/evidence/<issue>-tray-<mode>[-<device>]-<language>-<theme>-{checks,uia}.txt` and
+   application content scale), `-EndWith panel|menu` and the debug pilot opener selector
+   `-PilotOpener virtual|virtual-one-earbud|virtual-fault`. `virtual-one-earbud` (`-Mode pilot -Device A3949`) uses
+   the debug `VirtualA3949OneEarbud` responder: the main window shows `1 earbud`, the left battery and a dash for
+   the missing right earbud with the unavailable-equalizer/LDAC note, while the panel shows `Left: 100 %` and
+   `Right: Unknown`; it is never selected by a release build. `-Scenario fault -PilotOpener virtual-fault` runs the
+   focused A3954 link-loss/recovery acceptance: `OPENSCL4_PILOT_TEST_FAULT_DIR` names a directory (default: system
+   temp `openscl4-pilot-fault`); writing `drop` makes the debug `ControllableVirtualSoundcoreDevice` drop the link
+   and refuse connects while `recover` is absent, and writing `recover` lets the same session retry and confirm
+   Ready. Both files are consumed by the app's watcher; the info logs use target `openscq30_desktop::pilot_fault`.
+   The scenario checks Reconnecting with disabled mode tiles, refuses a real click on the disabled Normal tile,
+   checks the held recovery state opens no new session, then writes `recover` and checks the same session returns to
+   Connected without replaying the refused command (the pre-fault slider stays 11 before an intentional post-recovery
+   Normal click moves it to 6). `-Mode release` reads the W7 legacy lifecycle debug lines (target
+   `openscq30_desktop::lifecycle`: `release session opened`, `release transport released`, `release session closed`)
+   with `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug`, and checks one
+   installed transport and that exact opened/released/closed order after the natural Quit. A pilot target switch from
+   the initial A3954 session to a saved A3062/A3949 record is checked in its log (`opened,closed,opened`) and in the
+   new panel and native menu, which must carry no previous A3954 name or case battery. Evidence is named
+   `docs/evidence/<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
    `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
    accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
    the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, and
