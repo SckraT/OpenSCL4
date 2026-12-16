@@ -12,6 +12,7 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 
 use openscq30_i18n::Translate;
@@ -64,6 +65,16 @@ struct HostState {
     /// deferred show, so the first confirmed `on_placement` owns the cap decision; later reflow callbacks must keep
     /// the cap of that show (see `cap`) instead of clearing it when the capped panel now fits.
     show_confirmed: bool,
+    /// The logical size W2 last confirmed for the present show. After the first show Slint may still report a
+    /// stale preferred height until the window has actually been laid out; when the measured panel size differs
+    /// from this, the host resizes the window so W2's resize reflow places it at the real content height.
+    placed_size: Option<(f32, f32)>,
+    /// Remaining post-show layout checks for the present show.
+    layout_checks_left: u8,
+    /// The measured logical size for which the Slint window was already resized after a stale first layout.
+    resize_sent: Option<(f32, f32)>,
+    /// Invalidates timers scheduled for an earlier show or after the panel was hidden.
+    show_generation: u64,
 }
 
 struct PanelCore {
@@ -94,12 +105,17 @@ impl PanelCore {
     /// Clears the show state before a new toggled show: a later report belongs to the new show, not to the last one.
     fn begin_show(&self) {
         self.set_cap(None);
-        self.state.borrow_mut().show_confirmed = false;
+        let mut state = self.state.borrow_mut();
+        state.show_confirmed = false;
+        state.placed_size = None;
+        state.layout_checks_left = 0;
+        state.resize_sent = None;
+        state.show_generation = state.show_generation.wrapping_add(1);
     }
 
     /// A confirmed placement from W2's `on_placement`: the final one for a direct or a deferred show, and every later
     /// reflow while the panel stays open.
-    fn on_placement(&self, placement: TrayPlacement) {
+    fn on_placement(&self, placement: TrayPlacement) -> Option<u64> {
         let logical = placement.logical_size();
         // W2 clamps both extents. The panel has no horizontal scrollbar, so a width-clamped panel would cut off its
         // right side and the Quit/Open actions; fall back to the main window instead of showing it.
@@ -125,13 +141,17 @@ impl PanelCore {
                 self.fallback_needed.set(false);
                 (self.fallback)();
             }
-            return;
+            return None;
         }
-        let first = {
+        let (first, generation) = {
             let mut state = self.state.borrow_mut();
             let first = !state.show_confirmed;
             state.show_confirmed = true;
-            first
+            state.placed_size = Some((logical.width, logical.height));
+            if first {
+                state.layout_checks_left = LAYOUT_CHECKS;
+            }
+            (first, state.show_generation)
         };
         if placement.size_clamped {
             let height = logical.height;
@@ -144,15 +164,103 @@ impl PanelCore {
             self.set_cap(None);
         }
         // A non-clamped reflow after the confirmed placement keeps an existing cap (see HostState::cap).
+        first.then_some(generation)
     }
 
     fn on_hidden(&self, reason: TrayHideReason) {
         self.set_cap(None);
-        self.state.borrow_mut().show_confirmed = false;
+        {
+            let mut state = self.state.borrow_mut();
+            state.show_confirmed = false;
+            state.placed_size = None;
+            state.layout_checks_left = 0;
+            state.resize_sent = None;
+            state.show_generation = state.show_generation.wrapping_add(1);
+        }
         if reason == TrayHideReason::LayoutFailed {
             (self.fallback)();
         }
     }
+
+    /// Runs after the first confirmed placement of a show. Hidden Slint windows on winit do not run their first
+    /// layout until they are shown, so the size read before the click can be the stale minimum height. Once the
+    /// window has been laid out, compare the measured panel size with the size W2 placed; if it grew, resize the
+    /// Slint window to the measured logical size. W2 receives the resulting native resize event and reflows and
+    /// repositions the open panel (clamping it to the work area and reporting a cap when needed). A few delayed
+    /// checks tolerate the first frame/turn in which layout is not available yet.
+    fn check_layout(self: &Rc<Self>, generation: u64) {
+        let (placed, checks_left, resize_sent, is_open) = {
+            let state = self.state.borrow();
+            let is_open = self
+                .surface
+                .borrow()
+                .as_ref()
+                .is_some_and(|surface| surface.is_open());
+            (
+                state.placed_size,
+                state.layout_checks_left,
+                state.resize_sent,
+                is_open,
+            )
+        };
+        if !is_open || generation != self.state.borrow().show_generation {
+            return;
+        }
+        let Some((placed_width, placed_height)) = placed else {
+            return;
+        };
+        let measured_width = self.panel.get_panel_width();
+        let measured_height = self.panel.get_panel_height();
+        if !measured_width.is_finite()
+            || !measured_height.is_finite()
+            || measured_width <= 0.0
+            || measured_height <= 0.0
+        {
+            self.schedule_next_layout_check(generation, checks_left);
+            return;
+        }
+        let changed = (measured_width - placed_width).abs() > 0.5
+            || (measured_height - placed_height).abs() > 0.5;
+        if changed {
+            if resize_sent != Some((measured_width, measured_height)) {
+                self.state.borrow_mut().resize_sent = Some((measured_width, measured_height));
+                // The root height binding has the laid-out content height; W2 set the native window to the stale
+                // size read before layout, so apply the measured logical size to the Slint window now. W2's
+                // resize watcher then recomputes the placement for the real size.
+                self.panel
+                    .window()
+                    .set_size(LogicalSize::new(measured_width, measured_height));
+            }
+            self.schedule_next_layout_check(generation, checks_left);
+            return;
+        }
+        if resize_sent.is_some() {
+            // The confirmed placement now matches the laid-out panel size after our resize: stable.
+            return;
+        }
+        // Layout may not have run yet (the hidden window reports the same stale height as the estimate).
+        self.schedule_next_layout_check(generation, checks_left);
+    }
+
+    fn schedule_next_layout_check(self: &Rc<Self>, generation: u64, checks_left: u8) {
+        if checks_left == 0 {
+            return;
+        }
+        self.state.borrow_mut().layout_checks_left = checks_left - 1;
+        schedule_layout_check(self, generation, LAYOUT_RETRY_DELAY);
+    }
+}
+
+const LAYOUT_CHECKS: u8 = 12;
+const LAYOUT_RETRY_DELAY: Duration = Duration::from_millis(20);
+
+fn schedule_layout_check(core: &Rc<PanelCore>, generation: u64, delay: Duration) {
+    let weak = Rc::downgrade(core);
+    slint::Timer::single_shot(delay, move || {
+        if let Some(core) = weak.upgrade() {
+            core.check_layout(generation);
+        }
+    });
 }
 
 /// One tray panel window and the model-to-component mapping, shared by both launch paths.
@@ -188,8 +296,10 @@ impl TrayPanelHost {
         });
         let weak = Rc::downgrade(&core);
         window.on_placement(move |placement| {
-            if let Some(core) = weak.upgrade() {
-                core.on_placement(placement);
+            if let Some(core) = weak.upgrade()
+                && let Some(generation) = core.on_placement(placement)
+            {
+                schedule_layout_check(&core, generation, Duration::ZERO);
             }
         });
         let surface: Rc<dyn TrayPanelSurface> = Rc::new(window);
@@ -297,7 +407,9 @@ impl TrayPanelHost {
 
     #[cfg(test)]
     pub fn handle_placement(&self, placement: TrayPlacement) {
-        self.core.on_placement(placement);
+        if let Some(generation) = self.core.on_placement(placement) {
+            schedule_layout_check(&self.core, generation, Duration::ZERO);
+        }
     }
 
     #[cfg(test)]
@@ -523,10 +635,11 @@ pub mod test_support {
 
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
+    use std::time::Duration;
 
     use slint::LogicalSize;
 
-    use super::{TrayPanelAction, TrayPanelHost, TrayPanelSurface};
+    use super::{TrayPanelAction, TrayPanelHost, TrayPanelSurface, schedule_layout_check};
     use crate::tray_panel_window_ui::TrayPanelWindow;
     use crate::tray_window::{TrayPlacement, TrayPoint, TraySize, TrayToggle, TrayWindowError};
 
@@ -696,8 +809,10 @@ pub mod test_support {
     fn attach_placement_callback(host: &TrayPanelHost, surface: &Rc<FakeTrayPanelSurface>) {
         let weak = Rc::downgrade(&host.core);
         surface.attach_placement_callback(Rc::new(move |placement| {
-            if let Some(core) = weak.upgrade() {
-                core.on_placement(placement);
+            if let Some(core) = weak.upgrade()
+                && let Some(generation) = core.on_placement(placement)
+            {
+                schedule_layout_check(&core, generation, Duration::ZERO);
             }
         }));
     }
@@ -742,6 +857,19 @@ mod tests {
         match outcome {
             TrayToggle::Shown(placement) => placement,
             other => panic!("expected a shown placement, got {other:?}"),
+        }
+    }
+
+    fn tray_placement(width: f32, height: f32, size_clamped: bool, dpi: u32) -> TrayPlacement {
+        let scale = dpi as f32 / 96.0;
+        TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(
+                (width * scale).ceil() as u32,
+                (height * scale).ceil() as u32,
+            ),
+            size_clamped,
+            dpi,
         }
     }
 
@@ -1541,5 +1669,103 @@ mod tests {
 
         let _ = crate::model::languages::apply(Some("en"));
         slint::update_all_translations();
+    }
+
+    /// W8 found on a real Windows first click that the hidden wrapper's preferred height was still its stale
+    /// minimum until the window had actually been laid out; W2 placed the panel at that stale logical height and
+    /// the native window never grew. The host must read the laid-out height after the show and resize the Slint
+    /// window so W2's resize reflow places the full panel.
+    #[test]
+    fn the_first_show_resizes_a_stale_hidden_layout_height_to_the_laid_out_panel() {
+        setup();
+        let (host, surface, _, fallbacks) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        host.render(&view(), all_visible(), &presentation, &settings);
+        // Deliberately do not settle: the hidden window has not run its first layout yet.
+        let stale_width = host.panel().get_panel_width();
+        let stale_height = host.panel().get_panel_height();
+        // W2 sets the native window to the size read from the host at click time (the stale height).
+        host.panel()
+            .window()
+            .set_size(slint::LogicalSize::new(stale_width, stale_height));
+        surface.set_sync_placement(Some(tray_placement(stale_width, stale_height, false, 96)));
+        let outcome = host
+            .toggle_at_cursor()
+            .expect("the fake direct show succeeds");
+        assert!(matches!(outcome, TrayToggle::Shown(_)));
+        for _ in 0..8 {
+            settle();
+        }
+        let panel = host.panel();
+        let measured_height = panel.get_panel_height();
+        assert!(
+            measured_height > stale_height + 1.0,
+            "the laid-out panel is taller than the stale hidden read: {measured_height} vs {stale_height}"
+        );
+        let physical = panel.window().size();
+        let factor = panel.window().scale_factor();
+        let window_logical_height = physical.height as f32 / factor;
+        assert!(
+            (window_logical_height - measured_height).abs() <= 1.0,
+            "the host resizes the window to the laid-out height: window {window_logical_height}, measured {measured_height}, stale {stale_height}"
+        );
+        assert_eq!(0.0, panel.get_available_height());
+        assert_eq!(
+            0,
+            fallbacks.get(),
+            "a successful first show never falls back"
+        );
+
+        // W2 confirms the reflow from the resized window; the natural panel stays uncapped.
+        host.handle_placement(TrayPlacement {
+            position: TrayPoint::new(0, 0),
+            size: TraySize::new(physical.width, physical.height),
+            size_clamped: false,
+            dpi: (96.0 * factor).round() as u32,
+        });
+        settle();
+        assert_eq!(0.0, host.panel().get_available_height());
+        assert_eq!(0, fallbacks.get());
+    }
+
+    #[test]
+    fn the_laid_out_first_show_still_caps_to_the_confirmed_work_area_height() {
+        setup();
+        let (host, surface, _, fallbacks) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        host.render(&view(), all_visible(), &presentation, &settings);
+        let stale_width = host.panel().get_panel_width();
+        let stale_height = host.panel().get_panel_height();
+        host.panel()
+            .window()
+            .set_size(slint::LogicalSize::new(stale_width, stale_height));
+        surface.set_sync_placement(Some(tray_placement(stale_width, stale_height, false, 96)));
+        let _ = host
+            .toggle_at_cursor()
+            .expect("the fake direct show succeeds");
+        for _ in 0..8 {
+            settle();
+        }
+        let width_physical = host.panel().window().size().width;
+        let factor = host.panel().window().scale_factor();
+        let allowed_height = 240.0;
+        let clamped = tray_placement(
+            width_physical as f32 / factor,
+            allowed_height,
+            true,
+            (96.0 * factor).round() as u32,
+        );
+        let expected_cap = clamped.logical_size().height;
+        host.handle_placement(clamped);
+        settle();
+        let panel = host.panel();
+        assert_eq!(expected_cap, panel.get_available_height());
+        assert!(
+            panel.get_panel_height() <= panel.get_available_height() + 0.5,
+            "the laid-out first show scrolls within the confirmed work-area height"
+        );
+        assert_eq!(0, fallbacks.get());
     }
 }

@@ -168,7 +168,11 @@ width W2 had to clamp is refused (the host hides the panel and opens the main wi
 horizontal scroll and its right edge and footer would be cut off. Only confirmed height clamping maps to
 `available-height`; the `Shown` return of a deferred show is only an estimate and never sets the cap, the first
 confirmed `on_placement` sets or clears it, and a later reflow with `size_clamped = false` keeps the cap of the show
-until the panel is hidden or shown again (preventing oscillation). It uses `Theme`
+until the panel is hidden or shown again (preventing oscillation). A hidden wrapper on winit does not run its first
+layout until the window becomes visible, so the height read at the first click can still be the stale minimum
+(the W8 first-show finding). After the first confirmed placement the host rechecks the measured logical panel
+height; when it differs from the placed size it sets the Slint window to the laid-out size, and W2's resize reflow
+repositions the open panel and derives a work-area cap from the confirmed placement. It uses `Theme`
 for colour, type, spacing, radius and the content scale. The host window keeps the application's
 `default-font-family: "Onest"` and `default-font-size: Theme.font-body` for the shared `Button` and `Banner` text, as
 `AppWindow` does.
