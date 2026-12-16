@@ -15,12 +15,13 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::{App, Connection, TrayPendingMode, with_app};
 use crate::{
     Strings, Tray, TrayPreset,
-    config::Settings,
+    config::{Settings, TrayCapabilities, TrayPlatform, TrayVisibility},
     controller::Command,
     model::battery::is_only_one_earbud_connected,
     overview,
     rows::{self, Edit},
 };
+use openscq30_lib::settings::{Setting, SettingId};
 
 pub use super::tray_panel::*;
 
@@ -170,10 +171,6 @@ impl TrayBinding {
                     if let Some(connect) = handlers.connect {
                         icon.on_connect(connect);
                     }
-                    icon.set_show_battery(false);
-                    icon.set_show_modes(false);
-                    icon.set_show_presets(false);
-                    icon.set_show_ldac(false);
                     Some(icon)
                 }
                 Err(err) => {
@@ -185,12 +182,16 @@ impl TrayBinding {
             None
         };
         // Windows hands the icon to the shell as it is created; Linux waits for the watcher to report a host.
-        Self {
+        let binding = Self {
             presence: platform_presence(icon.is_some()),
             icon,
             close_to_tray: settings.close_to_tray,
             session: TraySession::default(),
-        }
+        };
+        // The pilot's optional sections stay off until their own tickets wire them to the session. W7 will compute
+        // the flags with the shared rule and call `apply_visibility` again.
+        binding.apply_visibility(TrayVisibility::default());
+        binding
     }
 
     /// A binding without a platform icon and with the given presence. Tests drive close, restore and quit with it,
@@ -212,6 +213,19 @@ impl TrayBinding {
     /// Whether the shell currently shows the icon, so the app can be left there.
     pub fn hosted(&self) -> bool {
         self.presence.hosted()
+    }
+
+    /// Applies the one visibility rule to the native icon's menu. The caller computes the flags with
+    /// [`crate::config::TrayItems::visibility`] from the saved settings, [`Self::hosted`] and the confirmed model's
+    /// capabilities; the tray panel consumes the same flags without `ldac`. Reapply this after an icon is recreated.
+    pub fn apply_visibility(&self, visibility: TrayVisibility) {
+        let Some(icon) = &self.icon else {
+            return;
+        };
+        icon.set_show_battery(visibility.battery);
+        icon.set_show_modes(visibility.modes);
+        icon.set_show_presets(visibility.presets);
+        icon.set_show_ldac(visibility.ldac);
     }
 
     /// Whether closing the window keeps the app and its session in the notification area instead of ending them.
@@ -306,6 +320,26 @@ pub(super) fn tray_report(previous: TrayPresence, current: TrayPresence) -> Tray
         TrayReport::Changed {
             reopen: previous.registered && !current.registered,
         }
+    }
+}
+
+/// What the release window's confirmed state offers the tray menu. A non-connected session has no optional
+/// section (the menu hides them then). Quick presets are a client feature every connected model gets, so an empty
+/// preset list still shows its "No presets yet" item, as it did before.
+fn release_tray_capabilities(
+    connected: bool,
+    battery_line: &str,
+    mode_count: usize,
+    ldac_reported: bool,
+) -> TrayCapabilities {
+    if !connected {
+        return TrayCapabilities::default();
+    }
+    TrayCapabilities {
+        battery: !battery_line.is_empty(),
+        modes: mode_count > 0,
+        presets: true,
+        ldac: ldac_reported,
     }
 }
 
@@ -645,6 +679,10 @@ impl App {
             }
             _ => {}
         }
+        // The icon may just have been created, removed, or reached a host that now registers it. Apply the current
+        // settings and capabilities again, so a Linux icon registered after the last render gets the same menu as
+        // one created on Windows instead of keeping stale flags.
+        self.render_tray();
     }
 
     /// The release window's notification-area state: its icon and the platform's last report.
@@ -726,20 +764,28 @@ impl App {
             self.connection,
             Connection::Connecting | Connection::Recovering(_, _)
         ));
-        tray.set_show_battery(settings.tray_items.battery);
-        tray.set_show_modes(settings.tray_items.modes);
-        tray.set_show_presets(settings.tray_items.presets);
-        tray.set_show_ldac(settings.tray_items.ldac);
 
         let Some(snapshot) = self.snapshot() else {
             tray.set_connected(false);
+            let visibility = settings.tray_items.visibility(
+                TrayPlatform::current(),
+                self.tray_presence().hosted(),
+                TrayCapabilities::default(),
+            );
+            tray.set_show_battery(visibility.battery);
+            tray.set_show_modes(visibility.modes);
+            tray.set_show_presets(visibility.presets);
+            tray.set_show_ldac(visibility.ldac);
             return;
         };
-        tray.set_connected(matches!(self.connection, Connection::Connected(_)));
-        tray.set_battery(self.battery_line().into());
+        let connected = matches!(self.connection, Connection::Connected(_));
+        tray.set_connected(connected);
+        let battery_line = self.battery_line();
+        tray.set_battery(battery_line.as_str().into());
         let scale_preferred = settings.sound_mode_view == crate::config::SoundModeView::Scale;
-        match rows::mode_view(snapshot, scale_preferred) {
+        let mode_count = match rows::mode_view(snapshot, scale_preferred) {
             Some(mode) => {
+                let count = mode.options.len();
                 tray.set_mode_index(mode.index);
                 tray.set_modes(ModelRc::new(VecModel::from(
                     mode.options
@@ -747,9 +793,13 @@ impl App {
                         .map(|option| option.label)
                         .collect::<Vec<_>>(),
                 )));
+                count
             }
-            None => tray.set_modes(ModelRc::default()),
-        }
+            None => {
+                tray.set_modes(ModelRc::default());
+                0
+            }
+        };
         let (on, off) = self.on_off();
         let last_preset = snapshot.last_applied_preset.as_deref();
         let presets = overview::presets(
@@ -767,14 +817,21 @@ impl App {
                 })
                 .collect::<Vec<_>>(),
         )));
-        let ldac = snapshot
-            .settings
-            .get(&openscq30_lib::settings::SettingId::Ldac);
+        let ldac = snapshot.settings.get(&SettingId::Ldac);
         tray.set_has_ldac(ldac.is_some());
-        tray.set_ldac(matches!(
-            ldac,
-            Some(openscq30_lib::settings::Setting::Toggle { value: true })
-        ));
+        tray.set_ldac(matches!(ldac, Some(Setting::Toggle { value: true })));
+
+        let capabilities =
+            release_tray_capabilities(connected, &battery_line, mode_count, ldac.is_some());
+        let visibility = settings.tray_items.visibility(
+            TrayPlatform::current(),
+            self.tray_presence().hosted(),
+            capabilities,
+        );
+        tray.set_show_battery(visibility.battery);
+        tray.set_show_modes(visibility.modes);
+        tray.set_show_presets(visibility.presets);
+        tray.set_show_ldac(visibility.ldac);
     }
 }
 
@@ -787,8 +844,9 @@ pub fn show_from_elsewhere() {
 mod tests {
     use super::{
         TrayBinding, TrayPresence, TrayReport, TraySession, TrayStatus, native_battery_value,
-        platform_presence, release_tray_presence, tray_report,
+        platform_presence, release_tray_capabilities, release_tray_presence, tray_report,
     };
+    use crate::config::{TrayCapabilities, TrayItems, TrayPlatform, TrayVisibility};
 
     #[test]
     fn native_battery_values_omit_fluent_direction_markers() {
@@ -972,6 +1030,10 @@ mod tests {
         );
         assert!(!tray.hosted());
         assert!(
+            !tray.can_hide(),
+            "without a hosted icon the window must not stay hidden with no way back"
+        );
+        assert!(
             !tray.apply(TrayStatus::default()),
             "an already lost host is not reported twice"
         );
@@ -981,10 +1043,83 @@ mod tests {
             host: true,
             registered: true,
         }));
+        assert!(tray.can_hide(), "the hosted icon again allows hiding");
         assert!(tray.apply(TrayStatus {
             host: true,
             registered: false,
         }));
+        assert!(!tray.can_hide());
+    }
+
+    /// The legacy tray's optional sections come from the confirmed snapshot: a missing battery value, no sound
+    /// modes, an unreported LDAC or a non-connected state all remove their section. The platform rule then hides
+    /// LDAC on Windows even when the saved choice is true and the model reports it, while Linux keeps the switch.
+    #[test]
+    fn tray_capabilities_follow_the_session_and_windows_never_shows_ldac() {
+        let all = release_tray_capabilities(true, "Left 97%", 3, true);
+        assert_eq!(
+            TrayCapabilities {
+                battery: true,
+                modes: true,
+                presets: true,
+                ldac: true,
+            },
+            all
+        );
+
+        let items = TrayItems::default();
+        assert_eq!(
+            TrayVisibility {
+                battery: true,
+                modes: true,
+                presets: true,
+                ldac: false,
+            },
+            items.visibility(TrayPlatform::Windows, true, all),
+            "Windows hides LDAC from the menu even with ldac = true saved"
+        );
+        let linux = items.visibility(TrayPlatform::Linux, true, all);
+        assert!(linux.ldac, "Linux keeps the user's tray LDAC choice");
+        assert!(linux.battery && linux.modes && linux.presets);
+        assert!(
+            items.ldac,
+            "computing the visibility does not reset the saved LDAC choice"
+        );
+
+        assert_eq!(
+            TrayCapabilities {
+                battery: false,
+                ..all
+            },
+            release_tray_capabilities(true, "", 3, true),
+            "an empty battery line hides the battery section"
+        );
+        assert_eq!(
+            TrayCapabilities {
+                modes: false,
+                ..all
+            },
+            release_tray_capabilities(true, "Left 97%", 0, true),
+            "no selectable modes hide the sound-mode section"
+        );
+        assert_eq!(
+            TrayCapabilities { ldac: false, ..all },
+            release_tray_capabilities(true, "Left 97%", 3, false),
+            "a model that does not report LDAC hides the LDAC item"
+        );
+        assert_eq!(
+            TrayCapabilities::default(),
+            release_tray_capabilities(false, "Left 97%", 3, true),
+            "a non-connected session has no optional section"
+        );
+        assert_eq!(
+            TrayVisibility::default(),
+            items.visibility(
+                TrayPlatform::Linux,
+                true,
+                release_tray_capabilities(false, "Left 97%", 3, true)
+            )
+        );
     }
 
     #[test]

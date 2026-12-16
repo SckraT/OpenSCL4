@@ -1699,3 +1699,85 @@ mod segmented_focus_ring {
         }
     }
 }
+
+#[cfg(test)]
+mod tray_settings {
+    //! #442: the Settings page's tray-item list is the same in both launch paths. The platform policy publishes
+    //! whether the LDAC row is available; Windows hides it while the other three choices stay in place, and the
+    //! Linux path keeps the LDAC choice.
+
+    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+    use slint::ComponentHandle;
+
+    use super::headless::install_platform;
+    use crate::{AppState, AppWindow, Page};
+
+    fn show_settings(ldac_row_available: bool) -> AppWindow {
+        install_platform();
+        let window = AppWindow::new().expect("the release window opens in tests");
+        slint::select_bundled_translation("en")
+            .expect("the window registers its bundled translations");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, 820.0));
+        let state = window.global::<AppState>();
+        state.set_page(Page::Settings);
+        state.set_app_tray(true);
+        state.set_app_tray_items_available(true);
+        state.set_app_tray_ldac_available(ldac_row_available);
+        state.set_tray_battery(true);
+        state.set_tray_modes(true);
+        state.set_tray_presets(true);
+        state.set_tray_ldac(true);
+        window.show().expect("the window shows");
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        window.show().expect("the window relayouts");
+        window
+    }
+
+    fn checkbox_labels(window: &AppWindow) -> Vec<String> {
+        ElementQuery::from_root(window)
+            .match_accessible_role(AccessibleRole::Checkbox)
+            .find_all()
+            .iter()
+            .filter_map(|element| element.accessible_label().map(|label| label.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn windows_hides_the_ldac_tray_choice_but_keeps_battery_modes_and_presets() {
+        let window = show_settings(false);
+        let labels = checkbox_labels(&window);
+        assert!(labels.iter().any(|label| label == "Battery"), "{labels:?}");
+        assert!(
+            labels.iter().any(|label| label == "Sound mode"),
+            "{labels:?}"
+        );
+        assert!(
+            labels.iter().any(|label| label == "Quick presets"),
+            "{labels:?}"
+        );
+        assert!(
+            !labels.iter().any(|label| label == "LDAC"),
+            "Windows hides the LDAC row from the tray settings: {labels:?}"
+        );
+        assert_eq!(
+            3,
+            labels.len(),
+            "only the three offered tray choices are in the tree: {labels:?}"
+        );
+
+        // The same page with the platform's LDAC availability keeps the fourth row on Linux.
+        window
+            .global::<AppState>()
+            .set_app_tray_ldac_available(true);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        window.show().expect("the window relayouts");
+        let labels = checkbox_labels(&window);
+        assert!(
+            labels.iter().any(|label| label == "LDAC"),
+            "the Linux path keeps the LDAC tray choice: {labels:?}"
+        );
+        assert_eq!(4, labels.len());
+    }
+}

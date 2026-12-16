@@ -106,6 +106,92 @@ impl Default for TrayItems {
     }
 }
 
+impl TrayItems {
+    /// Applies one settings-page switch: 0 battery, 1 modes, 2 presets, 3 LDAC. The indices stay stable even where
+    /// LDAC is hidden on Windows, and an index outside that range changes nothing. Returns whether the index named
+    /// a switch.
+    pub fn set(&mut self, index: i32, enabled: bool) -> bool {
+        match index {
+            0 => self.battery = enabled,
+            1 => self.modes = enabled,
+            2 => self.presets = enabled,
+            3 => self.ldac = enabled,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The one rule for optional tray-menu items and tray-panel sections: a section may be shown only while the
+    /// icon is actually hosted, the user enabled it, and the confirmed model or surface can offer it.
+    ///
+    /// Windows never shows LDAC here, even with `ldac = true` saved and an LDAC-capable model. Linux keeps the
+    /// previous behaviour. This only computes visibility and never changes the saved `TrayItems`. The tray panel
+    /// has no LDAC section and maps only `battery`, `modes` and `presets`.
+    pub fn visibility(
+        &self,
+        platform: TrayPlatform,
+        hosted: bool,
+        capabilities: TrayCapabilities,
+    ) -> TrayVisibility {
+        let shown = |enabled: bool, supported: bool| hosted && enabled && supported;
+        TrayVisibility {
+            battery: shown(self.battery, capabilities.battery),
+            modes: shown(self.modes, capabilities.modes),
+            presets: shown(self.presets, capabilities.presets),
+            ldac: platform.offers_ldac() && shown(self.ldac, capabilities.ldac),
+        }
+    }
+}
+
+/// The desktop platform whose tray policy applies. The rule takes the platform as a value so tests on either host
+/// cover both Windows and Linux; [`Self::current`] selects the compile target in production.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayPlatform {
+    Windows,
+    Linux,
+}
+
+impl TrayPlatform {
+    /// The platform this build runs on. The desktop ships on Windows and Linux.
+    pub const fn current() -> Self {
+        if cfg!(target_os = "windows") {
+            Self::Windows
+        } else {
+            Self::Linux
+        }
+    }
+
+    /// Whether LDAC may be offered in the tray and in the tray settings composition. Windows never offers it
+    /// there; Linux keeps the tray choice as before. The device pages are not affected by this rule.
+    pub const fn offers_ldac(self) -> bool {
+        matches!(self, Self::Linux)
+    }
+}
+
+/// What the confirmed model and the current tray surface can actually offer.
+///
+/// The caller derives these flags from data it already has and leaves a flag false when the confirmed snapshot,
+/// model or surface does not provide that section. `ldac` means the confirmed model reports LDAC, not that LDAC
+/// is currently enabled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrayCapabilities {
+    pub battery: bool,
+    pub modes: bool,
+    pub presets: bool,
+    pub ldac: bool,
+}
+
+/// The optional sections a tray surface may show after the user's settings, a hosted icon and the confirmed
+/// model's capabilities are applied. `ldac` is only the native menu's optional item: the tray panel has no LDAC
+/// section and maps only `battery`, `modes` and `presets`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrayVisibility {
+    pub battery: bool,
+    pub modes: bool,
+    pub presets: bool,
+    pub ldac: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -501,6 +587,278 @@ mod tests {
             ],
             keys,
             "the settings document holds the app's settings; device state is not part of it"
+        );
+    }
+
+    fn all_tray_capabilities() -> TrayCapabilities {
+        TrayCapabilities {
+            battery: true,
+            modes: true,
+            presets: true,
+            ldac: true,
+        }
+    }
+
+    /// The old `trayItems` document, including `ldac = true`, is read, saved and read again without losing or
+    /// rewriting any field. A missing table and a partial table use the defaults for every omitted field.
+    #[test]
+    fn tray_items_keep_their_saved_fields_including_ldac_across_configurations() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+
+        for ldac in [true, false] {
+            fs::write(
+                &path,
+                format!(
+                    "language = \"en\"\n[trayItems]\nbattery = false\nmodes = true\npresets = false\nldac = {ldac}\n"
+                ),
+            )
+            .unwrap();
+            let expected = TrayItems {
+                battery: false,
+                modes: true,
+                presets: false,
+                ldac,
+            };
+            let config = Config::load(path.clone());
+            assert_eq!(expected, config.settings.tray_items);
+
+            config.save();
+            let saved: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            let items = saved.get("trayItems").unwrap().as_table().unwrap();
+            assert_eq!(Some(&toml::Value::Boolean(false)), items.get("battery"));
+            assert_eq!(Some(&toml::Value::Boolean(true)), items.get("modes"));
+            assert_eq!(Some(&toml::Value::Boolean(false)), items.get("presets"));
+            assert_eq!(Some(&toml::Value::Boolean(ldac)), items.get("ldac"));
+            assert_eq!(expected, Config::load(path.clone()).settings.tray_items);
+        }
+
+        // The whole table is absent in an old document.
+        fs::write(&path, "theme = \"light\"\n").unwrap();
+        assert_eq!(
+            TrayItems::default(),
+            Config::load(path.clone()).settings.tray_items
+        );
+
+        // A table that predates the later fields keeps the defaults for every missing switch.
+        fs::write(&path, "[trayItems]\nbattery = false\n").unwrap();
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                ..TrayItems::default()
+            },
+            Config::load(path.clone()).settings.tray_items
+        );
+        fs::write(&path, "[trayItems]\nldac = true\n").unwrap();
+        assert_eq!(
+            TrayItems::default(),
+            Config::load(path.clone()).settings.tray_items
+        );
+        fs::write(&path, "[trayItems]\nldac = false\n").unwrap();
+        assert_eq!(
+            TrayItems {
+                ldac: false,
+                ..TrayItems::default()
+            },
+            Config::load(path).settings.tray_items
+        );
+    }
+
+    /// The settings-page indices are part of the saved contract: 0 battery, 1 modes, 2 presets, 3 LDAC. A switch
+    /// changes its own field, leaves the rest (including a hidden LDAC choice) alone, and an unknown index is a
+    /// no-op.
+    #[test]
+    fn tray_item_indices_stay_stable_and_only_change_their_own_field() {
+        let mut items = TrayItems::default();
+
+        assert!(items.set(0, false));
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                ..TrayItems::default()
+            },
+            items
+        );
+        assert!(items.set(1, false));
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                ..TrayItems::default()
+            },
+            items
+        );
+        assert!(items.set(2, false));
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                ldac: true,
+            },
+            items
+        );
+        assert!(items.set(3, false));
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                ldac: false,
+            },
+            items
+        );
+        assert!(items.set(3, true));
+        assert!(items.ldac, "the LDAC switch is still index 3");
+        assert!(!items.battery && !items.modes && !items.presets);
+
+        let unchanged = items;
+        assert!(!items.set(4, true));
+        assert!(!items.set(-1, true));
+        assert_eq!(unchanged, items);
+    }
+
+    /// The one rule for tray menu items and tray-panel sections: the icon must actually be hosted, the user must
+    /// have enabled that section, and the confirmed model must offer it. LDAC is never visible on Windows, even
+    /// when the user's saved choice is true and the model reports LDAC; the saved value stays untouched.
+    #[test]
+    fn tray_visibility_requires_hosting_the_users_choice_and_model_support() {
+        let all = TrayItems::default();
+        let capabilities = all_tray_capabilities();
+        let linux = TrayPlatform::Linux;
+        let windows = TrayPlatform::Windows;
+
+        assert_eq!(
+            TrayVisibility {
+                battery: true,
+                modes: true,
+                presets: true,
+                ldac: true,
+            },
+            all.visibility(linux, true, capabilities),
+            "Linux keeps all four sections with their switch on"
+        );
+        assert_eq!(
+            TrayVisibility {
+                battery: true,
+                modes: true,
+                presets: true,
+                ldac: false,
+            },
+            all.visibility(windows, true, capabilities),
+            "Windows hides LDAC from the menu while the other sections stay available"
+        );
+        assert!(
+            all.ldac,
+            "computing visibility does not rewrite the saved LDAC choice"
+        );
+
+        let all_visible = all.visibility(linux, true, capabilities);
+        assert_eq!(
+            TrayVisibility::default(),
+            all.visibility(linux, false, capabilities),
+            "no hosted icon, no optional sections"
+        );
+
+        for section in 0..4 {
+            let mut items = all;
+            match section {
+                0 => items.battery = false,
+                1 => items.modes = false,
+                2 => items.presets = false,
+                _ => items.ldac = false,
+            }
+            let visibility = items.visibility(linux, true, capabilities);
+            let expected = match section {
+                0 => TrayVisibility {
+                    battery: false,
+                    ..all_visible
+                },
+                1 => TrayVisibility {
+                    modes: false,
+                    ..all_visible
+                },
+                2 => TrayVisibility {
+                    presets: false,
+                    ..all_visible
+                },
+                _ => TrayVisibility {
+                    ldac: false,
+                    ..all_visible
+                },
+            };
+            assert_eq!(
+                expected, visibility,
+                "the user's switch {section} hides only its section"
+            );
+        }
+
+        for section in 0..4 {
+            let mut supported = capabilities;
+            match section {
+                0 => supported.battery = false,
+                1 => supported.modes = false,
+                2 => supported.presets = false,
+                _ => supported.ldac = false,
+            }
+            let visibility = all.visibility(linux, true, supported);
+            let expected = match section {
+                0 => TrayVisibility {
+                    battery: false,
+                    ..all_visible
+                },
+                1 => TrayVisibility {
+                    modes: false,
+                    ..all_visible
+                },
+                2 => TrayVisibility {
+                    presets: false,
+                    ..all_visible
+                },
+                _ => TrayVisibility {
+                    ldac: false,
+                    ..all_visible
+                },
+            };
+            assert_eq!(
+                expected, visibility,
+                "a model without section {section} hides only that section"
+            );
+        }
+
+        let without_ldac = TrayCapabilities {
+            ldac: false,
+            ..capabilities
+        };
+        assert!(
+            !all.visibility(linux, true, without_ldac).ldac,
+            "Linux still needs the model to support LDAC"
+        );
+        assert_eq!(
+            TrayVisibility::default(),
+            all.visibility(linux, true, TrayCapabilities::default()),
+            "no supported model sections means no optional items"
+        );
+    }
+
+    #[test]
+    fn the_current_platform_offers_ldac_only_off_windows() {
+        assert_eq!(
+            cfg!(target_os = "windows"),
+            TrayPlatform::current() == TrayPlatform::Windows
+        );
+        assert!(!TrayPlatform::Windows.offers_ldac());
+        assert!(TrayPlatform::Linux.offers_ldac());
+        assert_eq!(
+            !cfg!(target_os = "windows"),
+            TrayPlatform::current().offers_ldac()
+        );
+        let visibility =
+            TrayItems::default().visibility(TrayPlatform::current(), true, all_tray_capabilities());
+        assert_eq!(
+            !cfg!(target_os = "windows"),
+            visibility.ldac,
+            "the compiled platform selects the same rule the tests parameterize"
         );
     }
 }
