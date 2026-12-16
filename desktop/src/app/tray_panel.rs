@@ -5,10 +5,6 @@
 //! localized presentation data: no MAC, serial, source name or transport reaches them and the `Debug`
 //! implementations never print an identifier.
 
-// W1 introduces the contract before W5/W6/W7 consume its actions, notices and admission helpers; those tickets use
-// the remaining variants and methods. In this ticket's non-test build they would otherwise be reported as dead code.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::{
     fmt,
     sync::{

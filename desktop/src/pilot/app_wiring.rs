@@ -55,13 +55,15 @@
 //!   without a second connection, Quit ends the session after the event loop returns, and losing the host brings back
 //!   only a window the user closed into the tray. The same rule is the closed pilot window's (#268).
 //!
-//! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
-//! answers every entry with the virtual responder of the entry's own model (the Liberty 4 Pro, the Space One Pro, the
-//! P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116 families the settings
-//! pages cover), and the catalog gains one saved record per model the UI Automation scenario drives (the Liberty 4
-//! Pro, the Space One Pro, the P20i/P25i/R50i and the settings families), so the scenario can select each saved card
-//! and connect it without hardware. A model without a virtual responder is a typed refusal, never another model
-//! answering for it. A release build ignores the variable.
+//! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: `virtual` (or
+//! any other value) answers every entry with the virtual responder of its own model (the Liberty 4 Pro, the Space
+//! One Pro, the P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116
+//! families the settings pages cover) and adds the three saved records the UI Automation scenario drives (Liberty 4
+//! Pro · test, Space One Pro · test, P20i / P25i / R50i · test), so it can select each saved card and connect it
+//! without hardware. `virtual-one-earbud` makes the A3949 record answer with the one-earbud responder;
+//! `virtual-fault` makes the A3954 record controllable through the fault directory described on [`TestOpenerKind`].
+//! A model without a virtual responder is a typed refusal, never another model answering for it. A release build
+//! ignores the variable.
 //!
 //! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
@@ -189,7 +191,8 @@ pub(super) fn run() -> anyhow::Result<()> {
         return Ok(());
     };
     let mut catalog = runtime.block_on(devices::load(&config_dir));
-    let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
+    let test_opener = test_opener_kind();
+    let opener: Arc<dyn SessionOpener> = if let Some(test_opener) = test_opener {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
         // saved-record scenario needs no Bluetooth. The synthetic records make that path reachable in a fresh config
         // directory, one per model whose page the scenario drives.
@@ -207,7 +210,11 @@ pub(super) fn run() -> anyhow::Result<()> {
                 RedactedMac::from_octets([0, 0, 0, 0, 0, index]),
             ));
         }
-        Arc::new(lifecycle::VirtualOpener)
+        match test_opener {
+            TestOpenerKind::Virtual => Arc::new(lifecycle::VirtualOpener),
+            TestOpenerKind::OneEarbud => Arc::new(lifecycle::VirtualOneEarbudOpener),
+            TestOpenerKind::Fault => Arc::new(lifecycle::VirtualFaultOpener::from_env()),
+        }
     } else {
         Arc::new(PlatformOpener)
     };
@@ -294,9 +301,35 @@ fn claim_and_import(
     Some(super::open_library(config_dir))
 }
 
-/// Whether the debug-only test opener is asked for by the UI Automation scenario.
-fn test_opener_enabled() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("OPENSCL4_PILOT_TEST_OPENER").is_some()
+/// The debug-only UI Automation opener selected by `OPENSCL4_PILOT_TEST_OPENER`.
+///
+/// A release build never selects one. Any non-empty value other than the variants below keeps the original
+/// virtual opener (`virtual`, and the scenario's historic values). `virtual-one-earbud` additionally answers an
+/// A3949 record as the one-earbud virtual responder. `virtual-fault` answers A3954 through the controllable fault
+/// responder and watches `OPENSCL4_PILOT_TEST_FAULT_DIR` (default: the system temp directory's
+/// `openscl4-pilot-fault` folder): writing `drop` there drops the current link and refuses connects, writing
+/// `recover` allows the same session to reconnect; both files are consumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TestOpenerKind {
+    Virtual,
+    OneEarbud,
+    Fault,
+}
+
+fn test_opener_kind() -> Option<TestOpenerKind> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    test_opener_kind_for_value(std::env::var_os("OPENSCL4_PILOT_TEST_OPENER").as_deref())
+}
+
+fn test_opener_kind_for_value(value: Option<&std::ffi::OsStr>) -> Option<TestOpenerKind> {
+    let value = value?;
+    Some(match value.to_str() {
+        Some("virtual-one-earbud") => TestOpenerKind::OneEarbud,
+        Some("virtual-fault") => TestOpenerKind::Fault,
+        _ => TestOpenerKind::Virtual,
+    })
 }
 
 /// The values the window backend needs that do not come from the catalog or the session.
@@ -12975,5 +13008,31 @@ mod tests {
             "the second launch opens no new session"
         );
         super::stop();
+    }
+
+    #[test]
+    fn the_debug_opener_variants_are_selected_by_the_test_opener_value() {
+        use std::ffi::OsStr;
+
+        use super::{TestOpenerKind, test_opener_kind_for_value};
+
+        assert_eq!(None, test_opener_kind_for_value(None));
+        assert_eq!(
+            Some(TestOpenerKind::Virtual),
+            test_opener_kind_for_value(Some(OsStr::new("virtual")))
+        );
+        assert_eq!(
+            Some(TestOpenerKind::Virtual),
+            test_opener_kind_for_value(Some(OsStr::new("anything-else"))),
+            "the original any-value virtual selection keeps working"
+        );
+        assert_eq!(
+            Some(TestOpenerKind::OneEarbud),
+            test_opener_kind_for_value(Some(OsStr::new("virtual-one-earbud")))
+        );
+        assert_eq!(
+            Some(TestOpenerKind::Fault),
+            test_opener_kind_for_value(Some(OsStr::new("virtual-fault")))
+        );
     }
 }

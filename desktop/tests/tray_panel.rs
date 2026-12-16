@@ -1628,9 +1628,15 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "Could not change “LDAC”. The device kept its previous value."
+                text == "The change to “LDAC” was sent, but the device did not confirm it. Its current value is unknown."
             }),
             "{texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains("The device kept its previous value")),
+            "a read-back mismatch or interrupted write must not claim the device kept the old value: {texts:?}"
         );
 
         panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);

@@ -196,6 +196,10 @@ impl Controller {
             preset_activation: None,
         };
         runtime.spawn(actor.run(inbox));
+        tracing::debug!(
+            target: "openscq30_desktop::lifecycle",
+            "release session opened"
+        );
         Ok(Self { messages, runtime })
     }
 
@@ -221,6 +225,10 @@ impl Controller {
         }
         self.runtime
             .shutdown_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+        tracing::debug!(
+            target: "openscq30_desktop::lifecycle",
+            "release session closed"
+        );
     }
 }
 
@@ -252,6 +260,10 @@ impl Actor {
                     }
                     // the connection closes its socket when dropped, which ends the backend's reading thread
                     drop(self.drop_device());
+                    tracing::debug!(
+                        target: "openscq30_desktop::lifecycle",
+                        "release transport released"
+                    );
                     let _ = done.send(());
                     return;
                 }

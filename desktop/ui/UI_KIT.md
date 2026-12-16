@@ -206,8 +206,9 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop` (`Could not change “{}”. {}.` with the localized availability cause for `unavailable`, the existing
-  kept-value sentence for `not-confirmed`/`interrupted`, and the existing unconfirmed-write sentence for
-  `interrupted-may-have-written`). When `preset-unconfirmed` is empty the reason is still drawn as a field-less note:
+  neutral “The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.” sentence
+  for `not-confirmed`/`interrupted`/`interrupted-may-have-written`: a read-back mismatch or interrupted write does
+  not prove the device kept the previous value). When `preset-unconfirmed` is empty the reason is still drawn as a field-less note:
   W6 reports an incomplete preset without a named field when every reported outcome was Applied but the link was
   lost before the command completed, so `interrupted`/`interrupted-may-have-written` have their own sentences; a
   field-less `not-confirmed`/`unavailable` uses its generic sentence too. `failed` keeps the generic command notice.

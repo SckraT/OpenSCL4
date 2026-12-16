@@ -720,11 +720,10 @@ export component TrayPanel inherits Rectangle {
                     warm: true;
                     text: @tr("Could not change “{}”. {}.", root.preset-unconfirmed, root.preset-unavailable-reason);
                 }
-                if root.preset-stop == TrayPanelPresetStop.not-confirmed || root.preset-stop == TrayPanelPresetStop.interrupted: Note {
-                    warm: true;
-                    text: @tr("Could not change “{}”. The device kept its previous value.", root.preset-unconfirmed);
-                }
-                if root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
+                // NotConfirmed covers a read-back mismatch or refusal, and an Interrupted stop may have left the
+                // field unconfirmed too; neither proves the device kept its previous value, so the note stays neutral
+                // for all these cases and only Unavailable (no write sent) names the cause specifically.
+                if root.preset-stop == TrayPanelPresetStop.not-confirmed || root.preset-stop == TrayPanelPresetStop.interrupted || root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
                     warm: true;
                     text: @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", root.preset-unconfirmed);
                 }

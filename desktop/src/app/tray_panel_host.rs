@@ -1141,6 +1141,48 @@ mod tests {
     }
 
     #[test]
+    fn a_not_confirmed_or_interrupted_field_does_not_claim_the_device_kept_the_old_value() {
+        setup();
+        let (host, _surface, _, _) = headless_host();
+        let _ = crate::model::languages::apply(Some("en"));
+        slint::update_all_translations();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        let expected = format!(
+            "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.",
+            TrayPresetField::new(SettingId::Ldac).label()
+        );
+        for reason in [
+            TrayPresetStopReason::NotConfirmed,
+            TrayPresetStopReason::Interrupted {
+                may_have_written: false,
+            },
+            TrayPresetStopReason::Interrupted {
+                may_have_written: true,
+            },
+        ] {
+            let view = detail_view(
+                Some(TrayPanelNoticeOwner::Preset),
+                reason,
+                Some(SettingId::Ldac),
+            );
+            host.render(&view, all_visible(), &presentation, &settings);
+            settle();
+            let texts = accessible_labels(&host.panel(), AccessibleRole::Text);
+            assert!(
+                texts.iter().any(|text| text == &expected),
+                "a read-back mismatch or interrupted write stays neutral for {reason:?}: {texts:?}"
+            );
+            assert!(
+                !texts
+                    .iter()
+                    .any(|text| text.contains("The device kept its previous value.")),
+                "no field-present not-confirmed reason may claim the old value stayed: {texts:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_preset_detail_hides_when_a_mode_notice_or_no_notice_owns_the_slot() {
         setup();
         let (host, _surface, _, _) = headless_host();
