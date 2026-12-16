@@ -175,9 +175,9 @@ valueJson)` принимает значение `volumeAdjustments` общего
 ### Эмулятор: экран EQ, ползунки, числовой ввод, pending/подтверждение
 
 AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
-`2085b1b57dc8aa11edf75c8137da3279339547de` (до исправлений ревью P1/P2) полный
+`684b510d37deef10ee8daa5efce64724c46acfd6` полный
 `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
-прошёл 46/46 тестов (0 failures, 0 errors, 0 skipped), включая:
+прошёл 47/47 тестов (0 failures, 0 errors, 0 skipped), включая:
 
 - `ModularDeviceSettingsScreenUiTest.equalizerPageShowsItsFactoryProfilesAndBandsFromTheCatalogAndPublishesALiveBandChange`
   (эмулятор): чипы/полосы из каталога, клик пресета — типизированная запись
@@ -186,11 +186,16 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
 - `equalizerNumericEntryAndResetPublishTypedCurveWrites`: числовой ввод в bottom
   sheet (`3.0` → 30 десятых) и сброс публикуют `Value.I16VecValue` кривой.
 - `equalizerPendingAndAcceptedValuesNeverReplaceTheConfirmedCurve`: pending
-  показывает запрошенную кривую только как маркер (контролы заблокированы),
-  `Accepted` не меняет подтверждённую кривую, `Applied` вместе со свежим снимком
-  показывает новую.
+  показывает запрошенную кривую только как маркер (контролы и кнопки disabled,
+  reconnect-текста нет), `Accepted` не меняет подтверждённую кривую, `Applied`
+  вместе со свежим снимком показывает новую; `sound_profile_connection_read_only`
+  и скрытие кнопок появляются только в состоянии Reconnecting.
 - `unavailableEqualizerShowsTheSharedReasonAndDisablesItsFactoryPresets`:
   недоступность из общего правила показывает причину и отключает пресеты.
+- `equalizerChipsUseLocalizedRussianPresetNamesAndKeepLargeFontSemantics`:
+  RU-названия пресетов («Фирменное звучание Soundcore», «Акустика») при
+  стабильных кодах записи, 2x шрифт, content descriptions полос и графика,
+  клик по русскому чипу шлёт `presetEqualizerProfile=Acoustic`.
 - `ModularDeviceScreenLifecycleTest.a3954EqualizerPresetLiveBandAndModeChangeStayConfirmedOnOneSession`
   (реальный `DeviceService`/`ModularDeviceService` + виртуальный A3954 на
   эмуляторе, один токен сессии и одна подписка): заводской пресет → подтверждён
@@ -198,11 +203,9 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
   коммит → подтверждённая кривая; следующий заводской пресет после live-кривой
   применяется последним; смена режима `Normal` сохраняет подтверждённую кривую.
 
-После исправлений ревью добавлены `equalizerChipsUseLocalizedRussianPresetNamesAndKeepLargeFontSemantics`
-(RU-имена пресетов, 2x шрифт, content descriptions ползунков и графика, стабильный
-код опции при клике) и обновлён pending/reconnect-тест; они, как и полный набор,
-требуют перепрогона на финальном SHA — слот AVD ожидается. Привязка 46/46 выше
-относится к `2085b1b57`, а не к финальному SHA исправлений.
+Первый прогон на `9210e861d` выявил, что новый RU-тест ждал несуществующую на
+этой фикстуре кнопку `sound_overview_customize` (таймаут 60 с); ожидание заменено
+на ссылку `equalizer` в `684b510d3`, после чего полный набор прошёл 47/47.
 
 Это UI/сервисные проверки на эмуляторе; они не подменяют Rust-эталон тела кадра и
 не доказывают физический RFCOMM/прошивку (см. #276).
@@ -220,6 +223,7 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
 | `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                           | PASS                                                                                                |
 | `cargo clippy --locked -p openscq30-lib --all-targets -- -D warnings`                               | PASS                                                                                                |
 | `cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings`                               | PASS                                                                                                |
+| `cargo test --locked -p openscq30-cli --lib`                                                        | PASS: 78 тестов                                                                                     |
 | `cargo test --locked -p openscq30-cli --test device`                                                | PASS: 63 теста (обновлены ожидания локализованных имён и шкалы A3909)                               |
 | `python -m unittest discover -s scripts/tests`                                                      | PASS: 219 тестов                                                                                    |
 | `python scripts/model_parity_surfaces.py --check`                                                   | PASS (green)                                                                                        |
@@ -232,7 +236,7 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
 | `:app:compileX86_64DebugAndroidTestKotlin`                                                          | PASS                                                                                                |
 | `:app:compileX86_64DebugKotlin`                                                                     | PASS                                                                                                |
 | `:app:assembleX86_64Debug`                                                                          | PASS (APK собран, артефакт не коммитится)                                                           |
-| `:app:connectedX86_64DebugAndroidTest` (AVD `Pixel_8_Pro`, x86_64, API 37, `uiTimeoutMillis=60000`) | PASS: 46/46 на `2085b1b57` (до исправлений ревью; перепрогон на финальном SHA ожидается)            |
+| `:app:connectedX86_64DebugAndroidTest` (AVD `Pixel_8_Pro`, x86_64, API 37, `uiTimeoutMillis=60000`) | PASS: 47/47 на `684b510d3` (including 13 UI + 3 lifecycle modular tests)                            |
 
 Логи запуска хранятся вне репозитория в `D:\OpenSCL4-target\android-425-eq`; в отчёт
 и PR попали только команды, результаты и обезличенные имена тестов. MAC, серийники и
