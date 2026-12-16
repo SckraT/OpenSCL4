@@ -1,7 +1,7 @@
 scenario: mode=release device=A3954 language=en theme=light contentScale=100 endWith=panel
 exe: openscl4.exe
 launch: openscl4.exe (release window, legacy controller, OPENSCQ30_DEMO=<device>)
-main window: hwnd=0xE2C04 1618x1072 at 32,32
+main window: hwnd=0x447252E 1618x1072 at 32,32
 main window tree after start:
   Button name='Liberty 4 Pro' enabled=True focusable=True rect=(56,92,321,159)
   Image name='' enabled=True focusable=False rect=(67,103,109,145)
@@ -189,20 +189,20 @@ panel tree evaluation:
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1759,734,2229,1365) size=470x631 foreground=24062568
+  rect=(1759,734,2229,1365) size=470x631 foreground=1322738
 saved 446-tray-release-en-light-panel-reopened.png (470x631 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Noise Canceling, Transparency, Normal, Airplane Mode, Tray 446, Open OpenSCL4, Quit
-tab 1 focus: Button 'Noise Canceling' pid=27856
+tab 1 focus: Button 'Noise Canceling' pid=22044
 saved 446-tray-release-en-light-panel-focus.png (470x631 physical crop of the app's own window)
-tab 2 focus: Button 'Transparency' pid=27856
-tab 3 focus: Button 'Normal' pid=27856
-tab 4 focus: Button 'Airplane Mode' pid=27856
-tab 5 focus: Button 'Tray 446' pid=27856
-tab 6 focus: Button 'Open OpenSCL4' pid=27856
-tab 7 focus: Button 'Quit' pid=27856
-tab 8 focus: Button 'Noise Canceling' pid=27856
-tab 9 focus: Button 'Transparency' pid=27856
+tab 2 focus: Button 'Transparency' pid=22044
+tab 3 focus: Button 'Normal' pid=22044
+tab 4 focus: Button 'Airplane Mode' pid=22044
+tab 5 focus: Button 'Tray 446' pid=22044
+tab 6 focus: Button 'Open OpenSCL4' pid=22044
+tab 7 focus: Button 'Quit' pid=22044
+tab 8 focus: Button 'Noise Canceling' pid=22044
+tab 9 focus: Button 'Transparency' pid=22044
 === panel mode selection by keyboard and real mouse click ===
 saved 446-tray-release-en-light-panel-mode-switched.png (470x631 physical crop of the app's own window)
 saved 446-tray-release-en-light-panel-preset-applied.png (470x631 physical crop of the app's own window)
@@ -211,15 +211,15 @@ panel confirmed mode before Open: Normal (expected main slider position 6)
 === panel Open button restores the main window ===
 confirmed Overview slider: pre-hide initial=7; after Open=6; expected new Normal position=6
 saved 446-tray-release-en-light-main-after-open.png (1618x1072 PrintWindow capture of the app's own window)
-Overview LDAC quick toggle: present=True enabled=True toggle=Off
-Sound and effects page LDAC control: invoked=True pageNote=True present=True enabled=True toggle=Off
+Overview LDAC quick toggle for A3954: present=True enabled=True toggle=Off
+Sound and effects page LDAC control for A3954: invoked=True pageNote=True present=True enabled=True toggle=Off
 saved 446-tray-release-en-light-ldac-page.png (1618x1072 PrintWindow capture of the app's own window)
 === outside click closes only the panel ===
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 outside click target: main window title bar at 571,50 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x1CE2A84 rect=(2229,1226,2535,1410) foreground=70126786
+native menu window: hwnd=0x19C2F10 rect=(2229,1226,2535,1410) foreground=139141988
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='Liberty 4 Pro · Connected' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Left 0% · Right 0% · Case 10%' rect=True
@@ -234,7 +234,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=5 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=6 depth=0 enabled=True submenu=False id=0x107 title='Open OpenSCL4' rect=True
   i=7 depth=0 enabled=True submenu=False id=0x108 title='Quit' rect=True
-UIA view of native menu popup: process=27856 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=22044 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=13 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-release-en-light-menu.png (306x184 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -268,7 +268,7 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 === application log ===
 log file: logs/openscl4.log (3 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T13:29:58.999641Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1
+  2026-12-16T14:44:09.170620Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1
   OpenSCL4 2.14.0 (windows, x86_64)
 session events: the legacy release controller emits no opened/closed lifecycle lines; with RUST_LOG targeting its lib session module it records the transport installation, and the process exit is the release evidence
 installed transport lines: 1

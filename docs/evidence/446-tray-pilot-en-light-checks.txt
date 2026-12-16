@@ -42,7 +42,7 @@ PASS the panel Open OpenSCL4 button restores the hidden main window and closes t
 PASS the restored main window is foreground and the app stays alive
 PASS the fresh main window shows the new confirmed Normal mode (slider 6), different from the pre-hide position
 PASS the Overview quick toggle still offers LDAC for the supported A3954 device
-PASS the Sound and effects page on the tested path still offers the enabled LDAC control for the supported device
+PASS the Sound and effects page on the tested path still offers the enabled LDAC control for the supported A3954 device
 PASS the panel opens over the visible main window
 PASS a real click outside the panel hides only the panel, keeping the main window visible and the app alive
 PASS the main window holds the foreground after the outside click

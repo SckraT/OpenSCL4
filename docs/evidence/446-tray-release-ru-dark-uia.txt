@@ -1,147 +1,147 @@
 scenario: mode=release device=A3954 language=ru theme=dark contentScale=100 endWith=panel
 exe: openscl4.exe
 launch: openscl4.exe (release window, legacy controller, OPENSCQ30_DEMO=<device>)
-main window: hwnd=0xD017A2 1618x1072 at 160,160
+main window: hwnd=0x152EF2 1618x1072 at 256,256
 main window tree after start:
-  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(184,220,449,287)
-  Image name='' enabled=True focusable=False rect=(195,231,237,273)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(249,234,342,254)
-  Text name='Подключено' enabled=True focusable=False rect=(262,258,342,274)
-  TabItem name='Обзор' enabled=True focusable=True rect=(184,305,449,347)
-  Image name='' enabled=True focusable=False rect=(197,314,220,337)
-  Text name='Обзор' enabled=True focusable=False rect=(234,305,285,347)
-  Text name='ЗВУК' enabled=True focusable=False rect=(184,351,449,386)
-  TabItem name='Режим звука' enabled=True focusable=True rect=(184,390,449,432)
-  Image name='' enabled=True focusable=False rect=(197,399,220,422)
-  Text name='Режим звука' enabled=True focusable=False rect=(234,390,335,432)
-  TabItem name='Эквалайзер' enabled=True focusable=True rect=(184,436,449,478)
-  Image name='' enabled=True focusable=False rect=(197,446,220,469)
-  Text name='Эквалайзер' enabled=True focusable=False rect=(234,436,327,478)
-  TabItem name='Звук и эффекты' enabled=True focusable=True rect=(184,483,449,525)
-  Image name='' enabled=True focusable=False rect=(197,492,220,515)
-  Text name='Звук и эффекты' enabled=True focusable=False rect=(234,483,357,525)
-  TabItem name='Быстрые пресеты' enabled=True focusable=True rect=(184,529,449,571)
-  Image name='' enabled=True focusable=False rect=(197,538,220,561)
-  Text name='Быстрые пресеты' enabled=True focusable=False rect=(234,529,372,571)
-  Text name='УСТРОЙСТВО' enabled=True focusable=False rect=(184,575,449,610)
-  TabItem name='Управление' enabled=True focusable=True rect=(184,614,449,656)
-  Image name='' enabled=True focusable=False rect=(197,623,220,646)
-  Text name='Управление' enabled=True focusable=False rect=(234,614,327,656)
-  TabItem name='Комфорт' enabled=True focusable=True rect=(184,660,449,702)
-  Image name='' enabled=True focusable=False rect=(197,669,220,692)
-  Text name='Комфорт' enabled=True focusable=False rect=(234,660,304,702)
-  TabItem name='Питание и подсказки' enabled=True focusable=True rect=(184,706,449,748)
-  Image name='' enabled=True focusable=False rect=(197,716,220,739)
-  Text name='Питание и подсказки' enabled=True focusable=False rect=(234,706,400,748)
-  TabItem name='Подключения' enabled=True focusable=True rect=(184,753,449,795)
-  Image name='' enabled=True focusable=False rect=(197,762,220,785)
-  Text name='Подключения' enabled=True focusable=False rect=(234,753,341,795)
-  TabItem name='Кейс' enabled=True focusable=True rect=(184,799,449,841)
-  Image name='' enabled=True focusable=False rect=(197,808,220,831)
-  Text name='Кейс' enabled=True focusable=False rect=(234,799,272,841)
-  TabItem name='Об устройстве' enabled=True focusable=True rect=(184,845,449,887)
-  Image name='' enabled=True focusable=False rect=(197,854,220,877)
-  Text name='Об устройстве' enabled=True focusable=False rect=(234,845,350,887)
-  TabItem name='Мои устройства' enabled=True focusable=True rect=(184,1119,449,1161)
-  Image name='' enabled=True focusable=False rect=(197,1128,220,1151)
-  Text name='Мои устройства' enabled=True focusable=False rect=(234,1119,361,1161)
-  TabItem name='Настройки' enabled=True focusable=True rect=(184,1165,449,1207)
-  Image name='' enabled=True focusable=False rect=(197,1174,220,1197)
-  Text name='Настройки' enabled=True focusable=False rect=(234,1165,319,1207)
-  Text name='Обзор' enabled=True focusable=False rect=(506,228,1441,253)
-  Button name='Изменить главный экран' enabled=True focusable=True rect=(1464,228,1726,274)
-  Image name='' enabled=True focusable=False rect=(1481,241,1501,261)
-  Text name='Изменить главный экран' enabled=True focusable=False rect=(1511,228,1708,274)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(506,299,1726,469)
-  Image name='' enabled=True focusable=False rect=(536,324,656,444)
-  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(671,330,1311,348)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(671,359,1311,397)
-  Text name='Подключено' enabled=True focusable=False rect=(696,413,779,431)
-  Text name='Левый: ⁨0⁩%' enabled=True focusable=False rect=(1336,341,1451,426)
-  Text name='Левый' enabled=True focusable=False rect=(1346,351,1441,372)
-  Text name='⁨0⁩%' enabled=True focusable=False rect=(1346,375,1441,410)
-  Text name='Правый: ⁨0⁩%' enabled=True focusable=False rect=(1459,341,1574,426)
-  Text name='Правый' enabled=True focusable=False rect=(1469,351,1564,372)
-  Text name='⁨0⁩%' enabled=True focusable=False rect=(1469,375,1564,410)
-  Text name='Кейс: ⁨10⁩%' enabled=True focusable=False rect=(1581,341,1696,426)
-  Text name='Кейс' enabled=True focusable=False rect=(1591,351,1686,372)
-  Text name='⁨10⁩%' enabled=True focusable=False rect=(1591,375,1686,410)
-  Group name='Быстрые переключатели' enabled=True focusable=False rect=(506,489,1726,586)
-  Text name='Быстрые переключатели' enabled=True focusable=False rect=(521,504,1711,522)
-  Button name='LDAC' enabled=True focusable=True rect=(521,533,733,571) toggle=Off
-  Text name='LDAC' enabled=True focusable=False rect=(607,533,647,571)
-  Button name='Добавить переключатели' enabled=True focusable=True rect=(744,533,956,571)
-  Image name='' enabled=True focusable=False rect=(835,543,852,560)
-  Text name='' enabled=True focusable=False rect=(860,533,865,571)
-  Image name='' enabled=True focusable=False rect=(531,633,554,656)
-  Text name='Режим звука' enabled=True focusable=False rect=(566,631,971,658)
-  Button name='Настроить' enabled=True focusable=True rect=(982,635,1080,655)
-  Text name='Настроить' enabled=True focusable=False rect=(982,635,1058,655)
-  Image name='' enabled=True focusable=False rect=(1064,636,1081,653)
-  Text name='Шумоподавление, сила 1' enabled=True focusable=False rect=(531,678,926,716)
-  Button name='Режим полёта' enabled=True focusable=True rect=(926,678,1081,716) toggle=Off
-  Image name='' enabled=True focusable=False rect=(940,688,957,705)
-  Text name='Режим полёта' enabled=True focusable=False rect=(965,678,1067,716)
-  Slider name='Режим звука от 1 до 11' enabled=True focusable=True rect=(531,726,1081,756)
-  Text name='1' enabled=True focusable=False rect=(525,767,555,783)
-  Text name='2' enabled=True focusable=False rect=(579,767,609,783)
-  Text name='3' enabled=True focusable=False rect=(632,767,662,783)
-  Text name='4' enabled=True focusable=False rect=(685,767,715,783)
-  Text name='5' enabled=True focusable=False rect=(738,767,768,783)
-  Text name='6' enabled=True focusable=False rect=(791,767,821,783)
-  Text name='7' enabled=True focusable=False rect=(844,767,874,783)
-  Text name='8' enabled=True focusable=False rect=(897,767,927,783)
-  Text name='9' enabled=True focusable=False rect=(950,767,980,783)
-  Text name='10' enabled=True focusable=False rect=(1004,767,1034,783)
-  Text name='11' enabled=True focusable=False rect=(1057,767,1087,783)
-  Text name='Прозрачность' enabled=True focusable=False rect=(531,794,718,812)
-  Text name='Обычный' enabled=True focusable=False rect=(718,794,871,812)
-  Text name='Шумоподавление' enabled=True focusable=False rect=(871,794,1080,812)
-  Image name='' enabled=True focusable=False rect=(1151,633,1174,656)
-  Text name='Ваше звучание' enabled=True focusable=False rect=(1186,631,1591,658)
-  Button name='Настроить' enabled=True focusable=True rect=(1602,635,1700,655)
-  Text name='Настроить' enabled=True focusable=False rect=(1602,635,1678,655)
-  Image name='' enabled=True focusable=False rect=(1684,636,1701,653)
-  Text name='Текущий профиль' enabled=True focusable=False rect=(1151,688,1388,708)
-  Text name='Фирменное звучание Soundcore' enabled=True focusable=False rect=(1151,718,1388,773)
-  Text name='Полос: 8 · −12,0…+13,4 дБ' enabled=True focusable=False rect=(1151,783,1388,801)
-  Text name='Низкие частоты' enabled=True focusable=False rect=(1419,784,1571,802)
-  Text name='Высокие частоты' enabled=True focusable=False rect=(1586,784,1701,802)
-  Button name='Управление' enabled=True focusable=True rect=(506,858,740,965)
-  Image name='' enabled=True focusable=False rect=(526,899,551,924)
-  Text name='Управление' enabled=True focusable=False rect=(561,889,693,910)
-  Text name='Нажатия и скольжения' enabled=True focusable=False rect=(561,915,693,933)
-  Image name='' enabled=True focusable=False rect=(704,903,720,919)
-  Button name='Комфорт' enabled=True focusable=True rect=(753,858,987,965)
-  Image name='' enabled=True focusable=False rect=(773,899,798,924)
-  Text name='Комфорт' enabled=True focusable=False rect=(808,889,940,910)
-  Text name='Включено: 0 из 4' enabled=True focusable=False rect=(808,915,940,933)
-  Image name='' enabled=True focusable=False rect=(950,903,966,919)
-  Button name='Звук и эффекты' enabled=True focusable=True rect=(999,858,1233,965)
-  Image name='' enabled=True focusable=False rect=(1019,899,1044,924)
-  Text name='Звук и эффекты' enabled=True focusable=False rect=(1054,889,1186,910)
-  Text name='Пространственный звук · выкл.' enabled=True focusable=False rect=(1054,915,1186,933)
-  Image name='' enabled=True focusable=False rect=(1197,903,1213,919)
-  Button name='Подключения' enabled=True focusable=True rect=(1246,858,1480,965)
-  Image name='' enabled=True focusable=False rect=(1266,899,1291,924)
-  Text name='Подключения' enabled=True focusable=False rect=(1301,889,1433,910)
-  Text name='Одно устройство' enabled=True focusable=False rect=(1301,915,1433,933)
-  Image name='' enabled=True focusable=False rect=(1443,903,1459,919)
-  Button name='Кейс' enabled=True focusable=True rect=(1492,858,1726,965)
-  Image name='' enabled=True focusable=False rect=(1512,899,1537,924)
-  Text name='Кейс' enabled=True focusable=False rect=(1547,889,1679,910)
-  Text name='Заряд кейса ⁨10⁩%' enabled=True focusable=False rect=(1547,915,1679,933)
-  Image name='' enabled=True focusable=False rect=(1690,903,1706,919)
-  Text name='Подключено к Liberty 4 Pro' enabled=True focusable=False rect=(501,1186,683,1222)
+  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(280,316,545,383)
+  Image name='' enabled=True focusable=False rect=(291,327,333,369)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(345,330,438,350)
+  Text name='Подключено' enabled=True focusable=False rect=(358,354,438,370)
+  TabItem name='Обзор' enabled=True focusable=True rect=(280,401,545,443)
+  Image name='' enabled=True focusable=False rect=(293,410,316,433)
+  Text name='Обзор' enabled=True focusable=False rect=(330,401,381,443)
+  Text name='ЗВУК' enabled=True focusable=False rect=(280,447,545,482)
+  TabItem name='Режим звука' enabled=True focusable=True rect=(280,486,545,528)
+  Image name='' enabled=True focusable=False rect=(293,495,316,518)
+  Text name='Режим звука' enabled=True focusable=False rect=(330,486,431,528)
+  TabItem name='Эквалайзер' enabled=True focusable=True rect=(280,532,545,574)
+  Image name='' enabled=True focusable=False rect=(293,542,316,565)
+  Text name='Эквалайзер' enabled=True focusable=False rect=(330,532,423,574)
+  TabItem name='Звук и эффекты' enabled=True focusable=True rect=(280,579,545,621)
+  Image name='' enabled=True focusable=False rect=(293,588,316,611)
+  Text name='Звук и эффекты' enabled=True focusable=False rect=(330,579,453,621)
+  TabItem name='Быстрые пресеты' enabled=True focusable=True rect=(280,625,545,667)
+  Image name='' enabled=True focusable=False rect=(293,634,316,657)
+  Text name='Быстрые пресеты' enabled=True focusable=False rect=(330,625,468,667)
+  Text name='УСТРОЙСТВО' enabled=True focusable=False rect=(280,671,545,706)
+  TabItem name='Управление' enabled=True focusable=True rect=(280,710,545,752)
+  Image name='' enabled=True focusable=False rect=(293,719,316,742)
+  Text name='Управление' enabled=True focusable=False rect=(330,710,423,752)
+  TabItem name='Комфорт' enabled=True focusable=True rect=(280,756,545,798)
+  Image name='' enabled=True focusable=False rect=(293,765,316,788)
+  Text name='Комфорт' enabled=True focusable=False rect=(330,756,400,798)
+  TabItem name='Питание и подсказки' enabled=True focusable=True rect=(280,802,545,844)
+  Image name='' enabled=True focusable=False rect=(293,812,316,835)
+  Text name='Питание и подсказки' enabled=True focusable=False rect=(330,802,496,844)
+  TabItem name='Подключения' enabled=True focusable=True rect=(280,849,545,891)
+  Image name='' enabled=True focusable=False rect=(293,858,316,881)
+  Text name='Подключения' enabled=True focusable=False rect=(330,849,437,891)
+  TabItem name='Кейс' enabled=True focusable=True rect=(280,895,545,937)
+  Image name='' enabled=True focusable=False rect=(293,904,316,927)
+  Text name='Кейс' enabled=True focusable=False rect=(330,895,368,937)
+  TabItem name='Об устройстве' enabled=True focusable=True rect=(280,941,545,983)
+  Image name='' enabled=True focusable=False rect=(293,950,316,973)
+  Text name='Об устройстве' enabled=True focusable=False rect=(330,941,446,983)
+  TabItem name='Мои устройства' enabled=True focusable=True rect=(280,1215,545,1257)
+  Image name='' enabled=True focusable=False rect=(293,1224,316,1247)
+  Text name='Мои устройства' enabled=True focusable=False rect=(330,1215,457,1257)
+  TabItem name='Настройки' enabled=True focusable=True rect=(280,1261,545,1303)
+  Image name='' enabled=True focusable=False rect=(293,1270,316,1293)
+  Text name='Настройки' enabled=True focusable=False rect=(330,1261,415,1303)
+  Text name='Обзор' enabled=True focusable=False rect=(602,324,1537,349)
+  Button name='Изменить главный экран' enabled=True focusable=True rect=(1560,324,1822,370)
+  Image name='' enabled=True focusable=False rect=(1577,337,1597,357)
+  Text name='Изменить главный экран' enabled=True focusable=False rect=(1607,324,1804,370)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(602,395,1822,565)
+  Image name='' enabled=True focusable=False rect=(632,420,752,540)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(767,426,1407,444)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(767,455,1407,493)
+  Text name='Подключено' enabled=True focusable=False rect=(792,509,875,527)
+  Text name='Левый: ⁨0⁩%' enabled=True focusable=False rect=(1432,437,1547,522)
+  Text name='Левый' enabled=True focusable=False rect=(1442,447,1537,468)
+  Text name='⁨0⁩%' enabled=True focusable=False rect=(1442,471,1537,506)
+  Text name='Правый: ⁨0⁩%' enabled=True focusable=False rect=(1555,437,1670,522)
+  Text name='Правый' enabled=True focusable=False rect=(1565,447,1660,468)
+  Text name='⁨0⁩%' enabled=True focusable=False rect=(1565,471,1660,506)
+  Text name='Кейс: ⁨10⁩%' enabled=True focusable=False rect=(1677,437,1792,522)
+  Text name='Кейс' enabled=True focusable=False rect=(1687,447,1782,468)
+  Text name='⁨10⁩%' enabled=True focusable=False rect=(1687,471,1782,506)
+  Group name='Быстрые переключатели' enabled=True focusable=False rect=(602,585,1822,682)
+  Text name='Быстрые переключатели' enabled=True focusable=False rect=(617,600,1807,618)
+  Button name='LDAC' enabled=True focusable=True rect=(617,629,829,667) toggle=Off
+  Text name='LDAC' enabled=True focusable=False rect=(703,629,743,667)
+  Button name='Добавить переключатели' enabled=True focusable=True rect=(840,629,1052,667)
+  Image name='' enabled=True focusable=False rect=(931,639,948,656)
+  Text name='' enabled=True focusable=False rect=(956,629,961,667)
+  Image name='' enabled=True focusable=False rect=(627,729,650,752)
+  Text name='Режим звука' enabled=True focusable=False rect=(662,727,1067,754)
+  Button name='Настроить' enabled=True focusable=True rect=(1078,731,1176,751)
+  Text name='Настроить' enabled=True focusable=False rect=(1078,731,1154,751)
+  Image name='' enabled=True focusable=False rect=(1160,732,1177,749)
+  Text name='Шумоподавление, сила 1' enabled=True focusable=False rect=(627,774,1022,812)
+  Button name='Режим полёта' enabled=True focusable=True rect=(1022,774,1177,812) toggle=Off
+  Image name='' enabled=True focusable=False rect=(1036,784,1053,801)
+  Text name='Режим полёта' enabled=True focusable=False rect=(1061,774,1163,812)
+  Slider name='Режим звука от 1 до 11' enabled=True focusable=True rect=(627,822,1177,852)
+  Text name='1' enabled=True focusable=False rect=(621,863,651,879)
+  Text name='2' enabled=True focusable=False rect=(675,863,705,879)
+  Text name='3' enabled=True focusable=False rect=(728,863,758,879)
+  Text name='4' enabled=True focusable=False rect=(781,863,811,879)
+  Text name='5' enabled=True focusable=False rect=(834,863,864,879)
+  Text name='6' enabled=True focusable=False rect=(887,863,917,879)
+  Text name='7' enabled=True focusable=False rect=(940,863,970,879)
+  Text name='8' enabled=True focusable=False rect=(993,863,1023,879)
+  Text name='9' enabled=True focusable=False rect=(1046,863,1076,879)
+  Text name='10' enabled=True focusable=False rect=(1100,863,1130,879)
+  Text name='11' enabled=True focusable=False rect=(1153,863,1183,879)
+  Text name='Прозрачность' enabled=True focusable=False rect=(627,890,814,908)
+  Text name='Обычный' enabled=True focusable=False rect=(814,890,967,908)
+  Text name='Шумоподавление' enabled=True focusable=False rect=(967,890,1176,908)
+  Image name='' enabled=True focusable=False rect=(1247,729,1270,752)
+  Text name='Ваше звучание' enabled=True focusable=False rect=(1282,727,1687,754)
+  Button name='Настроить' enabled=True focusable=True rect=(1698,731,1796,751)
+  Text name='Настроить' enabled=True focusable=False rect=(1698,731,1774,751)
+  Image name='' enabled=True focusable=False rect=(1780,732,1797,749)
+  Text name='Текущий профиль' enabled=True focusable=False rect=(1247,784,1484,804)
+  Text name='Фирменное звучание Soundcore' enabled=True focusable=False rect=(1247,814,1484,869)
+  Text name='Полос: 8 · −12,0…+13,4 дБ' enabled=True focusable=False rect=(1247,879,1484,897)
+  Text name='Низкие частоты' enabled=True focusable=False rect=(1515,880,1667,898)
+  Text name='Высокие частоты' enabled=True focusable=False rect=(1682,880,1797,898)
+  Button name='Управление' enabled=True focusable=True rect=(602,954,836,1061)
+  Image name='' enabled=True focusable=False rect=(622,995,647,1020)
+  Text name='Управление' enabled=True focusable=False rect=(657,985,789,1006)
+  Text name='Нажатия и скольжения' enabled=True focusable=False rect=(657,1011,789,1029)
+  Image name='' enabled=True focusable=False rect=(800,999,816,1015)
+  Button name='Комфорт' enabled=True focusable=True rect=(849,954,1083,1061)
+  Image name='' enabled=True focusable=False rect=(869,995,894,1020)
+  Text name='Комфорт' enabled=True focusable=False rect=(904,985,1036,1006)
+  Text name='Включено: 0 из 4' enabled=True focusable=False rect=(904,1011,1036,1029)
+  Image name='' enabled=True focusable=False rect=(1046,999,1062,1015)
+  Button name='Звук и эффекты' enabled=True focusable=True rect=(1095,954,1329,1061)
+  Image name='' enabled=True focusable=False rect=(1115,995,1140,1020)
+  Text name='Звук и эффекты' enabled=True focusable=False rect=(1150,985,1282,1006)
+  Text name='Пространственный звук · выкл.' enabled=True focusable=False rect=(1150,1011,1282,1029)
+  Image name='' enabled=True focusable=False rect=(1293,999,1309,1015)
+  Button name='Подключения' enabled=True focusable=True rect=(1342,954,1576,1061)
+  Image name='' enabled=True focusable=False rect=(1362,995,1387,1020)
+  Text name='Подключения' enabled=True focusable=False rect=(1397,985,1529,1006)
+  Text name='Одно устройство' enabled=True focusable=False rect=(1397,1011,1529,1029)
+  Image name='' enabled=True focusable=False rect=(1539,999,1555,1015)
+  Button name='Кейс' enabled=True focusable=True rect=(1588,954,1822,1061)
+  Image name='' enabled=True focusable=False rect=(1608,995,1633,1020)
+  Text name='Кейс' enabled=True focusable=False rect=(1643,985,1775,1006)
+  Text name='Заряд кейса ⁨10⁩%' enabled=True focusable=False rect=(1643,1011,1775,1029)
+  Image name='' enabled=True focusable=False rect=(1786,999,1802,1015)
+  Text name='Подключено к Liberty 4 Pro' enabled=True focusable=False rect=(597,1282,779,1318)
 preset editor opened=True checkboxes present=True sound mode field found=True
 preset editor tree:
-  CheckBox name='Режим окружающего звука' enabled=True focusable=True rect=(634,489,1304,554) toggle=Off
-  CheckBox name='Режим полёта' enabled=True focusable=True rect=(634,557,1304,622) toggle=Off
-  CheckBox name='Подавление шума ветра' enabled=True focusable=True rect=(634,624,1304,689) toggle=Off
-  CheckBox name='Предустановленный профиль' enabled=True focusable=True rect=(634,727,1304,792) toggle=Off
-  CheckBox name='Пользовательский профиль' enabled=True focusable=True rect=(634,794,1304,859) toggle=Off
-  CheckBox name='Настройки громкости' enabled=True focusable=True rect=(634,862,1304,927) toggle=Off
-  CheckBox name='LDAC' enabled=True focusable=True rect=(634,964,1304,1029) toggle=Off
+  CheckBox name='Режим окружающего звука' enabled=True focusable=True rect=(730,585,1400,650) toggle=Off
+  CheckBox name='Режим полёта' enabled=True focusable=True rect=(730,653,1400,718) toggle=Off
+  CheckBox name='Подавление шума ветра' enabled=True focusable=True rect=(730,720,1400,785) toggle=Off
+  CheckBox name='Предустановленный профиль' enabled=True focusable=True rect=(730,823,1400,888) toggle=Off
+  CheckBox name='Пользовательский профиль' enabled=True focusable=True rect=(730,890,1400,955) toggle=Off
+  CheckBox name='Настройки громкости' enabled=True focusable=True rect=(730,958,1400,1023) toggle=Off
+  CheckBox name='LDAC' enabled=True focusable=True rect=(730,1060,1400,1125) toggle=Off
 sound mode field initial toggle=Off
 sound mode field click dispatched=True
 preset editor closed=True
@@ -189,20 +189,20 @@ panel tree evaluation:
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1759,734,2229,1365) size=470x631 foreground=176560372
+  rect=(1759,734,2229,1365) size=470x631 foreground=26421424
 saved 446-tray-release-ru-dark-panel-reopened.png (470x631 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Шумоподавление, Прозрачность, Обычный, Режим полёта, Tray 446, Открыть OpenSCL4, Выйти
-tab 1 focus: Button 'Шумоподавление' pid=16136
+tab 1 focus: Button 'Шумоподавление' pid=2068
 saved 446-tray-release-ru-dark-panel-focus.png (470x631 physical crop of the app's own window)
-tab 2 focus: Button 'Прозрачность' pid=16136
-tab 3 focus: Button 'Обычный' pid=16136
-tab 4 focus: Button 'Режим полёта' pid=16136
-tab 5 focus: Button 'Tray 446' pid=16136
-tab 6 focus: Button 'Открыть OpenSCL4' pid=16136
-tab 7 focus: Button 'Выйти' pid=16136
-tab 8 focus: Button 'Шумоподавление' pid=16136
-tab 9 focus: Button 'Прозрачность' pid=16136
+tab 2 focus: Button 'Прозрачность' pid=2068
+tab 3 focus: Button 'Обычный' pid=2068
+tab 4 focus: Button 'Режим полёта' pid=2068
+tab 5 focus: Button 'Tray 446' pid=2068
+tab 6 focus: Button 'Открыть OpenSCL4' pid=2068
+tab 7 focus: Button 'Выйти' pid=2068
+tab 8 focus: Button 'Шумоподавление' pid=2068
+tab 9 focus: Button 'Прозрачность' pid=2068
 === panel mode selection by keyboard and real mouse click ===
 saved 446-tray-release-ru-dark-panel-mode-switched.png (470x631 physical crop of the app's own window)
 saved 446-tray-release-ru-dark-panel-preset-applied.png (470x631 physical crop of the app's own window)
@@ -211,15 +211,15 @@ panel confirmed mode before Open: Normal (expected main slider position 6)
 === panel Open button restores the main window ===
 confirmed Overview slider: pre-hide initial=7; after Open=6; expected new Normal position=6
 saved 446-tray-release-ru-dark-main-after-open.png (1618x1072 PrintWindow capture of the app's own window)
-Overview LDAC quick toggle: present=True enabled=True toggle=Off
-Sound and effects page LDAC control: invoked=True pageNote=True present=True enabled=True toggle=Off
+Overview LDAC quick toggle for A3954: present=True enabled=True toggle=Off
+Sound and effects page LDAC control for A3954: invoked=True pageNote=True present=True enabled=True toggle=Off
 saved 446-tray-release-ru-dark-ldac-page.png (1618x1072 PrintWindow capture of the app's own window)
 === outside click closes only the panel ===
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
-outside click target: main window title bar at 699,178 (away from the window buttons)
+outside click target: main window title bar at 795,274 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x4A603BC rect=(2210,1226,2560,1410) foreground=107554474
+native menu window: hwnd=0x67A18F0 rect=(2210,1226,2560,1410) foreground=7941842
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='Liberty 4 Pro · Подключено' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Левый 0% · Правый 0% · Кейс 10%' rect=True
@@ -234,7 +234,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=5 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=6 depth=0 enabled=True submenu=False id=0x107 title='Открыть OpenSCL4' rect=True
   i=7 depth=0 enabled=True submenu=False id=0x108 title='Выйти' rect=True
-UIA view of native menu popup: process=16136 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=2068 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=13 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-release-ru-dark-menu.png (350x184 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -268,7 +268,7 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 === application log ===
 log file: logs/openscl4.log (3 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T13:30:42.298271Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1
+  2026-12-16T14:44:52.699831Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1
   OpenSCL4 2.14.0 (windows, x86_64)
 session events: the legacy release controller emits no opened/closed lifecycle lines; with RUST_LOG targeting its lib session module it records the transport installation, and the process exit is the release evidence
 installed transport lines: 1

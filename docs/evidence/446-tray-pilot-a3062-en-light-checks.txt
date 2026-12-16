@@ -31,6 +31,8 @@ PASS the child-tile click does not close the panel
 PASS the panel Open OpenSCL4 button restores the hidden main window and closes the panel
 PASS the restored main window is foreground and the app stays alive
 PASS the restored main window still shows the confirmed device
+PASS the Overview quick toggle still offers LDAC for the supported A3062 device
+PASS the Sound and effects page on the tested path still offers the enabled LDAC control for the supported A3062 device
 PASS the panel opens over the visible main window
 PASS a real click outside the panel hides only the panel, keeping the main window visible and the app alive
 PASS the main window holds the foreground after the outside click
