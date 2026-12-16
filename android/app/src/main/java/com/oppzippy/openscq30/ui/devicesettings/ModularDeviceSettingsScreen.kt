@@ -411,6 +411,7 @@ fun ModularDeviceSettingsScreen(
                             setLiveEqualizer = { values ->
                                 if (!readOnly && pendingWrites.isEmpty()) setLiveEqualizer(values)
                             },
+                            connectionReadOnly = readOnly,
                         )
                     }
                     composable(MODULAR_CONTROLS) {

@@ -129,6 +129,19 @@ valueJson)` принимает значение `volumeAdjustments` общего
 устройство с переписанным TWS-флагом. Это ограничение общей availability-rule, а
 не отдельная ветка записи в Android.
 
+Шкала A3909 исправлена в общем источнике (`lib/src/client/catalog/equalizer.rs`):
+`equalizer_scale` публикует целые децибелы `-12..12` (`fractionDigits=0`), а
+`user_curve`/`state_curve` переводят десятые доли ядра ↔ целые дБ. Поэтому
+`Setting::Equalizer`, `PresetEqualizerProfileSelect`, `value_is_valid` и
+`catalog::command` согласованы: значения 3.1 и 13.4 дБ в бывшей шкале десятых
+(31 и 134) теперь дают `InvalidValue` до кадра и для live, и для `writeSetting`.
+Отдельный `lib/tests/preset_labels.rs::a3909_publishes_whole_decibel_scale_values_and_localized_factory_preset_names`
+фиксирует шкалу, целые пресеты (`Acoustic = [4,1,2,2,4,4,4,2]`) и локализацию
+имён. Основной путь на захваченной разъединённой паре —
+`catalog_tests::a3909_captured_disconnected_pair_refuses_both_equalizer_rows_before_a_frame`:
+оба ряда `Unavailable(RequiresBothEarbuds)`, live и preset отклоняются
+`UnavailableSetting` без кадров.
+
 ### A3116 — девять полос
 
 `catalog_tests::a3116_offers_nine_whole_decibel_bands_and_refuses_other_shapes_before_a_frame`:
@@ -149,6 +162,12 @@ valueJson)` принимает значение `volumeAdjustments` общего
   `Failed`, последний подтверждённый снимок сохраняет прежнюю кривую; после
   явного закрытия и повторного `open_with` новый сеанс не отправляет ни одного
   кадра `03 87` и публикует только свежепрочитанную кривую.
+- `catalog_tests::a3954_live_equalizer_and_equalizer_write_loss_do_not_replay_after_reconnect`:
+  A3954 — живое значение уходит в кадр и теряется вместе с обрывом (`Failed`,
+  `last_confirmed` хранит прежнюю кривую), новое явное открытие не шлёт `03 87`;
+  затем типизированная запись `volumeAdjustments` теряет подтверждение
+  (`Failed`), её `last_confirmed` тоже прежний, повторное открытие также без кадра
+  и с исходной считанной кривой.
 - A3062 `a3062_side_tone_is_a_different_catalog_setting_confirmed_by_fresh_state`,
   существующие #424-тесты отказов до кадра и `ModularSettingsWriterTest` (ошибки
   `Unconfirmed`, `Disconnected`, `ConfirmationInterrupted`) остаются зелёными.
@@ -156,7 +175,7 @@ valueJson)` принимает значение `volumeAdjustments` общего
 ### Эмулятор: экран EQ, ползунки, числовой ввод, pending/подтверждение
 
 AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
-`76fb8de419d3d7210eba8db2028acd5b1f315deb` полный
+`2085b1b57dc8aa11edf75c8137da3279339547de` (до исправлений ревью P1/P2) полный
 `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
 прошёл 46/46 тестов (0 failures, 0 errors, 0 skipped), включая:
 
@@ -179,33 +198,41 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
   коммит → подтверждённая кривая; следующий заводской пресет после live-кривой
   применяется последним; смена режима `Normal` сохраняет подтверждённую кривую.
 
+После исправлений ревью добавлены `equalizerChipsUseLocalizedRussianPresetNamesAndKeepLargeFontSemantics`
+(RU-имена пресетов, 2x шрифт, content descriptions ползунков и графика, стабильный
+код опции при клике) и обновлён pending/reconnect-тест; они, как и полный набор,
+требуют перепрогона на финальном SHA — слот AVD ожидается. Привязка 46/46 выше
+относится к `2085b1b57`, а не к финальному SHA исправлений.
+
 Это UI/сервисные проверки на эмуляторе; они не подменяют Rust-эталон тела кадра и
 не доказывают физический RFCOMM/прошивку (см. #276).
 
 ## Команды и результаты
 
-| Проверка                                                                                            | Результат                                                                 |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                           | PASS                                                                      |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                     | PASS: 108 + 4 тестов (32 в `catalog_tests`, из них 11 новых)              |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`             | PASS                                                                      |
-| `cargo test --locked -p openscl4-diagnostics`                                                       | PASS: 19 тестов                                                           |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                       | PASS: 1 тест                                                              |
-| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                           | PASS                                                                      |
-| `cargo clippy --locked -p openscq30-lib --all-targets -- -D warnings`                               | PASS                                                                      |
-| `cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings`                               | PASS                                                                      |
-| `python -m unittest discover -s scripts/tests`                                                      | PASS: 219 тестов                                                          |
-| `python scripts/model_parity_surfaces.py --check`                                                   | PASS (green)                                                              |
-| `python scripts/model_parity_android.py --check`                                                    | PASS (A0 green; 281 блокирующий элемент для A6)                           |
-| `python scripts/model_parity_android.py --check --strict`                                           | ожидаемо FAIL: 194 row gap + 87 capabilityGap, как до #425                |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                            | PASS                                                                      |
-| Prettier по изменённым Markdown/JSON                                                                | PASS                                                                      |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                                        | PASS (новая поверхность `ModularLiveEqualizerOutcome`/`setEqualizerLive`) |
-| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                       | PASS: 570 JVM-тестов (было 565)                                           |
-| `:app:compileX86_64DebugAndroidTestKotlin`                                                          | PASS                                                                      |
-| `:app:compileX86_64DebugKotlin`                                                                     | PASS                                                                      |
-| `:app:assembleX86_64Debug`                                                                          | PASS (APK собран, артефакт не коммитится)                                 |
-| `:app:connectedX86_64DebugAndroidTest` (AVD `Pixel_8_Pro`, x86_64, API 37, `uiTimeoutMillis=60000`) | PASS: 46/46 тестов (0 failures, 0 errors, 0 skipped)                      |
+| Проверка                                                                                            | Результат                                                                                           |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                           | PASS                                                                                                |
+| `cargo test --locked -p openscq30-lib`                                                              | PASS: 396 unit + интеграционные, включая новый `preset_labels` (1 тест)                             |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                     | PASS: 110 + 4 тестов (34 в `catalog_tests`, из них 13 новых)                                        |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`             | PASS                                                                                                |
+| `cargo test --locked -p openscl4-diagnostics`                                                       | PASS: 19 тестов                                                                                     |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                       | PASS: 1 тест                                                                                        |
+| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                           | PASS                                                                                                |
+| `cargo clippy --locked -p openscq30-lib --all-targets -- -D warnings`                               | PASS                                                                                                |
+| `cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings`                               | PASS                                                                                                |
+| `cargo test --locked -p openscq30-cli --test device`                                                | PASS: 63 теста (обновлены ожидания локализованных имён и шкалы A3909)                               |
+| `python -m unittest discover -s scripts/tests`                                                      | PASS: 219 тестов                                                                                    |
+| `python scripts/model_parity_surfaces.py --check`                                                   | PASS (green)                                                                                        |
+| `python scripts/model_parity_android.py --check`                                                    | PASS (A0 green; 281 блокирующий элемент для A6)                                                     |
+| `python scripts/model_parity_android.py --check --strict`                                           | ожидаемо FAIL: 194 row gap + 87 capabilityGap, как до #425                                          |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                            | PASS                                                                                                |
+| Prettier по изменённым Markdown                                                                     | PASS (JSON в lint-набор Prettier не входит; базовая разметка JSON не Prettier-совместима и на base) |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                        | PASS (новая поверхность `ModularLiveEqualizerOutcome`/`setEqualizerLive`)                           |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                       | PASS: 570 JVM-тестов (было 565)                                                                     |
+| `:app:compileX86_64DebugAndroidTestKotlin`                                                          | PASS                                                                                                |
+| `:app:compileX86_64DebugKotlin`                                                                     | PASS                                                                                                |
+| `:app:assembleX86_64Debug`                                                                          | PASS (APK собран, артефакт не коммитится)                                                           |
+| `:app:connectedX86_64DebugAndroidTest` (AVD `Pixel_8_Pro`, x86_64, API 37, `uiTimeoutMillis=60000`) | PASS: 46/46 на `2085b1b57` (до исправлений ревью; перепрогон на финальном SHA ожидается)            |
 
 Логи запуска хранятся вне репозитория в `D:\OpenSCL4-target\android-425-eq`; в отчёт
 и PR попали только команды, результаты и обезличенные имена тестов. MAC, серийники и
@@ -219,6 +246,10 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
 остаются `gap`, `ticket` — `#431`, `capabilityGaps`, исключения, Desktop/CLI-матрица
 и `model-parity-surfaces.json` не менялись. `verified` не добавлялись, A6 strict
 остаётся красным (281 элемент), как и требует #431.
+
+По итогам ревью P3 также исправлены строки `local-profile.import`/`local-profile.export`
+(call site `equalizer-page`): их тикет и причина переведены с `#425` на `#426`;
+это локальные профили, не входящие в объём #425.
 
 ## Ограничения
 
@@ -240,9 +271,9 @@ AVD `Pixel_8_Pro` (x86_64, API 37, Android 17), headless; на SHA
   «соединена». Если #431 решит, что A3909 должен быть доступен и при разъединённой
   паре (легаси-регистрация не выставляет `twsStatus`), это отдельное изменение
   общей availability-rule и его тестов.
-- A3116/A3909 показывают десятичные/целые значения из общего каталога
-  (`fractionDigits/min/max` приходят из `catalog::equalizer_scale`), а не из
-  легаси-таблиц Android; это соответствует общей модульной шкале, но расходится с
-  легаси-снимком A3909 (`fractionDigits=0`, `-12..12`) — вопрос паритета для #431.
+- Шкалы A3116 и A3909 — целые децибелы из общего `catalog::equalizer_scale`
+  (`-6..6` и `-12..12`), UI/валидатор/команда согласованы; прежнее расхождение
+  A3909 (`fractionDigits=1`, `-120..134` при модельном шаге 10 десятых) устранено
+  тестами на 31/134 → `InvalidValue` до кадра.
 - Независимое ревью и приёмка организуются координатором отдельно; эта
   самопроверка не является независимым ревью.

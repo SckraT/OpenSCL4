@@ -281,13 +281,18 @@ own catalogs; the A3949 screen has no sound-mode, LDAC or other model's rows. Lo
 import/export actions are hidden until #426 connects the local command path. Quick presets and
 notification-slot configuration are not offered here yet (#426 and #430). The equalizer page (#425)
 uses the catalog's `presetEqualizerProfile` and `volumeAdjustments` rows: the factory profile chips
-come from the preset table and labels, the band count, frequencies, range, precision and read-only
-state from the equalizer value. A profile chip is one typed catalog write. A band change is published
+come from the preset table and its localized labels (the stable option code stays the write), the
+band count, frequencies, range, precision and read-only state from the equalizer value. The published
+scale is the one the validator and the command enforce: whole decibels -6..6 for the A3116 and -12..12
+for the A3909, tenths of a decibel for the measured layouts. A profile chip is one typed catalog write. A band change is published
 through the session's live equalizer channel as it moves (no Kotlin debounce; the session coalesces
 and orders the values), and the release commits the same curve as one typed catalog write whose
 typed result the write feedback shows. The confirmed bands stay the confirmed snapshot; a local drag
-and the pending requested value are overlays only. An A3949 curve stays read-only with its shared
-reason; the A3116 page shows its nine whole-decibel bands. The default backend remains legacy until
+and the pending requested value are overlays only. A pending value only disables the controls and
+shows the pending marker and banner; the connection read-only wording is reserved for a snapshot
+that is not from a Ready connection. An A3949 curve stays read-only with its shared reason; the
+A3116 page shows its nine whole-decibel bands and the A3909 page its eight bands in whole decibels
+-12..12. The default backend remains legacy until
 #278.
 
 A setting action is sent only through the service's `writeSetting`, with the session token and
@@ -329,7 +334,10 @@ lost and permission-denied states, Retry, light/dark themes, 2x font scale, Russ
 the telephone semantics. The equalizer-page Compose tests (`#425`) cover the factory preset chips,
 the live slider publication and typed commit, numeric entry and reset, the pending corner and the
 distinction between an acknowledged value and a confirmed curve, the shared unavailable reason with
-disabled preset chips, and the read-only curve. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
+disabled preset chips, and the read-only curve. They also cover the Russian localized preset labels
+(while the stable option code stays the write), 2x font scale, the band and chart content
+descriptions, and the distinction between a pending write (disabled controls and pending marker,
+no connection wording) and a snapshot that is not from a Ready connection. The A3062/A3949 Compose fixtures are hand-built snapshots shaped after the
 rows and mode options confirmed by the virtual Rust `open_with` tests, not a production open for
 those models; they cover UI behavior only, and exhaustive row, value and availability claims stay
 at the Rust boundary. `ModularDeviceScreenLifecycleTest` runs the real Android service with the

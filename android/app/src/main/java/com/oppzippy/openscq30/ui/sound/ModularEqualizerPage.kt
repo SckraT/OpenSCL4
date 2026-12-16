@@ -66,13 +66,14 @@ internal fun ModularEqualizerPage(
     settings: List<Pair<String, Setting>>,
     setSettings: (List<Pair<String, Value>>) -> Unit,
     setLiveEqualizer: (List<Short>) -> Unit,
+    /** Whether the displayed confirmed snapshot is not from a Ready connection (recovering, lost or read-only). */
+    connectionReadOnly: Boolean,
 ) {
     val settingsById = settings.toMap()
     val equalizer = settingsById[VOLUME_ADJUSTMENTS] as? Setting.EqualizerSetting
     val preset = settingsById[PRESET_PROFILE] as? Setting.PresetEqualizerProfileSelect
     val availability = LocalSettingAvailability.current
     val pendingWrites = LocalPendingSettingWrites.current
-    val readOnly = LocalSettingsReadOnly.current
     val pendingPreset = when (val value = pendingWrites[PRESET_PROFILE]?.requestedValue) {
         is Value.StringValue -> value.value
         is Value.OptionalStringValue -> value.value
@@ -94,7 +95,7 @@ internal fun ModularEqualizerPage(
 
         if (preset != null) {
             val presetAvailability = settingAvailability(availability, PRESET_PROFILE)
-            val presetEnabled = !readOnly && !anyPending && presetAvailability.isAvailable()
+            val presetEnabled = !connectionReadOnly && !anyPending && presetAvailability.isAvailable()
             val displayedPreset = pendingPreset ?: preset.value
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("sound_setting_$PRESET_PROFILE"),
@@ -140,7 +141,7 @@ internal fun ModularEqualizerPage(
             equalizer.setting.min < equalizer.setting.max
         ) {
             val eqAvailability = settingAvailability(availability, VOLUME_ADJUSTMENTS)
-            val curveEnabled = !readOnly && !anyPending && !equalizer.readOnly &&
+            val curveEnabled = !connectionReadOnly && !anyPending && !equalizer.readOnly &&
                 eqAvailability.isAvailable()
             val displayedValues = displayedEqualizerValues(equalizer.value, pendingVolume)
             var editedBands by remember(equalizer.setting) { mutableStateOf<Map<Int, Short>>(emptyMap()) }
@@ -227,23 +228,23 @@ internal fun ModularEqualizerPage(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else if (readOnly) {
+            } else if (connectionReadOnly) {
                 Text(
                     stringResource(R.string.sound_profile_connection_read_only),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else if (curveEnabled) {
+            } else {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(enabled = !anyPending, onClick = { showNumericEntry = true }) {
+                    OutlinedButton(enabled = curveEnabled, onClick = { showNumericEntry = true }) {
                         Text(stringResource(R.string.sound_profile_enter_values))
                     }
                     OutlinedButton(
-                        enabled = !anyPending,
+                        enabled = curveEnabled,
                         onClick = {
                             editedBands = emptyMap()
                             setSettings(

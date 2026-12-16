@@ -329,8 +329,13 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         waitFor(hasText(getString(R.string.modular_write_pending)))
         composeRule.onNodeWithContentDescription(pendingBand).assertExists()
         composeRule.onNodeWithContentDescription(zeroBand).assertDoesNotExist()
-        composeRule.onNodeWithText(getString(R.string.sound_profile_connection_read_only)).assertExists()
-        composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).assertDoesNotExist()
+        assertTrue(
+            "a pending write in a Ready connection is not shown as a connection read-only state",
+            composeRule.onAllNodesWithText(getString(R.string.sound_profile_connection_read_only))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values))
+            .assertExists().assertIsNotEnabled()
 
         // Accepted is an acknowledgement, not a confirmation: the confirmed curve stays 0.
         composeRule.runOnIdle {
@@ -360,6 +365,25 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         waitFor(hasText(getString(R.string.modular_write_applied_confirmed)))
         composeRule.onNodeWithContentDescription(pendingBand).assertExists()
         composeRule.onNodeWithContentDescription(zeroBand).assertDoesNotExist()
+        composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).assertIsEnabled()
+
+        // Only a connection that is really not Ready shows the reconnect read-only wording.
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    connection = ModularPilotConnection.Reconnecting(
+                        lastConfirmed = a3954EqualizerSnapshot(firstBand = 60),
+                        failure = ModularPilotFailure.Transport(
+                            ModularPilotIoStage.RECEIVE,
+                            ModularPilotTransportFailure.DISCONNECTED,
+                        ),
+                    ),
+                ),
+            )
+            feedback = null
+        }
+        waitFor(hasText(getString(R.string.sound_profile_connection_read_only)))
+        composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).assertDoesNotExist()
     }
 
     @Test
@@ -399,6 +423,71 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             "a split pair has no writable curve card",
             composeRule.onAllNodes(hasTestTag("sound_setting_volumeAdjustments"))
                 .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun equalizerChipsUseLocalizedRussianPresetNamesAndKeepLargeFontSemantics() {
+        val activity = composeRule.activity
+        val russianContext = activity.createConfigurationContext(
+            Configuration(activity.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag("ru"))
+            },
+        )
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalConfiguration provides russianContext.resources.configuration,
+                LocalResources provides russianContext.resources,
+                LocalDensity provides Density(base.density, 2f),
+            ) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    ModularDeviceSettingsScreen(
+                        pilotState = readyState(
+                            a3954EqualizerSnapshot(
+                                localizedNames = listOf("Фирменное звучание Soundcore", "Акустика"),
+                            ),
+                        ),
+                        pendingWrites = emptyMap(),
+                        writeFeedback = null,
+                        onBack = {},
+                        onRetry = {},
+                        onDisconnect = {},
+                        setSettingValues = { values -> written += values },
+                    )
+                }
+            }
+        }
+
+        waitFor(hasText(russianContext.getString(R.string.sound_overview_customize)))
+        composeRule.onNode(hasText(russianContext.getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_volumeAdjustments"))
+        composeRule.onNodeWithText("Фирменное звучание Soundcore").assertExists()
+        composeRule.onNodeWithText("Акустика").assertExists()
+        assertTrue(
+            "the raw preset id is not the displayed chip label",
+            composeRule.onAllNodesWithText("SoundcoreSignature").fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithText(russianContext.getString(R.string.sound_profile_band_count, 8))
+            .assertExists()
+        composeRule.onNodeWithContentDescription(
+            russianContext.getString(
+                R.string.sound_profile_band_accessibility,
+                russianContext.getString(R.string.hz, 100),
+                "0",
+            ),
+        ).assertExists()
+        composeRule.onNodeWithContentDescription(
+            russianContext.getString(R.string.sound_profile_chart_description),
+        ).assertExists()
+        composeRule.onNodeWithText("Акустика").performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            "the localized chip keeps sending the stable catalog option code",
+            listOf("presetEqualizerProfile" to Value.StringValue("Acoustic")),
+            written.single(),
         )
     }
 
@@ -824,7 +913,10 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
     }
 
-    private fun a3954EqualizerSnapshot(firstBand: Short = 0): ModularPilotSnapshot {
+    private fun a3954EqualizerSnapshot(
+        firstBand: Short = 0,
+        localizedNames: List<String> = listOf("Soundcore Signature", "Acoustic"),
+    ): ModularPilotSnapshot {
         val bands = listOf<UShort>(100u, 200u, 400u, 800u, 1600u, 3200u, 6400u, 12800u)
         val profiles = listOf("SoundcoreSignature", "Acoustic")
         return snapshot(
@@ -844,7 +936,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                             min = (-120).toShort(),
                             max = 134.toShort(),
                         ),
-                        select = Select(profiles, profiles),
+                        select = Select(profiles, localizedNames),
                         presets = listOf(
                             List(8) { 0.toShort() },
                             listOf(40, 10, 20, 20, 40, 40, 40, 20),

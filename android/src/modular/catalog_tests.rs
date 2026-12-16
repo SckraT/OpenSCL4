@@ -2281,12 +2281,61 @@ fn a3909_acknowledges_a_custom_equalizer_curve_while_a_factory_preset_confirms_f
         model_target(),
     );
     let ready = wait_for_ready(&service);
+    let Setting::Equalizer { setting, .. } = &catalog_entry(&ready, "volumeAdjustments")
+        .expect("the A3909 reports its curve")
+        .setting
+        .0
+    else {
+        panic!("volumeAdjustments is an equalizer");
+    };
+    assert_eq!(setting.band_hz.len(), 8);
+    assert_eq!(
+        (setting.fraction_digits, setting.min, setting.max),
+        (0, -12, 12),
+        "the A3909 catalog publishes its whole-decibel scale, not tenths"
+    );
     assert_eq!(
         catalog_entry(&ready, "volumeAdjustments")
             .expect("the A3909 reports its curve")
             .availability,
         ClientSettingAvailability::Available,
         "the connected pair admits the equalizer rows"
+    );
+    let before = frames.count();
+    for (invalid, label) in [
+        (
+            vec![31i16, 0, 0, 0, 0, 0, 0, 0],
+            "3.1 dB in the former tenths scale",
+        ),
+        (
+            vec![134i16, 0, 0, 0, 0, 0, 0, 0],
+            "13.4 dB in the former tenths scale",
+        ),
+    ] {
+        assert_eq!(
+            live_equalizer(&service, &ready, &invalid),
+            ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::InvalidValue,
+            },
+            "{label} is outside the catalog's whole-decibel scale"
+        );
+        assert_eq!(
+            write_setting(
+                &service,
+                &ready,
+                "volumeAdjustments",
+                &equalizer_json(&invalid),
+            ),
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::InvalidValue,
+            },
+            "{label} is refused before any command reaches the model"
+        );
+    }
+    assert_eq!(
+        frames.count(),
+        before,
+        "the out-of-scale values leave without a frame"
     );
 
     // The A3909's SoundcoreSignature preset (id 0) is the flat curve the state
@@ -2311,7 +2360,7 @@ fn a3909_acknowledges_a_custom_equalizer_curve_while_a_factory_preset_confirms_f
         view.revision > ready.revision && view_curve(view) == Some(vec![0i16; 8])
     });
 
-    let custom = vec![-60i16, -30, 0, 30, 60, -10, 10, 20];
+    let custom = vec![-6i16, -3, 0, 3, 6, -1, 1, 2];
     let result = write_setting(
         &service,
         &after_preset,
@@ -2628,4 +2677,205 @@ fn a_live_equalizer_before_the_first_confirmed_state_is_not_ready() {
         }
     );
     let _ = service.close_session();
+}
+
+#[test]
+fn a3909_captured_disconnected_pair_refuses_both_equalizer_rows_before_a_frame() {
+    let (service, frames) = open_recorded(VirtualA3909, model_target());
+    let ready = wait_for_ready(&service);
+    for id in ["volumeAdjustments", "presetEqualizerProfile"] {
+        assert_eq!(
+            catalog_entry(&ready, id)
+                .expect("the captured A3909 reports the row")
+                .availability,
+            ClientSettingAvailability::Unavailable {
+                reason: AvailabilityReason::RequiresBothEarbuds,
+            },
+            "{id} follows the shared one-earbud rule on the captured pair"
+        );
+    }
+    let curve = snapshot_curve(snapshot_of(&ready)).expect("the captured A3909 reports its curve");
+    let before = frames.count();
+    assert_eq!(
+        live_equalizer(&service, &ready, &curve),
+        ModularLiveEqualizerOutcome::Rejected {
+            reason: ModularRejection::UnavailableSetting,
+        },
+        "the captured disconnected pair refuses the live curve before a frame"
+    );
+    assert_eq!(
+        write_setting(
+            &service,
+            &ready,
+            "presetEqualizerProfile",
+            &string_json("SoundcoreSignature"),
+        ),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnavailableSetting,
+        },
+        "the captured disconnected pair refuses the factory preset before a frame"
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "neither equalizer path sends a frame on the captured disconnected pair"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3954_live_equalizer_and_equalizer_write_loss_do_not_replay_after_reconnect() {
+    let service = ModularSessionService::new();
+    let initial_curve;
+
+    // Live equalizer: the accepted value reaches the wire, the link is cut before
+    // any confirmation, and the failed revision retains the last confirmed curve.
+    {
+        let cut = Arc::new(AtomicBool::new(false));
+        let frames = SentFrames::default();
+        service
+            .open_with(
+                RecordingProvider {
+                    inner: CutLinkAfterWrite {
+                        inner: VirtualSoundcoreDevice,
+                        command: [0x03, 0x87],
+                        cut,
+                        error: TransportError::Disconnected,
+                    },
+                    frames: frames.clone(),
+                },
+                virtual_a3954_target(),
+            )
+            .expect("the virtual A3954 opens");
+        let ready = wait_for_ready(&service);
+        initial_curve = view_curve(&ready);
+        assert!(initial_curve.is_some(), "the A3954 reports its curve");
+        let requested = vec![30i16, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(
+            live_equalizer(&service, &ready, &requested),
+            ModularLiveEqualizerOutcome::Queued
+        );
+        let failed = wait_for(&service, |view| {
+            matches!(view.connection, ModularConnection::Failed { .. })
+        });
+        assert_eq!(
+            frames.with_command([0x03, 0x87]).len(),
+            1,
+            "the live value reached the wire once before the link was cut"
+        );
+        assert_eq!(
+            match &failed.connection {
+                ModularConnection::Failed {
+                    last_confirmed: Some(snapshot),
+                    ..
+                } => snapshot_curve(snapshot),
+                _ => None,
+            },
+            initial_curve,
+            "the interrupted live write is not published as a confirmed curve"
+        );
+        let _ = service.close_session();
+    }
+
+    // A fresh explicit session must not replay the old live value.
+    {
+        let frames = SentFrames::default();
+        service
+            .open_with(
+                RecordingProvider {
+                    inner: VirtualSoundcoreDevice,
+                    frames: frames.clone(),
+                },
+                virtual_a3954_target(),
+            )
+            .expect("the virtual A3954 reconnects");
+        let reopened = wait_for_ready(&service);
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(
+            frames.with_command([0x03, 0x87]).len(),
+            0,
+            "the reconnected session sends no pending live curve on its own"
+        );
+        assert_eq!(
+            view_curve(&reopened),
+            initial_curve,
+            "the reconnected session reports only its freshly read curve"
+        );
+        let _ = service.close_session();
+    }
+
+    // A typed equalizer write whose confirmation is lost is a typed failure.
+    {
+        let cut = Arc::new(AtomicBool::new(false));
+        let frames = SentFrames::default();
+        service
+            .open_with(
+                RecordingProvider {
+                    inner: CutLinkAfterWrite {
+                        inner: VirtualSoundcoreDevice,
+                        command: [0x03, 0x87],
+                        cut,
+                        error: TransportError::Disconnected,
+                    },
+                    frames: frames.clone(),
+                },
+                virtual_a3954_target(),
+            )
+            .expect("the virtual A3954 opens");
+        let ready = wait_for_ready(&service);
+        let requested = vec![30i16, 0, 0, 0, 0, 0, 0, 0];
+        let result = write_setting(
+            &service,
+            &ready,
+            "volumeAdjustments",
+            &equalizer_json(&requested),
+        );
+        assert!(
+            matches!(result, ModularWriteResult::Failed { .. }),
+            "a link lost after the equalizer write frame is not a confirmation: {result:?}"
+        );
+        assert_eq!(
+            frames.with_command([0x03, 0x87]).len(),
+            1,
+            "the typed write reached the wire once"
+        );
+        let failed = wait_for(&service, |view| {
+            matches!(view.connection, ModularConnection::Failed { .. })
+        });
+        assert_eq!(
+            match &failed.connection {
+                ModularConnection::Failed {
+                    last_confirmed: Some(snapshot),
+                    ..
+                } => snapshot_curve(snapshot),
+                _ => None,
+            },
+            initial_curve,
+            "the failed revision retains the last confirmed curve after the typed write loss"
+        );
+        let _ = service.close_session();
+    }
+
+    // Another explicit session after the lost typed write must not repeat it.
+    {
+        let frames = SentFrames::default();
+        service
+            .open_with(
+                RecordingProvider {
+                    inner: VirtualSoundcoreDevice,
+                    frames: frames.clone(),
+                },
+                virtual_a3954_target(),
+            )
+            .expect("the virtual A3954 reconnects");
+        let reopened = wait_for_ready(&service);
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(
+            frames.with_command([0x03, 0x87]).len(),
+            0,
+            "the reconnected session sends no automatic equalizer write"
+        );
+        assert_eq!(view_curve(&reopened), initial_curve);
+        let _ = service.close_session();
+    }
 }
