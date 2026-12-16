@@ -415,13 +415,13 @@ foreground-`DeviceService`, одно модульное уведомление �
 а также `Reconnecting`/read-only через реальный presenter/sink. Остальные коды, реальный RFCOMM
 и ручные системные нажатия остаются #431/#276; статусы строк не менялись.
 
-После независимого ревью (эмуляторный прогон выше относится к head `00ef37522` до исправлений):
+После независимого ревью (эмуляторный прогон выше — уже на исправленном head `4f84e070e`):
 Disconnect получил типизированный `DisconnectOutcome` и останавливает службу только после
 подтверждённого разрыва своей ревизии/сессии; `applyStoredQuickPreset`/Rust
 `apply_stored_quick_preset` повторно проверяют токен и `expectedRevision` до кадра
 (`StaleRevision`); recovering-виджет показывает read-only строки последнего каталога, а
 `INFORMATION`-строки всегда являются значением без контроля; неизвестная библиотека пресетов
 скрывает кнопки. Добавлены Robolectric-тесты на канал/уведомление, гейты POST_NOTIFICATIONS для
-BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-подмены; повторный
-эмуляторный прогон усиленного `ModularSystemSurfacesInstrumentedTest` ожидается после выделения
-слота. Статусы строк по-прежнему не менялись.
+BOOT_COMPLETED/MY_PACKAGE_REPLACED и отказ BLUETOOTH_CONNECT без demo-подмены. Усиленный
+`ModularSystemSurfacesInstrumentedTest` прошёл на эмуляторе 48/48 на head `4f84e070e`. Статусы
+строк по-прежнему не менялись.

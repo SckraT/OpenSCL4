@@ -75,13 +75,12 @@
   исключения не менялись; A0 зелёный, A6 strict по-прежнему 281 блокирующий элемент
   (194 row gap + 87 open capabilityGap).
 
-## Эмуляторный прогон (#430), прежний head `00ef37522`
+## Эмуляторный прогон (#430) — head `4f84e070e`
 
-Этот прогон выполнен до исправлений ревью. После них `ModularSystemSurfacesInstrumentedTest`
-усилен (ожидание записи `Ignored` по logcat вместо fixed sleep, проверка канала и обновления
-уведомления, read-only строки и попытка записи в `Reconnecting`, типизированные исходы Disconnect)
-и требует повторного прогона в выделенном слоте; результаты ниже и строка проверки относятся к
-прежнему head.
+Прогон выполнен после исправлений ревью на `4f84e070e4ceb24acc4f01934e67427f86aea39e`.
+`ModularSystemSurfacesInstrumentedTest` усилен (ожидание записи `Ignored` по logcat вместо
+fixed sleep, проверка канала и обновления уведомления, read-only строки и попытка записи в
+`Reconnecting`, типизированные исходы Disconnect и privacy с реальным адресом/серийником).
 
 Команда: `.\gradlew.bat :app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
 на `Pixel_8_Pro(AVD) - 17` (x86_64, API 37), Hilt-приложение теста. До новых тестов на том же AVD
@@ -146,6 +145,16 @@ expectedRevision, expectedSession)` (тот же вызов, который де
    переводится в `CREATED` на 500 мс: сервис жив, сессия открыта, подписка не добавлена,
    уведомление остаётся; после `RESUMED` токен/sequence/подписка прежние; после
    `scenario.recreate()` — тот же токен/sequence/подписка и одно уведомление.
+
+После review-фиксов на head `4f84e070e` полный `connectedX86_64DebugAndroidTest` прошёл:
+**48/48** (41 прежний + 7 усиленных новых), 0 failures/errors/skipped, 5m54s; эмулятор остановлен
+после прогона. В усиленных тестах проверены: ожидание записи `ignored a stale pilot action:
+STALE_REVISION`/`STALE_SESSION` в logcat вместо `Thread.sleep`; канал уведомления, один активный
+элемент на канале и `postTime` обновления; реальный адрес сохранённого устройства и demo-серийник
+в privacy-проверках UI/JSON; типизированные `DisconnectOutcome` (`STALE_REVISION`/`STALE_SESSION`
+не закрывают сессию и не останавливают службу, свежий Disconnect — `DISCONNECTED`); read-only
+строки виджета в `Reconnecting` (без `Editable`) и отказ записи по синтетической ревизии;
+отсутствие кнопок пресетов в `Reconnecting`.
 
 ## JVM-доказательства по критериям
 
@@ -217,24 +226,24 @@ BOOT_COMPLETED/MY_PACKAGE_REPLACED и отзыв разрешений на ле�
 
 ## Проверки
 
-| Команда                                                                                                     | Результат                                                                                                               |
-| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `cargo fmt --all --check`                                                                                   | PASS                                                                                                                    |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 98 + 4                                                                                                            |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                                    |
-| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                                |
-| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                                 |
-| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                                    |
-| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                                               |
-| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                                            |
-| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                                    |
-| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                                           |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                                    |
-| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                                    |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (сигнатура `apply_stored_quick_preset` изменена, Kotlin bindings перегенерированы)                                 |
-| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 584 JVM (19 новых в `ModularSystemSurfacesTest`) + 6 Robolectric (1 прежний + 5 новых); buildSrc 4                |
-| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                                    |
-| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | прежний head `00ef37522`: PASS 48/48 на `Pixel_8_Pro` x86_64 API 37; после review-фиксов повторный прогон ожидает слота |
+| Команда                                                                                                     | Результат                                                                                                |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                   | PASS                                                                                                     |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 98 + 4                                                                                             |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                     |
+| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                 |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                  |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                     |
+| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                                |
+| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                             |
+| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                     |
+| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                            |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                     |
+| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                     |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (сигнатура `apply_stored_quick_preset` изменена, Kotlin bindings перегенерированы)                  |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 584 JVM (19 новых в `ModularSystemSurfacesTest`) + 6 Robolectric (1 прежний + 5 новых); buildSrc 4 |
+| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                     |
+| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS на head `4f84e070e`: 48/48 (41 прежний + 7 новых), 5m54s, `Pixel_8_Pro` x86_64 API 37               |
 
 ## Ограничения и что остаётся ручным/непроверяемым на эмуляторе
 

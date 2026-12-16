@@ -131,7 +131,7 @@ On the emulator (`Pixel_8_Pro`, x86_64, API 37) `ModularSystemSurfacesInstrument
 closed-mode foreground notification, its `PendingIntent` actions and refusal of a stale
 sequence/viewRevision/session token, the Glance widget state/configuration source and
 revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle; the
-result on the pre-review head is 48/48, and the strengthened tests are re-run after review fixes.
+the strengthened tests pass on head `4f84e070e` (48/48 after review fixes).
 Host-JVM Robolectric checks cover the closed-mode notification builder/channel, the
 POST_NOTIFICATIONS gate of BOOT_COMPLETED/MY_PACKAGE_REPLACED starts and the BLUETOOTH_CONNECT
 refusal without simulator fallback. Real RFCOMM loss, real process/system restarts, live permission
