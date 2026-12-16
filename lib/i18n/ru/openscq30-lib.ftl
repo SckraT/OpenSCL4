@@ -225,6 +225,9 @@ limit-high-volume = Безопасный уровень громкости
 db-limit = Предел громкости (дБ)
 db-refresh-rate = Частота обновления уровня громкости
 real-time = В реальном времени
+every-reading = При каждом измерении
+every-10-seconds = Каждые 10 секунд
+every-minute = Каждую минуту
 
 percent = { $percent }%
 

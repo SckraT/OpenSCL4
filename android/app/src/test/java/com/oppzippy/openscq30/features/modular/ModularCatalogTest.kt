@@ -440,6 +440,72 @@ class ModularCatalogTest {
         }
     }
 
+    @Test
+    fun anA3954ButtonActionIsReversibleThroughTheRealBindingsAndResetStaysAccepted() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val token = requireNotNull(service.activeSessionToken)
+        val readySnapshot = (ready.connection as ModularConnection.Ready).snapshot
+        val button = readySnapshot.catalog.single { it.settingId == "leftSinglePress" }.setting
+            as Setting.OptionalSelectSetting
+        val original = button.value
+        val requested = button.setting.options.first { it != original }
+
+        val applied = service.writeSetting(
+            settingId = "leftSinglePress",
+            value = Value.OptionalStringValue(requested),
+            expectedRevision = ready.revision.toLong(),
+            expectedSession = token,
+        )
+        assertTrue("the button assignment is confirmed by fresh state: $applied", applied is ModularWriteResult.Applied)
+        val changed = awaitView { view ->
+            view.revision > ready.revision &&
+                (view.connection as? ModularConnection.Ready)?.snapshot?.catalog
+                    ?.singleOrNull { it.settingId == "leftSinglePress" }
+                    ?.setting
+                    ?.let { it as? Setting.OptionalSelectSetting }
+                    ?.value == requested
+        }
+
+        val restored = service.writeSetting(
+            settingId = "leftSinglePress",
+            value = Value.OptionalStringValue(original),
+            expectedRevision = changed.revision.toLong(),
+            expectedSession = token,
+        )
+        assertTrue(
+            "restoring the original assignment is confirmed by fresh state: $restored",
+            restored is ModularWriteResult.Applied,
+        )
+        val restoredView = awaitView { view ->
+            view.revision > changed.revision &&
+                (view.connection as? ModularConnection.Ready)?.snapshot?.catalog
+                    ?.singleOrNull { it.settingId == "leftSinglePress" }
+                    ?.setting
+                    ?.let { it as? Setting.OptionalSelectSetting }
+                    ?.value == original
+        }
+
+        val reset = service.writeSetting(
+            settingId = "resetButtonsToDefault",
+            value = Value.BoolValue(true),
+            expectedRevision = restoredView.revision.toLong(),
+            expectedSession = token,
+        )
+        assertTrue(
+            "the device acknowledgement accepts reset without an applied state: $reset",
+            reset is ModularWriteResult.Accepted,
+        )
+        // The acknowledgement is not presented as a confirmed new value. A later
+        // fresh revision may report whatever the device actually reset to.
+        val afterReset = awaitView { view -> view.revision > restoredView.revision }
+        assertEquals(
+            "the reset stays on the same confirmed A3954 session",
+            "A3954",
+            (afterReset.connection as ModularConnection.Ready).snapshot.model,
+        )
+    }
+
     private fun ModularSessionView.currentLdac(): Boolean? =
         (connection as? ModularConnection.Ready)?.snapshot?.ldac?.enabled
 

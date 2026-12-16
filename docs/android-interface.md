@@ -338,6 +338,39 @@ write feedback and pending banners are polite live regions. Russian translations
 strings and the modular statuses, failure reasons, write results and rejection reasons used here.
 Existing overview, card and settings texts remain the existing localized resources.
 
+The controls page is the existing `SoundControlsPage` and `SoundSettingEditor` over the same
+confirmed catalog (#427). Button actions, optional assignments, `DoublePress`, `buttonsEnabled`,
+`touchTone`, gaming mode, wearing detection/tone, auto play/pause, voice/low-battery/other prompts,
+`touchLock`, press sensitivity, the high-volume limiter, `autoPowerOff` and the explicit
+`resetButtonsToDefault` action are rows of that catalog; there is no model table or second command
+path in Kotlin. An optional assignment with no value stays a selected optional value, not a missing
+row. Disabled dependent controls stay disabled through `clientSettingsPresentation`, and a button
+the confirmed state reports disabled is not offered as active. A reset is an action button: tapping
+it opens the explicit confirmation dialog, and only confirming sends `resetButtonsToDefault`; a
+device acknowledgement is shown as the typed `Accepted` outcome, never as a confirmed `Applied` new
+value, and a lost acknowledgement is a typed failure with no automatic retry.
+
+The shared catalog decides which gesture rows exist for the confirmed state; Kotlin does not
+substitute its own availability or side rule. Only the A3949 ties a one-earbud button write to the
+host side: with `twsConnected=false` the catalog omits the absent side's gesture rows when the host
+is Left or Right, and omits all A3949 gesture rows when the host is unconfirmed, while the non-side
+rows such as reset remain. Other models keep both sides available and writable in a one-earbud
+state (including with a reported host or an unconfirmed host byte), because their shared button
+writes do not depend on the host; `setting_availability` likewise leaves those rows available.
+`SoundControlsPage` only groups the rows the catalog delivered. For the A3949 it therefore shows
+only the present host side's tab and rows; if no side rows arrive (unknown host or TWS byte), the
+side tabs, side banner and side rows are all omitted with no fallback to the default left side.
+This matches the shared session's fresh-pre-read rule: if the host changes between the displayed
+snapshot and the fresh read before transmission, the session refuses the write before any frame as
+`UnavailableSetting` (the adapter maps a fresh `ButtonUnavailable` to that reason instead of
+malformed input). An unknown button action hides only that button; the neighbouring assignments
+remain readable and writable, and their untouched halves/sentinels are preserved. Enabling a
+disabled A3945 button is the shared session's two-frame `04 81` + `04 83` operation, read back from
+a fresh state. The shared catalog also resolves the localized option labels (button actions, modes
+and ordinary selects) from the library's Fluent catalog; English preserves the existing display
+strings, and the UI continues to draw `localizedOptions` without a Kotlin translation table.
+Factory equalizer presets stay with #425 and keep their existing stable legacy identifiers.
+
 The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
 revision, pending marker, typed results, old-session result dropping and fresh-revision batches;
 `OpenSCQ30RootViewModelTest` covers target attribution, stale-snapshot filtering, a single open and
@@ -431,7 +464,10 @@ in that task; with the empty targeted read-out those rows are absent from the ca
 
 The child tasks connect the remaining families without a second command path: #425 uses the
 state-backed equalizer and factory-profile rows already published (`volumeAdjustments`,
-`presetEqualizerProfile`); #427 the button rows; #428 the state-backed extended modes and LDAC.
+`presetEqualizerProfile`); #427 connects the button, gesture and ordinary headphone rows through
+that same catalog, with its adapter/Compose evidence in
+[`docs/evidence/427-android-buttons.md`](evidence/427-android-buttons.md); #428 the state-backed
+extended modes and LDAC.
 #426 adds the profile read-out (`Readout.profiles`), the `Command::Local` profile operations and the
 stored quick-preset lifecycle (save/toggle/delete, apply, partial `PresetStopped` outcome);
 #429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list) and the typed

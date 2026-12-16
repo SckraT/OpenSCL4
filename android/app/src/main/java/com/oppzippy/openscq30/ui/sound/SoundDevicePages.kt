@@ -139,10 +139,17 @@ internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = f
 
 @Composable
 fun SoundControlsPage(settings: List<Pair<String, Setting>>, setSettings: (List<Pair<String, Value>>) -> Unit) {
+    // The shared catalog already omits gesture rows the confirmed state does not
+    // admit (for example the absent A3949 side on one earbud). The page only
+    // groups the rows it receives by their side.
     val hasLeft = settings.any { isSideControl(it.first, ControlSide.LEFT) }
     val hasRight = settings.any { isSideControl(it.first, ControlSide.RIGHT) }
     var rightSelected by rememberSaveable { mutableStateOf(false) }
-    val selectedSide = if (hasRight && (!hasLeft || rightSelected)) ControlSide.RIGHT else ControlSide.LEFT
+    val selectedSide = when {
+        hasRight && !hasLeft -> ControlSide.RIGHT
+        hasRight && rightSelected -> ControlSide.RIGHT
+        else -> ControlSide.LEFT
+    }
     SoundDevicePage(headline = R.string.sound_device_controls_headline) {
         if (hasLeft || hasRight) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,9 +195,11 @@ fun SoundControlsPage(settings: List<Pair<String, Setting>>, setSettings: (List<
                     )
                 }
             }
-        }
-        settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
-            SoundSettingEditor(id, setting, setSettings)
+            // With no admitted side rows there is no side block to render; never
+            // fall back to the default selectedSide.
+            settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
+                SoundSettingEditor(id, setting, setSettings)
+            }
         }
         settings.filterNot { (id, _) -> isSideControl(id, ControlSide.LEFT) || isSideControl(id, ControlSide.RIGHT) }
             .forEach { (id, setting) -> SoundSettingEditor(id, setting, setSettings) }

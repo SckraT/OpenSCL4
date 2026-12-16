@@ -138,6 +138,37 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun aLostResetAcknowledgementIsReportedOnceWithoutAnAutomaticRepeat() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val calls = AtomicInteger()
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                calls.incrementAndGet()
+                ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+            },
+        )
+
+        writer.submit(displayed, listOf("resetButtonsToDefault" to Value.BoolValue(true)))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals("resetButtonsToDefault", feedback.settingId)
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback.outcome,
+        )
+        assertEquals("the explicit reset is sent exactly once", 1, calls.get())
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertEquals("the previous confirmed state stays in place", displayed.snapshot(), state.value.snapshot())
+
+        // A fresh confirmed revision alone does not replay the failed action.
+        state.value = readyState(snapshot = confirmed.toPilotSnapshot(), token = 7L)
+        assertEquals(1, calls.get())
+    }
+
+    @Test
     fun aWriteBeforeAConfirmedStateIsRefusedWithoutCallingTheSession() = runBlocking {
         val displayed = ModularPilotState(
             sequence = 2,

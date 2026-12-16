@@ -6,6 +6,7 @@ use openscl4_models::{Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimerSetting}
 use openscl4_session::SessionCommand;
 use openscq30_lib::settings::{Select, Setting, SettingId, Value};
 
+use super::labels::localized_option_label;
 use super::{CommandTranslationError, MAX_ALARMS, Readout, i32_range, select, toggle};
 
 pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Option<Setting> {
@@ -43,7 +44,10 @@ pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Opti
                 AlarmField::Repeat => Setting::MultiSelect {
                     setting: Select {
                         options: ALARM_DAYS.iter().map(|day| Cow::Borrowed(*day)).collect(),
-                        localized_options: ALARM_DAYS.iter().map(|day| (*day).to_owned()).collect(),
+                        localized_options: ALARM_DAYS
+                            .iter()
+                            .map(|day| localized_option_label(day))
+                            .collect(),
                     },
                     values: ALARM_DAYS
                         .iter()

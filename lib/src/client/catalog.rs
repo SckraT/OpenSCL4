@@ -54,6 +54,7 @@ mod alarms;
 mod buttons;
 mod equalizer;
 mod helpers;
+mod labels;
 mod sleep_audio;
 
 use alarms::{targeted_command, targeted_setting};
@@ -1452,10 +1453,11 @@ impl std::error::Error for CommandTranslationError {}
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::ModelDriver;
+    use openscl4_models::{HostDevice, ModelDriver};
     use openscl4_protocol::FrameDecoder;
 
     use super::*;
+    use crate::client::SettingMap;
     use crate::settings::{Setting, SettingId};
 
     /// A measured virtual state from `core/data`, decoded by its own driver.
@@ -1479,6 +1481,70 @@ mod tests {
                 "/../core/data/a3954-pilot-state.bin"
             )),
         )
+    }
+
+    fn a3949_state() -> DeviceState {
+        measured_state(
+            ModelDriver::A3949,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3949-pilot-state.bin"
+            )),
+        )
+    }
+
+    /// A3949's one-earbud write is valid only on the confirmed host side.
+    /// Other models keep both sides available in the same state.
+    #[test]
+    fn one_earbud_side_availability_is_the_shared_catalog_rule() {
+        let readout = Readout::default();
+        let mut a3949 = a3949_state();
+        a3949.tws_connected = Some(false);
+        a3949.host_device = Some(HostDevice::Right);
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_none());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_some());
+        assert!(setting(&a3949, &readout, SettingId::ResetButtonsToDefault).is_some());
+
+        a3949.host_device = Some(HostDevice::Left);
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_some());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_none());
+
+        a3949.host_device = None;
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_none());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_none());
+        assert!(setting(&a3949, &readout, SettingId::ResetButtonsToDefault).is_some());
+
+        a3949.tws_connected = Some(true);
+        a3949.host_device = Some(HostDevice::Right);
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_some());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_some());
+
+        let mut a3954 = a3954_state();
+        a3954.tws_connected = Some(false);
+        a3954.host_device = None;
+        assert!(
+            setting(&a3954, &readout, SettingId::LeftSinglePress).is_some(),
+            "a non-A3949 one-earbud state does not hide the left side"
+        );
+        assert!(
+            setting(&a3954, &readout, SettingId::RightSinglePress).is_some(),
+            "a non-A3949 one-earbud state does not hide the right side"
+        );
+        let settings = SettingMap::from_iter([
+            (SettingId::LeftSinglePress, Setting::Toggle { value: false }),
+            (
+                SettingId::RightSinglePress,
+                Setting::Toggle { value: false },
+            ),
+        ]);
+        assert_eq!(
+            crate::client::availability::SettingAvailability::Available,
+            crate::client::availability::setting_availability(&settings, "leftSinglePress")
+        );
+        assert_eq!(
+            crate::client::availability::SettingAvailability::Available,
+            crate::client::availability::setting_availability(&settings, "rightSinglePress")
+        );
     }
 
     /// The stable codes and the displayed values of a select setting.

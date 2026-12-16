@@ -18,6 +18,7 @@ use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 
 use crate::i18n::fl;
 
+use super::labels::localized_option_label;
 use super::{
     A3116_AUTO_POWER_OFF_DURATIONS, A3116_AUTO_POWER_OFF_LABELS, A3947_NOISE_CANCELING_MODES,
     A3955_NOISE_CANCELING_MODES, A3959_MULTI_SCENE_CUSTOM, A3959_MULTI_SCENE_MODES,
@@ -193,7 +194,10 @@ fn optional_select_with_labels(
                 .iter()
                 .map(|option| Cow::Borrowed(*option))
                 .collect(),
-            localized_options: labels.iter().map(|label| (*label).to_owned()).collect(),
+            localized_options: labels
+                .iter()
+                .map(|label| localized_option_label(label))
+                .collect(),
         },
         value: value.map(Cow::Borrowed),
     }
@@ -267,7 +271,10 @@ pub(super) fn select_with_labels(
                 .iter()
                 .map(|option| Cow::Borrowed(*option))
                 .collect(),
-            localized_options: labels.iter().map(|label| (*label).to_owned()).collect(),
+            localized_options: labels
+                .iter()
+                .map(|label| localized_option_label(label))
+                .collect(),
         },
         value: Cow::Owned(value.to_owned()),
     }
@@ -672,7 +679,7 @@ pub(super) fn auto_power_off_setting(state: &DeviceState) -> Option<Setting> {
     Some(Setting::Select {
         setting: Select {
             options: options.into_iter().map(Cow::Borrowed).collect(),
-            localized_options: localized.into_iter().map(ToOwned::to_owned).collect(),
+            localized_options: localized.into_iter().map(localized_option_label).collect(),
         },
         value: Cow::Borrowed(value),
     })
