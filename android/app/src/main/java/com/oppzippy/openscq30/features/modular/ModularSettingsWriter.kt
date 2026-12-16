@@ -1,0 +1,211 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.lib.bindings.ModularRejection
+import com.oppzippy.openscq30.lib.bindings.ModularServiceException
+import com.oppzippy.openscq30.lib.wrapper.Value
+import com.oppzippy.openscq30.ui.PendingSettingWrite
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The result of one action submitted from the standard device screen. */
+data class ModularSettingWriteFeedback(
+    val settingId: String,
+    val outcome: ModularPilotWriteOutcome? = null,
+    val failure: ModularPilotOperationError? = null,
+)
+
+/**
+ * The write path of the standard device screen, bound to the snapshot and session the user saw.
+ *
+ * A write is sent through the service's typed `writeSetting` with the displayed session token and revision.
+ * The requested value is kept only as a pending marker until the session returns its typed result; the
+ * confirmed snapshot remains the one published by the shared flow. A newer selection or session clears both
+ * the pending marker and the feedback, and a result that returns after that reset is dropped, so a stale
+ * answer of the previous device never appears on the new card.
+ */
+internal class ModularSettingsWriter(
+    private val scope: CoroutineScope,
+    private val sessionState: StateFlow<ModularPilotState>,
+    private val write: suspend (
+        settingId: String,
+        value: Value,
+        revision: Long,
+        sessionToken: ModularSessionToken,
+    ) -> ModularPilotWriteOutcome,
+) {
+    private val _pendingWrites = MutableStateFlow<Map<String, PendingSettingWrite>>(emptyMap())
+    val pendingWrites: StateFlow<Map<String, PendingSettingWrite>> = _pendingWrites.asStateFlow()
+
+    private val _feedback = MutableStateFlow<ModularSettingWriteFeedback?>(null)
+    val feedback: StateFlow<ModularSettingWriteFeedback?> = _feedback.asStateFlow()
+
+    private val lock = Any()
+    private var epoch = 0L
+    private var nextGeneration = 0L
+    private var seenSession = false
+    private var lastToken: ModularSessionToken? = null
+
+    init {
+        scope.launch {
+            sessionState.collect { state ->
+                synchronized(lock) {
+                    if (!seenSession || state.sessionToken != lastToken) {
+                        seenSession = true
+                        lastToken = state.sessionToken
+                        resetLocked()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears the pending marker and result of the previous target.
+     *
+     * Called when a selection starts, before the coordinator publishes the new target's message. A result
+     * that returns afterwards belongs to the previous epoch and is ignored.
+     */
+    fun resetForNewSelection() {
+        synchronized(lock) { resetLocked() }
+    }
+
+    /**
+     * Applies [values] in the order the existing screen sent them, each bound to the displayed revision.
+     *
+     * Most editors send one value. The positioned mode scale sends its mode and strength together; the next
+     * setting of such a batch is bound to the fresh confirmed revision rather than the already consumed one.
+     */
+    fun submit(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
+        if (values.isEmpty()) return
+        val startEpoch = synchronized(lock) { epoch }
+        scope.launch { writeValues(displayed, values, startEpoch) }
+    }
+
+    private suspend fun writeValues(
+        displayed: ModularPilotState,
+        values: List<Pair<String, Value>>,
+        startEpoch: Long,
+    ) {
+        var current = displayed
+        for ((index, pair) in values.withIndex()) {
+            if (isStale(startEpoch)) return
+            val (settingId, value) = pair
+            refusalReason(current.view.connection, current.sessionToken)?.let { reason ->
+                publishFeedback(
+                    startEpoch,
+                    ModularSettingWriteFeedback(
+                        settingId,
+                        outcome = ModularPilotWriteOutcome.Rejected(reason),
+                    ),
+                )
+                return
+            }
+            val token = current.sessionToken ?: return
+            _feedback.value = null
+            val generation = synchronized(lock) {
+                nextGeneration += 1
+                nextGeneration
+            }
+            _pendingWrites.update { pending ->
+                pending + (settingId to PendingSettingWrite(value, generation))
+            }
+            val outcome = try {
+                write(settingId, value, current.view.revision, token)
+            } catch (_: ModularSessionReplacedException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            } catch (_: ModularSessionNotOpenException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
+            } catch (failure: ModularServiceException) {
+                if (!isStale(startEpoch)) {
+                    clearPending(settingId, generation)
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = settingId,
+                        failure = failure.toPilotOperationError(),
+                    )
+                }
+                return
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Throwable) {
+                if (!isStale(startEpoch)) {
+                    clearPending(settingId, generation)
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = settingId,
+                        failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
+                    )
+                }
+                return
+            }
+            if (isStale(startEpoch)) return
+            clearPending(settingId, generation)
+            _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = outcome)
+            if (index == values.lastIndex) return
+
+            val expected = successSnapshot(outcome) ?: return
+            val fresh = awaitFreshState(token, expected) ?: return
+            if (isStale(startEpoch)) return
+            current = fresh
+        }
+    }
+
+    private fun publishFeedback(startEpoch: Long, feedback: ModularSettingWriteFeedback) {
+        if (!isStale(startEpoch)) {
+            _feedback.value = feedback
+        }
+    }
+
+    private suspend fun awaitFreshState(
+        token: ModularSessionToken,
+        expected: ModularPilotSnapshot,
+    ): ModularPilotState? {
+        fun matches(state: ModularPilotState): Boolean = state.sessionToken == token &&
+            (state.view.connection as? ModularPilotConnection.Ready)?.snapshot == expected
+
+        sessionState.value.takeIf(::matches)?.let { return it }
+        return withTimeoutOrNull(FRESH_STATE_TIMEOUT_MILLIS) {
+            sessionState.first(::matches)
+        }
+    }
+
+    private fun refusalReason(
+        connection: ModularPilotConnection,
+        token: ModularSessionToken?,
+    ): ModularPilotRejection? = when {
+        connection is ModularPilotConnection.Ready && token != null -> null
+        connection is ModularPilotConnection.ReadOnly -> ModularPilotRejection.READ_ONLY
+        connection is ModularPilotConnection.Closed -> ModularPilotRejection.CLOSED
+        else -> ModularPilotRejection.NOT_READY
+    }
+
+    private fun successSnapshot(outcome: ModularPilotWriteOutcome): ModularPilotSnapshot? = when (outcome) {
+        is ModularPilotWriteOutcome.Applied -> outcome.snapshot
+        is ModularPilotWriteOutcome.AlreadyInState -> outcome.snapshot
+        is ModularPilotWriteOutcome.Accepted -> outcome.snapshot
+        else -> null
+    }
+
+    private fun clearPending(settingId: String, generation: Long) {
+        _pendingWrites.update { pending ->
+            if (pending[settingId]?.generation == generation) pending - settingId else pending
+        }
+    }
+
+    private fun isStale(startEpoch: Long): Boolean = synchronized(lock) { epoch != startEpoch }
+
+    private fun resetLocked() {
+        epoch += 1
+        _pendingWrites.value = emptyMap()
+        _feedback.value = null
+    }
+
+    private companion object {
+        const val FRESH_STATE_TIMEOUT_MILLIS = 5_000L
+    }
+}

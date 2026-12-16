@@ -295,4 +295,11 @@
     <string name="modular_pilot_error_profile_store_unavailable">The migrated profile store cannot be read</string>
     <string name="modular_pilot_error_stored_preset_not_found">The migrated quick preset cannot be found</string>
     <string name="modular_pilot_error_stored_preset_model_mismatch">The migrated quick preset belongs to another model</string>
+    <string name="modular_write_applied_confirmed">Applied: confirmed by fresh device state</string>
+    <string name="modular_write_already_confirmed">Already in the reported state</string>
+    <string name="modular_write_accepted_unconfirmed">Accepted by the device; not confirmed by fresh state</string>
+    <string name="modular_write_rejected_before_frame">Refused before sending: %1$s</string>
+    <string name="modular_write_not_confirmed">Not confirmed: %1$s</string>
+    <string name="modular_write_partial">Partly confirmed; the rest failed: %1$s</string>
+    <string name="modular_write_pending">Applying…</string>
 </resources>

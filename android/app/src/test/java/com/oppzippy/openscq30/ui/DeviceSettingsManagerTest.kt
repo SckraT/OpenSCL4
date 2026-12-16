@@ -3,6 +3,12 @@ package com.oppzippy.openscq30.ui
 import android.content.Intent
 import com.oppzippy.openscq30.OpenSCQ30Application
 import com.oppzippy.openscq30.android.IntentFactory
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
@@ -14,6 +20,7 @@ import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit4.MockKRule
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 
@@ -44,6 +51,9 @@ class DeviceSettingsManagerTest {
             featuredSettingSlotDao = mockk(relaxed = true),
             intentFactory = intentFactory,
             application = application,
+            preferences = preferences(),
+            modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
+            modularCoordinator = coordinator(),
             version2BreakingChangesMessage = mockk(),
         )
 
@@ -66,11 +76,28 @@ class DeviceSettingsManagerTest {
             featuredSettingSlotDao = mockk(relaxed = true),
             intentFactory = intentFactory,
             application = application,
+            preferences = preferences(),
+            modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
+            modularCoordinator = coordinator(),
             version2BreakingChangesMessage = mockk(),
         )
         viewModel.stopDeviceService()
         verify(exactly = 1) { disconnectIntent.setPackage(application.packageName) }
         verify(exactly = 1) { application.sendBroadcast(disconnectIntent) }
         verify(exactly = 1) { application.stopService(any()) }
+    }
+
+    private fun preferences(): Preferences = mockk<Preferences>(relaxed = true).also { preferences ->
+        every { preferences.modularSessionFlow } returns MutableStateFlow(false)
+        every { preferences.modularSession } returns false
+    }
+
+    private fun coordinator(): AutoConnectCoordinator = mockk<AutoConnectCoordinator>(relaxed = true).also {
+        every { it.pilotState } returns MutableStateFlow(
+            ModularPilotState(
+                sequence = 0,
+                view = ModularPilotView(0, 0, ModularPilotConnection.Closed),
+            ),
+        )
     }
 }

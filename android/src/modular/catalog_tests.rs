@@ -1807,3 +1807,173 @@ fn a_3876_zero_range_value_stays_distinct_from_a_false_toggle() {
     );
     let _ = service.close_session();
 }
+
+#[test]
+fn a3062_submodes_come_from_its_catalog_and_a_mode_write_is_confirmed_by_fresh_state() {
+    let (service, frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    assert_eq!(
+        snapshot_of(&ready).mode,
+        Some(super::types::ModularSoundMode::Normal),
+        "the virtual Space One Pro starts in Normal and has no positioned scale"
+    );
+    let ambient =
+        catalog_entry(&ready, "ambientSoundMode").expect("the A3062 offers its ambient modes");
+    let Setting::Select {
+        setting: ambient_select,
+        value: ambient_value,
+    } = &ambient.setting.0
+    else {
+        panic!("ambientSoundMode is a select");
+    };
+    assert_eq!(
+        ambient_select
+            .options
+            .iter()
+            .map(std::borrow::Cow::as_ref)
+            .collect::<Vec<_>>(),
+        vec!["NoiseCanceling", "Transparency", "Normal"],
+        "the A3062 keeps the shared ambient option order"
+    );
+    assert_eq!(ambient_value.as_ref(), "Normal");
+    assert_eq!(ambient.availability, ClientSettingAvailability::Available);
+
+    let sub = catalog_entry(&ready, "noiseCancelingMode").expect("the A3062 reports its sub-mode");
+    let Setting::Select {
+        setting: sub_select,
+        value: sub_value,
+    } = &sub.setting.0
+    else {
+        panic!("noiseCancelingMode is a select");
+    };
+    assert_eq!(
+        sub_select
+            .options
+            .iter()
+            .map(std::borrow::Cow::as_ref)
+            .collect::<Vec<_>>(),
+        vec!["Custom", "Adaptive"],
+        "the sub-mode options belong to the A3062, not to the A3954's catalog"
+    );
+    assert_eq!(sub_value.as_ref(), "Adaptive");
+    assert_eq!(sub.availability, ClientSettingAvailability::Available);
+    for (id, initial) in [("manualNoiseCanceling", 5), ("manualTransparency", 5)] {
+        let entry = catalog_entry(&ready, id).unwrap_or_else(|| panic!("the A3062 reports {id}"));
+        match &entry.setting.0 {
+            Setting::I32Range { setting, value } => {
+                assert_eq!(setting.range, 1..=5);
+                assert_eq!(setting.step, 1);
+                assert_eq!(*value, initial);
+            }
+            other => panic!("{id} is an integer range, got {other:?}"),
+        }
+        assert_eq!(entry.availability, ClientSettingAvailability::Available);
+    }
+    assert!(matches!(
+        catalog_entry(&ready, "windNoiseSuppression").map(|entry| &entry.setting.0),
+        Some(Setting::Toggle { value: false })
+    ));
+    let before = frames.count();
+    let changed = expect_applied(write_setting(
+        &service,
+        &ready,
+        "ambientSoundMode",
+        &string_json("NoiseCanceling"),
+    ));
+    assert_eq!(
+        changed.mode,
+        Some(super::types::ModularSoundMode::NoiseCanceling)
+    );
+    assert_eq!(changed.mode_position, None);
+    assert!(
+        frames.count() > before,
+        "the mode write reached the virtual transport"
+    );
+    let next = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.mode == Some(super::types::ModularSoundMode::NoiseCanceling)
+            )
+    });
+    let restored = expect_applied(write_setting(
+        &service,
+        &next,
+        "ambientSoundMode",
+        &string_json("Normal"),
+    ));
+    assert_eq!(restored.mode, Some(super::types::ModularSoundMode::Normal));
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3949_catalog_contains_only_its_own_rows_and_keeps_the_read_only_curve() {
+    let (service, _frames) = open_recorded(VirtualA3949, model_target());
+    let ready = wait_for_ready(&service);
+    let snapshot = snapshot_of(&ready);
+    assert_eq!(snapshot.model, "A3949");
+    assert_eq!(snapshot.mode, None, "the P20i family has no sound mode");
+    let ids = snapshot
+        .catalog
+        .iter()
+        .map(|entry| entry.setting_id.0.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        vec![
+            "resetButtonsToDefault",
+            "gamingMode",
+            "presetEqualizerProfile",
+            "volumeAdjustments",
+            "importCustomEqualizerProfiles",
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+            "touchTone",
+            "firmwareVersionLeft",
+            "firmwareVersionRight",
+            "batteryLevelLeft",
+            "batteryLevelRight",
+            "isChargingLeft",
+            "isChargingRight",
+            "twsStatus",
+            "hostDevice",
+        ],
+        "the A3949 does not inherit A3954 or A3062 rows"
+    );
+    for absent in [
+        "ambientSoundMode",
+        "noiseCancelingMode",
+        "transparencyMode",
+        "manualNoiseCanceling",
+        "manualTransparency",
+        "ldac",
+        "sideTone",
+    ] {
+        assert!(
+            catalog_entry(&ready, absent).is_none(),
+            "the A3949 has no {absent} row"
+        );
+    }
+    assert_eq!(
+        catalog_entry(&ready, "volumeAdjustments")
+            .unwrap()
+            .availability,
+        ClientSettingAvailability::ReadOnly {
+            reason: AvailabilityReason::ModelWithoutWrite,
+        }
+    );
+    assert!(
+        snapshot
+            .catalog
+            .iter()
+            .filter(|entry| entry.setting_id.0.to_string() != "volumeAdjustments")
+            .all(|entry| entry.availability == ClientSettingAvailability::Available),
+        "the remaining confirmed A3949 rows stay available"
+    );
+    let _ = service.close_session();
+}

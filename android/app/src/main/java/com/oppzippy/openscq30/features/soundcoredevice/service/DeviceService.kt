@@ -146,6 +146,15 @@ class DeviceService : LifecycleService() {
     val modularPilotState: StateFlow<ModularPilotState>
         get() = modularCoordinator.pilotState
 
+    /**
+     * The saved address of the target this service's modular session owns, for in-process selection checks.
+     *
+     * The screen never receives or renders this address; only the standard view model uses it to attribute
+     * the shared state to the selected saved record and to keep an old device's revision out of a new card.
+     */
+    val modularTargetAddress: StateFlow<String?>
+        get() = connections.modularTargetAddress
+
     /** Whether this service still holds the legacy shared surfaces for its widget cleanup. */
     private var legacySurfacesOwned = false
 

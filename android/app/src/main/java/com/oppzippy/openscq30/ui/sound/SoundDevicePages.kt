@@ -90,6 +90,7 @@ fun SoundModesPage(
 @Composable
 internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = false, onSelect: (String) -> Unit) {
     val largeText = LocalDensity.current.fontScale > 1.4f
+    val readOnly = LocalSettingsReadOnly.current
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ambient.setting.options.chunked(if (largeText) 1 else 2).forEach { options ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,7 +112,9 @@ internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = f
                     ) {
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = if (compact) 88.dp else 112.dp)
-                                .selectable(selected, role = Role.RadioButton) { onSelect(option) }
+                                .selectable(selected, enabled = !readOnly, role = Role.RadioButton) {
+                                    onSelect(option)
+                                }
                                 .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 18.dp),
                         ) {

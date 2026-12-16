@@ -1,5 +1,8 @@
 package com.oppzippy.openscq30.ui
 
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.test.MainDispatcherRule
@@ -34,11 +37,22 @@ class DeviceServiceConnectionTest {
     lateinit var service: DeviceService
 
     private lateinit var connectionStatusFlow: MutableStateFlow<ConnectionStatus>
+    private lateinit var modularPilotStateFlow: MutableStateFlow<ModularPilotState>
+    private lateinit var modularTargetAddressFlow: MutableStateFlow<String?>
 
     @Before
     fun setUp() {
         connectionStatusFlow = MutableStateFlow(ConnectionStatus.Disconnected)
+        modularPilotStateFlow = MutableStateFlow(
+            ModularPilotState(
+                sequence = 0,
+                view = ModularPilotView(0, 0, ModularPilotConnection.Closed),
+            ),
+        )
+        modularTargetAddressFlow = MutableStateFlow(null)
         every { service.connectionStatusFlow } returns connectionStatusFlow
+        every { service.modularPilotState } returns modularPilotStateFlow
+        every { service.modularTargetAddress } returns modularTargetAddressFlow
     }
 
     @Test
@@ -104,5 +118,25 @@ class DeviceServiceConnectionTest {
 
         connection.onNullBinding(null)
         assertEquals(2, lostBindings)
+    }
+
+    @Test
+    fun mirrorsTheServiceModularStateAndClearsItWhenTheBindingCloses() = runTest {
+        val connection = DeviceServiceConnection()
+        every { binder.getService() } returns service
+        connection.onServiceConnected(null, binder)
+        val ready = ModularPilotState(
+            sequence = 4,
+            view = ModularPilotView(3, 1, ModularPilotConnection.Connecting),
+        )
+        modularTargetAddressFlow.value = "device"
+
+        modularPilotStateFlow.value = ready
+
+        connection.modularPilotStateFlow.timeout(10.milliseconds).first { it?.sequence == 4L }
+        connection.modularTargetAddressFlow.timeout(10.milliseconds).first { it == "device" }
+        connection.close()
+        assertEquals(null, connection.modularPilotStateFlow.value)
+        assertEquals(null, connection.modularTargetAddressFlow.value)
     }
 }

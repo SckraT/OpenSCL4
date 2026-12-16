@@ -1,0 +1,723 @@
+package com.oppzippy.openscq30
+
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
+import com.oppzippy.openscq30.features.modular.ModularPilotBattery
+import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
+import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
+import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
+import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
+import com.oppzippy.openscq30.lib.bindings.translateSettingId
+import com.oppzippy.openscq30.lib.wrapper.Equalizer
+import com.oppzippy.openscq30.lib.wrapper.Range
+import com.oppzippy.openscq30.lib.wrapper.Select
+import com.oppzippy.openscq30.lib.wrapper.Setting
+import com.oppzippy.openscq30.lib.wrapper.Value
+import com.oppzippy.openscq30.ui.PendingSettingWrite
+import com.oppzippy.openscq30.ui.deviceselection.splitBrand
+import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
+import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
+import dagger.hilt.android.testing.HiltAndroidTest
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Compose tests of the existing map screen driven by the shared modular catalog.
+ *
+ * They render the same [ModularDeviceSettingsScreen] the closed-mode standard flow uses and vary only the
+ * service snapshot it would publish. The A3062 and A3949 catalogs use the ids, categories, values and
+ * availability confirmed by the Rust `catalog_tests` on their virtual transports.
+ */
+@HiltAndroidTest
+class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
+    @Test
+    fun a3954ShowsFirmwareBatteryAndItsCatalogModes() {
+        val snapshot = a3954Snapshot()
+        show(readyState(snapshot))
+
+        composeRule.onNodeWithText(splitBrand(translateDeviceModel("SoundcoreA3954")).second).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_firmware, "04.29")).assertExists()
+        assertTrue(
+            "the battery tiles come from the shared battery rows",
+            composeRule.onAllNodes(hasContentDescription("%", substring = true)).fetchSemanticsNodes().isNotEmpty(),
+        )
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performClick()
+
+        waitFor(hasText("Noise canceling") and isSelectable())
+        val noiseCanceling = composeRule.onNode(hasText("Noise canceling") and isSelectable())
+        noiseCanceling.assertIsSelected()
+        composeRule.onNode(hasText("Normal") and isSelectable()).assertExists()
+        composeRule.onNode(hasText("Transparency") and isSelectable()).assertExists()
+    }
+
+    @Test
+    fun a3062SubmodesFollowItsCatalogAndTheSharedModeVisibility() {
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal")))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values ->
+                        written += values
+                        current = current.copy(
+                            view = current.view.copy(
+                                revision = current.view.revision + 1,
+                                connection = ModularPilotConnection.Ready(
+                                    applyValues(requireReadySnapshot(current), values),
+                                ),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performClick()
+        waitFor(hasText("Normal") and isSelectable())
+        composeRule.onNode(hasText("Normal") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("Noise canceling") and isSelectable()).performClick()
+
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            written.isNotEmpty() && hasNode(hasTestTag("sound_setting_noiseCancelingMode"))
+        }
+        assertEquals(listOf("ambientSoundMode" to Value.StringValue("NoiseCanceling")), written.single())
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertExists()
+        // Manual strength is hidden while the confirmed sub-mode is Adaptive; the shared rule owns this.
+        composeRule.onNodeWithTag("sound_setting_manualNoiseCanceling").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_setting_windNoiseSuppression").assertExists()
+
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("NoiseCanceling", noiseCancelingSubmode = "Custom"),
+                    ),
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertExists()
+        composeRule.onNodeWithTag("sound_setting_manualNoiseCanceling").assertExists()
+        assertEquals("the A3062 options are its own selected options", "Custom", subModeValue(current))
+    }
+
+    @Test
+    fun a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly() {
+        show(readyState(a3949Snapshot()))
+
+        composeRule.onNodeWithText(splitBrand(translateDeviceModel("SoundcoreA3949")).second).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_firmware, "01.20")).assertExists()
+        assertTrue(
+            "the P20i family has no sound-mode heading",
+            composeRule.onAllNodesWithText(getString(R.string.sound_overview_sound_mode))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "the P20i family has no noise-canceling option",
+            composeRule.onAllNodesWithText("Noise canceling").fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "the P20i family has no LDAC row",
+            composeRule.onAllNodesWithText(translateSettingId("ldac")).fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+
+        waitFor(hasTestTag("sound_setting_volumeAdjustments"))
+        composeRule.onNodeWithTag("sound_setting_volumeAdjustments").performScrollTo().assertExists()
+        composeRule.onNodeWithText(getString(R.string.setting_availability_model_without_write)).assertExists()
+        composeRule.onNodeWithTag("sound_setting_presetEqualizerProfile").assertExists()
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_setting_ldac").assertDoesNotExist()
+        assertTrue(
+            "the local profile import action is not offered until #426 connects it",
+            composeRule.onAllNodesWithText(translateSettingId("importCustomEqualizerProfiles"))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun modeControlsShowWaitingConfirmedAndLostStatesWithoutOptimisticValues() {
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal")))
+        var pending by mutableStateOf<Map<String, PendingSettingWrite>>(emptyMap())
+        var feedback by mutableStateOf<ModularSettingWriteFeedback?>(null)
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = pending,
+                    writeFeedback = feedback,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performClick()
+        waitFor(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+        val wind = composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+        wind.assertIsEnabled().assertIsOff()
+
+        // The requested value is only a disabled pending marker (with progress); it is not stored as the
+        // confirmed value yet and the pending banner is on screen.
+        composeRule.runOnIdle {
+            pending = mapOf("windNoiseSuppression" to PendingSettingWrite(Value.BoolValue(true), 1))
+        }
+        waitFor(hasText(getString(R.string.modular_write_pending)))
+        wind.assertIsNotEnabled().assertIsOn()
+
+        // A write the device did not confirm clears the pending marker and reverts the row to the old confirmed
+        // value, with the typed failure visible.
+        composeRule.runOnIdle {
+            pending = emptyMap()
+            feedback = ModularSettingWriteFeedback(
+                "windNoiseSuppression",
+                outcome = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            )
+        }
+        waitFor(
+            hasText(
+                getString(
+                    R.string.modular_write_not_confirmed,
+                    getString(R.string.modular_pilot_write_unconfirmed),
+                ),
+            ),
+        )
+        composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+            .assertIsEnabled().assertIsOff()
+
+        // A fresh confirmed snapshot is what turns the row on, and the result is the session's typed one.
+        val confirmed = a3062Snapshot("Normal", windNoiseSuppression = true)
+        composeRule.runOnIdle {
+            pending = emptyMap()
+            feedback = ModularSettingWriteFeedback(
+                "windNoiseSuppression",
+                outcome = ModularPilotWriteOutcome.Applied(confirmed),
+            )
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(confirmed),
+                ),
+            )
+        }
+        waitFor(hasText(getString(R.string.modular_write_applied_confirmed)))
+        composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+            .assertIsEnabled().assertIsOn()
+
+        // A link loss keeps the last confirmed row visible but read-only and offers Retry after the window.
+        val reconnecting = ModularPilotState(
+            sequence = current.sequence + 1,
+            view = ModularPilotView(
+                revision = current.view.revision + 1,
+                generation = current.view.generation,
+                connection = ModularPilotConnection.Reconnecting(
+                    lastConfirmed = confirmed,
+                    failure = disconnectedFailure(),
+                ),
+            ),
+            sessionToken = current.sessionToken,
+        )
+        composeRule.runOnIdle {
+            feedback = null
+            current = reconnecting
+        }
+        waitFor(hasText(getString(R.string.sound_overview_reconnecting)))
+        composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+            .assertIsNotEnabled().assertIsOn()
+
+        val failed = ModularPilotState(
+            sequence = reconnecting.sequence + 1,
+            view = ModularPilotView(
+                revision = reconnecting.view.revision + 1,
+                generation = reconnecting.view.generation,
+                connection = ModularPilotConnection.Failed(
+                    failure = disconnectedFailure(),
+                    lastConfirmed = confirmed,
+                ),
+            ),
+            sessionToken = current.sessionToken,
+        )
+        composeRule.runOnIdle { current = failed }
+        waitFor(hasText(getString(R.string.sound_overview_retry)))
+        composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).performClick()
+        assertEquals(1, retries)
+        composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+            .assertIsNotEnabled().assertIsOn()
+
+        // A fresh Ready revision makes the controls writable again; the accepted snapshot is not reused.
+        val fresh = ModularPilotState(
+            sequence = failed.sequence + 1,
+            view = ModularPilotView(
+                revision = failed.view.revision + 1,
+                generation = failed.view.generation + 1,
+                connection = ModularPilotConnection.Ready(confirmed),
+            ),
+            sessionToken = ModularSessionToken(4),
+        )
+        composeRule.runOnIdle { current = fresh }
+        composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
+            .assertIsEnabled().assertIsOn()
+    }
+
+    @Test
+    fun anAcceptedAcknowledgementDoesNotTurnTheModeTileIntoTheRequestedValue() {
+        val confirmed = a3062Snapshot("Normal")
+        val requested = a3062Snapshot("NoiseCanceling")
+        show(
+            readyState(confirmed),
+            feedback = ModularSettingWriteFeedback(
+                "ambientSoundMode",
+                outcome = ModularPilotWriteOutcome.Accepted(requested),
+            ),
+        )
+
+        waitFor(hasText(getString(R.string.modular_write_accepted_unconfirmed)))
+        composeRule.onNode(hasText("Normal") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("Noise canceling") and isSelectable()).assertIsNotSelected()
+    }
+
+    @Test
+    fun aPermissionDenialFromTheServiceShowsItsTypedCauseAndRetry() {
+        var retries = 0
+        val denied = ModularPilotState(
+            sequence = 2,
+            view = ModularPilotView(
+                revision = 1,
+                generation = 1,
+                connection = ModularPilotConnection.Failed(
+                    failure = ModularPilotFailure.Transport(
+                        stage = ModularPilotIoStage.CONNECT,
+                        failure = ModularPilotTransportFailure.ACCESS_DENIED,
+                    ),
+                    lastConfirmed = null,
+                ),
+            ),
+            sessionToken = null,
+        )
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = denied,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(getString(R.string.modular_pilot_failure_access_denied)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun lightDarkLargeFontAndSemanticsKeepTheScreenUsable() {
+        var dark by mutableStateOf(false)
+        var largeText by mutableStateOf(false)
+        composeRule.setContent {
+            val base = LocalDensity.current
+            OpenSCQ30Theme(darkTheme = dark, dynamicColor = false) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(base.density, if (largeText) 2f else base.fontScale),
+                ) {
+                    ModularDeviceSettingsScreen(
+                        pilotState = readyState(a3062Snapshot("Normal")),
+                        pendingWrites = emptyMap(),
+                        writeFeedback = null,
+                        onBack = {},
+                        onRetry = {},
+                        onDisconnect = {},
+                        setSettingValues = {},
+                    )
+                }
+            }
+        }
+
+        // Both colour schemes keep the same content and controls.
+        waitFor(hasText(getString(R.string.sound_overview_customize)))
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).assertExists()
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_devices)).assertExists()
+        composeRule.runOnIdle { dark = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_firmware, "01.20")).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).assertExists()
+
+        // The system 2x font scale still reaches the mode page and its accessible radio controls.
+        composeRule.runOnIdle { largeText = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performScrollTo().performClick()
+        waitFor(hasText(getString(R.string.sound_device_modes_headline)))
+        waitFor(hasText("Normal") and isSelectable())
+        composeRule.onNode(hasText("Normal") and isSelectable()).assertIsSelected()
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).assertExists()
+        composeRule.runOnIdle {
+            dark = false
+            largeText = false
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("Normal") and isSelectable()).assertIsSelected()
+    }
+
+    @Test
+    fun russianResourcesLocalizeTheStandardScreenChromeAndActions() {
+        val activity = composeRule.activity
+        val russianContext = activity.createConfigurationContext(
+            Configuration(activity.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag("ru"))
+            },
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalConfiguration provides russianContext.resources.configuration,
+                LocalResources provides russianContext.resources,
+            ) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    ModularDeviceSettingsScreen(
+                        pilotState = readyState(a3062Snapshot("Normal")),
+                        pendingWrites = emptyMap(),
+                        writeFeedback = null,
+                        onBack = {},
+                        onRetry = {},
+                        onDisconnect = {},
+                        setSettingValues = {},
+                    )
+                }
+            }
+        }
+
+        waitFor(hasText(russianContext.getString(R.string.sound_overview_firmware, "01.20")))
+        composeRule.onNodeWithContentDescription(russianContext.getString(R.string.sound_overview_devices))
+            .assertExists()
+        composeRule.onNodeWithText(russianContext.getString(R.string.sound_overview_customize)).performClick()
+        waitFor(hasText(russianContext.getString(R.string.sound_device_modes_headline)))
+        composeRule.onNodeWithContentDescription(russianContext.getString(R.string.back)).assertExists()
+    }
+
+    private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = feedback,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+    }
+
+    private fun hasNode(matcher: SemanticsMatcher): Boolean =
+        composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitFor(matcher: SemanticsMatcher) {
+        composeRule.waitUntil(uiTimeoutMillis()) { hasNode(matcher) }
+        composeRule.waitForIdle()
+    }
+
+    private fun a3954Snapshot(): ModularPilotSnapshot = snapshot(
+        model = "A3954",
+        firmware = "04.29",
+        battery = ModularPilotBattery(device = null, left = 96, right = 98, case = 100),
+        catalog = listOf(
+            info("firmwareVersionLeft", "deviceInformation", "04.29"),
+            info("firmwareVersionRight", "deviceInformation", "04.29"),
+            info("batteryLevelLeft", "deviceInformation", "96%"),
+            info("batteryLevelRight", "deviceInformation", "98%"),
+            info("caseBatteryLevel", "deviceInformation", "100%"),
+            info("isChargingLeft", "deviceInformation", "No"),
+            info("isChargingRight", "deviceInformation", "No"),
+            info("twsStatus", "deviceInformation", "Connected"),
+            select(
+                "ambientSoundMode",
+                "soundModes",
+                options = listOf("Normal", "NoiseCanceling", "Transparency"),
+                labels = listOf("Normal", "Noise canceling", "Transparency"),
+                value = "NoiseCanceling",
+            ),
+            range("manualNoiseCanceling", "soundModes", min = 1, max = 5, step = 1, value = 5),
+            toggle("ldac", "miscellaneous", false),
+            toggle("wearingDetection", "miscellaneous", true),
+        ),
+    )
+
+    private fun a3062Snapshot(
+        ambientMode: String,
+        noiseCancelingSubmode: String = "Adaptive",
+        windNoiseSuppression: Boolean = false,
+    ): ModularPilotSnapshot = snapshot(
+        model = "A3062",
+        firmware = "01.20",
+        battery = ModularPilotBattery(device = 80, left = null, right = null, case = null),
+        catalog = listOf(
+            info("firmwareVersion", "deviceInformation", "01.20"),
+            info("batteryLevel", "deviceInformation", "80%"),
+            info("isCharging", "deviceInformation", "No"),
+            select(
+                "ambientSoundMode",
+                "soundModes",
+                options = listOf("NoiseCanceling", "Transparency", "Normal"),
+                labels = listOf("Noise canceling", "Transparency", "Normal"),
+                value = ambientMode,
+            ),
+            select(
+                "noiseCancelingMode",
+                "soundModes",
+                options = listOf("Custom", "Adaptive"),
+                labels = listOf("Custom", "Adaptive"),
+                value = noiseCancelingSubmode,
+            ),
+            range("manualNoiseCanceling", "soundModes", min = 1, max = 5, step = 1, value = 5),
+            range("manualTransparency", "soundModes", min = 1, max = 5, step = 1, value = 5),
+            toggle("windNoiseSuppression", "soundModes", windNoiseSuppression),
+            toggle("sideTone", "miscellaneous", true),
+        ),
+    )
+
+    private fun a3949Snapshot(): ModularPilotSnapshot {
+        val profiles = listOf("Balanced")
+        return snapshot(
+            model = "A3949",
+            firmware = "01.20",
+            battery = ModularPilotBattery(device = null, left = 80, right = 79, case = null),
+            catalog = listOf(
+                ModularPilotCatalogEntry(
+                    settingId = "resetButtonsToDefault",
+                    category = "general",
+                    kind = ModularPilotSettingKind.ACTION,
+                    setting = Setting.Action(),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                toggle("gamingMode", "soundModes", false),
+                ModularPilotCatalogEntry(
+                    settingId = "presetEqualizerProfile",
+                    category = "equalizer",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.PresetEqualizerProfileSelect(
+                        equalizer = Equalizer(
+                            bandHz = List(10) { (100 * (it + 1)).toUShort() },
+                            fractionDigits = 1,
+                            min = (-6).toShort(),
+                            max = 6.toShort(),
+                        ),
+                        select = Select(profiles, profiles),
+                        presets = List(22) { listOf(0.toShort()) },
+                        value = profiles.first(),
+                    ),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                ModularPilotCatalogEntry(
+                    settingId = "volumeAdjustments",
+                    category = "equalizer",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.EqualizerSetting(
+                        setting = Equalizer(
+                            bandHz = List(10) { (100 * (it + 1)).toUShort() },
+                            fractionDigits = 1,
+                            min = (-6).toShort(),
+                            max = 6.toShort(),
+                        ),
+                        readOnly = true,
+                        value = List(10) { 0.toShort() },
+                    ),
+                    availability = ModularPilotAvailability.ReadOnly(
+                        ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE,
+                    ),
+                ),
+                ModularPilotCatalogEntry(
+                    settingId = "importCustomEqualizerProfiles",
+                    category = "equalizerImportExport",
+                    kind = ModularPilotSettingKind.ACTION,
+                    setting = Setting.ImportStringSetting(null),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                gesture("leftSinglePress"),
+                gesture("rightSinglePress"),
+                gesture("leftDoublePress"),
+                gesture("rightDoublePress"),
+                gesture("leftLongPress"),
+                gesture("rightLongPress"),
+                toggle("touchTone", "miscellaneous", false),
+                info("firmwareVersionLeft", "deviceInformation", "01.20"),
+                info("firmwareVersionRight", "deviceInformation", "01.20"),
+                info("batteryLevelLeft", "deviceInformation", "80%"),
+                info("batteryLevelRight", "deviceInformation", "79%"),
+                info("isChargingLeft", "deviceInformation", "No"),
+                info("isChargingRight", "deviceInformation", "No"),
+                info("twsStatus", "deviceInformation", "Connected"),
+                info("hostDevice", "deviceInformation", "Right"),
+            ),
+        )
+    }
+
+    private fun gesture(id: String) = ModularPilotCatalogEntry(
+        settingId = id,
+        category = "buttonConfiguration",
+        kind = ModularPilotSettingKind.CONTROL,
+        setting = Setting.OptionalSelectSetting(
+            Select(listOf("PlayPause"), listOf("PlayPause")),
+            null,
+        ),
+        availability = ModularPilotAvailability.Available,
+    )
+
+    private fun snapshot(
+        model: String,
+        firmware: String?,
+        battery: ModularPilotBattery,
+        catalog: List<ModularPilotCatalogEntry>,
+    ) = ModularPilotSnapshot(
+        model = model,
+        firmware = firmware,
+        battery = battery,
+        charging = null,
+        mode = null,
+        modePosition = null,
+        modeAvailability = ModularPilotAvailability.Available,
+        modeOptions = emptyList(),
+        equalizer = null,
+        ldac = null,
+        catalog = catalog,
+    )
+
+    private fun info(id: String, category: String, value: String) = ModularPilotCatalogEntry(
+        settingId = id,
+        category = category,
+        kind = ModularPilotSettingKind.INFORMATION,
+        setting = Setting.InformationSetting(value, value),
+        availability = ModularPilotAvailability.Available,
+    )
+
+    private fun toggle(id: String, category: String, value: Boolean) = ModularPilotCatalogEntry(
+        settingId = id,
+        category = category,
+        kind = ModularPilotSettingKind.CONTROL,
+        setting = Setting.ToggleSetting(value),
+        availability = ModularPilotAvailability.Available,
+    )
+
+    private fun range(id: String, category: String, min: Int, max: Int, step: Int, value: Int) =
+        ModularPilotCatalogEntry(
+            settingId = id,
+            category = category,
+            kind = ModularPilotSettingKind.CONTROL,
+            setting = Setting.I32RangeSetting(Range(min, max, step), value),
+            availability = ModularPilotAvailability.Available,
+        )
+
+    private fun select(id: String, category: String, options: List<String>, labels: List<String>, value: String) =
+        ModularPilotCatalogEntry(
+            settingId = id,
+            category = category,
+            kind = ModularPilotSettingKind.CONTROL,
+            setting = Setting.SelectSetting(Select(options, labels), value),
+            availability = ModularPilotAvailability.Available,
+        )
+
+    private fun readyState(snapshot: ModularPilotSnapshot, sequence: Long = 10, revision: Long = 3, token: Long = 3) =
+        ModularPilotState(
+            sequence = sequence,
+            view = ModularPilotView(
+                revision = revision,
+                generation = 1,
+                connection = ModularPilotConnection.Ready(snapshot),
+            ),
+            sessionToken = ModularSessionToken(token),
+        )
+
+    private fun disconnectedFailure() = ModularPilotFailure.Transport(
+        stage = ModularPilotIoStage.RECEIVE,
+        failure = ModularPilotTransportFailure.DISCONNECTED,
+    )
+
+    private fun requireReadySnapshot(state: ModularPilotState): ModularPilotSnapshot =
+        (state.view.connection as ModularPilotConnection.Ready).snapshot
+
+    private fun applyValues(snapshot: ModularPilotSnapshot, values: List<Pair<String, Value>>): ModularPilotSnapshot {
+        val byId = values.toMap()
+        return snapshot.copy(
+            catalog = snapshot.catalog.map { entry ->
+                val newValue = byId[entry.settingId] ?: return@map entry
+                entry.copy(
+                    setting = when (val current = entry.setting) {
+                        is Setting.SelectSetting -> {
+                            val requested = (newValue as? Value.StringValue)?.value ?: current.value
+                            current.copy(value = requested)
+                        }
+
+                        is Setting.ToggleSetting -> {
+                            val requested = (newValue as? Value.BoolValue)?.value ?: current.value
+                            current.copy(value = requested)
+                        }
+
+                        is Setting.I32RangeSetting -> {
+                            val requested = (newValue as? Value.I32Value)?.value ?: current.value
+                            current.copy(value = requested)
+                        }
+
+                        else -> current
+                    },
+                )
+            },
+        )
+    }
+
+    private fun subModeValue(state: ModularPilotState): String? {
+        val entry = requireReadySnapshot(state).catalog.firstOrNull { it.settingId == "noiseCancelingMode" }
+        return (entry?.setting as? Setting.SelectSetting)?.value
+    }
+}

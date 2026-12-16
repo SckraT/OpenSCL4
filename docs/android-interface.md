@@ -251,6 +251,67 @@ wait, superseded selections, release of the subscription, queue and socket on
 disconnect/stop, and the absence of a legacy fallback. Discovery tests cover the
 permission, adapter, bonded-device and UUID causes of the Android target source.
 
+## Closed-mode standard screen
+
+In the closed mode a normal saved-device selection opens the existing device card and pages in
+`DeviceSettingsScreen`'s destination, backed by `DeviceService.modularPilotState` through
+`DeviceServiceConnection`. The legacy `connectionStatusFlow` is not used to present that session: in
+the closed mode it can remain `AwaitingConnection` while the modular service is connected. The
+service's in-process target address (`DeviceService.modularTargetAddress`) identifies which saved
+record owns the session. `OpenSCQ30RootViewModel` only publishes a shared state whose target matches
+the selection and whose sequence is newer than the revision captured when that selection started, so
+a previous device's snapshot cannot appear on the new device's card. When the Activity is recreated
+or the screen is re-entered, the matching service session is adopted; the screen never calls
+`openSession` itself. The service keeps its one subscription while the Activity, the page or the
+application is in the background.
+
+`ModularDeviceSettingsScreen` keeps the existing overview, card, section pages and setting editors.
+The catalog of the displayed confirmed revision is the only source of rows, types, ranges, options
+and availability: the overview's battery tiles come from the shared battery rows, the card shows the
+snapshot's firmware beside the translated public model code, and a row absent from the catalog is
+absent from the screen. Shared presentation controls still hide or disable dependent controls such
+as spatial-audio details. A3062 sub-modes and the A3949 read-only custom equalizer come from their
+own catalogs; the A3949 screen has no sound-mode, LDAC or other model's rows. Local equalizer-profile
+import/export actions are hidden until #426 connects the local command path. Quick presets and
+notification-slot configuration are not offered here yet (#426 and #430), and the equalizer group
+uses the generic catalog editors until #425. The default backend remains legacy until #278.
+
+A setting action is sent only through the service's `writeSetting`, with the session token and
+revision of the displayed snapshot. While the request is outstanding, the row shows a disabled
+pending marker and the screen shows the existing progress banner; the pending value is not recorded
+as confirmed. The feedback banner renders the session's typed result: `Applied` (confirmed by fresh
+state), `AlreadyInState`, `Accepted` (acknowledged but not confirmed by state), `Rejected(reason)`
+before a frame, `Failed(Unconfirmed | ConfirmationInterrupted | Disconnected | ...)`, and the
+sleep-audio partial/mismatch outcomes. The confirmed rows come from the next published revision, not
+from the requested value or the write result's snapshot. The positioned mode scale's second write
+waits for the fresh confirmed revision. During reconnecting or a lost window the last confirmed
+snapshot stays visible, controls are read-only, the typed cause is shown, and after the recovery
+window Retry calls the same coordinator. Controls become writable only again on a fresh `Ready`
+revision. A new selection, Activity recreation or a replaced session token clears pending markers
+and feedback, and a late result of the old session is dropped. No address, serial number or source
+name crosses into the screen; the in-process target address is used only to attribute navigation
+and state.
+
+The closed-mode screen uses the existing Material theme, layouts and localization resources. The new
+firmware line, pending banner, typed result and read-only/reconnecting/lost banners use the existing
+theme colours and wrap at large font scales; the mode tiles stay selectable radio buttons with the
+selected state and at least 48 dp targets, unavailable rows keep their shared reason text, and the
+write feedback and pending banners are polite live regions. Russian translations cover the new
+strings and the modular statuses, failure reasons, write results and rejection reasons used here.
+Existing overview, card and settings texts remain the existing localized resources.
+
+The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
+revision, pending marker, typed results, old-session result dropping and fresh-revision batches;
+`OpenSCQ30RootViewModelTest` covers target attribution, stale-snapshot filtering, a single open and
+the coordinator retry; `ModularDeviceSettingsContentTest` and the Rust `catalog_tests` cover A3062
+and A3949 model-specific rows. The emulator Compose tests cover the existing overview and editor
+with A3954/A3062/A3949 snapshots, A3062 sub-mode visibility, the read-only A3949 curve, recovery,
+lost and permission-denied states, Retry, light/dark themes, 2x font scale, Russian resources and
+the telephone semantics. `ModularDeviceScreenLifecycleTest` runs the real Android service with the
+virtual A3954, switches NoiseCanceling → Normal → NoiseCanceling, recreates the Activity, stops and
+resumes it, and returns to the list while asserting one session token and advancing confirmed
+revisions.
+
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
 `connectedX86_64DebugAndroidTest`, or `connectedArm64-v8aDebugAndroidTest` on an
@@ -324,6 +385,8 @@ The stock path's capability inventory is recorded separately in the
 read/write/notification/widget rows and the system actions and storages, with
 `docs/model-parity-android.json` as the machine-readable manifest and
 `scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
-as the gate. At ROOT_SHA the stock screens still use the legacy
-`OpenScq30Session`; the rows are tracked gaps until #423–#431 supply the
-modular evidence.
+as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; with #424 the
+closed-mode standard screen consumes the shared catalog and session, while the default path still
+uses the legacy backend. The matrix rows remain tracked gaps: the per-family evidence (#425–#429),
+the shared notification/widget/tile surfaces (#430) and the 40-model #431 gate are still pending.
+Updates to a row keep its real status and `--check --strict` stays red until #431 closes those gaps.

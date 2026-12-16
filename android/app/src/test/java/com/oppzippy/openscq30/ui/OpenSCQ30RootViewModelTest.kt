@@ -6,6 +6,18 @@ import android.util.Log
 import androidx.lifecycle.ViewModelStore
 import com.oppzippy.openscq30.OpenSCQ30Application
 import com.oppzippy.openscq30.android.IntentFactory
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
+import com.oppzippy.openscq30.features.modular.toPilotSnapshot
+import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -22,7 +34,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +50,12 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var disconnectIntent: Intent
     private lateinit var viewModel: OpenSCQ30RootViewModel
     private lateinit var store: ViewModelStore
+    private lateinit var preferences: Preferences
+    private lateinit var modularService: ModularDeviceService
+    private lateinit var modularCoordinator: AutoConnectCoordinator
+    private lateinit var modularState: MutableStateFlow<ModularPilotState>
+    private lateinit var modularTarget: MutableStateFlow<String?>
+    private lateinit var modularSession: MutableStateFlow<Boolean>
     private val binding = slot<ServiceConnection>()
 
     @Before
@@ -47,6 +67,15 @@ class OpenSCQ30RootViewModelTest {
         every { intentFactory(any(), any()) } returns intent
         every { intentFactory(DeviceService.ACTION_DISCONNECT) } returns disconnectIntent
         every { application.bindService(any(), capture(binding), any<Int>()) } returns true
+        modularSession = MutableStateFlow(false)
+        preferences = mockk(relaxed = true)
+        every { preferences.modularSessionFlow } returns modularSession
+        every { preferences.modularSession } answers { modularSession.value }
+        modularState = MutableStateFlow(closedPilotState())
+        modularTarget = MutableStateFlow(null)
+        modularCoordinator = mockk(relaxed = true)
+        every { modularCoordinator.pilotState } returns modularState
+        modularService = mockk(relaxed = true)
         viewModel = OpenSCQ30RootViewModel(
             session = mockk(relaxed = true),
             quickPresetSlotDao = mockk(relaxed = true),
@@ -54,6 +83,9 @@ class OpenSCQ30RootViewModelTest {
             featuredSettingSlotDao = mockk(relaxed = true),
             intentFactory = intentFactory,
             application = application,
+            preferences = preferences,
+            modularDeviceService = modularService,
+            modularCoordinator = modularCoordinator,
             version2BreakingChangesMessage = mockk(),
         )
         store = ViewModelStore().apply { put("root", viewModel) }
@@ -63,9 +95,21 @@ class OpenSCQ30RootViewModelTest {
         val service = mockk<DeviceService>()
         val binder = mockk<DeviceService.MyBinder>()
         every { service.connectionStatusFlow } returns status
+        every { service.modularPilotState } returns modularState
+        every { service.modularTargetAddress } returns modularTarget
         every { binder.getService() } returns service
         binding.captured.onServiceConnected(null, binder)
     }
+
+    private fun closedPilotState(sequence: Long = 0) = ModularPilotState(
+        sequence = sequence,
+        view = ModularPilotView(
+            revision = 0,
+            generation = 0,
+            connection = ModularPilotConnection.Closed,
+        ),
+        sessionToken = null,
+    )
 
     private fun mockDeviceManager(): DeviceConnectionManager {
         val manager = mockk<DeviceConnectionManager>(relaxed = true)
@@ -291,4 +335,147 @@ class OpenSCQ30RootViewModelTest {
             unmockkStatic(Log::class)
         }
     }
+
+    @Test
+    fun closedModeUsesTheModularFlowOnlyAfterTheSelectedTargetOwnsTheState() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        assertNull(viewModel.modularScreenState.value)
+        assertNull(viewModel.deviceSettingsManager.value)
+
+        modularState.value = stateOf(
+            sequence = 1,
+            connection = ModularPilotConnection.Connecting,
+        )
+        assertNull("the old target must not be shown under a new selection", viewModel.modularScreenState.value)
+
+        modularTarget.value = mac
+        assertEquals(mac, viewModel.modularScreenState.value?.address)
+        assertTrue(
+            viewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Connecting,
+        )
+
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        val ready = viewModel.modularScreenState.value
+        assertEquals(2L, ready?.pilotState?.sequence)
+        assertEquals("A3954", ready?.pilotState?.snapshot()?.model)
+        assertNull(viewModel.deviceSettingsManager.value)
+        verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun switchingSelectionDoesNotShowThePreviousDevicesSnapshotInTheNewCard() {
+        modularSession.value = true
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        viewModel.selectDevice(first)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals("A3954", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+
+        viewModel.selectDevice(second)
+        assertNull("the old device must disappear as soon as the target changes", viewModel.modularScreenState.value)
+
+        modularTarget.value = second
+        assertNull(
+            "the old revision must wait for a fresh revision of the new target",
+            viewModel.modularScreenState.value,
+        )
+
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 0,
+            connection = ModularPilotConnection.Connecting,
+            token = null,
+        )
+        assertEquals(second, viewModel.modularScreenState.value?.address)
+        assertNull(viewModel.modularScreenState.value?.pilotState?.snapshot())
+
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+        )
+        assertEquals("A3062", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+        assertEquals(
+            "the first device's snapshot is no longer reachable",
+            3L,
+            viewModel.modularScreenState.value?.pilotState?.sequence,
+        )
+    }
+
+    @Test
+    fun retryingAFailedModularSessionUsesTheCoordinatorWithTheDisplayedRevision() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 2,
+            connection = ModularPilotConnection.Failed(
+                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                    stage = ModularPilotIoStage.RECEIVE,
+                    failure = ModularPilotTransportFailure.DISCONNECTED,
+                ),
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+        )
+
+        viewModel.retryConnection()
+
+        verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = 3L) }
+        verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun selectingTheActiveClosedModeDeviceAdoptsItsSessionWithoutStartingAnotherOpen() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        viewModel.selectDevice(mac)
+
+        verify(exactly = 1) { application.startForegroundService(any()) }
+        assertEquals(4L, viewModel.modularScreenState.value?.pilotState?.sequence)
+    }
+
+    private fun stateOf(sequence: Long, revision: Long = 0, connection: ModularPilotConnection, token: Long? = null) =
+        ModularPilotState(
+            sequence = sequence,
+            view = ModularPilotView(revision = revision, generation = 1, connection = connection),
+            sessionToken = token?.let(::ModularSessionToken),
+        )
+
+    private fun readySnapshot(model: String) = fakeSnapshot(model = model).toPilotSnapshot()
 }

@@ -4,6 +4,9 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,6 +70,14 @@ internal class DeviceServiceConnections(
     @Volatile
     var modularActive: Boolean = false
         private set
+
+    /**
+     * The saved target whose modular session this service currently owns, or null outside a closed-mode
+     * connection. The address stays in the in-process service binding for selection and recovery only; it is
+     * never part of the shared pilot state or of any log or screen text.
+     */
+    private val _modularTargetAddress = MutableStateFlow<String?>(null)
+    val modularTargetAddress: StateFlow<String?> = _modularTargetAddress.asStateFlow()
 
     /** True while this service's modular session may still be open or opening. */
     private var modularSessionOpen = false
@@ -183,7 +194,7 @@ internal class DeviceServiceConnections(
                 // A system-originated open must pass the coordinator's admission checks before the
                 // shared surfaces and the ownership flag move to the modular presenter.
                 if (!modular.canOpenSavedDevice(fromSystemEvent)) return
-                takeModularOwnership()
+                takeModularOwnership(macAddress)
                 modular.requestSavedDeviceOpen(macAddress, fromSystemEvent = fromSystemEvent)
             } finally {
                 finishPending(request)
@@ -201,6 +212,7 @@ internal class DeviceServiceConnections(
                 modularSessionOpen = false
             }
             modularActive = false
+            _modularTargetAddress.value = null
             if (!isCurrent(request)) return
             onLegacySurfacesAcquired()
             legacy.connect(macAddress)
@@ -214,6 +226,7 @@ internal class DeviceServiceConnections(
             modularSessionOpen = false
         }
         modularActive = false
+        _modularTargetAddress.value = null
     }
 
     /**
@@ -235,10 +248,11 @@ internal class DeviceServiceConnections(
      * Runs after the legacy release finished: only now do the shared surfaces move to the modular
      * presenter, and the modular session becomes the owner of the connection.
      */
-    private suspend fun takeModularOwnership() {
+    private suspend fun takeModularOwnership(macAddress: String) {
         onLegacySurfacesReleased()
         modularSessionOpen = true
         modularActive = true
+        _modularTargetAddress.value = macAddress
     }
 
     private fun isCurrent(request: Long): Boolean = synchronized(lock) { selection == request }

@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,6 +92,21 @@ class DeviceServiceConnectionsTest {
         assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
         assertTrue(fixture.connections.modularUsed)
         assertTrue(fixture.service.isOpen)
+    }
+
+    @Test
+    fun theOwnedModularTargetAddressFollowsOwnershipAndIsClearedOnDisconnect() = runTest {
+        val fixture = fixture(listOf(realA3954()), closedMode = { true })
+        assertNull(fixture.connections.modularTargetAddress.value)
+
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+
+        assertEquals(ADDRESS, fixture.connections.modularTargetAddress.value)
+        fixture.connections.disconnect()
+        runCurrent()
+        assertNull(fixture.connections.modularTargetAddress.value)
+        assertFalse(fixture.connections.modularActive)
     }
 
     @Test

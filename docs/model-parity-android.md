@@ -374,3 +374,18 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 Виртуальные доказательства не заменяют аппаратную приёмку #276; UIA и
 эмулятор в #421 не требуются. В матрице нет MAC, серийников, имён источников
 и их байтовых представлений.
+
+## Состояние после #424
+
+#424 подключил штатный экран закрытого режима к `DeviceService.modularPilotState` и общему
+`ModularSnapshot.catalog`: карточка показывает заряд, прошивку и доступные строки, редакторы
+меняют режимы через `writeSetting` с токеном и ревизией, а A3062/A3949 используют свои строки
+каталога. Шесть строк `read-settings`/`write-settings` для A3954, A3062 и A3949 получили
+обновлённые причины `gap` с этими доказательствами (`ModularDeviceSettingsContentTest`,
+`ModularSettingsWriterTest`, `OpenSCQ30RootViewModelTest`, `catalog_tests`,
+`ModularDeviceSettingsScreenUiTest`, `ModularDeviceScreenLifecycleTest`). Статусы строк не
+менялись: каждая строка описывает всю операцию модели, а семейные проверки #425–#429, общие
+поверхности #430 и полный прогон всех 40 кодов #431 ещё впереди. Поэтому `verified` не
+добавлялись, открытых `capabilityGaps`/`gap` не уменьшалось, A0 по-прежнему зелёный, а A6 strict
+остаётся ожидаемо красным с 281 блокирующим элементом. Строки Desktop/CLI и
+`model-parity-surfaces.json` не менялись; #424 не наследует их исключения.
