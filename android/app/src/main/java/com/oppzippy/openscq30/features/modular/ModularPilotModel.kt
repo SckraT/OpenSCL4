@@ -13,6 +13,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularPostSleepAudio
+import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
@@ -83,7 +85,16 @@ data class ModularPilotSnapshot(
     val ldac: ModularPilotToggle? = null,
     /** The shared settings catalog confirmed on this snapshot, in catalog category order. */
     val catalog: List<ModularPilotCatalogEntry> = emptyList(),
+    /** Why the configured profile store exists but its saved profiles cannot be read. */
+    val profileStoreFailure: ModularPilotProfileStoreFailure? = null,
 )
+
+/** Typed cause of an unavailable local profile read-out. */
+enum class ModularPilotProfileStoreFailure {
+    UNREADABLE,
+    UNSUPPORTED_VERSION,
+    INVALID_DATA,
+}
 
 /** One selectable mode of a model with a positioned sound-mode scale. */
 data class ModularPilotModeOption(val mode: ModularPilotMode, val position: Int)
@@ -300,6 +311,20 @@ sealed interface ModularPilotCommandFailure {
     data object Unconfirmed : ModularPilotCommandFailure
 
     data class Rejected(val reason: ModularPilotRejection) : ModularPilotCommandFailure
+
+    /** A multi-field quick preset stopped after the carried snapshot's fields were confirmed. */
+    data class PresetStopped(val confirmed: ModularPilotSnapshot, val reason: ModularPilotPresetStopReason) :
+        ModularPilotCommandFailure
+}
+
+/** Why a multi-field quick preset stopped after confirming its earlier fields. */
+sealed interface ModularPilotPresetStopReason {
+    /** The fresh read-back did not match the field being confirmed. */
+    data object ReadBackMismatch : ModularPilotPresetStopReason
+
+    /** The link or session failed while a field was being confirmed. */
+    data class ConfirmationInterrupted(val mayHaveWritten: Boolean, val failure: ModularPilotFailure) :
+        ModularPilotPresetStopReason
 }
 
 /** Both writes of the reversible mode cycle. */
@@ -331,6 +356,7 @@ enum class ModularPilotOperationError {
     PROFILE_STORE_UNAVAILABLE,
     STORED_PRESET_NOT_FOUND,
     STORED_PRESET_MODEL_MISMATCH,
+    LOCAL_STORAGE_UNAVAILABLE,
 }
 
 internal fun ModularSessionView.toPilotView(): ModularPilotView = ModularPilotView(
@@ -356,7 +382,14 @@ internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPi
     equalizer = equalizer?.toPilotEqualizer(),
     ldac = ldac?.toPilotToggle(),
     catalog = catalog.map { it.toPilotCatalogEntry() },
+    profileStoreFailure = profileStoreFailure?.toPilotProfileStoreFailure(),
 )
+
+internal fun ModularProfileStoreFailure.toPilotProfileStoreFailure(): ModularPilotProfileStoreFailure = when (this) {
+    ModularProfileStoreFailure.UNREADABLE -> ModularPilotProfileStoreFailure.UNREADABLE
+    ModularProfileStoreFailure.UNSUPPORTED_VERSION -> ModularPilotProfileStoreFailure.UNSUPPORTED_VERSION
+    ModularProfileStoreFailure.INVALID_DATA -> ModularPilotProfileStoreFailure.INVALID_DATA
+}
 
 internal fun ModularSoundModeSetting.toPilotModeOption(): ModularPilotModeOption = ModularPilotModeOption(
     mode = mode.toPilotMode(),
@@ -600,6 +633,20 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
     is ModularCommandFailure.Unconfirmed -> ModularPilotCommandFailure.Unconfirmed
 
     is ModularCommandFailure.Rejected -> ModularPilotCommandFailure.Rejected(reason.toPilotRejection())
+
+    is ModularCommandFailure.PresetStopped -> ModularPilotCommandFailure.PresetStopped(
+        confirmed = confirmed.toPilotSnapshot(),
+        reason = reason.toPilotPresetStopReason(),
+    )
+}
+
+internal fun ModularPresetStopReason.toPilotPresetStopReason(): ModularPilotPresetStopReason = when (this) {
+    ModularPresetStopReason.ReadBackMismatch -> ModularPilotPresetStopReason.ReadBackMismatch
+
+    is ModularPresetStopReason.ConfirmationInterrupted -> ModularPilotPresetStopReason.ConfirmationInterrupted(
+        mayHaveWritten = mayHaveWritten,
+        failure = failure.toPilotFailure(),
+    )
 }
 
 /** Maps a typed bridge lifecycle failure onto the pilot vocabulary. */

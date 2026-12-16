@@ -73,13 +73,24 @@ pub struct ModularCatalogEntry {
 /// The rows follow `catalog::categories` order. Availability is decided by
 /// `availability::setting_availability` over the same map, so the one-earbud
 /// rule and the LDAC rule are the shared ones and not a client copy.
+#[allow(dead_code)]
 pub(super) fn catalog_from_state(state: &DeviceState) -> Vec<ModularCatalogEntry> {
-    let readout = Readout::default();
+    catalog_from_state_with_readout(state, &Readout::default())
+}
+
+/// Reads the shared catalog rows for one confirmed state and read-out.
+///
+/// The read-out supplies the local profile rows and the selected export output;
+/// device rows keep coming from the same confirmed state.
+pub(super) fn catalog_from_state_with_readout(
+    state: &DeviceState,
+    readout: &Readout,
+) -> Vec<ModularCatalogEntry> {
     let mut settings: SettingMap = SettingMap::new();
     let mut rows = Vec::new();
-    for (category, setting_ids) in catalog::categories(state, &readout) {
+    for (category, setting_ids) in catalog::categories(state, readout) {
         for setting_id in setting_ids {
-            let Some(setting) = catalog::setting(state, &readout, setting_id) else {
+            let Some(setting) = catalog::setting(state, readout, setting_id) else {
                 continue;
             };
             settings.insert(setting_id, setting.clone());

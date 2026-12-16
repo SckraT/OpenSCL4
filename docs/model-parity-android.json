@@ -9846,12 +9846,15 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Кнопка пресета на странице быстрых пресетов и в карточке обзора; отдельного запрета на активацию при заблокированных полях нет (presetsUseBlockedSettings только показывает предупреждение).",
       "values": "quickPresetHandler.activate(device, name): поля пресета применяются через setSettingValues; lastAppliedPreset — отдельная отметка, очищается при отключении.",
-      "newPath": "Активация быстрого пресета через ApplyQuickPreset/SessionHandle с подтверждённым снимком #426.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Активация на ROOT_SHA идёт через legacy QuickPresetsHandler; новый путь #426 и его доказательства отсутствуют."
-      }
+      "newPath": "Применение сохранённого быстрого пресета идёт через StoredQuickPresetLibrary.apply → ModularDeviceService.applyStoredQuickPreset → общую сессию; сохранённые поля вне проекции остаются в store и считаются omitted_fields, частичная остановка возвращает PresetStopped с подтверждённым снимком и причиной.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
+        "test:android/src/modular/profile_tests.rs::a_migrated_quick_preset_applies_to_the_virtual_a3954",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredQuickPresets.kt::override suspend fun presets(model: String): StoredQuickPresetsState",
+        "source:android/src/modular/service.rs::pub fn apply_stored_quick_preset"
+      ]
     },
     {
       "operation": "quick-preset.activate",
@@ -9881,12 +9884,15 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Сохранение доступно со страницы пресетов; пишутся writable и не-action настройки текущего снимка.",
       "values": "QuickPresetsHandler.save(device, name) сохраняет QuickPresetField для writable && !is_action настроек в legacy sqlite (таблица quick_preset).",
-      "newPath": "Общий путь быстрых пресетов #426 поверх SessionHandle и профильного хранилища.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Сохранение на ROOT_SHA идёт через legacy-обработчик и sqlite; перенос в #426 не выполнен."
-      }
+      "newPath": "Создание и перезапись пресета идут через saveStoredQuickPreset: поля снимаются с подтверждённого каталога (writable, не action/import/export), по умолчанию выключены; перезапись сохраняет enabled-флаги и недоступные сохранённые поля; привязка к токену и ревизии.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
+        "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
+        "source:android/src/modular/profiles.rs::pub(super) fn save_quick_preset",
+        "source:android/src/modular/service.rs::pub fn save_stored_quick_preset"
+      ]
     },
     {
       "operation": "quick-preset.delete",
@@ -9898,12 +9904,15 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Удаление пресета со страницы пресетов; чистит слоты уведомления этого пресета.",
       "values": "quickPresetHandler.delete(device, name), затем QuickPresetSlotDao.deleteByName(device.model(), name); ошибка OpenScq30Exception — тост.",
-      "newPath": "Удаление #426 в общем хранилище профилей с удалением слотов #430.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Удаление на ROOT_SHA затрагивает legacy sqlite и Room-слоты; общий путь #426 отсутствует."
-      }
+      "newPath": "Удаление сохранённого пресета идёт через deleteStoredQuickPreset с токеном/ревизией, пишет tombstone в versioned store (повторный merge 1.x не воскрешает) и удаляет Room-слоты по модели и имени.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
+        "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun deleteModularStoredPreset",
+        "source:android/src/modular/profiles.rs::pub(super) fn delete_quick_preset"
+      ]
     },
     {
       "operation": "quick-preset.toggle-field",
@@ -9915,12 +9924,15 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Редактор пресета на маршруте preset/{name}; поле можно включить или выключить, presetsUseBlockedSettings показывает предупреждение о заблокированных полях.",
       "values": "toggleField(device, name, settingId, enabled) меняет один QuickPresetField в legacy sqlite, затем refreshQuickPresets.",
-      "newPath": "Редактор быстрого пресета #426 на общем хранилище профилей.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Редактирование полей пресета на ROOT_SHA идёт через legacy toggleField; #426 не реализован."
-      }
+      "newPath": "Переключение поля сохранённого пресета идёт через toggleStoredQuickPresetField с общей сессией; включение одного EQ-поля выключает остальные, правка привязана к токену/ревизии и сохраняется атомарно.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
+        "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
+        "source:android/src/modular/profiles.rs::pub(super) fn toggle_quick_preset_field",
+        "source:android/src/modular/service.rs::pub fn toggle_stored_quick_preset_field"
+      ]
     },
     {
       "operation": "quick-preset.load-current",
@@ -9932,12 +9944,14 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Действие «загрузить текущие настройки» в редакторе пресета.",
       "values": "Обработчик вызывает createQuickPreset(preset.name), то есть перезаписывает поля пресета текущим снимком; отдельной команды загрузки текущих значений нет.",
-      "newPath": "Отдельная подтверждённая семантика загрузки текущих настроек в #426 (или явное сохранение с тем же именем).",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "На ROOT_SHA действие «загрузить текущие настройки» совпадает с перезаписью пресета; в #426 это нужно подтвердить или исправить."
-      }
+      "newPath": "Отдельной команды load-current нет и не добавлено: кнопка редактора вызывает существующий путь saveStoredQuickPreset(preset.name), который перезаписывает значения текущего подтверждённого каталога, сохраняя enabled-флаги и недоступные поля. Старое поведение onQuickPresetLoadCurrentSettings = createQuickPreset(name) сохранено в новом типизированном пути.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
+        "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt::onLoadCurrentSettings = { onSaveStoredPreset(preset.name) }",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun saveModularStoredPreset"
+      ]
     },
     {
       "operation": "quick-preset.slot-config",
@@ -9949,12 +9963,13 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Два слота быстрых пресетов уведомления выбираются из списка быстрых пресетов модели на экране настроек уведомлений.",
       "values": "QuickPresetSlotDao.upsert(QuickPresetSlot(device.model(), index, name)) / delete; Room-таблица слотов по модели.",
-      "newPath": "Слоты сохраняются в Room и разрешаются по модели и имени пресета в #426/#430.",
+      "newPath": "Слоты уведомлений остаются в Room; миграция их не меняет, разрешение по модели и имени и очистка при удалении пресета реализованы в #426, UI настройки слотов — #430.",
       "status": "gap",
       "gap": {
-        "ticket": "#426",
-        "reason": "Слоты уведомления на ROOT_SHA привязаны к legacy-имени пресета и модели; перенос и проверка с #426/#430 не выполнены."
-      }
+        "ticket": "#430",
+        "reason": "Room-слоты быстрых пресетов сохраняются миграцией и разрешаются по модели и имени, удаление пресета очищает слоты; экран/настройка слотов уведомлений относится к системным поверхностям #430 и #431."
+      },
+      "evidence": []
     },
     {
       "operation": "featured-setting.slot-config",
@@ -10087,12 +10102,15 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Импорт локальных JSON-профилей на странице эквалайзера; работает и при одном наушнике, потому что профили хранятся на телефоне.",
       "values": "importCustomEqualizerProfiles — legacy Setting.ImportString; запись идёт через legacy-устройство и подтверждается применяемой кривой.",
-      "newPath": "Локальные профили в общем хранилище #426; применение кривой и импорт через #425.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Импорт локальных профилей эквалайзера на ROOT_SHA использует legacy Setting.ImportString и legacy-хранилище; общий путь профилей относится к #426."
-      }
+      "newPath": "Импорт профилей вынесен на штатную страницу «Мои профили» (меню действий устройства) как catalog setting importCustomEqualizerProfiles → Command::Local: документ полностью валидируется общими правилами (число полос, диапазон, масштаб) до атомарной записи, ошибка — типизированный InvalidValue без частичной записи; старый ручной импорт Room-профилей идёт тем же документом через баннер.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::profilesPageAppliesMigratesImportsExportsAndSavesProfiles",
+        "test:android/src/modular/profile_tests.rs::local_profile_import_validates_the_whole_document_before_writing",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::localProfileWritesPublishFreshRevisionsAndApplyThroughTheSession",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::internal fun ModularProfilesPage",
+        "source:android/src/modular/profiles.rs::pub(super) fn import_equalizer_profiles"
+      ]
     },
     {
       "operation": "local-profile.export",
@@ -10104,12 +10122,15 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Экспорт выбранных локальных профилей на странице эквалайзера (share/буфер обмена).",
       "values": "exportCustomEqualizerProfiles/exportCustomEqualizerProfilesOutput — legacy Settings; shareProfiles и writeText выгружают JSON профилей.",
-      "newPath": "Экспорт из общего хранилища профилей #426; формат и импорт-экспорт сохраняются.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Экспорт локальных профилей эквалайзера на ROOT_SHA читает legacy-настройки/локальную Room-таблицу; общий путь #426 не реализован."
-      }
+      "newPath": "Сохранённые профили, выбор экспорта и exportCustomEqualizerProfilesOutput публикуются из Readout.profiles на новой границе ревизии; копирование/шаринг/сохранение в файл и предпросмотр импорта переиспользуют прежние Compose-компоненты на странице «Мои профили».",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::profilesPageAppliesMigratesImportsExportsAndSavesProfiles",
+        "test:android/src/modular/profile_tests.rs::local_profiles_save_apply_export_delete_and_keep_revision_consistency",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::localProfileWritesPublishFreshRevisionsAndApplyThroughTheSession",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::internal fun ModularProfilesPage",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/EqualizerProfileTransfer.kt::parseProfiles"
+      ]
     },
     {
       "operation": "local-profile.legacy-migrate",
@@ -10121,12 +10142,14 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Кнопка переноса старых профилей эквалайзера; перенос идёт через importCustomEqualizerProfiles в текущее устройство.",
       "values": "profilesJson(...); setSettingValueForResult(\"importCustomEqualizerProfiles\", json.toValue()); ошибка — тост error_migrating_legacy_profile.",
-      "newPath": "Идемпотентная миграция 1.x в общее хранилище профилей #426.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Миграция старых профилей эквалайзера на ROOT_SHA пишет их через legacy-устройство; общий путь #426 не реализован."
-      }
+      "newPath": "Старые Room-профили (LegacyEqualizerProfile) остаются в Room и доступны через существующий баннер ручного переноса на странице «Мои профили»: выбранные профили сериализуются в документ и импортируются тем же catalog-путём importCustomEqualizerProfiles в versioned store; автоматически ничего не удаляется.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::profilesPageAppliesMigratesImportsExportsAndSavesProfiles",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::LegacyProfilesBanner(",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/ui/LegacyEqualizerProfileMigrationTest.kt::aMigratedProfileKeepsItsOwnValuesAndTheSoundStaysTheSame",
+        "test:android/src/modular/profile_tests.rs::local_profile_import_validates_the_whole_document_before_writing"
+      ]
     },
     {
       "operation": "local-profile.storage",
@@ -10138,12 +10161,13 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Локальные профили старых версий хранятся в Room; схема — android/app/schemas.",
       "values": "LegacyEqualizerProfile(name, band... ) в Room; импорт 1.x и экран эквалайзера читают её через LegacyEqualizerProfileDao.",
-      "newPath": "Общее хранилище профилей #426 с идемпотентной миграцией 1.x (реализация #274).",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Room-таблица legacy-профилей остаётся отдельным хранилищем; перенос в общее хранилище #426 не завершён."
-      }
+      "newPath": "Room-таблицы LegacyEqualizerProfile и слоты уведомлений остаются владением Android и не переписываются миграцией 1.x; ручной импорт переносит Room-профили в общий versioned ProfileStore, а слоты быстрых пресетов продолжают разрешаться по модели и имени.",
+      "status": "verified",
+      "evidence": [
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedRoomQuickPresetSlotTest.kt::aSavedRoomSlotResolvesTheMigratedPresetAndAppliesItToTheVirtualA3954",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/ui/LegacyEqualizerProfileMigrationTest.kt::aMigratedProfileKeepsItsOwnValuesAndTheSoundStaysTheSame",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954"
+      ]
     },
     {
       "operation": "profiles.migration",
@@ -10155,12 +10179,18 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Запускается при старте приложения в OpenSCQ30Application.onCreate после Native.initialize и initializeI18n.",
       "values": "LegacyProfileMigration.start(): merge_legacy_profiles в profiles.json + маркер profiles-migration.json; повторный старт идемпотентен.",
-      "newPath": "Миграция 1.x #426; реализация #274 уже в дереве, требуется согласование с новым путём #426.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Миграция профилей/пресетов 1.x на ROOT_SHA реализована частично (#274) и не проверена на общем новом пути #426."
-      }
+      "newPath": "Первый запуск по-прежнему вызывает общий mergeLegacyProfiles: источник читается read-only, снимок legacy-profiles.sqlite сохраняется, версионированный profiles.json публикуется атомарно; дубликаты не создаются, более свежие записи store и удалённые (tombstone) не перезаписываются и не воскрешаются; повреждённые записи оставляют источник и повторяемы; маркер profiles-migration.json пишется только после публикации.",
+      "status": "verified",
+      "evidence": [
+        "test:android/src/modular/profile_tests.rs::the_migration_imports_models_names_and_values_and_keeps_the_source",
+        "test:android/src/modular/profile_tests.rs::an_interrupted_destination_write_is_retried_from_the_retained_snapshot",
+        "test:android/src/modular/profile_tests.rs::a_corrupt_legacy_record_keeps_the_source_and_can_be_retried",
+        "test:lib/tests/profile_migration.rs::a_repeated_merge_keeps_newer_records_and_does_not_resurrect_deleted_ones",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigrationBridgeTest.kt::a_first_format_marker_without_an_import_runs_the_merge",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigration.kt::class LegacyProfileMigration"
+      ]
     },
     {
       "operation": "device.list",
@@ -10329,12 +10359,13 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Таблица quick_preset в openscq30_lib.sqlite: (device_model, name, fields JSONB).",
       "values": "QuickPresetField (setting_id, value) в JSON; быстрые пресеты ключуются по device_model (legacy code), имена — по модели.",
-      "newPath": "Общий путь быстрых пресетов #426 с профильным хранилищем и идемпотентной миграцией 1.x.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Быстрые пресеты на ROOT_SHA хранятся в legacy sqlite; перенос в общее хранилище #426 не выполнен."
-      }
+      "newPath": "Источник 1.x quick_preset в openscq30_lib.sqlite остаётся read-only снимком и не изменяется; владельцем перенесённых быстрых пресетов после merge становится versioned ProfileStore (profiles.json), слоты Room разрешаются по модели и имени, удаление пишет tombstone.",
+      "status": "verified",
+      "evidence": [
+        "test:android/src/modular/profile_tests.rs::the_migration_imports_models_names_and_values_and_keeps_the_source",
+        "test:android/src/modular/profile_tests.rs::a_retained_snapshot_is_retried_after_the_source_disappears",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954"
+      ]
     },
     {
       "operation": "storage.preferences",
@@ -10383,12 +10414,14 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Таблица equalizer_profile в dataDir/openscq30_lib.sqlite: (device_model, name, volume_adjustments JSON), создаётся миграцией lib/src/storage/migrations/0.sql.",
       "values": "Хранит локальные профили legacy sqlite: get/set/delete по device_model и name; Room-таблица custom_equalizer_profile — отдельное хранилище Android (LegacyEqualizerProfileDao).",
-      "newPath": "Совместимость с данными 1.x и перенос профилей в общее хранилище #426; не удалять до окончания миграции (#278).",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Перенос таблицы equalizer_profile в общее хранилище профилей #426 не выполнен; отдельного доказательства сохранности строк нет."
-      }
+      "newPath": "Источник 1.x equalizer_profile остаётся read-only снимком; после merge профили принадлежат versioned ProfileStore, создание/применение/удаление/экспорт идут через общую сессию и Command::Local, удалённые ключи получают tombstone и не воскрешаются повторным импортом.",
+      "status": "verified",
+      "evidence": [
+        "test:android/src/modular/profile_tests.rs::the_migration_imports_models_names_and_values_and_keeps_the_source",
+        "test:android/src/modular/profile_tests.rs::local_profiles_save_apply_export_delete_and_keep_revision_consistency",
+        "test:lib/tests/profile_migration.rs::a_repeated_merge_keeps_newer_records_and_does_not_resurrect_deleted_ones",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954"
+      ]
     },
     {
       "operation": "storage.whats-new",
@@ -10417,12 +10450,14 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Резервная копия dataDir/legacy-profiles.sqlite, которую LegacyProfileMigration сохраняет перед публикацией profiles.json; исходная legacy-БД остаётся read-only.",
       "values": "Бэкап sqlite-файла с теми же тремя таблицами (paired_device, quick_preset, equalizer_profile); рядом пишутся профильное хранилище profiles.json и маркер profiles-migration.json.",
-      "newPath": "Сохранить снимок 1.x при миграции #426; повторный запуск идемпотентен и добавляет только недостающие записи.",
-      "status": "gap",
-      "gap": {
-        "ticket": "#426",
-        "reason": "Сохранность резервной копии legacy-profiles.sqlite при миграции 1.x не проверена; приёмка миграции — #426."
-      }
+      "newPath": "legacy-profiles.sqlite сохраняется как неизменённый снимок 1.x (SQLite backup API включает зафиксированные WAL-обновления) рядом с profiles.json; при прерывании публикации повтор использует именно этот снимок, а источник и существующие файлы (Room, SharedPreferences, DataStore виджета) не изменяются.",
+      "status": "verified",
+      "evidence": [
+        "test:android/src/modular/profile_tests.rs::an_interrupted_destination_write_is_retried_from_the_retained_snapshot",
+        "test:android/src/modular/profile_tests.rs::the_retained_snapshot_includes_committed_wal_updates",
+        "test:android/src/modular/profile_tests.rs::the_migration_imports_models_names_and_values_and_keeps_the_source",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954"
+      ]
     }
   ]
 }

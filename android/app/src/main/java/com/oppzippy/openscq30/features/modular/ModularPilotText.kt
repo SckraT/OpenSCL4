@@ -117,11 +117,23 @@ internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
 @StringRes
 internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
     is ModularPilotCommandFailure.Session -> failure.summaryRes()
+
     is ModularPilotCommandFailure.ReadTimeout -> R.string.modular_pilot_failure_timeout
+
     is ModularPilotCommandFailure.Disconnected -> R.string.modular_pilot_failure_disconnected
+
     is ModularPilotCommandFailure.ConfirmationInterrupted -> R.string.modular_pilot_write_unconfirmed
+
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
+
     is ModularPilotCommandFailure.Rejected -> reason.summaryRes()
+
+    is ModularPilotCommandFailure.PresetStopped -> when (reason) {
+        ModularPilotPresetStopReason.ReadBackMismatch -> R.string.modular_preset_stop_read_back_mismatch
+
+        is ModularPilotPresetStopReason.ConfirmationInterrupted ->
+            R.string.modular_preset_stop_interrupted
+    }
 }
 
 /** Resource of why a setting cannot be written in the confirmed state. */
@@ -183,6 +195,9 @@ internal fun ModularPilotOperationError.summaryRes(): Int = when (this) {
 
     ModularPilotOperationError.STORED_PRESET_MODEL_MISMATCH ->
         R.string.modular_pilot_error_stored_preset_model_mismatch
+
+    ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE ->
+        R.string.modular_pilot_error_local_storage_unavailable
 }
 
 /** Resource of the 1.x profile migration status line. */
@@ -200,6 +215,14 @@ internal fun LegacyProfileMigrationState.summaryRes(): Int = when (this) {
     }
 
     is LegacyProfileMigrationState.Failed -> R.string.modular_pilot_migration_failed
+}
+
+/** Resource of a typed local profile read-out failure. */
+@StringRes
+internal fun ModularPilotProfileStoreFailure.summaryRes(): Int = when (this) {
+    ModularPilotProfileStoreFailure.UNREADABLE -> R.string.modular_profile_store_unreadable
+    ModularPilotProfileStoreFailure.UNSUPPORTED_VERSION -> R.string.modular_profile_store_unsupported_version
+    ModularPilotProfileStoreFailure.INVALID_DATA -> R.string.modular_profile_store_invalid_data
 }
 
 /** Resource of the typed cause of an unreadable migrated preset library. */

@@ -4,7 +4,13 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, watch};
 
 use crate::{
-    client::presets::fields_to_apply,
+    client::{
+        presets::fields_to_apply,
+        quick_presets::{
+            captures_preset_field, conflicting_equalizer_preset_fields,
+            merge_captured_preset_fields,
+        },
+    },
     connection::ConnectionStatus,
     storage::{self, OpenSCQ30Database, QuickPreset, QuickPresetField},
 };
@@ -105,25 +111,16 @@ impl QuickPresetsHandler {
         name: String,
     ) -> storage::Result<()> {
         let mut captured_setting_ids = HashSet::new();
-        let mut fields = device
+        let fields = device
             .categories()
             .iter()
             .flat_map(|category_id| device.settings_in_category(category_id))
-            // TODO make the SettingId blacklist a part of OpenSCQ30Device?
-            .filter(|setting_id| {
-                !matches!(
-                    setting_id,
-                    SettingId::ImportCustomEqualizerProfiles
-                        | SettingId::ExportCustomEqualizerProfiles,
-                )
-            })
             // A setting can appear in multiple categories, but a preset should capture it only once.
             .filter(|setting_id| captured_setting_ids.insert(*setting_id))
             .filter_map(|setting_id| {
                 device
                     .setting(&setting_id)
-                    // Actions are commands rather than state, so there is no value to save and restore.
-                    .filter(|setting| setting.mode().is_writable() && !setting.is_action())
+                    .filter(|setting| captures_preset_field(setting_id, setting))
                     .map(|setting| QuickPresetField {
                         setting_id,
                         value: setting.into(),
@@ -133,22 +130,18 @@ impl QuickPresetsHandler {
             .collect::<Vec<_>>();
 
         // Some settings are only available in certain states, such as the noise canceling strength while in
-        // transparency mode. Don't discard the saved value of a field just because it can't be read right now.
-        let unavailable_fields = match self
+        // transparency mode. The shared merge keeps the stored value of a field the current state did not
+        // report, and keeps every enabled flag of an existing preset.
+        let existing = match self
             .database
             .fetch_quick_preset(device.model(), name.clone())
             .await
         {
-            Ok(existing) => existing
-                .fields
-                .into_iter()
-                .filter(|field| device.setting(&field.setting_id).is_none())
-                .filter(|field| fields.iter().all(|f| f.setting_id != field.setting_id))
-                .collect::<Vec<_>>(),
-            Err(storage::Error::NotFound { .. }) => Vec::new(),
+            Ok(existing) => Some(existing.fields),
+            Err(storage::Error::NotFound { .. }) => None,
             Err(err) => return Err(err),
         };
-        fields.extend(unavailable_fields);
+        let fields = merge_captured_preset_fields(existing.as_deref(), fields);
 
         self.database
             .upsert_quick_preset(device.model(), QuickPreset { name, fields })
@@ -165,20 +158,15 @@ impl QuickPresetsHandler {
         setting_id: SettingId,
         is_enabled: bool,
     ) -> storage::Result<()> {
-        if is_enabled && EQUALIZER_SETTING_IDS.contains(&setting_id) {
-            for conflicting in EQUALIZER_SETTING_IDS
-                .into_iter()
-                .filter(|other| *other != setting_id)
+        for conflicting in conflicting_equalizer_preset_fields(setting_id, is_enabled) {
+            match self
+                .database
+                .toggle_quick_preset_field(device.model(), name.clone(), conflicting, false)
+                .await
             {
-                match self
-                    .database
-                    .toggle_quick_preset_field(device.model(), name.clone(), conflicting, false)
-                    .await
-                {
-                    // The preset doesn't have to contain every equalizer field.
-                    Ok(()) | Err(storage::Error::NotFound { .. }) => (),
-                    Err(err) => return Err(err),
-                }
+                // The preset doesn't have to contain every equalizer field.
+                Ok(()) | Err(storage::Error::NotFound { .. }) => (),
+                Err(err) => return Err(err),
             }
         }
         self.database
@@ -252,13 +240,6 @@ impl QuickPresetsHandler {
             .await
     }
 }
-
-/// The settings that all describe the same thing, the equalizer's curve, and so can't be restored independently.
-const EQUALIZER_SETTING_IDS: [SettingId; 3] = [
-    SettingId::PresetEqualizerProfile,
-    SettingId::CustomEqualizerProfile,
-    SettingId::VolumeAdjustments,
-];
 
 #[cfg(test)]
 mod tests {

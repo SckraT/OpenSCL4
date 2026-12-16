@@ -123,6 +123,11 @@ class ModularDeviceSettingsContentTest {
             content.settings.map { it.first },
         )
         assertNull(content.availability["importCustomEqualizerProfiles"])
+        assertEquals(
+            "the local profile action is exposed to the dedicated profiles page",
+            listOf("importCustomEqualizerProfiles"),
+            content.localProfileEntries.map { it.settingId },
+        )
         // The A3954's mode-only and button ids are absent from this model's catalog.
         assertFalse(content.availability.containsKey("soundMode"))
         assertFalse(content.availability.containsKey("leftSinglePress"))
@@ -189,8 +194,13 @@ class ModularDeviceSettingsContentTest {
         assertNull(content.availability["manualNoiseCanceling"])
         assertNull(content.availability["ldac"])
         assertNull(content.availability["leftSinglePress"])
-        // Local profile actions stay with #426: the current write path refuses them before a frame.
+        // Local profile actions stay out of the generic setting lists and reach the dedicated page.
         assertNull(content.availability["importCustomEqualizerProfiles"])
+        assertEquals(
+            "the local profile action is exposed to the dedicated profiles page",
+            listOf("importCustomEqualizerProfiles"),
+            content.localProfileEntries.map { it.settingId },
+        )
         assertEquals(
             listOf("volumeAdjustments", "presetEqualizerProfile", "gamingMode", "firmwareVersionLeft"),
             content.settings.map { it.first },

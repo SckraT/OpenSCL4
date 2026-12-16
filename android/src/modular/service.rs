@@ -46,7 +46,7 @@ use tracing::warn;
 use openscl4_models::DeviceState;
 
 use super::{
-    catalog::{ModularSettingKind, catalog_from_state},
+    catalog::ModularSettingKind,
     profiles,
     rfcomm::{AndroidRfcommConnector, AndroidRfcommTransportProvider, ModularRfcommTarget},
     types::{
@@ -55,6 +55,14 @@ use super::{
         ModularRejection, ModularServiceError, ModularSessionView, ModularSleepAudio,
         ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult, quick_preset_values,
         session_failure, snapshot_from_state, sound_mode_setting, view_from_session,
+    },
+};
+use super::{
+    catalog::catalog_from_state_with_readout,
+    profiles::ProfileWriteError,
+    types::{
+        ModularProfileStoreFailure, command_failure_with_readout_and_failure,
+        snapshot_from_state_with_readout_and_failure, view_from_session_with_readout_and_failure,
     },
 };
 
@@ -146,6 +154,19 @@ struct ServiceState {
     /// drains the mirror so the terminal revision reaches the listener.
     accepted_epoch: Option<u64>,
     view: ModularSessionView,
+    /// The migrated profile store the local profile commands operate on.
+    profile_store: Option<String>,
+    /// The local profile read-out of the confirmed model on the published view.
+    profile_readout: Readout,
+    /// Why the configured store exists but its read-out is unavailable.
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+    /// The model `profile_readout` was read for.
+    profile_model: Option<ModelDriver>,
+    /// Added to the session revision by local profile publications, keeping the
+    /// boundary revision strictly increasing while device state is unchanged.
+    revision_offset: u64,
+    /// The last confirmed device state of the active session.
+    last_confirmed: Option<DeviceState>,
 }
 
 struct Session {
@@ -280,6 +301,12 @@ impl ModularSessionService {
                     next_session_epoch: 1,
                     accepted_epoch: None,
                     view: closed_view(),
+                    profile_store: None,
+                    profile_readout: Readout::default(),
+                    profile_store_failure: None,
+                    profile_model: None,
+                    revision_offset: 0,
+                    last_confirmed: None,
                 }),
                 callbacks: CallbackGate::new(),
                 lifecycle: Mutex::new(()),
@@ -385,15 +412,20 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle) = {
+        let (session_token, handle, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.profile_readout.clone(),
+                state.profile_store_failure,
+            )
         };
         let original = confirmed_mode(&handle)?;
         let target = next_mode(original)?;
-        let changed = apply_mode(&runtime, &handle, target);
-        let restored = apply_mode(&runtime, &handle, original);
+        let changed = apply_mode(&runtime, &handle, target, &readout, profile_failure);
+        let restored = apply_mode(&runtime, &handle, original, &readout, profile_failure);
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(ModularModeCycle { changed, restored })
     }
@@ -467,10 +499,15 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle) = {
+        let (session_token, handle, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.profile_readout.clone(),
+                state.profile_store_failure,
+            )
         };
         let confirmed = confirmed_state(&handle)?;
         let preset = profiles::stored_quick_preset(&store, &model, &name)
@@ -484,7 +521,13 @@ impl ModularSessionService {
             || values.ambient_sound_mode.is_some()
             || values.equalizer.is_some()
         {
-            dispatch_write(&runtime, &handle, SessionCommand::ApplyQuickPreset(values))
+            dispatch_write(
+                &runtime,
+                &handle,
+                SessionCommand::ApplyQuickPreset(values),
+                &readout,
+                profile_failure,
+            )
         } else if omitted_fields > 0 {
             // Every enabled field is outside the pilot projection; reporting the
             // refusal is better than confirming the current state as if the
@@ -495,7 +538,13 @@ impl ModularSessionService {
         } else {
             // A preset without enabled fields confirms the current state without
             // a frame, exactly as the session contract defines.
-            dispatch_write(&runtime, &handle, SessionCommand::ApplyQuickPreset(values))
+            dispatch_write(
+                &runtime,
+                &handle,
+                SessionCommand::ApplyQuickPreset(values),
+                &readout,
+                profile_failure,
+            )
         };
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(ModularStoredPresetApply {
@@ -553,10 +602,16 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (current_token, handle) = {
+        let (current_token, handle, offset, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.revision_offset,
+                state.profile_readout.clone(),
+                state.profile_store_failure,
+            )
         };
         if session_token != current_token {
             return Ok(ModularWriteResult::Rejected {
@@ -566,7 +621,7 @@ impl ModularSessionService {
         let state = {
             let view = handle.subscribe();
             let view = view.borrow();
-            if view.revision != revision {
+            if view.revision.checked_add(offset) != Some(revision) {
                 return Ok(ModularWriteResult::Rejected {
                     reason: ModularRejection::StaleRevision,
                 });
@@ -600,8 +655,7 @@ impl ModularSessionService {
                 reason: ModularRejection::InvalidValue,
             });
         };
-        let readout = Readout::default();
-        let entries = catalog_from_state(&state);
+        let entries = catalog_from_state_with_readout(&state, &readout);
         let Some(entry) = entries
             .iter()
             .find(|entry| entry.setting_id.0 == setting_id)
@@ -635,7 +689,9 @@ impl ModularSessionService {
             }
         };
         let result = match command {
-            Command::Session(command) => dispatch_write(&runtime, &handle, command),
+            Command::Session(command) => {
+                dispatch_write(&runtime, &handle, command, &readout, profile_failure)
+            }
             Command::SleepAudio(action) => {
                 let mut sleep_state = state;
                 match runtime.block_on(catalog::write_sleep_audio(
@@ -644,24 +700,40 @@ impl ModularSessionService {
                     action,
                 )) {
                     Ok(CommandOutcome::Applied(state)) => ModularWriteResult::Applied {
-                        snapshot: snapshot_from_state(state),
+                        snapshot: snapshot_from_state_with_readout_and_failure(
+                            state,
+                            &readout,
+                            profile_failure,
+                        ),
                     },
                     Ok(CommandOutcome::AlreadyInState(state)) => {
                         ModularWriteResult::AlreadyInState {
-                            snapshot: snapshot_from_state(state),
+                            snapshot: snapshot_from_state_with_readout_and_failure(
+                                state,
+                                &readout,
+                                profile_failure,
+                            ),
                         }
                     }
                     Ok(CommandOutcome::Accepted(state)) => ModularWriteResult::Accepted {
-                        snapshot: snapshot_from_state(state),
+                        snapshot: snapshot_from_state_with_readout_and_failure(
+                            state,
+                            &readout,
+                            profile_failure,
+                        ),
                     },
                     Ok(_) => ModularWriteResult::UnsupportedOutcome,
                     Err(SleepAudioWriteError::Failed(cause)) => {
-                        write_result_from_catalog_failure(cause)
+                        write_result_from_catalog_failure(cause, &readout, profile_failure)
                     }
                     Err(SleepAudioWriteError::Partial { observed, cause }) => {
                         ModularWriteResult::SleepAudioPartial {
                             observed: observed.map(ModularSleepAudio::from),
-                            failure: command_failure_from_catalog_failure(cause),
+                            failure: command_failure_from_catalog_failure(
+                                cause,
+                                &readout,
+                                profile_failure,
+                            ),
                         }
                     }
                     Err(SleepAudioWriteError::Mismatch {
@@ -673,10 +745,7 @@ impl ModularSessionService {
                     },
                 }
             }
-            // Local profile operations belong to the profile store task (#426).
-            Command::Local(_) => ModularWriteResult::Rejected {
-                reason: ModularRejection::UnsupportedSetting,
-            },
+            Command::Local(local) => self.apply_local_write(current_token, &state, local)?,
         };
         remember_confirmed_strengths(&self.inner, current_token, &handle);
         Ok(result)
@@ -840,9 +909,21 @@ impl ModularSessionService {
         let _write = lock(&self.inner.writes);
         drain_mirror(&runtime, mirror);
         let final_view = {
+            let state = lock(&self.inner.state);
+            let readout = state.profile_readout.clone();
+            let profile_failure = state.profile_store_failure;
+            let offset = state.revision_offset;
+            drop(state);
             let view = handle.subscribe();
             let view = view.borrow();
-            view_from_session(&view, session_token)
+            let mut mapped = view_from_session_with_readout_and_failure(
+                &view,
+                session_token,
+                &readout,
+                profile_failure,
+            );
+            mapped.revision = mapped.revision.saturating_add(offset);
+            mapped
         };
         {
             let mut state = lock(&self.inner.state);
@@ -875,6 +956,146 @@ impl ModularSessionService {
         }
     }
 
+    /// Validates a session-bound local quick-preset action and reads its confirmed state.
+    #[allow(clippy::type_complexity)]
+    fn action_state(
+        &self,
+        session_token: u64,
+        revision: u64,
+    ) -> Result<
+        Result<
+            (
+                u64,
+                SessionHandle,
+                DeviceState,
+                Readout,
+                Option<ModularProfileStoreFailure>,
+            ),
+            ModularWriteResult,
+        >,
+        ModularServiceError,
+    > {
+        let (current_token, handle, offset, readout, profile_failure) = {
+            let state = lock(&self.inner.state);
+            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.revision_offset,
+                state.profile_readout.clone(),
+                state.profile_store_failure,
+            )
+        };
+        if session_token != current_token {
+            return Ok(Err(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            }));
+        }
+        let device = {
+            let view = handle.subscribe();
+            let view = view.borrow();
+            if view.revision.checked_add(offset) != Some(revision) {
+                return Ok(Err(ModularWriteResult::Rejected {
+                    reason: ModularRejection::StaleRevision,
+                }));
+            }
+            match &view.connection {
+                ConnectionState::Ready(device) => *device,
+                ConnectionState::Unidentified(_) => {
+                    return Ok(Err(ModularWriteResult::Rejected {
+                        reason: ModularRejection::ReadOnly,
+                    }));
+                }
+                connection if connection.is_terminal() => {
+                    return Ok(Err(ModularWriteResult::Rejected {
+                        reason: ModularRejection::Closed,
+                    }));
+                }
+                _ => {
+                    return Ok(Err(ModularWriteResult::Rejected {
+                        reason: ModularRejection::NotReady,
+                    }));
+                }
+            }
+        };
+        Ok(Ok((
+            current_token,
+            handle,
+            device,
+            readout,
+            profile_failure,
+        )))
+    }
+
+    /// Executes one local profile command against the migrated versioned store.
+    ///
+    /// The caller holds the write execution right and has already validated the
+    /// session token, revision and catalog value. A successful change updates the
+    /// read-out and publishes one new boundary revision carrying the refreshed
+    /// catalog, so the screen reloads saved profiles, export choices and output.
+    fn apply_local_write(
+        &self,
+        current_token: u64,
+        state: &DeviceState,
+        local: openscq30_lib::client::catalog::LocalWrite,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        use openscq30_lib::client::catalog::LocalWrite;
+        let epoch = lock(&self.inner.state)
+            .accepted_epoch
+            .unwrap_or(current_token);
+        match local {
+            LocalWrite::SaveProfile(name) => {
+                let store = self.profile_store_path()?;
+                if let Err(error) = profiles::save_equalizer_profile(&store, state, &name) {
+                    return local_write_error(error);
+                }
+            }
+            LocalWrite::DeleteProfile(name) => {
+                let store = self.profile_store_path()?;
+                if let Err(error) =
+                    profiles::delete_equalizer_profile(&store, state.model.code(), &name)
+                {
+                    return local_write_error(error);
+                }
+            }
+            LocalWrite::ImportProfiles(document) => {
+                let store = self.profile_store_path()?;
+                if let Err(error) = profiles::import_equalizer_profiles(&store, state, &document) {
+                    return local_write_error(error);
+                }
+            }
+            LocalWrite::SelectExportProfiles(names) => {
+                let mut service_state = lock(&self.inner.state);
+                let Some(profiles) = service_state.profile_readout.profiles.as_ref() else {
+                    return Err(ModularServiceError::ProfileStoreUnavailable);
+                };
+                if names
+                    .iter()
+                    .any(|name| !profiles.iter().any(|(stored, _)| stored == name))
+                {
+                    return Ok(ModularWriteResult::Rejected {
+                        reason: ModularRejection::InvalidValue,
+                    });
+                }
+                service_state.profile_readout.export_selection = names;
+            }
+        }
+        {
+            let mut service_state = lock(&self.inner.state);
+            refresh_profile_readout_locked(&mut service_state, state.model);
+        }
+        let snapshot =
+            publish_local_revision(&self.inner, epoch).ok_or(ModularServiceError::NotReady)?;
+        Ok(ModularWriteResult::Applied { snapshot })
+    }
+
+    fn profile_store_path(&self) -> Result<String, ModularServiceError> {
+        lock(&self.inner.state)
+            .profile_store
+            .clone()
+            .ok_or(ModularServiceError::ProfileStoreUnavailable)
+    }
+
     /// Dispatches one write under the shared execution right and maps its result.
     ///
     /// The write shares the execution right with [`Self::cycle_sound_mode`], so
@@ -888,12 +1109,17 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (session_token, handle) = {
+        let (session_token, handle, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.profile_readout.clone(),
+                state.profile_store_failure,
+            )
         };
-        let result = dispatch_write(&runtime, &handle, command);
+        let result = dispatch_write(&runtime, &handle, command, &readout, profile_failure);
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(result)
     }
@@ -929,6 +1155,11 @@ impl ModularSessionService {
             // A new session restarts its revision count, so the cached revision
             // of the previous session must not gate the first one of this one.
             state.view = opening_view(epoch);
+            state.profile_readout = Readout::default();
+            state.profile_store_failure = None;
+            state.profile_model = None;
+            state.revision_offset = 0;
+            state.last_confirmed = None;
             epoch
         };
         // The mirror waits for the session handle to be stored before it reads
@@ -968,6 +1199,153 @@ impl Drop for ModularSessionService {
             // explicitly releases the socket before the runtime goes away.
             let _ = runtime.block_on(session.handle.close());
         }
+    }
+}
+
+/// Runs the local profile mutations on the configured migrated store.
+///
+/// These methods take the profile-store path explicitly, just like
+/// [`Self::apply_stored_quick_preset`], and bind every action to the displayed
+/// session token and boundary revision. They never touch the device transport:
+/// saving, editing or deleting a stored preset or profile is local storage,
+/// while applying one remains a session write through
+/// [`Self::apply_stored_quick_preset`] or [`Self::write_setting`].
+#[uniffi::export]
+impl ModularSessionService {
+    /// Selects the versioned profile store local profile commands read and write.
+    ///
+    /// The service keeps the path across sessions. Setting it before opening a
+    /// session makes its first confirmed snapshot publish the saved profiles of
+    /// the connected model; changing it while a confirmed state is displayed
+    /// publishes a fresh revision carrying the refreshed read-out.
+    pub fn set_profile_store(&self, store: String) {
+        let publish = {
+            let mut state = lock(&self.inner.state);
+            state.profile_store = if store.is_empty() { None } else { Some(store) };
+            state.profile_readout = Readout::default();
+            state.profile_store_failure = None;
+            state.profile_model = None;
+            if let Some(confirmed) = state.last_confirmed {
+                refresh_profile_readout_locked(&mut state, confirmed.model);
+            }
+            let has_confirmed = state.last_confirmed.is_some();
+            state
+                .accepted_epoch
+                .filter(|_| has_confirmed && state.session.is_some())
+        };
+        if let Some(epoch) = publish {
+            let _ = publish_local_revision(&self.inner, epoch);
+        }
+    }
+
+    /// Saves the confirmed settings under `name` as a stored quick preset.
+    ///
+    /// The fields are captured from the confirmed catalog of the displayed
+    /// revision; saving over an existing preset keeps its enabled flags and
+    /// stored fields the current state did not report. The action is refused
+    /// before changing the store when the session token or revision is stale.
+    pub fn save_stored_quick_preset(
+        &self,
+        store: String,
+        session_token: u64,
+        revision: u64,
+        name: String,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let _write = lock(&self.inner.writes);
+        let (_, _, device, readout, profile_failure) =
+            match self.action_state(session_token, revision)? {
+                Ok(state) => state,
+                Err(rejected) => return Ok(rejected),
+            };
+        let entries = catalog_from_state_with_readout(&device, &readout);
+        let fields = profiles::quick_preset_fields_from_catalog(&entries);
+        if let Err(error) = profiles::save_quick_preset(&store, device.model.code(), &name, fields)
+        {
+            return local_write_error(error);
+        }
+        Ok(ModularWriteResult::Applied {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                device,
+                &readout,
+                profile_failure,
+            ),
+        })
+    }
+
+    /// Toggles one stored field of a quick preset of the confirmed model.
+    #[allow(clippy::too_many_arguments)]
+    pub fn toggle_stored_quick_preset_field(
+        &self,
+        store: String,
+        session_token: u64,
+        revision: u64,
+        model: String,
+        name: String,
+        setting_id: String,
+        is_enabled: bool,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let _write = lock(&self.inner.writes);
+        let (_, _, device, readout, profile_failure) =
+            match self.action_state(session_token, revision)? {
+                Ok(state) => state,
+                Err(rejected) => return Ok(rejected),
+            };
+        if !profiles::models_match(&model, device.model.code()) {
+            return Err(ModularServiceError::StoredPresetModelMismatch);
+        }
+        if let Err(error) =
+            profiles::toggle_quick_preset_field(&store, &model, &name, &setting_id, is_enabled)
+        {
+            return local_write_error(error);
+        }
+        Ok(ModularWriteResult::Applied {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                device,
+                &readout,
+                profile_failure,
+            ),
+        })
+    }
+
+    /// Deletes one stored quick preset of the confirmed model.
+    pub fn delete_stored_quick_preset(
+        &self,
+        store: String,
+        session_token: u64,
+        revision: u64,
+        model: String,
+        name: String,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let _write = lock(&self.inner.writes);
+        let (_, _, device, readout, profile_failure) =
+            match self.action_state(session_token, revision)? {
+                Ok(state) => state,
+                Err(rejected) => return Ok(rejected),
+            };
+        if !profiles::models_match(&model, device.model.code()) {
+            return Err(ModularServiceError::StoredPresetModelMismatch);
+        }
+        if let Err(error) = profiles::delete_quick_preset(&store, &model, &name) {
+            return local_write_error(error);
+        }
+        Ok(ModularWriteResult::Applied {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                device,
+                &readout,
+                profile_failure,
+            ),
+        })
+    }
+}
+
+/// Maps a local profile store failure onto the boundary result vocabulary.
+fn local_write_error(error: ProfileWriteError) -> Result<ModularWriteResult, ModularServiceError> {
+    match error {
+        ProfileWriteError::InvalidValue => Ok(ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue,
+        }),
+        ProfileWriteError::StoreUnavailable => Err(ModularServiceError::ProfileStoreUnavailable),
+        ProfileWriteError::PresetNotFound => Err(ModularServiceError::StoredPresetNotFound),
     }
 }
 
@@ -1028,24 +1406,43 @@ async fn mirror_views(
 /// strengths, so a strength changed outside a service write (on the device or
 /// by an adaptive mode) is remembered when the state is next published.
 fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
-    let mapped = view_from_session(view, epoch);
     let _callbacks = inner.callbacks.enter();
-    let listener = {
+    let (mapped, listener) = {
         let mut state = lock(&inner.state);
         if state.accepted_epoch != Some(epoch) {
             // A revision of a session that has already been replaced or closed.
             return;
         }
+        let model = match &view.connection {
+            ConnectionState::Ready(device) => Some(device.model),
+            ConnectionState::Reconnecting { last_confirmed, .. } => Some(last_confirmed.model),
+            _ => view.last_confirmed.map(|device| device.model),
+        };
+        if let Some(model) = model {
+            refresh_profile_readout_locked(&mut state, model);
+        }
+        let mut mapped = view_from_session_with_readout_and_failure(
+            view,
+            epoch,
+            &state.profile_readout,
+            state.profile_store_failure,
+        );
+        mapped.revision = mapped.revision.saturating_add(state.revision_offset);
         if mapped.revision <= state.view.revision {
             // Revisions of one session only move forward; a repeated or stale
             // value must not overwrite the cached one or reach the listener.
             return;
         }
         state.view = mapped.clone();
-        state
+        state.last_confirmed = match &view.connection {
+            ConnectionState::Ready(device) => Some(*device),
+            _ => view.last_confirmed,
+        };
+        let listener = state
             .subscription
             .as_ref()
-            .map(|subscription| Arc::clone(&subscription.listener))
+            .map(|subscription| Arc::clone(&subscription.listener));
+        (mapped, listener)
     };
     if let ConnectionState::Ready(device) = &view.connection {
         remember_strengths(inner, epoch, device);
@@ -1058,6 +1455,109 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
             "the foreign modular session listener rejected an update"
         );
     }
+}
+
+/// Refreshes the local profile read-out of one confirmed model from the profile store.
+fn refresh_profile_readout_locked(state: &mut ServiceState, model: ModelDriver) {
+    let Some(store) = state.profile_store.clone() else {
+        state.profile_readout.profiles = None;
+        state.profile_store_failure = None;
+        state.profile_readout.export_selection.clear();
+        state.profile_model = None;
+        return;
+    };
+    if state.profile_model != Some(model) {
+        state.profile_readout.export_selection.clear();
+        state.profile_model = Some(model);
+    }
+    match profiles::load_profile_readout(&store, model.code()) {
+        Ok(profiles) => {
+            state
+                .profile_readout
+                .export_selection
+                .retain(|name| profiles.iter().any(|(stored, _)| stored == name));
+            state.profile_readout.profiles = Some(profiles);
+            state.profile_store_failure = None;
+        }
+        Err(error) => {
+            state.profile_readout.profiles = None;
+            state.profile_store_failure = Some(match error {
+                profiles::ModularProfileStoreError::UnsupportedVersion { .. } => {
+                    ModularProfileStoreFailure::UnsupportedVersion
+                }
+                profiles::ModularProfileStoreError::InvalidData => {
+                    ModularProfileStoreFailure::InvalidData
+                }
+                profiles::ModularProfileStoreError::Missing
+                | profiles::ModularProfileStoreError::Unreadable => {
+                    ModularProfileStoreFailure::Unreadable
+                }
+            });
+            state.profile_readout.export_selection.clear();
+        }
+    }
+}
+
+/// Publishes a new revision for a local profile change without touching the device.
+///
+/// The device state is unchanged, so the boundary revision advances through the
+/// service's local offset; later device revisions stay strictly newer.
+fn publish_local_revision(inner: &Inner, epoch: u64) -> Option<super::types::ModularSnapshot> {
+    let _callbacks = inner.callbacks.enter();
+    let (mapped, snapshot, listener) = {
+        let mut state = lock(&inner.state);
+        if state.accepted_epoch != Some(epoch) {
+            return None;
+        }
+        let confirmed = state.last_confirmed?;
+        let next_revision = state.view.revision.checked_add(1)?;
+        let snapshot = snapshot_from_state_with_readout_and_failure(
+            confirmed,
+            &state.profile_readout,
+            state.profile_store_failure,
+        );
+        let connection = match &state.view.connection {
+            ModularConnection::Ready { .. } => ModularConnection::Ready {
+                snapshot: snapshot.clone(),
+            },
+            ModularConnection::Reconnecting { failure, .. } => ModularConnection::Reconnecting {
+                last_confirmed: snapshot.clone(),
+                failure: *failure,
+            },
+            ModularConnection::ReadOnly { reason, model, .. } => ModularConnection::ReadOnly {
+                reason: *reason,
+                model: model.clone(),
+                last_confirmed: Some(snapshot.clone()),
+            },
+            ModularConnection::Failed { failure, .. } => ModularConnection::Failed {
+                failure: *failure,
+                last_confirmed: Some(snapshot.clone()),
+            },
+            other => other.clone(),
+        };
+        let mapped = ModularSessionView {
+            session_token: state.view.session_token,
+            revision: next_revision,
+            generation: state.view.generation,
+            connection,
+        };
+        state.revision_offset = state.revision_offset.saturating_add(1);
+        state.view = mapped.clone();
+        let listener = state
+            .subscription
+            .as_ref()
+            .map(|subscription| Arc::clone(&subscription.listener));
+        (mapped, snapshot, listener)
+    };
+    if let Some(listener) = listener
+        && let Err(error) = listener.on_view(mapped)
+    {
+        warn!(
+            ?error,
+            "the foreign modular session listener rejected a local profile revision"
+        );
+    }
+    Some(snapshot)
 }
 
 fn release_listener(inner: &Inner, id: u64) {
@@ -1145,6 +1645,8 @@ fn dispatch_write(
     runtime: &Runtime,
     handle: &SessionHandle,
     command: SessionCommand,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularWriteResult {
     let pending = match handle.dispatch(command) {
         Ok(pending) => pending,
@@ -1155,33 +1657,85 @@ fn dispatch_write(
         }
     };
     match runtime.block_on(pending.wait()) {
-        Ok(outcome) => ModularWriteResult::from(outcome),
+        Ok(outcome) => write_result_from_outcome(outcome, readout, profile_store_failure),
         Err(error) => ModularWriteResult::Failed {
-            failure: ModularCommandFailure::from(error),
+            failure: command_failure_with_readout_and_failure(
+                error,
+                readout,
+                profile_store_failure,
+            ),
         },
     }
 }
 
+/// Maps one command outcome with the local profile read-out for the result snapshot.
+fn write_result_from_outcome(
+    outcome: CommandOutcome,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularWriteResult {
+    match outcome {
+        CommandOutcome::Applied(state) => ModularWriteResult::Applied {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                state,
+                readout,
+                profile_store_failure,
+            ),
+        },
+        CommandOutcome::AlreadyInState(state) => ModularWriteResult::AlreadyInState {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                state,
+                readout,
+                profile_store_failure,
+            ),
+        },
+        CommandOutcome::Accepted(state) => ModularWriteResult::Accepted {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                state,
+                readout,
+                profile_store_failure,
+            ),
+        },
+        CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) | CommandOutcome::Probe(_) => {
+            ModularWriteResult::UnsupportedOutcome
+        }
+    }
+}
+
 /// Maps a shared catalog step failure into the boundary's existing result.
-fn write_result_from_catalog_failure(failure: CatalogWriteFailure) -> ModularWriteResult {
+fn write_result_from_catalog_failure(
+    failure: CatalogWriteFailure,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularWriteResult {
     match failure {
         CatalogWriteFailure::Dispatch(error) => ModularWriteResult::Rejected {
             reason: error.into(),
         },
         CatalogWriteFailure::Command(error) => ModularWriteResult::Failed {
-            failure: ModularCommandFailure::from(error),
+            failure: command_failure_with_readout_and_failure(
+                error,
+                readout,
+                profile_store_failure,
+            ),
         },
     }
 }
 
 /// Maps a step failure that happened after the accepted write into the
 /// boundary's command-failure vocabulary.
-fn command_failure_from_catalog_failure(failure: CatalogWriteFailure) -> ModularCommandFailure {
+fn command_failure_from_catalog_failure(
+    failure: CatalogWriteFailure,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularCommandFailure {
     match failure {
         CatalogWriteFailure::Dispatch(error) => ModularCommandFailure::Rejected {
             reason: error.into(),
         },
-        CatalogWriteFailure::Command(error) => ModularCommandFailure::from(error),
+        CatalogWriteFailure::Command(error) => {
+            command_failure_with_readout_and_failure(error, readout, profile_store_failure)
+        }
     }
 }
 
@@ -1216,6 +1770,14 @@ fn apply_mode(
     runtime: &Runtime,
     handle: &SessionHandle,
     setting: SoundModeSetting,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
 ) -> ModularWriteResult {
-    dispatch_write(runtime, handle, SessionCommand::SetSoundMode(setting))
+    dispatch_write(
+        runtime,
+        handle,
+        SessionCommand::SetSoundMode(setting),
+        readout,
+        profile_store_failure,
+    )
 }

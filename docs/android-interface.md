@@ -278,22 +278,38 @@ snapshot's firmware beside the translated public model code, and a row absent fr
 absent from the screen. Shared presentation controls still hide or disable dependent controls such
 as spatial-audio details. A3062 sub-modes and the A3949 read-only custom equalizer come from their
 own catalogs; the A3949 screen has no sound-mode, LDAC or other model's rows. Local equalizer-profile
-import/export actions are hidden until #426 connects the local command path. Quick presets and
-notification-slot configuration are not offered here yet (#426 and #430). The equalizer page (#425)
-uses the catalog's `presetEqualizerProfile` and `volumeAdjustments` rows: the factory profile chips
-come from the preset table and its localized labels (the stable option code stays the write), the
-band count, frequencies, range, precision and read-only state from the equalizer value. The published
-scale is the one the validator and the command enforce: whole decibels -6..6 for the A3116 and -12..12
-for the A3909, tenths of a decibel for the measured layouts. A profile chip is one typed catalog write. A band change is published
-through the session's live equalizer channel as it moves (no Kotlin debounce; the session coalesces
-and orders the values), and the release commits the same curve as one typed catalog write whose
-typed result the write feedback shows. The confirmed bands stay the confirmed snapshot; a local drag
-and the pending requested value are overlays only. A pending value only disables the controls and
-shows the pending marker and banner; the connection read-only wording is reserved for a snapshot
-that is not from a Ready connection. An A3949 curve stays read-only with its shared reason; the
-A3116 page shows its nine whole-decibel bands and the A3909 page its eight bands in whole decibels
--12..12. The default backend remains legacy until
-#278.
+actions are not rendered by the generic setting editors: the device actions menu opens
+`ModularProfilesPage`, whose saved profiles, curves, import/export selection and output come from the
+confirmed catalog's local profile read-out (`Readout.profiles` loaded from the configured versioned
+store). Applying a saved profile, saving the current curve, deleting a profile and importing a validated
+profile document go through the same catalog setting path (`customEqualizerProfile`,
+`importCustomEqualizerProfiles`) and `Command::Local`; export selection (`exportCustomEqualizerProfiles`)
+updates the read-out and republishes `exportCustomEqualizerProfilesOutput`. Each local profile write is
+session-token and revision bound and publishes a fresh boundary revision without touching device state
+(the service's local `revision_offset` keeps device revisions strictly newer). Legacy Room profiles keep
+the existing manual import banner and submit the same validated import document. The same menu opens
+`SoundPresetsPage` and its editor for the migrated quick presets: saving captures the writable readable
+catalog controls as disabled 1.x fields (overwriting a preset keeps its enabled flags and stored
+unavailable fields), toggling applies the shared equalizer-field exclusion, and deleting removes the
+stored preset and its Room quick-preset slots. Applying a saved preset keeps the session's typed outcome;
+a multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
+and stop cause. The editor's "load current settings" keeps the existing overwrite path
+(`saveStoredQuickPreset`) and introduces no separate load-current command. Notification-slot
+configuration UI remains #430.
+The equalizer page (#425) uses the catalog's `presetEqualizerProfile` and `volumeAdjustments` rows: the
+factory profile chips come from the preset table and its localized labels (the stable option code stays
+the write), the band count, frequencies, range, precision and read-only state from the equalizer value.
+The published scale is the one the validator and the command enforce: whole decibels -6..6 for the
+A3116 and -12..12 for the A3909, tenths of a decibel for the measured layouts. A profile chip is one
+typed catalog write. A band change is published through the session's live equalizer channel as it
+moves (no Kotlin debounce; the session coalesces and orders the values), and the release commits the
+same curve as one typed catalog write whose typed result the write feedback shows. The confirmed bands
+stay the confirmed snapshot; a local drag and the pending requested value are overlays only. A pending
+value only disables the controls and shows the pending marker and banner; the connection read-only
+wording is reserved for a snapshot that is not from a Ready connection. An A3949 curve stays read-only
+with its shared reason; the A3116 page shows its nine whole-decibel bands and the A3909 page its eight
+bands in whole decibels -12..12.
+The default backend remains legacy until #278.
 
 A setting action is sent only through the service's `writeSetting`, with the session token and
 revision of the displayed snapshot. While the request is outstanding, the row shows a disabled
@@ -402,16 +418,22 @@ sound-mode strengths from every published confirmed snapshot and from the state 
 write builds on, so an externally changed strength is restored instead of a stale one. An unknown
 model remains a read-only connection with no catalog and no write. The Kotlin
 `ModularDeviceService.writeSetting` wrapper takes the typed `Value` and the displayed token and
-revision; `ModularPilotSnapshot.catalog` maps the same rows into the pilot vocabulary. Local
-profile operations (#426) and the targeted D1301 timer/alarm reads (#429) connect their own
-read-out and commands in those tasks; with the empty read-out those rows are absent from the
-catalog. The Rust bridge tests are
+revision; `ModularPilotSnapshot.catalog` maps the same rows into the pilot vocabulary. The
+service's configured profile store (`setProfileStore`; the Android context constructor points it at
+`profiles.json` beside the retained 1.x snapshot) supplies `Readout.profiles`: with no store
+configured the local rows stay absent, while a configured store publishes the model's saved profiles
+(or an empty library before the first save). Local profile operations (`Command::Local`) execute
+against the versioned store, record deletion markers in the same atomic store file so a repeated
+1.x merge does not resurrect a deleted profile or preset, and publish the refreshed catalog on a new
+boundary revision. The targeted D1301 timer/alarm reads (#429) connect their own read-out and commands
+in that task; with the empty targeted read-out those rows are absent from the catalog. The Rust bridge tests are
 `android/src/modular/catalog_tests.rs` and the real-binding JVM tests `ModularCatalogTest.kt`.
 
 The child tasks connect the remaining families without a second command path: #425 uses the
 state-backed equalizer and factory-profile rows already published (`volumeAdjustments`,
 `presetEqualizerProfile`); #427 the button rows; #428 the state-backed extended modes and LDAC.
-#426 adds the profile read-out (`Readout.profiles`) and the `Command::Local` profile operations;
+#426 adds the profile read-out (`Readout.profiles`), the `Command::Local` profile operations and the
+stored quick-preset lifecycle (save/toggle/delete, apply, partial `PresetStopped` outcome);
 #429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list) and the typed
 `AutoStopTimer`/`Alarms` outcomes, while the sleep-audio choice is already a two-command catalog
 write. #430 consumes the same `ModularSnapshot.catalog` through the service flow. None of these

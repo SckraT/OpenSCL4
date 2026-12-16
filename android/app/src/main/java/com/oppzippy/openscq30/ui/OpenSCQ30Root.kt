@@ -263,6 +263,8 @@ private fun DeviceScreen(
     val deviceSettings by viewModel.deviceSettingsManager.collectAsState()
     val modularPendingWrites by viewModel.modularPendingWrites.collectAsState()
     val modularWriteFeedback by viewModel.modularWriteFeedback.collectAsState()
+    val modularStoredPresets by viewModel.modularStoredPresets.collectAsState()
+    val modularLegacyProfiles by viewModel.modularLegacyEqualizerProfiles.collectAsState()
     val disconnect = {
         viewModel.stopDeviceService()
         onDisconnected()
@@ -287,6 +289,18 @@ private fun DeviceScreen(
                 onDisconnect = disconnect,
                 setSettingValues = { viewModel.setModularSettingValues(it) },
                 setLiveEqualizer = { viewModel.setModularLiveEqualizer(it) },
+                storedPresets = modularStoredPresets.presets,
+                storedPresetFailure = modularStoredPresets.failure,
+                lastAppliedStoredPreset = modularStoredPresets.lastApplied,
+                storedPresetFeedback = modularStoredPresets.feedback,
+                onApplyStoredPreset = { viewModel.applyModularStoredPreset(it) },
+                onSaveStoredPreset = { viewModel.saveModularStoredPreset(it) },
+                onToggleStoredPresetField = { name, settingId, enabled ->
+                    viewModel.toggleModularStoredPresetField(name, settingId, enabled)
+                },
+                onDeleteStoredPreset = { viewModel.deleteModularStoredPreset(it) },
+                onDismissStoredPresetFeedback = { viewModel.dismissModularPresetFeedback() },
+                legacyEqualizerProfiles = modularLegacyProfiles,
             )
         }
         return

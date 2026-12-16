@@ -184,7 +184,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertDoesNotExist()
         composeRule.onNodeWithTag("sound_setting_ldac").assertDoesNotExist()
         assertTrue(
-            "the local profile import action is not offered until #426 connects it",
+            "the local profile import action lives on the dedicated profiles page, not inline in the equalizer editor",
             composeRule.onAllNodesWithText(translateSettingId("importCustomEqualizerProfiles"))
                 .fetchSemanticsNodes().isEmpty(),
         )

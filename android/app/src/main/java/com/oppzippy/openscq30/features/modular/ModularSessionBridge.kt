@@ -40,6 +40,26 @@ internal interface ModularSessionBridge {
 
     fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply
 
+    fun saveStoredQuickPreset(store: String, sessionToken: ULong, revision: ULong, name: String): ModularWriteResult
+
+    fun toggleStoredQuickPresetField(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+        settingId: String,
+        isEnabled: Boolean,
+    ): ModularWriteResult
+
+    fun deleteStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+    ): ModularWriteResult
+
     fun setLdac(enabled: Boolean): ModularWriteResult
 
     fun writeSetting(sessionToken: ULong, revision: ULong, settingId: String, valueJson: String): ModularWriteResult
@@ -78,6 +98,32 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
 
     override fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply =
         service.applyStoredQuickPreset(store, model, name)
+
+    override fun saveStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        name: String,
+    ): ModularWriteResult = service.saveStoredQuickPreset(store, sessionToken, revision, name)
+
+    override fun toggleStoredQuickPresetField(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+        settingId: String,
+        isEnabled: Boolean,
+    ): ModularWriteResult =
+        service.toggleStoredQuickPresetField(store, sessionToken, revision, model, name, settingId, isEnabled)
+
+    override fun deleteStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+    ): ModularWriteResult = service.deleteStoredQuickPreset(store, sessionToken, revision, model, name)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 

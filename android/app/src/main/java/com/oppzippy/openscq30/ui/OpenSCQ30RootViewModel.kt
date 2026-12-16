@@ -6,12 +6,26 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.android.IntentFactory
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
+import com.oppzippy.openscq30.features.modular.ModularPilotRejection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
+import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
+import com.oppzippy.openscq30.features.modular.ModularSessionReplacedException
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
 import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetLibrary
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
+import com.oppzippy.openscq30.features.modular.confirmedSnapshot
+import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
+import com.oppzippy.openscq30.features.modular.toPilotOperationError
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
@@ -20,11 +34,15 @@ import com.oppzippy.openscq30.features.soundcoredevice.service.isSameSession
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.features.whatsnew.Version2BreakingChangesMessage
+import com.oppzippy.openscq30.lib.bindings.ModularServiceException
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
+import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.utils.ToastHandler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,11 +50,44 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /** The modular session owned by the bound service, together with the saved target used for navigation only. */
 data class ModularDeviceScreenState(val address: String?, val pilotState: ModularPilotState)
+
+/** Which stored quick-preset action produced [ModularStoredPresetFeedback]. */
+enum class ModularStoredPresetAction { APPLY, SAVE, TOGGLE, DELETE }
+
+/** The typed result of one stored quick-preset action. */
+sealed interface ModularStoredPresetFeedback {
+    val name: String
+    val action: ModularStoredPresetAction
+
+    data class Result(
+        override val name: String,
+        override val action: ModularStoredPresetAction,
+        val result: ModularPilotStoredPresetResult,
+    ) : ModularStoredPresetFeedback
+
+    data class Failure(
+        override val name: String,
+        override val action: ModularStoredPresetAction,
+        val failure: ModularPilotOperationError,
+    ) : ModularStoredPresetFeedback
+}
+
+/** The standard screen's view of the migrated quick presets of the connected model. */
+data class ModularStoredPresetsUiState(
+    val model: String? = null,
+    val sessionToken: ModularSessionToken? = null,
+    val generation: Long? = null,
+    val presets: List<QuickPreset> = emptyList(),
+    val failure: StoredQuickPresetFailure? = null,
+    val lastApplied: String? = null,
+    val feedback: ModularStoredPresetFeedback? = null,
+)
 
 @HiltViewModel
 class OpenSCQ30RootViewModel @Inject constructor(
@@ -49,6 +100,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val preferences: Preferences,
     private val modularDeviceService: ModularDeviceService,
     private val modularCoordinator: AutoConnectCoordinator,
+    private val storedPresets: StoredQuickPresetLibrary,
     val version2BreakingChangesMessage: Version2BreakingChangesMessage,
     val toastHandler: ToastHandler = ToastHandler(),
 ) : AndroidViewModel(application) {
@@ -79,6 +131,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
     )
     val modularPendingWrites: StateFlow<Map<String, PendingSettingWrite>> = modularWriter.pendingWrites
     val modularWriteFeedback = modularWriter.feedback
+
+    private val _modularStoredPresets = MutableStateFlow(ModularStoredPresetsUiState())
+    val modularStoredPresets: StateFlow<ModularStoredPresetsUiState> = _modularStoredPresets.asStateFlow()
+    val modularLegacyEqualizerProfiles: StateFlow<List<LegacyEqualizerProfile>> =
+        legacyEqualizerProfileDao.all().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * The closed-mode session of the bound service for the selected saved target.
@@ -342,6 +399,249 @@ class OpenSCQ30RootViewModel @Inject constructor(
         modularWriter.submitLiveEqualizer(screen.pilotState, values)
     }
 
+    init {
+        viewModelScope.launch {
+            modularScreenState.collect { screen ->
+                val connection = screen?.pilotState?.view?.connection
+                val model = connection?.confirmedSnapshot()?.model
+                val token = screen?.pilotState?.sessionToken
+                val generation = screen?.pilotState?.view?.generation
+                val current = _modularStoredPresets.value
+                if (model != current.model) {
+                    _modularStoredPresets.value = ModularStoredPresetsUiState(
+                        model = model,
+                        sessionToken = token,
+                        generation = generation,
+                    )
+                    if (model != null) reloadStoredPresets(model)
+                } else if (token != current.sessionToken || generation != current.generation) {
+                    // A new device or connection of the same model is a new session: the previous
+                    // device's applied mark and result must not carry over.
+                    _modularStoredPresets.update {
+                        it.copy(
+                            sessionToken = token,
+                            generation = generation,
+                            lastApplied = null,
+                            feedback = null,
+                        )
+                    }
+                } else if (connection !is ModularPilotConnection.Ready && current.lastApplied != null) {
+                    _modularStoredPresets.update { it.copy(lastApplied = null) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            storedPresets.storeUpdates.collect {
+                _modularStoredPresets.value.model?.let { model -> reloadStoredPresets(model) }
+            }
+        }
+    }
+
+    private suspend fun reloadStoredPresets(model: String) {
+        val loaded = storedPresets.presets(model)
+        _modularStoredPresets.update { state ->
+            if (state.model != model) {
+                state
+            } else {
+                when (loaded) {
+                    is StoredQuickPresetsState.Available ->
+                        state.copy(presets = loaded.presets, failure = null)
+
+                    is StoredQuickPresetsState.Failed ->
+                        state.copy(presets = emptyList(), failure = loaded.failure)
+                }
+            }
+        }
+    }
+
+    private fun readyModularScreen(): Pair<ModularDeviceScreenState, String>? {
+        val screen = modularScreenState.value ?: return null
+        if (screen.pilotState.view.connection !is ModularPilotConnection.Ready) return null
+        val model = screen.pilotState.view.connection.confirmedSnapshot()?.model ?: return null
+        return screen to model
+    }
+
+    fun applyModularStoredPreset(name: String) {
+        val (screen, model) = readyModularScreen() ?: return
+        val token = screen.pilotState.sessionToken ?: return
+        val generation = screen.pilotState.view.generation
+        viewModelScope.launch {
+            val feedback = try {
+                val result = storedPresets.apply(modularDeviceService, model, name, token)
+                _modularStoredPresets.update { state ->
+                    if (state.model != model ||
+                        state.sessionToken != token ||
+                        state.generation != generation
+                    ) {
+                        state
+                    } else {
+                        val confirmed = result.outcome is ModularPilotWriteOutcome.Applied ||
+                            result.outcome is ModularPilotWriteOutcome.AlreadyInState
+                        state.copy(
+                            lastApplied = if (confirmed) name else state.lastApplied,
+                            feedback = ModularStoredPresetFeedback.Result(
+                                name,
+                                ModularStoredPresetAction.APPLY,
+                                result,
+                            ),
+                        )
+                    }
+                }
+                return@launch
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                presetOperationFailure(name, ModularStoredPresetAction.APPLY, failure)
+            }
+            _modularStoredPresets.update { state ->
+                if (state.model == model && state.sessionToken == token && state.generation == generation) {
+                    state.copy(feedback = feedback)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun saveModularStoredPreset(name: String) = runPresetWrite(name, ModularStoredPresetAction.SAVE) {
+            screen,
+            model,
+            token,
+        ->
+        storedPresets.save(
+            modularDeviceService,
+            name,
+            screen.pilotState.view.revision,
+            token,
+        )
+    }
+
+    fun toggleModularStoredPresetField(name: String, settingId: String, enabled: Boolean) =
+        runPresetWrite(name, ModularStoredPresetAction.TOGGLE) { screen, model, token ->
+            storedPresets.toggleField(
+                modularDeviceService,
+                model,
+                name,
+                settingId,
+                enabled,
+                screen.pilotState.view.revision,
+                token,
+            )
+        }
+
+    fun deleteModularStoredPreset(name: String) =
+        runPresetWrite(name, ModularStoredPresetAction.DELETE, delete = true) { screen, model, token ->
+            storedPresets.delete(
+                modularDeviceService,
+                model,
+                name,
+                screen.pilotState.view.revision,
+                token,
+            )
+        }
+
+    fun dismissModularPresetFeedback() {
+        _modularStoredPresets.update { it.copy(feedback = null) }
+    }
+
+    private fun runPresetWrite(
+        name: String,
+        action: ModularStoredPresetAction,
+        delete: Boolean = false,
+        write: suspend (ModularDeviceScreenState, String, ModularSessionToken) -> ModularWriteResult,
+    ) {
+        val (screen, model) = readyModularScreen() ?: return
+        val token = screen.pilotState.sessionToken ?: return
+        val generation = screen.pilotState.view.generation
+        viewModelScope.launch {
+            var deletedInStore = false
+            val feedback = try {
+                val result = write(screen, model, token)
+                var cleanupFailed = false
+                if (result is ModularWriteResult.Applied) {
+                    if (delete) {
+                        deletedInStore = true
+                        try {
+                            clearQuickPresetSlots(quickPresetSlotDao, model, name)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            cleanupFailed = true
+                        }
+                    }
+                    reloadStoredPresets(model)
+                }
+                if (cleanupFailed) {
+                    ModularStoredPresetFeedback.Failure(
+                        name,
+                        action,
+                        ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE,
+                    )
+                } else {
+                    ModularStoredPresetFeedback.Result(
+                        name,
+                        action,
+                        ModularPilotStoredPresetResult(result.toPilotWriteOutcome(), 0),
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                presetOperationFailure(name, action, failure)
+            }
+            _modularStoredPresets.update { state ->
+                if (state.model != model ||
+                    state.sessionToken != token ||
+                    state.generation != generation
+                ) {
+                    state
+                } else {
+                    state.copy(
+                        lastApplied = if (deletedInStore) {
+                            if (state.lastApplied == name) null else state.lastApplied
+                        } else {
+                            state.lastApplied
+                        },
+                        feedback = feedback,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun presetOperationFailure(
+        name: String,
+        action: ModularStoredPresetAction,
+        failure: Throwable,
+    ): ModularStoredPresetFeedback = when (failure) {
+        is ModularServiceException -> ModularStoredPresetFeedback.Failure(
+            name,
+            action,
+            failure.toPilotOperationError(),
+        )
+
+        is ModularSessionReplacedException -> ModularStoredPresetFeedback.Result(
+            name,
+            action,
+            ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION),
+                0,
+            ),
+        )
+
+        is ModularSessionNotOpenException -> ModularStoredPresetFeedback.Failure(
+            name,
+            action,
+            ModularPilotOperationError.NOT_OPEN,
+        )
+
+        else -> ModularStoredPresetFeedback.Failure(
+            name,
+            action,
+            ModularPilotOperationError.NOT_READY,
+        )
+    }
+
     fun onDeviceUnpaired(macAddress: String) {
         val activeAddress = connectionStatusFlow.value.macAddress
         val activeModularAddress = modularScreenState.value?.address
@@ -423,4 +723,16 @@ class OpenSCQ30RootViewModel @Inject constructor(
         unbindDeviceService()
         application.stopService(intentFactory(application, DeviceService::class.java))
     }
+}
+
+/**
+ * Removes the notification slots of a deleted stored preset in both model spellings.
+ *
+ * Older slots store the legacy model key (`SoundcoreA3954`) while newer ones use the public code
+ * (`A3954`); deleting both spellings keeps a removed preset from lingering in a notification slot
+ * regardless of which client wrote it.
+ */
+internal suspend fun clearQuickPresetSlots(dao: QuickPresetSlotDao, model: String, name: String) {
+    dao.deleteByName(legacyDeviceModelKey(model), name)
+    dao.deleteByName(model, name)
 }

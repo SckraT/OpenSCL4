@@ -15,19 +15,28 @@
 //! preset name. The stored mode, its strength and the equalizer curve are converted by the shared
 //! [`openscq30_lib::client::saved_presets`] helpers, the same conversions the Desktop pilot uses.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
-use openscl4_models::ModelDriver;
-#[cfg(test)]
-use openscl4_profiles::PresetValue;
-use openscl4_profiles::{ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset};
+use openscl4_models::{DeviceState, ModelDriver};
+use openscl4_profiles::{
+    EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
+    ProfileStoreError, QuickPreset, QuickPresetField,
+};
 use openscq30_lib::{
+    client::catalog,
+    client::quick_presets::{
+        apply_preset_field_toggle, captures_preset_field, merge_captured_preset_fields,
+    },
     client::saved_presets::quick_preset_values as shared_preset_values,
+    equalizer_profiles::{self, ProfileConstraints},
+    settings::Value,
     storage::{
         ProfileMergeOutcome, ProfileMigrationError, merge_legacy_profiles,
         stored_model_code as shared_model_code,
     },
 };
+
+use super::catalog::ModularCatalogEntry;
 
 /// How many 1.x records a merge added to the profile store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
@@ -281,6 +290,334 @@ pub fn quick_preset_values(
     model: ModelDriver,
 ) -> (openscl4_session::QuickPresetValues, u32) {
     shared_preset_values(&preset.fields, model)
+}
+
+/// Why a local profile or quick-preset operation did not change the store.
+#[derive(Debug)]
+pub(super) enum ProfileWriteError {
+    /// The requested value is not a valid profile, curve or field change.
+    InvalidValue,
+    /// The profile store could not be read or written.
+    StoreUnavailable,
+    /// The requested stored quick preset does not exist.
+    PresetNotFound,
+}
+
+/// Reads the saved equalizer profiles of one model from the versioned store.
+///
+/// A missing store is the empty library a fresh install has before its first
+/// save. A store that exists but cannot be read is an error instead of an empty
+/// list, so the screen never presents a damaged library as no profiles.
+pub(super) fn load_profile_readout(
+    store: &str,
+    model: &str,
+) -> Result<Vec<(String, Vec<i16>)>, ModularProfileStoreError> {
+    let Some(snapshot) = ProfileStore::new(store).load()? else {
+        return Ok(Vec::new());
+    };
+    let mut profiles = snapshot
+        .equalizer_profiles
+        .into_iter()
+        .filter(|profile| models_match(&profile.key.model, model))
+        .map(|profile| (profile.key.name, profile.volume_adjustments))
+        .collect::<Vec<_>>();
+    profiles.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(profiles)
+}
+
+fn load_library_for_write(store: &str) -> Result<ProfileLibrary, ProfileWriteError> {
+    ProfileStore::new(store)
+        .load_library()
+        .map(Option::unwrap_or_default)
+        .map_err(|_| ProfileWriteError::StoreUnavailable)
+}
+
+fn replace_library(store: &str, library: &ProfileLibrary) -> Result<(), ProfileWriteError> {
+    ProfileStore::new(store)
+        .replace_library(library)
+        .map_err(|_| ProfileWriteError::StoreUnavailable)
+}
+
+fn clear_profile_deletion(library: &mut ProfileLibrary, model: &str, name: &str) {
+    library
+        .deleted_equalizer_profiles
+        .retain(|key| !(models_match(&key.model, model) && key.name == name));
+}
+
+fn clear_preset_deletion(library: &mut ProfileLibrary, model: &str, name: &str) {
+    library
+        .deleted_quick_presets
+        .retain(|key| !(models_match(&key.model, model) && key.name == name));
+}
+
+/// Saves the confirmed visible curve under `name` in the model's profile library.
+pub(super) fn save_equalizer_profile(
+    store: &str,
+    state: &DeviceState,
+    name: &str,
+) -> Result<(), ProfileWriteError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ProfileWriteError::InvalidValue);
+    }
+    let curve = catalog::visible_curve(state).ok_or(ProfileWriteError::InvalidValue)?;
+    if curve.is_empty() {
+        return Err(ProfileWriteError::InvalidValue);
+    }
+    let model = state.model.code();
+    let mut library = load_library_for_write(store)?;
+    clear_profile_deletion(&mut library, model, name);
+    if let Some(existing) = library
+        .snapshot
+        .equalizer_profiles
+        .iter_mut()
+        .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+    {
+        existing.volume_adjustments = curve;
+    } else {
+        library.snapshot.equalizer_profiles.push(EqualizerProfile {
+            key: ProfileKey {
+                model: stored_model_code(model).to_owned(),
+                name: name.to_owned(),
+            },
+            volume_adjustments: curve,
+        });
+    }
+    replace_library(store, &library)
+}
+
+/// Deletes the named saved profile of one model and records its key as deleted.
+///
+/// The deletion marker keeps a later 1.x merge from resurrecting a profile the
+/// user removed from the 2.0 store.
+pub(super) fn delete_equalizer_profile(
+    store: &str,
+    model: &str,
+    name: &str,
+) -> Result<(), ProfileWriteError> {
+    if name.trim().is_empty() {
+        return Err(ProfileWriteError::InvalidValue);
+    }
+    let mut library = load_library_for_write(store)?;
+    let mut removed = Vec::new();
+    library.snapshot.equalizer_profiles.retain(|profile| {
+        let matches = models_match(&profile.key.model, model) && profile.key.name == name;
+        if matches {
+            removed.push(profile.key.clone());
+        }
+        !matches
+    });
+    if removed.is_empty() {
+        return Ok(());
+    }
+    for key in removed {
+        clear_profile_deletion(&mut library, model, name);
+        library.deleted_equalizer_profiles.push(key);
+    }
+    replace_library(store, &library)
+}
+
+/// Validates and imports a JSON profile document into the model's library.
+///
+/// Every profile in the document is validated before anything is written, so
+/// an invalid document leaves both the store and its deleted markers untouched.
+pub(super) fn import_equalizer_profiles(
+    store: &str,
+    state: &DeviceState,
+    document: &str,
+) -> Result<(), ProfileWriteError> {
+    let (band_count, fraction_digits, min, max) =
+        catalog::profile_constraints(state).ok_or(ProfileWriteError::InvalidValue)?;
+    let parsed = equalizer_profiles::parse_profiles(document)
+        .map_err(|_| ProfileWriteError::InvalidValue)?;
+    let constraints = ProfileConstraints {
+        band_count,
+        fraction_digits,
+        min,
+        max,
+    };
+    let mut validated = Vec::with_capacity(parsed.len());
+    for profile in &parsed {
+        let values = equalizer_profiles::validate_profile(profile, &constraints)
+            .map_err(|_| ProfileWriteError::InvalidValue)?;
+        validated.push((profile.name.clone(), values));
+    }
+    let model = state.model.code();
+    let mut library = load_library_for_write(store)?;
+    for (name, values) in validated {
+        clear_profile_deletion(&mut library, model, &name);
+        if let Some(existing) = library
+            .snapshot
+            .equalizer_profiles
+            .iter_mut()
+            .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+        {
+            existing.volume_adjustments = values;
+        } else {
+            library.snapshot.equalizer_profiles.push(EqualizerProfile {
+                key: ProfileKey {
+                    model: stored_model_code(model).to_owned(),
+                    name,
+                },
+                volume_adjustments: values,
+            });
+        }
+    }
+    replace_library(store, &library)
+}
+
+/// Reads every stored quick preset of one model as JSON for the profile editor.
+#[uniffi::export]
+pub fn stored_quick_presets_json(
+    store: String,
+    model: String,
+) -> Result<String, ModularProfileStoreError> {
+    let Some(snapshot) = load_snapshot(&store)? else {
+        return Ok("[]".to_owned());
+    };
+    let mut presets = snapshot
+        .quick_presets
+        .iter()
+        .filter(|preset| models_match(&preset.key.model, &model))
+        .map(|preset| {
+            serde_json::to_value(&preset.fields)
+                .map(|fields| serde_json::json!({ "name": preset.key.name, "fields": fields }))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ModularProfileStoreError::InvalidData)?;
+    presets.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+    });
+    serde_json::to_string(&presets).map_err(|_| ModularProfileStoreError::InvalidData)
+}
+
+/// Builds the stored 1.x fields of one quick preset from the confirmed catalog.
+///
+/// The same writable, readable controls the legacy client captured are saved
+/// (actions and the local import/export operations are not values); every
+/// field starts disabled, exactly as a newly saved 1.x preset did. Unsupported
+/// settings stay in the store and are reported as omitted when the preset is
+/// applied rather than silently dropped.
+pub(super) fn quick_preset_fields_from_catalog(
+    catalog_entries: &[ModularCatalogEntry],
+) -> Vec<QuickPresetField> {
+    let mut seen = HashSet::new();
+    let mut fields = Vec::new();
+    for entry in catalog_entries {
+        let setting_id = entry.setting_id.0;
+        let setting = &entry.setting.0;
+        if !captures_preset_field(setting_id, setting) {
+            continue;
+        }
+        if !seen.insert(setting_id) {
+            continue;
+        }
+        let Ok(value) = serde_json::to_value(Value::from(setting.clone()))
+            .and_then(serde_json::from_value::<PresetValue>)
+        else {
+            continue;
+        };
+        fields.push(QuickPresetField {
+            setting_id: setting_id.to_string(),
+            value,
+            is_enabled: false,
+        });
+    }
+    fields
+}
+
+/// Saves or refreshes the named quick preset from the confirmed catalog fields.
+///
+/// Saving over an existing preset keeps every enabled flag by setting id and
+/// retains stored fields the current confirmed state did not report, exactly
+/// as the legacy save kept unavailable fields.
+pub(super) fn save_quick_preset(
+    store: &str,
+    model: &str,
+    name: &str,
+    fields: Vec<QuickPresetField>,
+) -> Result<(), ProfileWriteError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ProfileWriteError::InvalidValue);
+    }
+    let mut library = load_library_for_write(store)?;
+    clear_preset_deletion(&mut library, model, name);
+    let existing_fields = library
+        .snapshot
+        .quick_presets
+        .iter()
+        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+        .map(|preset| preset.fields.clone());
+    let fields = merge_captured_preset_fields(existing_fields.as_deref(), fields);
+    if let Some(existing) = library
+        .snapshot
+        .quick_presets
+        .iter_mut()
+        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+    {
+        existing.fields = fields;
+        existing.key.name = name.to_owned();
+    } else {
+        library.snapshot.quick_presets.push(QuickPreset {
+            key: ProfileKey {
+                model: stored_model_code(model).to_owned(),
+                name: name.to_owned(),
+            },
+            fields,
+        });
+    }
+    replace_library(store, &library)
+}
+
+/// Enables or disables one stored quick-preset field.
+///
+/// Enabling one equalizer field disables the other equalizer fields, as the
+/// shared legacy toggle rule does; disabling a field leaves its neighbors alone.
+pub(super) fn toggle_quick_preset_field(
+    store: &str,
+    model: &str,
+    name: &str,
+    setting_id: &str,
+    is_enabled: bool,
+) -> Result<(), ProfileWriteError> {
+    let mut library = load_library_for_write(store)?;
+    let preset = library
+        .snapshot
+        .quick_presets
+        .iter_mut()
+        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+        .ok_or(ProfileWriteError::PresetNotFound)?;
+    if !apply_preset_field_toggle(&mut preset.fields, setting_id, is_enabled) {
+        return Ok(());
+    }
+    replace_library(store, &library)
+}
+
+/// Deletes the named stored quick preset and records its key as deleted.
+pub(super) fn delete_quick_preset(
+    store: &str,
+    model: &str,
+    name: &str,
+) -> Result<(), ProfileWriteError> {
+    let mut library = load_library_for_write(store)?;
+    let mut removed = Vec::new();
+    library.snapshot.quick_presets.retain(|preset| {
+        let matches = models_match(&preset.key.model, model) && preset.key.name == name;
+        if matches {
+            removed.push(preset.key.clone());
+        }
+        !matches
+    });
+    if removed.is_empty() {
+        return Ok(());
+    }
+    clear_preset_deletion(&mut library, model, name);
+    library.deleted_quick_presets.extend(removed);
+    replace_library(store, &library)
 }
 
 /// Builds one quick preset for the bridge tests.
