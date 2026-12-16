@@ -389,3 +389,24 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 добавлялись, открытых `capabilityGaps`/`gap` не уменьшалось, A0 по-прежнему зелёный, а A6 strict
 остаётся ожидаемо красным с 281 блокирующим элементом. Строки Desktop/CLI и
 `model-parity-surfaces.json` не менялись; #424 не наследует их исключения.
+
+## Состояние после #426
+
+#426 подключил локальные профили эквалайзера и быстрые пресеты к versioned `ProfileStore`,
+`Readout.profiles` и `Command::Local`: сохранение/удаление/импорт/экспорт профилей, создание,
+изменение, применение и удаление сохранённых пресетов идут через одну модульную сессию с токеном и
+ревизией; удаление пишет tombstone в versioned store, поэтому повторный merge 1.x не воскрешает
+удалённое. Штатный экран получил страницу «Мои профили» (импорт/экспорт, ручной перенос Room-профилей,
+сохранение/удаление/применение) и страницу/редактор быстрых пресетов; частичная остановка пресета
+возвращает `PresetStopped` с подтверждённым снимком и причиной. Обновлены только 14 прикладных строк
+#426: 13 переведены в `verified` с Rust/JVM-доказательствами (`quick-preset.activate`,
+`quick-preset.save`, `quick-preset.delete`, `quick-preset.toggle-field`,
+`quick-preset.load-current`, `local-profile.import`, `local-profile.export`,
+`local-profile.legacy-migrate`, `local-profile.storage`, `profiles.migration`,
+`storage.quick-presets`, `storage.equalizer-profiles`, `storage.profile-backup`), строка
+`quick-preset.slot-config` остаётся `gap` с тикетом #430 (настройка слотов уведомлений относится к
+системным поверхностям; сохранение Room-слотов и их разрешение по модели и имени покрыты #426).
+Открытых строк-пробелов стало 181, `capabilityGaps` — 87 (268 блокирующих элементов для A6 strict).
+Строки моделей, Desktop/CLI и `model-parity-surfaces.json` не менялись; аппаратная приёмка и
+подписанное обновление остаются в #276. Подробный протокол до/после и владельцы записей —
+[`docs/evidence/426-android-profiles.md`](evidence/426-android-profiles.md).

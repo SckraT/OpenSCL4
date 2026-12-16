@@ -2,7 +2,8 @@ use std::{fs, io, path::Path};
 
 use openscl4_models::registry;
 use openscl4_profiles::{
-    EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset,
+    EqualizerProfile, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore, ProfileStoreError,
+    QuickPreset,
 };
 use rusqlite::{Connection, MAIN_DB, OpenFlags};
 use tempfile::NamedTempFile;
@@ -97,13 +98,13 @@ pub fn merge_legacy_profiles(
     let store = ProfileStore::new(destination);
     // The store is read before the source so a store that cannot be read is reported as its own cause and
     // neither the source nor a retained copy is touched.
-    let existing = store.load()?;
+    let existing = store.load_library()?;
     let had_store = existing.is_some();
     let mut merged = existing.unwrap_or_default();
     let legacy = get_or_create_backup(source, backup)?;
     let imported = merge_missing(&mut merged, legacy);
     if imported > 0 || !had_store {
-        store.replace(&merged)?;
+        store.replace_library(&merged)?;
     }
     Ok(ProfileMergeOutcome { imported })
 }
@@ -121,23 +122,31 @@ fn ensure_distinct(
 }
 
 /// Adds the 1.x records whose model and name the store does not have yet, and counts them.
-fn merge_missing(store: &mut ProfileSnapshot, legacy: ProfileSnapshot) -> usize {
+///
+/// A record whose key the store already carries — live or deleted through the
+/// 2.0 store — is left alone: a repeated merge neither overwrites newer values
+/// nor resurrects a deleted profile or preset.
+fn merge_missing(library: &mut ProfileLibrary, legacy: ProfileSnapshot) -> usize {
     let mut imported = 0;
     for profile in legacy.equalizer_profiles {
-        if store
+        if library
+            .snapshot
             .equalizer_profile(&profile.key.model, &profile.key.name)
             .is_none()
+            && !library.deleted_equalizer_profiles.contains(&profile.key)
         {
-            store.equalizer_profiles.push(profile);
+            library.snapshot.equalizer_profiles.push(profile);
             imported += 1;
         }
     }
     for preset in legacy.quick_presets {
-        if store
+        if library
+            .snapshot
             .quick_preset(&preset.key.model, &preset.key.name)
             .is_none()
+            && !library.deleted_quick_presets.contains(&preset.key)
         {
-            store.quick_presets.push(preset);
+            library.snapshot.quick_presets.push(preset);
             imported += 1;
         }
     }

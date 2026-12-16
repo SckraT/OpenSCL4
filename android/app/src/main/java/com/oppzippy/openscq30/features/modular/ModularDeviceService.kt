@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import android.content.Context
+import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommConnectorImpl
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -14,6 +15,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.Value
+import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,11 +48,20 @@ class ModularDeviceService internal constructor(
     private val createSession: () -> ModularSessionBridge,
     /** Builds the Android connector of a real session; absent when the service only bears the demo. */
     private val createConnector: (() -> AndroidRfcommConnector)?,
+    /** The migrated versioned profile store local profile actions operate on, when configured. */
+    private val profileStorePath: String? = null,
 ) {
     internal constructor(
         dispatcher: CoroutineDispatcher,
         createSession: () -> ModularSessionBridge,
-    ) : this(dispatcher, createSession, createConnector = null)
+    ) : this(dispatcher, createSession, createConnector = null, profileStorePath = null)
+
+    /** Creates a service whose local profile commands use [profileStorePath]. */
+    internal constructor(
+        dispatcher: CoroutineDispatcher,
+        createSession: () -> ModularSessionBridge,
+        profileStorePath: String?,
+    ) : this(dispatcher, createSession, createConnector = null, profileStorePath = profileStorePath)
 
     /**
      * Creates the production service that opens the explicit virtual A3954 demo through the UniFFI bridge.
@@ -58,18 +69,24 @@ class ModularDeviceService internal constructor(
      * This constructor has no Android context, so a real target cannot be opened with it; the Hilt module
      * uses [ModularDeviceService] with the application context.
      */
-    constructor() : this(Dispatchers.IO, { UniFfiModularSessionBridge(ModularSessionService()) })
+    constructor() : this(
+        Dispatchers.IO,
+        { sessionWithProfileStore(null) },
+        createConnector = null,
+        profileStorePath = null,
+    )
 
     /** Creates the production service with the Android RFCOMM connector of a real target. */
     constructor(context: Context) : this(
         Dispatchers.IO,
-        { UniFfiModularSessionBridge(ModularSessionService()) },
+        { sessionWithProfileStore(appProfileStorePath(context)) },
         {
             AndroidRfcommConnectorImpl(
                 context.applicationContext,
                 CoroutineScope(SupervisorJob() + Dispatchers.IO),
             )
         },
+        appProfileStorePath(context),
     )
 
     private val lock = Any()
@@ -191,6 +208,64 @@ class ModularDeviceService internal constructor(
         expectedSession: ModularSessionToken? = null,
     ): ModularStoredPresetApply = withContext(NonCancellable + dispatcher) {
         requireActiveSession(expectedSession).bridge.applyStoredQuickPreset(store, model, name)
+    }
+
+    /**
+     * Saves the confirmed catalog fields as a stored quick preset bound to the displayed revision.
+     */
+    suspend fun saveStoredQuickPreset(
+        store: String,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.saveStoredQuickPreset(
+            store = store,
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            name = name,
+        )
+    }
+
+    /** Toggles one stored quick-preset field bound to the displayed revision. */
+    suspend fun toggleStoredQuickPresetField(
+        store: String,
+        model: String,
+        name: String,
+        settingId: String,
+        enabled: Boolean,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.toggleStoredQuickPresetField(
+            store = store,
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            model = model,
+            name = name,
+            settingId = settingId,
+            isEnabled = enabled,
+        )
+    }
+
+    /** Deletes one stored quick preset bound to the displayed revision. */
+    suspend fun deleteStoredQuickPreset(
+        store: String,
+        model: String,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.deleteStoredQuickPreset(
+            store = store,
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            model = model,
+            name = name,
+        )
     }
 
     /** Enables or disables LDAC and returns the session's typed result. */
@@ -415,6 +490,15 @@ class ModularDeviceService internal constructor(
     }
 
     private companion object {
+        fun sessionWithProfileStore(profileStorePath: String?): ModularSessionBridge {
+            val service = ModularSessionService()
+            if (profileStorePath != null) service.setProfileStore(profileStorePath)
+            return UniFfiModularSessionBridge(service)
+        }
+
+        fun appProfileStorePath(context: Context): String =
+            LegacyProfilePaths.forAppDataDir(File(context.applicationInfo.dataDir)).destination
+
         fun closedView() = ModularSessionView(
             sessionToken = 0uL,
             revision = 0uL,

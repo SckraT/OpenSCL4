@@ -1,0 +1,226 @@
+# #426 — профили, быстрые пресеты и данные пользователя при переходе с 1.x: отчёт самопроверки
+
+Тикет: [#426](https://github.com/SckraT/OpenSCL4/issues/426), часть
+[#420](https://github.com/SckraT/OpenSCL4/issues/420), волна
+[#261](https://github.com/SckraT/OpenSCL4/issues/261).
+Решения: [#139](https://github.com/SckraT/OpenSCL4/issues/139), [#274](https://github.com/SckraT/OpenSCL4/issues/274).
+
+- Worktree: `D:\OpenSCL4-wt\android-426-profiles`, ветка `codex/android-426-profiles`.
+- База: `44af175d5a7e949e0a25d591267428d82421f4b7` (проверенный #424, ветка
+  `codex/android-424-screen`); draft PR направлен в `codex/android-424-screen`.
+  `master`, релизное значение по умолчанию и legacy-путь не менялись.
+- Соседняя ветка #425 (`codex/android-425-eq`) в эту ветку не включалась: её `setEqualizerLive`,
+  `ModularEqualizerPage` и параметр `setLiveEqualizer` отсутствуют. Точки пересечения и порядок
+  интеграции перечислены ниже.
+
+## Владельцы записей после перехода с 1.x
+
+| Запись                                                   | Владелец после перехода                                                                                                  | Правило и изоляция                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Профили EQ (`equalizer_profile`)                         | Общий versioned `ProfileStore` (`profiles.json`, schema 1)                                                               | Ключ — модель + точное имя. Известные 1.x имена моделей (`SoundcoreA3954`) нормализуются общей функцией `stored_model_code` в публичный код (`A3954`); неизвестный код сохраняется дословно. Кривая хранится в шкале модели (десятые дБ, A3116 — целые дБ). Импорт из 1.x — только недостающие ключи; записи store и удалённые ключи (tombstone) не перезаписываются и не воскрешаются.                                                                                                                                                                                          |
+| Быстрые пресеты (`quick_preset`)                         | Тот же `ProfileStore` (`quick_presets`)                                                                                  | Ключ — модель + точное имя. Сохраняются порядок и повторяющиеся `settingId`, отключённые поля и поля вне проекции пилота; при применении неподдержанные включённые поля остаются в store и считаются в `omitted_fields`. Создание/перезапись снимает все writable-не-action контролы подтверждённого каталога (кроме import/export), по умолчанию выключенными; перезапись сохраняет `is_enabled` и отсутствующие сейчас поля. Включение одного EQ-поля выключает остальные (`presetEqualizerProfile`, `customEqualizerProfile`, `volumeAdjustments`). Удаление пишет tombstone. |
+| Сохранённые устройства (`paired_device`)                 | Платформенный Android-клиент: совместимая таблица `paired_device` в `openscq30_lib.sqlite`                               | Миграция читает исходник только read-only и не меняет таблицу. Два устройства одной модели — две разные записи по адресу и две разные цели (`ModularRfcommTarget`: адрес + UUID выбранного сервиса); общая библиотека профилей/пресетов принадлежит модели по #139, а не адресу, поэтому профили разных устройств одной модели не смешиваются по модели, а цели/сессии — по сохранённой записи.                                                                                                                                                                                  |
+| Слоты быстрых пресетов уведомления                       | Room `QuickPresetSlot` (Android)                                                                                         | Слот хранит `deviceModel` + `name`; разрешение идёт по модели и имени через `stored_model_code`, поэтому слот 1.x (`SoundcoreA3954`) и слот после перехода (`A3954`) указывают на один пресет. Удаление сохранённого пресета очищает слоты `deleteByName`. UI настройки слотов остаётся #430.                                                                                                                                                                                                                                                                                    |
+| Слоты избранных настроек и уведомление                   | Room `FeaturedSettingSlot`, `NotificationBuilder` (Android)                                                              | Не изменяются миграцией; UI/системные поверхности относятся к #430.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Конфигурация виджетов, плитка LDAC, настройки приложения | Glance DataStore (`setting_widget.preferences_pb`), `SharedPreferences("preferences")`, `SharedPreferences("whats-new")` | Остаются владением Android; миграция не открывает, не переписывает и не удаляет эти файлы; повторный запуск и слияние их не трогают. Системные поверхности — #430.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Старые профили EQ в Room (`LegacyEqualizerProfile`)      | Room (Android)                                                                                                           | Не переносятся автоматически и не удаляются. Ручной перенос доступен баннером на странице «Мои профили»: выбранные записи кодируются прежним форматом документа и импортируются общим путём `importCustomEqualizerProfiles` в versioned store.                                                                                                                                                                                                                                                                                                                                   |
+| Снимок 1.x `legacy-profiles.sqlite`                      | Миграция (retained backup)                                                                                               | Копия исходной БД через SQLite backup API (включая зафиксированные WAL-обновления), создаётся до публикации store и затем не изменяется. Повтор после прерывания использует именно этот снимок. Исходная `openscq30_lib.sqlite` не изменяется.                                                                                                                                                                                                                                                                                                                                   |
+| Маркер завершения `profiles-migration.json`              | Миграция Android (`LegacyProfileMigration`)                                                                              | Schema 2; пишется только после успешной публикации store. Отмечает завершённый перенос; потеря store за живым маркером восстанавливается из снимка, повреждённый store не перезаписывается.                                                                                                                                                                                                                                                                                                                                                                                      |
+
+## Что изменено
+
+### Rust: общий store и мост
+
+- **`core/crates/profiles`.** В тот же версионированный файл store добавлены необязательные
+  tombstone-списки `deletedEqualizerProfiles` / `deletedQuickPresets` (в конверте рядом со
+  `snapshot`, старые файлы без них читаются). `ProfileLibrary`/`load_library`/`replace_library`
+  позволяют удалять запись и фиксировать её ключ одной атомарной заменой; живая запись всегда
+  очищает свой tombstone; `load()`/`replace()` остались совместимыми для Desktop.
+- **`lib/src/storage/profile_migration.rs`.** `merge_legacy_profiles` пропускает ключи, которые
+  уже есть в store или помечены удалёнными. Повторный merge не создаёт дубликатов, не перезаписывает
+  более свежие значения и не воскрешает удалённое; счётчик `imported` считает только реально
+  добавленные записи.
+- **`android/src/modular/profiles.rs`.** Чтение `Readout.profiles` подключённой модели из
+  versioned store; атомарные операции `save/delete/import` профилей с полной валидацией документа
+  общими `ProfileConstraints`/`validate_profile` до записи; захват полей быстрого пресета из
+  подтверждённого каталога (`quick_preset_fields_from_catalog`), сохранение/перезапись с
+  сохранением флагов и недоступных полей, переключение поля с EQ-исключением, удаление с tombstone;
+  экспорт `storedQuickPresetsJson` в формате существующего Kotlin `QuickPreset`/`Value`.
+- **`android/src/modular/types.rs`, `catalog.rs`, `service.rs`.** Добавлены
+  `snapshot_from_state_with_readout`/`view_from_session_with_readout` и
+  `catalog_from_state_with_readout` (старые функции сохранены для совместимости с #425).
+  `ModularSessionService.setProfileStore(store)` включает readout; `writeSetting` исполняет
+  `Command::Local` (save/delete/import профилей и выбор экспорта), проверяя токен, границу ревизии,
+  строку каталога, доступность и значение общими правилами. Локальная запись не трогает транспорт и
+  публикует новую границу ревизии через `revision_offset` (ревизии устройства остаются строго
+  новее). Добавлены `saveStoredQuickPreset`, `toggleStoredQuickPresetField`,
+  `deleteStoredQuickPreset` (токен + ревизия + проверка модели). `PresetMismatch`/`PresetInterrupted`
+  больше не сворачиваются в общий `Unconfirmed`: результат несёт
+  `ModularCommandFailure.PresetStopped { confirmed, reason }` с подтверждённым снимком и типизированной
+  причиной (`ReadBackMismatch` / `ConfirmationInterrupted { mayHaveWritten, failure }`).
+
+### Kotlin: штатный экран и миграция
+
+- **`ModularDeviceService`/`ModularSessionBridge`.** Обёртки новых операций с токеном/ревизией;
+  production-конструктор с `Context` настраивает `setProfileStore` на
+  `LegacyProfilePaths.forAppDataDir(...).destination` (`profiles.json`). Конструктор без контекста
+  (тесты и прежние сценарии) store не настраивает, поэтому каталог без профильных строк не меняется.
+- **`StoredQuickPresets`.** Чтение сохранённых пресетов с полями (`storedQuickPresetsJson` через
+  сгенерированные привязки, декодирование в существующий `QuickPreset`), сохранение, переключение
+  поля и удаление через общую сессию.
+- **`OpenSCQ30RootViewModel`.** Состояние `modularStoredPresets` (модель, список, ошибка чтения,
+  применённый пресет, типизированный отзыв), загрузка при смене модели/обновлении store, действия
+  apply/save/toggle/delete; при удалении очищаются Room-слоты; `modularLegacyEqualizerProfiles`
+  отдаёт Room-профили для ручного переноса. Статус «applied» ставится только по подтверждённому
+  исходу (`Applied`/`AlreadyInState`) и сбрасывается при уходе с `Ready`.
+- **UI штатного экрана.** В меню действий устройства добавлены «Быстрые пресеты» и «Мои профили».
+  `SoundPresetsPage`/`SoundPresetEditorPage` работают на подтверждённом каталоге: создание/редактор/
+  применение/удаление; «Загрузить текущие настройки» в редакторе использует существующий путь
+  перезаписи (`saveStoredQuickPreset`), отдельной команды load-current нет. `ModularProfilesPage`:
+  сохранение/применение/удаление/шаринг профилей, импорт с предпросмотром/файлом/буфером, экспорт
+  выбором/шарингом/файлом/буфером и баннер ручного переноса Room-профилей. Обобщённая карточка
+  результата показывает `PresetStopped` с причиной остановки, подтверждёнными режимом и кривой и
+  числом неприменённых сохранённых полей. Строки `equalizerImportExport` не попадают в общие
+  редакторы, а передаются отдельной странице (`ModularDeviceSettingsContent.localProfileEntries`).
+- **Строки EN/RU** добавлены для новых карточек/причин остановки.
+
+## Протокол обновления до/после (обезличенная фикстура)
+
+Фикстура — синтетическая тестовая база 1.x, создаваемая через legacy session API
+(`LegacyProfileFixture.create`, демо-устройство A3954, имя профиля/пресета и кривая — тестовые; MAC,
+серийники и имена реальных источников не используются). Рядом в каталоге создаются плейсхолдеры
+существующих платформенных файлов (`datastore/setting_widget.preferences_pb`,
+`shared_prefs/preferences.xml`).
+
+1. **До.** Зафиксировать байты всех файлов каталога данных (`directorySnapshot`), состав
+   `paired_device` (модель + адрес) и содержимое Room (слоты быстрых пресетов). В 1.x есть профиль
+   EQ, быстрый пресет и сохранённое устройство A3954.
+2. **Публикация.** Выполнить `mergeLegacyProfileStore(source, backup, destination)` (первый запуск):
+   `imported = 2` (профиль + пресет); появиться должны только `legacy-profiles.sqlite` и
+   `profiles.json`; все прочие файлы совпадают побайтно; исходная БД читаема read-only и содержит
+   прежнего пользователя и его данные; значения профиля и поля пресета сохранены (модель, имя,
+   значения, порядок и флаги).
+3. **Повтор.** Вызвать merge повторно — `imported = 0`, store не переписывается. Изменить исходник
+   1.x и снова вызвать merge — store не меняется (снимок и приоритет store). Удалить профиль/пресет
+   через общую сессию и повторить merge — `imported = 0`, удалённые записи не воскресают
+   (tombstone в store).
+4. **Слоты и владельцы.** Room-слот (`deviceModel = SoundcoreA3954`, имя из 1.x) разрешает пресет
+   после merge; слот другой модели и отсутствующий слот отклоняются до кадра; удаление пресета
+   очищает слоты. Файлы виджета/настроек и `paired_device` остаются нетронутыми; два устройства
+   одной модели остаются разными записями и целями, а не смешиваются.
+5. **Применение.** Открыть виртуальный A3954 через реальный UniFFI-мост с настроенным store:
+   применить мигрированный профиль/пресет, получить подтверждённый снимок (режим, позиция,
+   кривая), проверить `omitted_fields` для полей вне проекции. Частичная остановка (обрыв/несовпадение
+   read-back) даёт `PresetStopped` с подтверждённым снимком и причиной.
+6. **Сбои.** Повреждённая запись 1.x — типизированная ошибка, источник и снимок не тронуты, после
+   исправления повтор успешен. Прерывание публикации (нет каталога назначения) — снимок сохранён,
+   частичного store нет; после создания каталога повтор публикует именно сохранённый снимок, даже
+   если источник исчез или изменён. Повреждённый store — типизированная причина, не перезаписывается.
+7. **Подписанное обновление.** Установка APK поверх 1.x (включая 1.0.2) без очистки данных,
+   совпадение пакета/сертификата и рост `versionCode` проверяются отдельно на телефоне в #276; эта
+   фикстура и JVM/Rust-прогоны не заменяют #276.
+
+### Доказательства сценариев
+
+| Сценарий                                                                          | Rust / мост                                                                                                                                                                                              | Kotlin JVM / Robolectric                                                                                                                             |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Миграция моделей, имён, значений, источника и backup                              | `profile_tests::the_migration_imports_models_names_and_values_and_keeps_the_source`, `the_retained_snapshot_includes_committed_wal_updates`                                                              | `MigratedProfileStoreTest::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954`                                                         |
+| Повтор/свежие/удалённые, tombstone                                                | `lib/tests/profile_migration.rs::a_repeated_merge_keeps_newer_records_and_does_not_resurrect_deleted_ones`, `profile_tests::a_repeated_merge_does_not_duplicate_or_rewrite_the_store`                    | `ModularStoredProfileActionsTest::deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain`                                                            |
+| Повреждение/прерывание/повтор                                                     | `a_corrupt_legacy_record_keeps_the_source_and_can_be_retried`, `an_interrupted_destination_write_is_retried_from_the_retained_snapshot`, `a_corrupt_active_store_is_reported_and_the_source_is_retained` | `LegacyProfileMigrationTest`, `LegacyProfileMigrationBridgeTest`                                                                                     |
+| Слоты Room и ручной импорт                                                        | `a_slot_resolves_by_model_and_name_across_both_model_spellings`, `a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame`                                                                   | `MigratedRoomQuickPresetSlotTest`, `MigratedProfileStoreTest`                                                                                        |
+| Локальные профили: save/apply/export/delete/import, границы ревизий               | `profile_tests::local_profiles_save_apply_export_delete_and_keep_revision_consistency`, `local_profile_import_validates_the_whole_document_before_writing`                                               | `ModularStoredProfileActionsTest::localProfileWritesPublishFreshRevisionsAndApplyThroughTheSession`                                                  |
+| Быстрые пресеты: save/toggle/apply/delete, перезапись load-current, EQ-исключение | `profile_tests::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle`                                                                                                          | `ModularStoredProfileActionsTest::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle`                                                   |
+| Частичное выполнение пресета                                                      | `profile_tests::a_partial_preset_reports_confirmed_fields_and_its_stop_reason`, `a_preset_read_back_mismatch_keeps_the_confirmed_snapshot_and_stop_reason`                                               | `ModularPilotMappingTest`/UI-отображение карточки (компиляция)                                                                                       |
+| Владельцы/неизменность чужих файлов                                               | —                                                                                                                                                                                                        | `MigratedProfileStoreTest::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954` (байтовое сравнение), `MigratedRoomQuickPresetSlotTest` |
+| Два устройства одной модели                                                       | `rfcomm_tests::two_devices_of_one_model_are_distinct_targets_and_late_chunks_stay_with_the_old_link`                                                                                                     | —                                                                                                                                                    |
+
+## Матрица Android
+
+Изменены только 14 прикладных строк, принадлежащих #426 (поля `status`, `gap`, `newPath`,
+`evidence`; `legacy`/`legacySha`/`availability`/`values`, строки моделей, Desktop/CLI-матрица и
+`model-parity-surfaces.json` не менялись):
+
+- переведены в `verified` с `test:`-доказательствами: `quick-preset.activate`
+  (`device-settings-manager`), `quick-preset.save`, `quick-preset.delete`,
+  `quick-preset.toggle-field`, `quick-preset.load-current`, `local-profile.import`,
+  `local-profile.export`, `local-profile.legacy-migrate`, `local-profile.storage`,
+  `profiles.migration`, `storage.quick-presets`, `storage.equalizer-profiles`,
+  `storage.profile-backup`;
+- `quick-preset.slot-config` остаётся `gap` с тикетом #430: слоты сохраняются/разрешаются и
+  очищаются при удалении, но экран настройки слотов уведомлений не входит в #426.
+
+Итог: 13 verified прикладных строк; 181 открытый `gap` и 87 открытых `capabilityGaps` (268
+блокирующих элементов для A6 strict); `--check` (A0) зелёный.
+
+## Проверки
+
+| Проверка                                                                                                        | Результат                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                       | PASS                                                                                                                    |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                                 | PASS: 102 теста android (5 новых в `profile_tests` + 6 в `profiles::tests`) и 6 тестов `openscl4-profiles`              |
+| `cargo test --locked -p openscq30-lib --test profile_migration`                                                 | PASS: 11 тестов (включая новый на повторный merge/удалённые)                                                            |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                         | PASS                                                                                                                    |
+| `cargo test --locked -p openscl4-diagnostics`                                                                   | PASS: 19 тестов                                                                                                         |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                   | PASS: 1 тест                                                                                                            |
+| `cargo clippy --locked -p openscq30-android -p openscl4-profiles -p openscq30-lib --all-targets -- -D warnings` | PASS                                                                                                                    |
+| `python scripts/model_parity_surfaces.py --check`                                                               | PASS (green; Desktop/CLI-матрица не менялась)                                                                           |
+| `python scripts/model_parity_android.py --check`                                                                | PASS (A0 green; 268 блокирующих элементов для A6: 181 gap + 87 capabilityGap)                                           |
+| `python scripts/model_parity_android.py --check --strict`                                                       | ожидаемо FAIL: 268 блокирующих элементов (181 строка + 87 capabilityGap), как и должно быть до #431                     |
+| `python -m unittest discover -s scripts/tests`                                                                  | PASS: 219 тестов                                                                                                        |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                        | PASS                                                                                                                    |
+| Prettier по изменённым Markdown                                                                                 | PASS                                                                                                                    |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                    | PASS (новые экспорты моста сгенерированы)                                                                               |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                                   | PASS: 569 JVM-тестов (79 XML-наборов), включая `ModularStoredProfileActionsTest` и обновлённые тесты контента/ViewModel |
+| `:app:compileX86_64DebugAndroidTestKotlin`                                                                      | PASS                                                                                                                    |
+| `:app:assembleX86_64Debug`                                                                                      | PASS (APK собран, артефакт не коммитится)                                                                               |
+| `:app:connectedX86_64DebugAndroidTest`                                                                          | не запускался: эмулятор в этом запуске не выделялся (слот координатора)                                                 |
+
+Логи запуска хранятся вне репозитория в `D:\OpenSCL4-target\android-426-profiles`
+(`jvm-tests.log`, `gradle-final.log`, `python-tests.log`). MAC, серийники реальных устройств и имена
+источников в отчёт и тесты не добавлялись; фикстура синтетическая.
+
+## Общие файлы и границы для #425/#431
+
+- `android/src/modular/service.rs`: новые экспортируемые методы добавлены отдельным
+  `#[uniffi::export] impl ModularSessionService` в конце файла (до `impl Inner`), чтобы не
+  пересекаться с блоком #425 после `write_setting`; изменены импорт типов, `ServiceState`/`Inner`,
+  `publish`, `write_setting`, `write`, `cycle_sound_mode`/`apply_stored_quick_preset`/`apply_mode`,
+  `dispatch_write` и вспомогательные функции. Ветка #425 также меняет `service.rs` (метод
+  `set_equalizer_live` и импорт типов), `types.rs` (`ModularLiveEqualizerOutcome`) и
+  `ModularSessionBridge.kt`/`ModularDeviceService.kt`/`ModularSettingsWriter.kt`/`ModularPilotModel.kt`.
+  При интеграции #431 сохранить оба набора; **важно:** `set_equalizer_live` из #425 сравнивает
+  переданную ревизию с `SessionView.revision` напрямую, тогда как после локальной публикации #426
+  граница ревизии = ревизия сессии + `revision_offset`; в #425/на интеграции проверка
+  `set_equalizer_live` должна учитывать offset так же, как `write_setting`, иначе live EQ будет
+  отклоняться как stale после локальной записи профиля.
+- `android/src/modular/types.rs`: сохранены старые `snapshot_from_state`/`view_from_session` и
+  добавлены `*_with_readout`; #425 добавляет `ModularLiveEqualizerOutcome`. Конфликт импортов/types
+  при слиянии — механический, поведение #425 не менялось.
+- `ModularDeviceSettingsScreen.kt`, `OpenSCQ30Root.kt`, `OpenSCQ30RootViewModel.kt`: #425 добавляет
+  `setLiveEqualizer`/`setModularLiveEqualizer` и маршрут `ModularEqualizerPage`; #426 добавляет
+  параметры/маршруты presets/profiles, пункты меню, карточку отзыва и сбор состояния в
+  `OpenSCQ30Root`. Оба набора параметров и коллбэков нужно оставить; `ModularEqualizerPage` #425
+  рисует только заводские пресеты/полосы, локальные профили #426 открываются отдельным пунктом
+  «Мои профили» (их можно связать ссылкой на странице EQ при желании, не дублируя контролы).
+- `ModularDeviceSettingsContent.kt`: категория `equalizerImportExport` больше не отбрасывается, а
+  складывается в `localProfileEntries` для отдельной страницы; плоские/групповые списки прежних
+  редакторов её не содержат.
+- `StoredQuickPresets.kt`: добавлены методы `presets/save/toggleField/delete` в интерфейс
+  `StoredQuickPresetLibrary`; обновлены `MigratedStoredQuickPresets` и тестовая
+  `FakeStoredQuickPresetLibrary`. #425 этот файл не меняет.
+
+## Ограничения и что не проверено
+
+- Эмулятор в этом запуске не запускался (слот занят координатором). Compose-тесты и новые
+  UI-сценарии (страница «Мои профили», пресеты/редактор, карточка частичной остановки, EN/RU,
+  крупный шрифт) компилируются, но инструментальный прогон и скриншоты остаются на эмулятор/ #431/#276.
+  Существующий `ModularDeviceSettingsScreenUiTest` проверяет отсутствие inline-импорта в общем
+  редакторе EQ; сама страница «Мои профили» в эмуляторном тесте ещё не прогонялась.
+- Подписанное обновление APK поверх 1.x (1.0.2 и др.), физический телефон/наушники и реальный
+  RFCOMM-провод остаются в #276; здесь только синтетическая фикстура и виртуальный A3954.
+- Пользовательские жесты шаринга/выбора файла/буфера на странице «Мои профили» проверяются
+  компиляцией и переиспользованием прежних Compose-компонентов, но не инструментальным прогоном.
+- `quick-preset.slot-config` UI относится к #430 и остаётся `gap`; уведомления/виджеты/плитка не
+  переделывались (#430).
+- Самопроверка не является независимым ревью; независимое ревью и приёмка организуются
+  координатором отдельно.

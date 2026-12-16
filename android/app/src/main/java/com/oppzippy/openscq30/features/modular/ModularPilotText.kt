@@ -117,11 +117,23 @@ internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
 @StringRes
 internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
     is ModularPilotCommandFailure.Session -> failure.summaryRes()
+
     is ModularPilotCommandFailure.ReadTimeout -> R.string.modular_pilot_failure_timeout
+
     is ModularPilotCommandFailure.Disconnected -> R.string.modular_pilot_failure_disconnected
+
     is ModularPilotCommandFailure.ConfirmationInterrupted -> R.string.modular_pilot_write_unconfirmed
+
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
+
     is ModularPilotCommandFailure.Rejected -> reason.summaryRes()
+
+    is ModularPilotCommandFailure.PresetStopped -> when (reason) {
+        ModularPilotPresetStopReason.ReadBackMismatch -> R.string.modular_preset_stop_read_back_mismatch
+
+        is ModularPilotPresetStopReason.ConfirmationInterrupted ->
+            R.string.modular_preset_stop_interrupted
+    }
 }
 
 /** Resource of why a setting cannot be written in the confirmed state. */

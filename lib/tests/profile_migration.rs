@@ -343,6 +343,84 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_merge_keeps_newer_records_and_does_not_resurrect_deleted_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 3 }
+        );
+
+        let store = ProfileStore::new(&destination);
+        let mut library = store.load_library().unwrap().unwrap();
+        // A 2.0 edit of the A3062 profile keeps its fresher value over the 1.x data.
+        library
+            .snapshot
+            .equalizer_profiles
+            .iter_mut()
+            .find(|profile| profile.key.model == "A3062")
+            .unwrap()
+            .volume_adjustments = vec![42];
+        // Delete the A3954 profile and the quick preset from the 2.0 store.
+        let deleted_profile = ProfileKey {
+            model: "A3954".into(),
+            name: PROFILE.into(),
+        };
+        let deleted_preset = ProfileKey {
+            model: "A3954".into(),
+            name: PROFILE.into(),
+        };
+        library
+            .snapshot
+            .equalizer_profiles
+            .retain(|profile| profile.key != deleted_profile);
+        library
+            .snapshot
+            .quick_presets
+            .retain(|preset| preset.key != deleted_preset);
+        library.deleted_equalizer_profiles.push(deleted_profile);
+        library.deleted_quick_presets.push(deleted_preset.clone());
+        store.replace_library(&library).unwrap();
+        let stored = std::fs::read(&destination).unwrap();
+
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 0 }
+        );
+        assert_eq!(
+            std::fs::read(&destination).unwrap(),
+            stored,
+            "a merge that would only resurrect deleted or conflict with newer records leaves the store untouched"
+        );
+        let reopened = store.load_library().unwrap().unwrap();
+        assert!(
+            reopened
+                .snapshot
+                .equalizer_profile("A3954", PROFILE)
+                .is_none(),
+            "a deleted 2.0 profile is not resurrected from the retained 1.x snapshot"
+        );
+        assert!(
+            reopened.snapshot.quick_preset("A3954", PROFILE).is_none(),
+            "a deleted 2.0 preset is not resurrected from the retained 1.x snapshot"
+        );
+        assert_eq!(
+            reopened
+                .snapshot
+                .equalizer_profile("A3062", PROFILE)
+                .unwrap()
+                .volume_adjustments,
+            vec![42],
+            "the fresher 2.0 value wins"
+        );
+        assert_eq!(reopened.deleted_equalizer_profiles.len(), 1);
+        assert_eq!(reopened.deleted_quick_presets.len(), 1);
+    }
+
+    #[test]
     fn a_second_merge_adds_nothing_and_does_not_rewrite_the_store() {
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("database.sqlite");

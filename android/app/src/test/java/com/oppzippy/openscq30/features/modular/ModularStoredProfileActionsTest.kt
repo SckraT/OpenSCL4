@@ -1,0 +1,300 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.features.migration.LegacyProfileFixture
+import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
+import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularRejection
+import com.oppzippy.openscq30.lib.bindings.ModularSessionService
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
+import com.oppzippy.openscq30.lib.wrapper.ModifiableSelectCommandInner
+import com.oppzippy.openscq30.lib.wrapper.Setting
+import com.oppzippy.openscq30.lib.wrapper.Value
+import com.oppzippy.openscq30.lib.wrapper.toValue
+import java.io.File
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * JVM tests of the local profile and stored quick-preset actions through the real generated bridge.
+ *
+ * The service opens the virtual A3954 with its profile store path configured to a temporary directory, so
+ * saving, applying, exporting, importing and deleting profiles and quick presets exercise the actual
+ * versioned store, the published boundary revisions and the generated bindings.
+ */
+class ModularStoredProfileActionsTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private fun serviceWithStore(storePath: String): ModularDeviceService = ModularDeviceService(
+        Dispatchers.IO,
+        {
+            val service = ModularSessionService()
+            service.setProfileStore(storePath)
+            UniFfiModularSessionBridge(service)
+        },
+        profileStorePath = storePath,
+    )
+
+    private suspend fun awaitReady(service: ModularDeviceService, afterRevision: Long = -1): ModularPublishedSession =
+        withTimeout(30.seconds) {
+            service.publishedSession.first { published ->
+                published.token != null &&
+                    (afterRevision < 0 || published.view.revision > afterRevision.toULong()) &&
+                    published.view.connection is ModularConnection.Ready
+            }
+        }
+
+    private fun ModularPublishedSession.snapshot() = (view.connection as ModularConnection.Ready).snapshot
+
+    @Test
+    fun localProfileWritesPublishFreshRevisionsAndApplyThroughTheSession() = runBlocking {
+        val root = temporaryFolder.newFolder("profiles")
+        val store = File(root, "profiles.json").path
+        val service = serviceWithStore(store)
+        try {
+            service.openSession()
+            val ready = awaitReady(service)
+            val initialCatalog = ready.snapshot().catalog.map { it.settingId }
+            assertTrue(initialCatalog.contains("customEqualizerProfile"))
+            assertTrue(initialCatalog.contains("importCustomEqualizerProfiles"))
+            assertTrue(initialCatalog.contains("exportCustomEqualizerProfiles"))
+
+            val added = service.writeSetting(
+                "customEqualizerProfile",
+                Value.ModifiableSelectCommand(ModifiableSelectCommandInner.Add("Дом")),
+                ready.view.revision.toLong(),
+                requireNotNull(ready.token),
+            )
+            assertTrue("saving a local profile is applied: $added", added is ModularWriteResult.Applied)
+            val saved = awaitReady(service, ready.view.revision.toLong())
+            val custom = saved.snapshot().catalog
+                .single { it.settingId == "customEqualizerProfile" }
+                .setting as Setting.ModifiableSelectSetting
+            assertTrue(custom.setting.options.contains("Дом"))
+
+            val stale = service.writeSetting(
+                "customEqualizerProfile",
+                Value.ModifiableSelectCommand(ModifiableSelectCommandInner.Add("Другой")),
+                ready.view.revision.toLong(),
+                requireNotNull(ready.token),
+            )
+            assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
+
+            val applied = service.writeSetting(
+                "customEqualizerProfile",
+                "Дом".toValue(),
+                saved.view.revision.toLong(),
+                requireNotNull(saved.token),
+            )
+            assertTrue(
+                "applying the saved profile is a session write: $applied",
+                applied is ModularWriteResult.Applied || applied is ModularWriteResult.AlreadyInState,
+            )
+            val afterApply = awaitReady(service, saved.view.revision.toLong())
+
+            val document =
+                """[{"name":"Импорт","volumeAdjustments":[-12.0,0.0,3.0,-3.0,0.0,0.0,0.0,0.0]}]"""
+            val imported = service.writeSetting(
+                "importCustomEqualizerProfiles",
+                document.toValue(),
+                afterApply.view.revision.toLong(),
+                requireNotNull(afterApply.token),
+            )
+            assertTrue("the profile document imports: $imported", imported is ModularWriteResult.Applied)
+            val afterImport = awaitReady(service, afterApply.view.revision.toLong())
+            val withImported = afterImport.snapshot().catalog
+                .single { it.settingId == "customEqualizerProfile" }
+                .setting as Setting.ModifiableSelectSetting
+            assertTrue(withImported.setting.options.contains("Дом"))
+            assertTrue(withImported.setting.options.contains("Импорт"))
+
+            val selected = service.writeSetting(
+                "exportCustomEqualizerProfiles",
+                listOf("Дом", "Импорт").toValue(),
+                afterImport.view.revision.toLong(),
+                requireNotNull(afterImport.token),
+            )
+            assertTrue("export selection is applied: $selected", selected is ModularWriteResult.Applied)
+            val exported = awaitReady(service, afterImport.view.revision.toLong())
+            val output = exported.snapshot().catalog
+                .single { it.settingId == "exportCustomEqualizerProfilesOutput" }
+                .setting as Setting.InformationSetting
+            assertTrue(output.value.contains("Дом"))
+            assertTrue(output.value.contains("Импорт"))
+
+            val deleted = service.writeSetting(
+                "customEqualizerProfile",
+                Value.ModifiableSelectCommand(ModifiableSelectCommandInner.Remove("Дом")),
+                exported.view.revision.toLong(),
+                requireNotNull(exported.token),
+            )
+            assertTrue("deleting the profile is applied: $deleted", deleted is ModularWriteResult.Applied)
+            val afterDelete = awaitReady(service, exported.view.revision.toLong())
+            val remaining = afterDelete.snapshot().catalog
+                .single { it.settingId == "customEqualizerProfile" }
+                .setting as Setting.ModifiableSelectSetting
+            assertFalse(remaining.setting.options.contains("Дом"))
+            assertTrue(remaining.setting.options.contains("Импорт"))
+        } finally {
+            runBlocking { runCatching { service.closeSession() } }
+        }
+    }
+
+    @Test
+    fun storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle() = runBlocking {
+        val root = temporaryFolder.newFolder("presets")
+        val store = File(root, "profiles.json").path
+        val service = serviceWithStore(store)
+        val library = MigratedStoredQuickPresets(store, Dispatchers.IO, emptyFlow())
+        try {
+            service.openSession()
+            val ready = awaitReady(service)
+            val token = requireNotNull(ready.token)
+            assertEquals(
+                StoredQuickPresetsState.Available(emptyList()),
+                library.presets("A3954"),
+            )
+            val saved = library.save(service, "Новый", ready.view.revision.toLong(), token)
+            assertTrue("saving a stored preset is applied: $saved", saved is ModularWriteResult.Applied)
+            val loaded = library.presets("A3954")
+            val presets = (loaded as StoredQuickPresetsState.Available).presets
+            assertEquals(listOf("Новый"), presets.map { it.name })
+            val fields = presets.single().fields
+            assertTrue(fields.any { it.settingId == "ambientSoundMode" })
+            assertTrue(fields.any { it.settingId == "volumeAdjustments" })
+            assertTrue(fields.all { !it.isEnabled })
+
+            val enabled = library.toggleField(
+                service,
+                "A3954",
+                "Новый",
+                "volumeAdjustments",
+                true,
+                ready.view.revision.toLong(),
+                token,
+            )
+            assertTrue(enabled is ModularWriteResult.Applied)
+            val afterCurve = library.presets("A3954") as StoredQuickPresetsState.Available
+            assertTrue(
+                afterCurve.presets.single().fields
+                    .single { it.settingId == "volumeAdjustments" }.isEnabled,
+            )
+            library.toggleField(
+                service,
+                "A3954",
+                "Новый",
+                "presetEqualizerProfile",
+                true,
+                ready.view.revision.toLong(),
+                token,
+            )
+            val afterFactory = library.presets("A3954") as StoredQuickPresetsState.Available
+            val curve = afterFactory.presets.single().fields
+                .single { it.settingId == "volumeAdjustments" }
+            assertFalse(curve.isEnabled)
+
+            library.toggleField(
+                service,
+                "A3954",
+                "Новый",
+                "ambientSoundMode",
+                true,
+                ready.view.revision.toLong(),
+                token,
+            )
+            val applied = library.apply(service, "A3954", "Новый", token)
+            assertTrue(
+                "applying the stored preset is the session's typed outcome: ${applied.outcome}",
+                applied.outcome is ModularPilotWriteOutcome.Applied ||
+                    applied.outcome is ModularPilotWriteOutcome.AlreadyInState,
+            )
+            val afterApply = awaitReady(service, ready.view.revision.toLong())
+            val deleted = library.delete(
+                service,
+                "A3954",
+                "Новый",
+                afterApply.view.revision.toLong(),
+                requireNotNull(afterApply.token),
+            )
+            assertTrue(deleted is ModularWriteResult.Applied)
+            assertEquals(
+                StoredQuickPresetsState.Available(emptyList()),
+                library.presets("A3954"),
+            )
+        } finally {
+            runBlocking { runCatching { service.closeSession() } }
+        }
+    }
+
+    @Test
+    fun deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain() = runBlocking {
+        val root = temporaryFolder.newFolder("idempotent")
+        val paths = LegacyProfilePaths(
+            source = File(root, "openscq30_lib.sqlite").path,
+            backup = File(root, "legacy-profiles.sqlite").path,
+            destination = File(root, "profiles.json").path,
+            marker = File(root, "profiles-migration.json").path,
+        )
+        val fixture = LegacyProfileFixture.create(paths.source)
+        assertEquals(
+            2u,
+            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination).imported,
+        )
+        val service = serviceWithStore(paths.destination)
+        val library = MigratedStoredQuickPresets(paths.destination, Dispatchers.IO, emptyFlow())
+        try {
+            service.openSession()
+            val ready = awaitReady(service)
+            val token = requireNotNull(ready.token)
+            val deleted = library.delete(
+                service,
+                fixture.model,
+                fixture.preset,
+                ready.view.revision.toLong(),
+                token,
+            )
+            assertTrue(deleted is ModularWriteResult.Applied)
+            val profileDelete = service.writeSetting(
+                "customEqualizerProfile",
+                Value.ModifiableSelectCommand(
+                    ModifiableSelectCommandInner.Remove(LegacyProfileFixture.PROFILE),
+                ),
+                ready.view.revision.toLong(),
+                token,
+            )
+            assertTrue(profileDelete is ModularWriteResult.Applied)
+        } finally {
+            runBlocking { runCatching { service.closeSession() } }
+        }
+
+        assertEquals(0u, mergeLegacyProfileStore(paths.source, paths.backup, paths.destination).imported)
+        val reopened = serviceWithStore(paths.destination)
+        try {
+            reopened.openSession()
+            val ready = awaitReady(reopened)
+            val custom = ready.snapshot().catalog
+                .single { it.settingId == "customEqualizerProfile" }
+                .setting as Setting.ModifiableSelectSetting
+            assertFalse(custom.setting.options.contains(LegacyProfileFixture.PROFILE))
+            assertEquals(
+                StoredQuickPresetsState.Available(emptyList()),
+                library.presets(fixture.model),
+            )
+            assertNotNull(ready.token)
+        } finally {
+            runBlocking { runCatching { reopened.closeSession() } }
+        }
+    }
+}

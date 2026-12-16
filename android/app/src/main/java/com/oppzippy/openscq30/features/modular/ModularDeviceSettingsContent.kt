@@ -13,7 +13,8 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
  * displayed revision. The mapper neither adds settings by model nor derives availability from a cached copy:
  * a row absent from the catalog stays absent, and a ReadOnly/Unavailable row keeps the reason the shared
  * catalog published for it. The local equalizer-profile actions are omitted until #426 connects their local
- * command path; the service currently refuses them before a frame.
+ * paths in [localProfileEntries] instead of the generic setting list, so their dedicated screen keeps the
+ * saved-profile, import and export actions and the legacy editors never render a fallback row for them.
  */
 internal data class ModularDeviceSettingsContent(
     /** Legacy model key used by the shared presentation helpers (for example `SoundcoreA3954`). */
@@ -23,17 +24,20 @@ internal data class ModularDeviceSettingsContent(
     val settings: List<Pair<String, Setting>>,
     val availability: Map<String, ClientSettingAvailability>,
     val controls: Map<String, ClientSettingControl>,
+    /** The catalog rows of the local profile commands, grouped for the dedicated profiles page. */
+    val localProfileEntries: List<ModularPilotCatalogEntry> = emptyList(),
 )
 
 internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettingsContent {
     val grouped = LinkedHashMap<String, MutableList<Pair<String, Setting>>>()
     val availability = LinkedHashMap<String, ClientSettingAvailability>()
     val settings = mutableListOf<Pair<String, Setting>>()
+    val localProfileEntries = mutableListOf<ModularPilotCatalogEntry>()
     for (entry in catalog) {
-        // Local equalizer-profile actions belong to the local profile store migration (#426); the modular
-        // write_setting path refuses Command::Local until that ticket connects it. Offering a dead import
-        // action on the standard screen would promise a write the session refuses.
-        if (entry.category == LOCAL_PROFILE_CATEGORY) continue
+        if (entry.category == LOCAL_PROFILE_CATEGORY) {
+            localProfileEntries += entry
+            continue
+        }
         grouped.getOrPut(entry.category) { mutableListOf() } += entry.settingId to entry.setting
         settings += entry.settingId to entry.setting
         // The catalog's availability is the shared ClientSettingAvailability mapped to the pilot vocabulary.
@@ -48,6 +52,7 @@ internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettin
         settings = settings,
         availability = availability,
         controls = controls,
+        localProfileEntries = localProfileEntries,
     )
 }
 

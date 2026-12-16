@@ -4,6 +4,8 @@ import android.content.Intent
 import com.oppzippy.openscq30.OpenSCQ30Application
 import com.oppzippy.openscq30.android.IntentFactory
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
+import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
@@ -21,6 +23,7 @@ import io.mockk.junit4.MockKRule
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Rule
 import org.junit.Test
 
@@ -47,13 +50,16 @@ class DeviceSettingsManagerTest {
                 coEvery { listDemoDevices(any()) } returns listOf(ConnectionDescriptor("Test", "00:00:00:00:00:00"))
             },
             quickPresetSlotDao = mockk(relaxed = true),
-            legacyEqualizerProfileDao = mockk(relaxed = true),
+            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+                every { it.all() } returns emptyFlow()
+            },
             featuredSettingSlotDao = mockk(relaxed = true),
             intentFactory = intentFactory,
             application = application,
             preferences = preferences(),
             modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
             modularCoordinator = coordinator(),
+            storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk(),
         )
 
@@ -72,13 +78,16 @@ class DeviceSettingsManagerTest {
         val viewModel = OpenSCQ30RootViewModel(
             session = mockk(relaxed = true),
             quickPresetSlotDao = mockk(relaxed = true),
-            legacyEqualizerProfileDao = mockk(relaxed = true),
+            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+                every { it.all() } returns emptyFlow()
+            },
             featuredSettingSlotDao = mockk(relaxed = true),
             intentFactory = intentFactory,
             application = application,
             preferences = preferences(),
             modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
             modularCoordinator = coordinator(),
+            storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk(),
         )
         viewModel.stopDeviceService()

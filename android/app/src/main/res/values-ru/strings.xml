@@ -175,4 +175,14 @@
     <string name="modular_write_not_confirmed">Не подтверждено: %1$s</string>
     <string name="modular_write_partial">Подтверждено частично; остальное не выполнено: %1$s</string>
     <string name="modular_write_pending">Применение…</string>
+    <string name="modular_preset_feedback_apply">Быстрый пресет применён: %1$s</string>
+    <string name="modular_preset_feedback_save">Быстрый пресет сохранён: %1$s</string>
+    <string name="modular_preset_feedback_toggle">Быстрый пресет изменён: %1$s</string>
+    <string name="modular_preset_feedback_delete">Быстрый пресет удалён: %1$s</string>
+    <string name="modular_preset_stop_read_back_mismatch">Пресет остановлен: считанное с устройства состояние не совпало со следующим полем</string>
+    <string name="modular_preset_stop_interrupted">Пресет остановлен: соединение прервалось при подтверждении следующего поля</string>
+    <string name="modular_preset_confirmed_mode">Подтверждённый режим звука: %1$s</string>
+    <string name="modular_preset_confirmed_curve">Подтверждённая кривая эквалайзера (дБ): %1$s</string>
+    <string name="modular_preset_confirmed_none">До остановки ни одно поле не подтверждено</string>
+    <string name="modular_preset_omitted_fields">Полей сохранено в хранилище без применения: %1$d</string>
 </resources>

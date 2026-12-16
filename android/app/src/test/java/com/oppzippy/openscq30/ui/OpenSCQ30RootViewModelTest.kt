@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelStore
 import com.oppzippy.openscq30.OpenSCQ30Application
 import com.oppzippy.openscq30.android.IntentFactory
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
+import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
@@ -31,6 +33,7 @@ import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -79,13 +82,16 @@ class OpenSCQ30RootViewModelTest {
         viewModel = OpenSCQ30RootViewModel(
             session = mockk(relaxed = true),
             quickPresetSlotDao = mockk(relaxed = true),
-            legacyEqualizerProfileDao = mockk(relaxed = true),
+            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+                every { it.all() } returns emptyFlow()
+            },
             featuredSettingSlotDao = mockk(relaxed = true),
             intentFactory = intentFactory,
             application = application,
             preferences = preferences,
             modularDeviceService = modularService,
             modularCoordinator = modularCoordinator,
+            storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk(),
         )
         store = ViewModelStore().apply { put("root", viewModel) }

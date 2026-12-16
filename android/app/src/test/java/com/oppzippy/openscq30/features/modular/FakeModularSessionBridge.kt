@@ -92,6 +92,9 @@ internal class FakeModularSessionBridge(
 
     /** Stored presets applied by model and name, in order. */
     val storedPresetApplies = mutableListOf<Pair<String, String>>()
+    val storedPresetSaves = mutableListOf<Pair<ULong, String>>()
+    val storedPresetToggles = mutableListOf<Triple<String, String, Boolean>>()
+    val storedPresetDeletes = mutableListOf<Pair<String, String>>()
 
     /** Result the next stored-preset application returns. */
     var nextStoredPresetResult: ModularStoredPresetApply? = null
@@ -271,6 +274,46 @@ internal class FakeModularSessionBridge(
             result = nextWriteResult ?: confirmedWrite(readyMode(), readyPosition()),
             omittedFields = 0u,
         )
+    }
+
+    override fun saveStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        name: String,
+    ): ModularWriteResult {
+        storedPresetSaves += revision to name
+        awaitWriteGate()
+        return nextWriteResult
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+    }
+
+    override fun toggleStoredQuickPresetField(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+        settingId: String,
+        isEnabled: Boolean,
+    ): ModularWriteResult {
+        storedPresetToggles += Triple(name, settingId, isEnabled)
+        awaitWriteGate()
+        return nextWriteResult
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+    }
+
+    override fun deleteStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+    ): ModularWriteResult {
+        storedPresetDeletes += model to name
+        awaitWriteGate()
+        return nextWriteResult
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
     }
 
     override fun setLdac(enabled: Boolean): ModularWriteResult {

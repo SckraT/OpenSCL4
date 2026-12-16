@@ -5,7 +5,7 @@ mod tests {
     use std::fs;
 
     use openscl4_profiles::{
-        EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore,
+        EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
         ProfileStoreError, QuickPreset, QuickPresetField,
     };
 
@@ -104,6 +104,78 @@ mod tests {
             store.load(),
             Err(ProfileStoreError::UnsupportedVersion(7))
         ));
+    }
+
+    #[test]
+    fn deletion_markers_round_trip_and_a_live_record_clears_its_marker() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = ProfileStore::new(&path);
+        let key = ProfileKey {
+            model: "A3954".into(),
+            name: "В дороге".into(),
+        };
+        let library = ProfileLibrary {
+            snapshot: example_snapshot(),
+            deleted_equalizer_profiles: vec![key.clone()],
+            deleted_quick_presets: vec![key.clone()],
+        };
+        // The live snapshot carries both keys, so the markers are not kept next to them.
+        store.replace_library(&library).unwrap();
+        let stored = store.load_library().unwrap().unwrap();
+        assert!(stored.deleted_equalizer_profiles.is_empty());
+        assert!(stored.deleted_quick_presets.is_empty());
+
+        let mut snapshot = example_snapshot();
+        snapshot.equalizer_profiles.clear();
+        snapshot.quick_presets.clear();
+        let library = ProfileLibrary {
+            snapshot,
+            deleted_equalizer_profiles: vec![key.clone()],
+            deleted_quick_presets: vec![key.clone()],
+        };
+        store.replace_library(&library).unwrap();
+        let reopened = ProfileStore::new(&path).load_library().unwrap().unwrap();
+        assert_eq!(reopened.deleted_equalizer_profiles, vec![key.clone()]);
+        assert_eq!(reopened.deleted_quick_presets, vec![key]);
+
+        // Saving a live profile again drops only its own deletion marker.
+        let mut with_profile = reopened.snapshot.clone();
+        with_profile.equalizer_profiles.push(EqualizerProfile {
+            key: ProfileKey {
+                model: "A3954".into(),
+                name: "В дороге".into(),
+            },
+            volume_adjustments: vec![10],
+        });
+        store.replace(&with_profile).unwrap();
+        let after = store.load_library().unwrap().unwrap();
+        assert!(after.deleted_equalizer_profiles.is_empty());
+        assert_eq!(
+            after
+                .snapshot
+                .equalizer_profile("A3954", "В дороге")
+                .unwrap()
+                .volume_adjustments,
+            vec![10]
+        );
+    }
+
+    #[test]
+    fn a_store_written_before_deletion_markers_existed_still_loads() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let snapshot = example_snapshot();
+        let legacy = serde_json::json!({
+            "schema_version": 1,
+            "snapshot": snapshot,
+        });
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let store = ProfileStore::new(&path);
+        assert_eq!(store.load().unwrap(), Some(snapshot));
+        let library = store.load_library().unwrap().unwrap();
+        assert!(library.deleted_equalizer_profiles.is_empty());
+        assert!(library.deleted_quick_presets.is_empty());
     }
 
     fn example_snapshot() -> ProfileSnapshot {

@@ -14,8 +14,9 @@ use openscl4_session::{
     QuickPresetValues, SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
+use openscq30_lib::client::catalog::Readout;
 
-use super::catalog::{ModularCatalogEntry, catalog_from_state};
+use super::catalog::{ModularCatalogEntry, catalog_from_state_with_readout};
 
 /// Battery percentages reported by the device.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -393,8 +394,22 @@ impl From<DispatchError> for ModularRejection {
     }
 }
 
+/// Why a multi-field quick preset stopped after some of its fields were confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPresetStopReason {
+    /// The fresh read-back did not match the field being confirmed.
+    ReadBackMismatch,
+    /// The link or the session failed while a field was being confirmed.
+    ConfirmationInterrupted {
+        /// Whether the unfinished field may have reached the device.
+        may_have_written: bool,
+        /// The session failure that interrupted the confirmation.
+        failure: ModularSessionFailure,
+    },
+}
+
 /// Typed failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularCommandFailure {
     /// The session ended with a session failure before the write was attempted.
     Session {
@@ -423,6 +438,44 @@ pub enum ModularCommandFailure {
         /// Why the write was refused.
         reason: ModularRejection,
     },
+    /// A quick preset stopped after the carried snapshot's fields were confirmed.
+    ///
+    /// The snapshot is the last confirmed device state (every field confirmed
+    /// before the stop); the reason names why the next field stopped.
+    PresetStopped {
+        /// Confirmed snapshot with the fields confirmed before the stop.
+        confirmed: ModularSnapshot,
+        /// Why the preset stopped at the next field.
+        reason: ModularPresetStopReason,
+    },
+}
+
+/// Maps one command failure, keeping a preset's confirmed snapshot and stop reason.
+pub fn command_failure_with_readout(
+    error: CommandError,
+    readout: &Readout,
+) -> ModularCommandFailure {
+    match error {
+        CommandError::PresetMismatch {
+            field: _,
+            confirmed,
+        } => ModularCommandFailure::PresetStopped {
+            confirmed: snapshot_from_state_with_readout(*confirmed, readout),
+            reason: ModularPresetStopReason::ReadBackMismatch,
+        },
+        CommandError::PresetInterrupted {
+            error,
+            may_have_written,
+            confirmed,
+        } => ModularCommandFailure::PresetStopped {
+            confirmed: snapshot_from_state_with_readout(*confirmed, readout),
+            reason: ModularPresetStopReason::ConfirmationInterrupted {
+                may_have_written,
+                failure: session_failure(error),
+            },
+        },
+        other => ModularCommandFailure::from(other),
+    }
 }
 
 impl From<CommandError> for ModularCommandFailure {
@@ -681,7 +734,12 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
-    let catalog = catalog_from_state(&state);
+    snapshot_from_state_with_readout(state, &Readout::default())
+}
+
+/// Maps a confirmed state together with the local profile read-out onto the boundary snapshot.
+pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -> ModularSnapshot {
+    let catalog = catalog_from_state_with_readout(&state, readout);
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -874,7 +932,17 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
 }
 
 /// Maps one published session revision onto the boundary view.
+#[allow(dead_code)]
 pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessionView {
+    view_from_session_with_readout(view, session_token, &Readout::default())
+}
+
+/// Maps a published session revision together with the local profile read-out.
+pub fn view_from_session_with_readout(
+    view: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
     };
@@ -886,26 +954,30 @@ pub fn view_from_session(view: &SessionView, session_token: u64) -> ModularSessi
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => Connecting,
         ConnectionState::Ready(state) => Ready {
-            snapshot: snapshot_from_state(state),
+            snapshot: snapshot_from_state_with_readout(state, readout),
         },
         ConnectionState::Reconnecting {
             last_confirmed,
             reason,
         } => Reconnecting {
-            last_confirmed: snapshot_from_state(last_confirmed),
+            last_confirmed: snapshot_from_state_with_readout(last_confirmed, readout),
             failure: session_failure(reason),
         },
         ConnectionState::Unidentified(state) => ReadOnly {
             reason: read_only_reason(state.reason),
             model: state.model.map(|model| model.code().to_owned()),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view
+                .last_confirmed
+                .map(|state| snapshot_from_state_with_readout(state, readout)),
         },
         ConnectionState::PoweringOff => PoweringOff,
         ConnectionState::PoweredOff => PoweredOff,
         ConnectionState::Closed => Closed,
         ConnectionState::Failed(failure) => Failed {
             failure: session_failure(failure),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view
+                .last_confirmed
+                .map(|state| snapshot_from_state_with_readout(state, readout)),
         },
     };
     ModularSessionView {

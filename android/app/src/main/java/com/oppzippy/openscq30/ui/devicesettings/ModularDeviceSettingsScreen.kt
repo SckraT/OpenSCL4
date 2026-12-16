@@ -2,6 +2,7 @@
 
 package com.oppzippy.openscq30.ui.devicesettings
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -60,17 +61,26 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.battery.batteryShape
 import com.oppzippy.openscq30.features.battery.systemBatteryApplies
 import com.oppzippy.openscq30.features.battery.systemBatteryTwsApplies
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
+import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
 import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
+import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
+import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
+import com.oppzippy.openscq30.ui.ModularStoredPresetAction
+import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
 import com.oppzippy.openscq30.ui.PendingSettingWrite
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.settings.soundModesViewApplies
@@ -80,6 +90,7 @@ import com.oppzippy.openscq30.ui.sound.LocalSettingAvailability
 import com.oppzippy.openscq30.ui.sound.LocalSettingControls
 import com.oppzippy.openscq30.ui.sound.LocalSettingWriteErrors
 import com.oppzippy.openscq30.ui.sound.LocalSettingsReadOnly
+import com.oppzippy.openscq30.ui.sound.ModularProfilesPage
 import com.oppzippy.openscq30.ui.sound.OverviewBlock
 import com.oppzippy.openscq30.ui.sound.OverviewLayoutEditor
 import com.oppzippy.openscq30.ui.sound.SettingGroup
@@ -93,6 +104,8 @@ import com.oppzippy.openscq30.ui.sound.SoundModesPage
 import com.oppzippy.openscq30.ui.sound.SoundOneEarbudNotice
 import com.oppzippy.openscq30.ui.sound.SoundOverview
 import com.oppzippy.openscq30.ui.sound.SoundPowerPage
+import com.oppzippy.openscq30.ui.sound.SoundPresetEditorPage
+import com.oppzippy.openscq30.ui.sound.SoundPresetsPage
 import com.oppzippy.openscq30.ui.sound.SoundSettingsListPage
 import com.oppzippy.openscq30.ui.sound.groupSettings
 import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
@@ -114,6 +127,9 @@ private const val MODULAR_ALL_SETTINGS = "allSettings"
 private const val MODULAR_APP_SETTINGS = "appSettings"
 private const val MODULAR_OVERVIEW_LAYOUT = "overviewLayout"
 private const val MODULAR_GROUP = "group/{id}"
+private const val MODULAR_PRESETS = "presets"
+private const val MODULAR_PRESET_EDITOR = "preset/{name}"
+private const val MODULAR_PROFILES = "profiles"
 
 /**
  * The standard device screen in the closed mode, driven by the service's shared modular state.
@@ -132,6 +148,16 @@ fun ModularDeviceSettingsScreen(
     onRetry: () -> Unit,
     onDisconnect: () -> Unit,
     setSettingValues: (List<Pair<String, Value>>) -> Unit,
+    storedPresets: List<QuickPreset> = emptyList(),
+    storedPresetFailure: StoredQuickPresetFailure? = null,
+    lastAppliedStoredPreset: String? = null,
+    storedPresetFeedback: ModularStoredPresetFeedback? = null,
+    onApplyStoredPreset: (String) -> Unit = {},
+    onSaveStoredPreset: (String) -> Unit = {},
+    onToggleStoredPresetField: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onDeleteStoredPreset: (String) -> Unit = {},
+    onDismissStoredPresetFeedback: () -> Unit = {},
+    legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
 ) {
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
@@ -237,6 +263,8 @@ fun ModularDeviceSettingsScreen(
         MODULAR_POWER -> stringResource(R.string.sound_overview_power)
         MODULAR_APP_SETTINGS -> stringResource(R.string.settings)
         MODULAR_OVERVIEW_LAYOUT -> stringResource(R.string.sound_overview_edit)
+        MODULAR_PRESETS, MODULAR_PRESET_EDITOR -> stringResource(R.string.quick_presets)
+        MODULAR_PROFILES -> stringResource(R.string.sound_profile_saved_profiles)
         MODULAR_GROUP -> selectedGroup?.title().orEmpty()
         else -> stringResource(R.string.sound_overview_all_settings)
     }
@@ -291,6 +319,18 @@ fun ModularDeviceSettingsScreen(
                                 navController.navigate(MODULAR_OVERVIEW_LAYOUT)
                             })
                         }
+                        DropdownMenuItem(text = {
+                            Text(stringResource(R.string.quick_presets))
+                        }, onClick = {
+                            showMenu = false
+                            navController.navigate(MODULAR_PRESETS)
+                        })
+                        DropdownMenuItem(text = {
+                            Text(stringResource(R.string.sound_profile_saved_profiles))
+                        }, onClick = {
+                            showMenu = false
+                            navController.navigate(MODULAR_PROFILES)
+                        })
                         DropdownMenuItem(text = {
                             Text(stringResource(R.string.sound_overview_disconnect))
                         }, onClick = {
@@ -351,6 +391,9 @@ fun ModularDeviceSettingsScreen(
             readOnlyConnection?.let { ModularReadOnlyBanner(it.reason) }
             if (pendingWrites.isNotEmpty()) ModularWritePendingBanner()
             writeFeedback?.let { ModularWriteFeedbackCard(it) }
+            storedPresetFeedback?.let {
+                ModularStoredPresetFeedbackCard(it, onDismissStoredPresetFeedback)
+            }
             CompositionLocalProvider(
                 LocalPendingSettingWrites provides pendingWrites,
                 LocalSettingWriteErrors provides emptyMap(),
@@ -382,9 +425,9 @@ fun ModularDeviceSettingsScreen(
                             hasPower = powerSettings.isNotEmpty(),
                             hasEqualizerCategory = "equalizer" in byCategory,
                             macAddress = null,
-                            quickPresets = emptyList(),
-                            activeQuickPreset = null,
-                            onActivateQuickPreset = {},
+                            quickPresets = storedPresets.map { it.name },
+                            activeQuickPreset = lastAppliedStoredPreset,
+                            onActivateQuickPreset = onApplyStoredPreset,
                             onEditLayout = { navController.navigate(MODULAR_OVERVIEW_LAYOUT) },
                             onSound = { navController.navigate(MODULAR_SOUND) },
                             onEqualizer = { navController.navigate(MODULAR_EQUALIZER) },
@@ -425,6 +468,51 @@ fun ModularDeviceSettingsScreen(
                     }
                     composable(MODULAR_OVERVIEW_LAYOUT) {
                         OverviewLayoutEditor(content.deviceModel, availableBlocks)
+                    }
+                    composable(MODULAR_PROFILES) {
+                        ModularProfilesPage(
+                            settings = content.settings,
+                            localProfileSettings = content.localProfileEntries.map { it.settingId to it.setting },
+                            legacyEqualizerProfiles = legacyEqualizerProfiles,
+                            setSettings = writeIfWritable,
+                        )
+                    }
+                    composable(MODULAR_PRESETS) {
+                        SoundPresetsPage(
+                            quickPresets = storedPresets,
+                            settings = content.settings,
+                            lastAppliedName = lastAppliedStoredPreset,
+                            onActivate = onApplyStoredPreset,
+                            onCreate = onSaveStoredPreset,
+                            onEdit = { name -> navController.navigate("preset/${Uri.encode(name)}") },
+                            onDelete = onDeleteStoredPreset,
+                            notice = storedPresetFailure?.let { failure ->
+                                { Text(stringResource(failure.summaryRes()), Modifier.padding(20.dp)) }
+                            },
+                        )
+                    }
+                    composable(
+                        MODULAR_PRESET_EDITOR,
+                        arguments = listOf(
+                            navArgument("name") {
+                                type = NavType.StringType
+                            },
+                        ),
+                    ) { current ->
+                        val preset = storedPresets.find { it.name == current.arguments?.getString("name") }
+                        if (preset != null) {
+                            SoundPresetEditorPage(
+                                quickPreset = preset,
+                                settings = content.settings.toMap(),
+                                onToggleSetting = onToggleStoredPresetField,
+                                onLoadCurrentSettings = { onSaveStoredPreset(preset.name) },
+                            )
+                        } else {
+                            Text(
+                                stringResource(R.string.sound_overview_preset_missing),
+                                Modifier.padding(20.dp),
+                            )
+                        }
                     }
                     composable(MODULAR_APP_SETTINGS) {
                         SettingsPage(
@@ -535,38 +623,121 @@ private fun ModularWriteFeedbackCard(feedback: ModularSettingWriteFeedback) {
 @Composable
 private fun modularWriteOutcomeText(feedback: ModularSettingWriteFeedback): String {
     feedback.failure?.let { return stringResource(it.summaryRes()) }
-    return when (val outcome = feedback.outcome) {
-        null -> ""
+    return modularOutcomeText(feedback.outcome)
+}
 
-        is ModularPilotWriteOutcome.Applied ->
-            stringResource(R.string.modular_write_applied_confirmed)
+@Composable
+private fun modularOutcomeText(outcome: ModularPilotWriteOutcome?): String = when (outcome) {
+    null -> ""
 
-        is ModularPilotWriteOutcome.AlreadyInState ->
-            stringResource(R.string.modular_write_already_confirmed)
+    is ModularPilotWriteOutcome.Applied ->
+        stringResource(R.string.modular_write_applied_confirmed)
 
-        is ModularPilotWriteOutcome.Accepted ->
-            stringResource(R.string.modular_write_accepted_unconfirmed)
+    is ModularPilotWriteOutcome.AlreadyInState ->
+        stringResource(R.string.modular_write_already_confirmed)
 
-        is ModularPilotWriteOutcome.Rejected -> stringResource(
-            R.string.modular_write_rejected_before_frame,
-            stringResource(outcome.reason.summaryRes()),
-        )
+    is ModularPilotWriteOutcome.Accepted ->
+        stringResource(R.string.modular_write_accepted_unconfirmed)
 
-        is ModularPilotWriteOutcome.Failed -> stringResource(
-            R.string.modular_write_not_confirmed,
-            stringResource(outcome.failure.summaryRes()),
-        )
+    is ModularPilotWriteOutcome.Rejected -> stringResource(
+        R.string.modular_write_rejected_before_frame,
+        stringResource(outcome.reason.summaryRes()),
+    )
 
-        is ModularPilotWriteOutcome.SleepAudioPartial -> stringResource(
-            R.string.modular_write_partial,
-            stringResource(outcome.failure.summaryRes()),
-        )
+    is ModularPilotWriteOutcome.Failed -> stringResource(
+        R.string.modular_write_not_confirmed,
+        stringResource(outcome.failure.summaryRes()),
+    )
 
-        is ModularPilotWriteOutcome.SleepAudioMismatch ->
-            stringResource(R.string.modular_pilot_write_sleep_audio_mismatch)
+    is ModularPilotWriteOutcome.SleepAudioPartial -> stringResource(
+        R.string.modular_write_partial,
+        stringResource(outcome.failure.summaryRes()),
+    )
 
-        ModularPilotWriteOutcome.UnsupportedOutcome ->
-            stringResource(R.string.modular_pilot_write_unsupported)
+    is ModularPilotWriteOutcome.SleepAudioMismatch ->
+        stringResource(R.string.modular_pilot_write_sleep_audio_mismatch)
+
+    ModularPilotWriteOutcome.UnsupportedOutcome ->
+        stringResource(R.string.modular_pilot_write_unsupported)
+}
+
+@Composable
+private fun ModularStoredPresetFeedbackCard(feedback: ModularStoredPresetFeedback, onDismiss: () -> Unit) {
+    val title = stringResource(
+        when (feedback.action) {
+            ModularStoredPresetAction.APPLY -> R.string.modular_preset_feedback_apply
+            ModularStoredPresetAction.SAVE -> R.string.modular_preset_feedback_save
+            ModularStoredPresetAction.TOGGLE -> R.string.modular_preset_feedback_toggle
+            ModularStoredPresetAction.DELETE -> R.string.modular_preset_feedback_delete
+        },
+        feedback.name,
+    )
+    val detail = when (feedback) {
+        is ModularStoredPresetFeedback.Failure -> stringResource(feedback.failure.summaryRes())
+        is ModularStoredPresetFeedback.Result -> modularStoredPresetResultText(feedback.result)
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+            Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun modularStoredPresetResultText(result: ModularPilotStoredPresetResult): String {
+    val outcome = result.outcome
+    val failure = (outcome as? ModularPilotWriteOutcome.Failed)?.failure
+    if (failure is ModularPilotCommandFailure.PresetStopped) {
+        val reason = when (failure.reason) {
+            ModularPilotPresetStopReason.ReadBackMismatch ->
+                stringResource(R.string.modular_preset_stop_read_back_mismatch)
+
+            is ModularPilotPresetStopReason.ConfirmationInterrupted ->
+                stringResource(R.string.modular_preset_stop_interrupted)
+        }
+        val confirmed = buildList {
+            failure.confirmed.mode?.let { mode ->
+                add(stringResource(R.string.modular_preset_confirmed_mode, stringResource(mode.summaryRes())))
+            }
+            failure.confirmed.equalizer?.let { curve ->
+                add(
+                    stringResource(
+                        R.string.modular_preset_confirmed_curve,
+                        curve.gainsTenths.joinToString(", ") { formatGainTenths(it) },
+                    ),
+                )
+            }
+        }.joinToString("; ").ifEmpty { stringResource(R.string.modular_preset_confirmed_none) }
+        val omitted = if (result.omittedFields > 0) {
+            "\n" + stringResource(R.string.modular_preset_omitted_fields, result.omittedFields)
+        } else {
+            ""
+        }
+        return "$reason\n$confirmed$omitted"
+    }
+    val base = modularOutcomeText(outcome)
+    return if (result.omittedFields > 0) {
+        "$base\n" + stringResource(R.string.modular_preset_omitted_fields, result.omittedFields)
+    } else {
+        base
     }
 }
 

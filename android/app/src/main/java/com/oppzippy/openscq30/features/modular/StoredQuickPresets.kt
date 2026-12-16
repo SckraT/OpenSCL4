@@ -3,7 +3,10 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
+import com.oppzippy.openscq30.lib.bindings.storedQuickPresetsJson
+import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -17,6 +20,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 
 /** Why the migrated preset library cannot be read. */
 enum class StoredQuickPresetFailure {
@@ -51,6 +56,13 @@ sealed interface StoredQuickPresetNames {
     data class Failed(val failure: StoredQuickPresetFailure) : StoredQuickPresetNames
 }
 
+/** The stored quick presets of one model, or why the library cannot be read. */
+sealed interface StoredQuickPresetsState {
+    data class Available(val presets: List<QuickPreset>) : StoredQuickPresetsState
+
+    data class Failed(val failure: StoredQuickPresetFailure) : StoredQuickPresetsState
+}
+
 /**
  * The quick presets of the migrated 1.x profile store.
  *
@@ -73,6 +85,9 @@ interface StoredQuickPresetLibrary {
     /** Reads the migrated preset names of one model, or the typed reason they are unavailable. */
     suspend fun names(model: String): StoredQuickPresetNames
 
+    /** Reads the migrated quick presets with their stored 1.x fields of one model. */
+    suspend fun presets(model: String): StoredQuickPresetsState
+
     /** Applies one migrated preset through the pilot's modular session. */
     suspend fun apply(
         service: ModularDeviceService,
@@ -80,6 +95,34 @@ interface StoredQuickPresetLibrary {
         name: String,
         expectedSession: ModularSessionToken?,
     ): ModularPilotStoredPresetResult
+
+    /** Saves the confirmed catalog fields as a stored preset of [name]. */
+    suspend fun save(
+        service: ModularDeviceService,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult
+
+    /** Toggles one stored field of [name]. */
+    suspend fun toggleField(
+        service: ModularDeviceService,
+        model: String,
+        name: String,
+        settingId: String,
+        enabled: Boolean,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult
+
+    /** Deletes the stored preset [name]. */
+    suspend fun delete(
+        service: ModularDeviceService,
+        model: String,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult
 }
 
 /** Reads the migrated profile store through the exported UniFFI bridge. */
@@ -129,6 +172,24 @@ class MigratedStoredQuickPresets internal constructor(
         }
     }
 
+    override suspend fun presets(model: String): StoredQuickPresetsState = withContext(dispatcher) {
+        if (migrationState() is LegacyProfileMigrationState.Failed) {
+            return@withContext StoredQuickPresetsState.Failed(
+                StoredQuickPresetFailure.MIGRATION_INCOMPLETE,
+            )
+        }
+        try {
+            val json = storedQuickPresetsJson(storePath, model)
+            StoredQuickPresetsState.Available(Json.decodeFromString<List<QuickPreset>>(json))
+        } catch (failure: ModularProfileStoreException) {
+            StoredQuickPresetsState.Failed(failure.toStoreFailure())
+        } catch (_: SerializationException) {
+            StoredQuickPresetsState.Failed(StoredQuickPresetFailure.INVALID_DATA)
+        } catch (_: IllegalArgumentException) {
+            StoredQuickPresetsState.Failed(StoredQuickPresetFailure.INVALID_DATA)
+        }
+    }
+
     override suspend fun apply(
         service: ModularDeviceService,
         model: String,
@@ -137,6 +198,45 @@ class MigratedStoredQuickPresets internal constructor(
     ): ModularPilotStoredPresetResult = withContext(dispatcher) {
         service.applyStoredQuickPreset(storePath, model, name, expectedSession = expectedSession)
             .toPilotStoredPresetResult()
+    }
+
+    override suspend fun save(
+        service: ModularDeviceService,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(dispatcher) {
+        service.saveStoredQuickPreset(storePath, name, expectedRevision, expectedSession)
+    }
+
+    override suspend fun toggleField(
+        service: ModularDeviceService,
+        model: String,
+        name: String,
+        settingId: String,
+        enabled: Boolean,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(dispatcher) {
+        service.toggleStoredQuickPresetField(
+            store = storePath,
+            model = model,
+            name = name,
+            settingId = settingId,
+            enabled = enabled,
+            expectedRevision = expectedRevision,
+            expectedSession = expectedSession,
+        )
+    }
+
+    override suspend fun delete(
+        service: ModularDeviceService,
+        model: String,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(dispatcher) {
+        service.deleteStoredQuickPreset(storePath, model, name, expectedRevision, expectedSession)
     }
 }
 
