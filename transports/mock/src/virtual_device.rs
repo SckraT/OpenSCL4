@@ -30,7 +30,7 @@ use openscl4_models::{
     A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
     A3933_TOUCH_TONE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_DUAL_CONNECTIONS,
     A3936_GAMING_MODE, A3936_LDAC, A3936_SOUND_MODE_FIELDS, A3936_TOUCH_TONE,
-    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
+    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS,
     A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
     A3945_WEARING_DETECTION, A3947_AUTO_PLAY_PAUSE, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
     A3947_GAMING_MODE, A3947_LIMIT_HIGH_VOLUME, A3947_LOW_BATTERY_PROMPT,
@@ -763,6 +763,11 @@ impl VirtualA3028 {
 pub struct VirtualA3029;
 
 impl VirtualA3029 {
+    /// Serves the same state with the documented auto power off extra fields.
+    pub fn with_auto_power_off() -> impl TransportProvider {
+        FamilyWithAutoPowerOff(ModelDriver::A3029)
+    }
+
     /// Serves the reference state with the given confirmed ambient mode.
     pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
         AmbientModeVariant {
@@ -2072,6 +2077,7 @@ impl DeviceResponder {
             } else if matches!(
                 self.model,
                 ModelDriver::A3926
+                    | ModelDriver::A3945
                     | ModelDriver::A3930
                     | ModelDriver::A3931
                     | ModelDriver::A3933
@@ -2087,6 +2093,7 @@ impl DeviceResponder {
             } else if matches!(
                 self.model,
                 ModelDriver::A3926
+                    | ModelDriver::A3945
                     | ModelDriver::A3930
                     | ModelDriver::A3931
                     | ModelDriver::A3933
@@ -3585,6 +3592,7 @@ impl DeviceResponder {
                 Some((&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION))
             }
             ModelDriver::A3949 => Some((&A3949_ORDER, A3949_BUTTONS)),
+            ModelDriver::A3945 => Some((&FAMILY_ORDER, A3945_BUTTONS)),
             _ => None,
         }
     }

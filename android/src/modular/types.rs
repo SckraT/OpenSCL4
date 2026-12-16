@@ -865,6 +865,11 @@ fn equalizer_setting(write: &ModularEqualizerWrite) -> Result<EqualizerSetting, 
 fn rejection_from_model(error: ModelError) -> ModularRejection {
     match error {
         ModelError::EqualizerUnavailable => ModularRejection::UnavailableSetting,
+        // A fresh pre-read can reveal that the confirmed model or button state
+        // no longer admits the write the displayed snapshot appeared to allow
+        // (for example an A3949 one-earbud host side that changed). This is an
+        // unavailable setting, not a malformed requested value.
+        ModelError::ButtonUnavailable => ModularRejection::UnavailableSetting,
         ModelError::InvalidEqualizerWrite => ModularRejection::InvalidValue,
         ModelError::InvalidSoundModeWrite => ModularRejection::UnsupportedSoundMode,
         ModelError::SoundModeChanged { .. } => ModularRejection::UnconfirmedAction,

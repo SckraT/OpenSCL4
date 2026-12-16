@@ -94,6 +94,7 @@ import com.oppzippy.openscq30.ui.sound.SoundOneEarbudNotice
 import com.oppzippy.openscq30.ui.sound.SoundOverview
 import com.oppzippy.openscq30.ui.sound.SoundPowerPage
 import com.oppzippy.openscq30.ui.sound.SoundSettingsListPage
+import com.oppzippy.openscq30.ui.sound.allowedControlSides
 import com.oppzippy.openscq30.ui.sound.groupSettings
 import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 import com.oppzippy.openscq30.ui.sound.isTws
@@ -143,6 +144,7 @@ fun ModularDeviceSettingsScreen(
     val byCategory = content.byCategory
     val settings = content.settings
     val settingsById = remember(settings) { settings.toMap() }
+    val controlSideFilter = remember(settingsById) { allowedControlSides(settingsById) }
     val grouped = remember(byCategory) { groupSettings(byCategory) }
     fun groupSettingsOf(group: SettingGroup) = grouped[group].orEmpty()
     val modeSettings = groupSettingsOf(SettingGroup.SoundModes)
@@ -406,7 +408,7 @@ fun ModularDeviceSettingsScreen(
                         SoundSettingsListPage(equalizerSettings, writeIfWritable)
                     }
                     composable(MODULAR_CONTROLS) {
-                        SoundControlsPage(controlSettings, writeIfWritable)
+                        SoundControlsPage(controlSettings, writeIfWritable, controlSideFilter)
                     }
                     composable(MODULAR_COMFORT) {
                         SoundComfortPage(comfortSettings, writeIfWritable)

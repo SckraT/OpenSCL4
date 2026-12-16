@@ -449,6 +449,156 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithContentDescription(russianContext.getString(R.string.back)).assertExists()
     }
 
+    @Test
+    fun a3949OneEarbudControlsUseThePresentHostSideAndConfirmResetExplicitly() {
+        val base = a3949Snapshot()
+        val oneEarbud = base.copy(
+            catalog = base.catalog.map { entry ->
+                when (entry.settingId) {
+                    "twsStatus" -> entry.copy(
+                        setting = Setting.InformationSetting("Disconnected", "Disconnected"),
+                    )
+
+                    "hostDevice" -> entry.copy(
+                        setting = Setting.InformationSetting("Right", "Right"),
+                    )
+
+                    else -> entry
+                }
+            },
+        )
+        var current by mutableStateOf(readyState(oneEarbud))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values ->
+                        written += values
+                        current = current.copy(
+                            view = current.view.copy(
+                                revision = current.view.revision + 1,
+                                connection = ModularPilotConnection.Ready(
+                                    applyValues(requireReadySnapshot(current), values),
+                                ),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+
+        composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_rightSinglePress"))
+        composeRule.onNodeWithTag("sound_setting_leftSinglePress").assertDoesNotExist()
+        assertTrue(
+            "the present host side is the only side offered for a one-earbud A3949",
+            composeRule.onAllNodesWithText(getString(R.string.sound_device_left_earbud))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithText(getString(R.string.sound_device_right_earbud)).assertExists()
+
+        composeRule.onNodeWithTag("sound_setting_rightSinglePress").performScrollTo().performClick()
+        waitFor(hasText("Previous song") and isSelectable())
+        composeRule.onNode(hasText("Previous song") and isSelectable()).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf(listOf("rightSinglePress" to Value.OptionalStringValue("PreviousSong"))),
+            written.toList(),
+        )
+        waitFor(hasText("Previous song"))
+
+        val beforeReset = written.size
+        val resetLabel = translateSettingId("resetButtonsToDefault")
+        composeRule.onNode(hasText(resetLabel) and hasClickAction()).performScrollTo().performClick()
+        waitFor(hasText(getString(R.string.confirm)) and hasClickAction())
+        assertEquals("reset needs explicit confirmation before any action is sent", beforeReset, written.size)
+        composeRule.onNode(hasText(getString(R.string.confirm)) and hasClickAction()).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size == beforeReset + 1 }
+        assertEquals(
+            listOf("resetButtonsToDefault" to Value.BoolValue(true)),
+            written.last(),
+        )
+    }
+
+    @Test
+    fun a3949OneEarbudWithoutAConfirmedHostOffersNoGestureRowsButKeepsReset() {
+        val base = a3949Snapshot()
+        val unknownHost = base.copy(
+            catalog = base.catalog.map { entry ->
+                if (entry.settingId == "twsStatus") {
+                    entry.copy(setting = Setting.InformationSetting("Disconnected", "Disconnected"))
+                } else {
+                    entry
+                }
+            }.filterNot { it.settingId == "hostDevice" },
+        )
+        show(readyState(unknownHost))
+
+        composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasText(translateSettingId("resetButtonsToDefault")) and hasClickAction())
+        for (id in listOf(
+            "leftSinglePress",
+            "rightSinglePress",
+            "leftDoublePress",
+            "rightDoublePress",
+            "leftLongPress",
+            "rightLongPress",
+        )) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
+        }
+        assertTrue(
+            "an unconfirmed host offers neither earbud side as active",
+            composeRule.onAllNodesWithText(getString(R.string.sound_device_left_earbud))
+                .fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText(getString(R.string.sound_device_right_earbud))
+                    .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun russianControlsPageKeepsItsLocalizedChromeAndSideLabels() {
+        val activity = composeRule.activity
+        val russianContext = activity.createConfigurationContext(
+            Configuration(activity.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag("ru"))
+            },
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalConfiguration provides russianContext.resources.configuration,
+                LocalResources provides russianContext.resources,
+            ) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    ModularDeviceSettingsScreen(
+                        pilotState = readyState(a3949Snapshot()),
+                        pendingWrites = emptyMap(),
+                        writeFeedback = null,
+                        onBack = {},
+                        onRetry = {},
+                        onDisconnect = {},
+                        setSettingValues = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNode(
+            hasText(russianContext.getString(R.string.sound_overview_controls)) and hasClickAction(),
+        ).performScrollTo().performClick()
+        waitFor(hasText(russianContext.getString(R.string.sound_device_controls_headline)))
+        composeRule.onNodeWithText(russianContext.getString(R.string.sound_device_left_earbud)).assertExists()
+        composeRule.onNodeWithText(russianContext.getString(R.string.sound_device_right_earbud)).assertExists()
+        composeRule.onNodeWithContentDescription(russianContext.getString(R.string.back)).assertExists()
+    }
+
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
@@ -613,7 +763,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         category = "buttonConfiguration",
         kind = ModularPilotSettingKind.CONTROL,
         setting = Setting.OptionalSelectSetting(
-            Select(listOf("PlayPause"), listOf("PlayPause")),
+            Select(listOf("PlayPause", "PreviousSong"), listOf("Play/pause", "Previous song")),
             null,
         ),
         availability = ModularPilotAvailability.Available,
@@ -710,6 +860,15 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
                         is Setting.I32RangeSetting -> {
                             val requested = (newValue as? Value.I32Value)?.value ?: current.value
+                            current.copy(value = requested)
+                        }
+
+                        is Setting.OptionalSelectSetting -> {
+                            val requested = when (newValue) {
+                                is Value.OptionalStringValue -> newValue.value
+                                is Value.StringValue -> newValue.value
+                                else -> current.value
+                            }
                             current.copy(value = requested)
                         }
 

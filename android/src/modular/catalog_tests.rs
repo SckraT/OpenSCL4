@@ -1977,3 +1977,1374 @@ fn a3949_catalog_contains_only_its_own_rows_and_keeps_the_read_only_curve() {
     );
     let _ = service.close_session();
 }
+
+/// The #427 rows of the shared catalog: buttons, gestures and the ordinary
+/// headphone switches. The expected membership comes from the legacy Android
+/// inventory (`docs/model-parity-1.2.json`) filtered to this ticket's rows,
+/// not from the catalog under test.
+const BUTTON_AND_HEADPHONE_IDS: &[&str] = &[
+    "ambientSoundPrompt",
+    "autoPlayPause",
+    "autoPowerOff",
+    "autoPowerOffPrompt",
+    "buttonsEnabled",
+    "doublePress",
+    "gamingMode",
+    "leftDoublePress",
+    "leftDoublePressDuringCall",
+    "leftLongPress",
+    "leftLongPressDuringCall",
+    "leftSinglePress",
+    "leftSlideDown",
+    "leftSlideUp",
+    "leftTriplePress",
+    "limitHighVolume",
+    "limitHighVolumeDbLimit",
+    "limitHighVolumeRefreshRate",
+    "listeningModePrompt",
+    "lowBatteryPrompt",
+    "noiseCancelingPrompt",
+    "powerOnBatteryNotice",
+    "pressSensitivity",
+    "resetButtonsToDefault",
+    "rightDoublePress",
+    "rightDoublePressDuringCall",
+    "rightLongPress",
+    "rightLongPressDuringCall",
+    "rightSinglePress",
+    "rightSlideDown",
+    "rightSlideUp",
+    "rightTriplePress",
+    "sideTone",
+    "singlePress",
+    "touchLock",
+    "touchTone",
+    "voicePrompt",
+    "wearingDetection",
+    "wearingTone",
+];
+
+const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
+const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+fn button_and_headphone_rows(view: &ModularSessionView) -> Vec<String> {
+    let mut ids = snapshot_of(view)
+        .catalog
+        .iter()
+        .map(|entry| entry.setting_id.0.to_string())
+        .filter(|id| BUTTON_AND_HEADPHONE_IDS.contains(&id.as_str()))
+        .collect::<Vec<_>>();
+    ids.sort();
+    ids
+}
+
+fn assert_button_and_headphone_rows(
+    provider: impl TransportProvider + 'static,
+    target: ConnectTarget,
+    model: &str,
+    expected: &[&str],
+) {
+    let (service, _frames) = open_recorded(provider, target);
+    let ready = wait_for_ready(&service);
+    let actual = button_and_headphone_rows(&ready);
+    let mut wanted = expected
+        .iter()
+        .map(|id| (*id).to_owned())
+        .collect::<Vec<_>>();
+    wanted.sort();
+    assert_eq!(
+        actual, wanted,
+        "{model} must publish exactly the legacy button, gesture and headphone rows its confirmed state reports"
+    );
+    let _ = service.close_session();
+}
+
+/// Writes the six family enabled-flag bytes of the A3931/A3935 capture to
+/// enabled, the state the legacy Android inventory was recorded from.
+fn enable_a3931_family_buttons(bytes: &mut [u8]) {
+    for index in 0..6 {
+        rewrite_a3954_state_frame(bytes, 24 + 2 * index, 1);
+    }
+}
+
+#[test]
+fn button_and_headphone_rows_follow_the_confirmed_catalog_for_single_and_packed_models() {
+    use openscl4_transport_mock::*;
+    let m = model_target;
+    assert_button_and_headphone_rows(VirtualA3004, m(), "A3004", &[]);
+    assert_button_and_headphone_rows(VirtualA3005, m(), "A3005", &["autoPowerOff"]);
+    assert_button_and_headphone_rows(VirtualA3027, m(), "A3027", &["wearingDetection"]);
+    assert_button_and_headphone_rows(
+        VirtualA3028::with_auto_power_off(),
+        m(),
+        "A3028",
+        &["autoPowerOff"],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3029::with_auto_power_off(),
+        m(),
+        "A3029",
+        &["autoPowerOff"],
+    );
+    assert_button_and_headphone_rows(VirtualA3030, m(), "A3030", &["wearingDetection"]);
+    assert_button_and_headphone_rows(VirtualA3031, m(), "A3031", &["autoPowerOff", "touchTone"]);
+    assert_button_and_headphone_rows(VirtualA3033, m(), "A3033", &["wearingDetection"]);
+    assert_button_and_headphone_rows(
+        VirtualA3035,
+        m(),
+        "A3035",
+        &[
+            "autoPlayPause",
+            "autoPowerOff",
+            "doublePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "powerOnBatteryNotice",
+            "singlePress",
+            "voicePrompt",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3040,
+        m(),
+        "A3040",
+        &[
+            "autoPowerOff",
+            "doublePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "singlePress",
+            "voicePrompt",
+        ],
+    );
+}
+
+#[test]
+fn button_and_headphone_rows_follow_the_confirmed_catalog_for_tws_families() {
+    use openscl4_transport_mock::*;
+    let m = model_target;
+    assert_button_and_headphone_rows(
+        VirtualA3062,
+        m(),
+        "A3062",
+        &[
+            "autoPowerOff",
+            "doublePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "sideTone",
+            "singlePress",
+            "voicePrompt",
+        ],
+    );
+    // The shared catalog also exposes A3116's confirmed voice prompt, which
+    // is read and written through its measured targeted command.
+    assert_button_and_headphone_rows(VirtualA3116, m(), "A3116", &["autoPowerOff", "voicePrompt"]);
+    assert_button_and_headphone_rows(
+        VirtualA3330,
+        m(),
+        "A3330",
+        &[
+            "buttonsEnabled",
+            "leftDoublePress",
+            "leftDoublePressDuringCall",
+            "leftLongPress",
+            "leftLongPressDuringCall",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightDoublePressDuringCall",
+            "rightLongPress",
+            "rightLongPressDuringCall",
+            "rightTriplePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3388,
+        m(),
+        "A3388",
+        &[
+            "buttonsEnabled",
+            "leftDoublePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightTriplePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3876,
+        m(),
+        "A3876",
+        &[
+            "autoPowerOff",
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "voicePrompt",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3909,
+        m(),
+        "A3909",
+        &[
+            "leftDoublePress",
+            "leftLongPress",
+            "rightDoublePress",
+            "rightLongPress",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3926,
+        m(),
+        "A3926",
+        &[
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3930,
+        m(),
+        "A3930",
+        &[
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+        ],
+    );
+    let enabled = || -> Arc<RewriteFn> { Arc::new(enable_a3931_family_buttons) };
+    assert_button_and_headphone_rows(
+        RewriteProvider {
+            inner: VirtualA3931,
+            rewrite: enabled(),
+        },
+        m(),
+        "A3931",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        RewriteProvider {
+            inner: VirtualA3935,
+            rewrite: enabled(),
+        },
+        m(),
+        "A3935",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+}
+
+#[test]
+fn button_and_headphone_rows_follow_the_confirmed_catalog_for_richer_families() {
+    use openscl4_transport_mock::*;
+    let m = model_target;
+    assert_button_and_headphone_rows(
+        VirtualA3933,
+        m(),
+        "A3933",
+        &[
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "wearingDetection",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3936,
+        m(),
+        "A3936",
+        &[
+            "autoPowerOff",
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3939,
+        m(),
+        "A3939",
+        &[
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "wearingDetection",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3944,
+        m(),
+        "A3944",
+        &[
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3945,
+        m(),
+        "A3945",
+        &[
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "wearingDetection",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3947,
+        m(),
+        "A3947",
+        &[
+            "autoPlayPause",
+            "autoPowerOff",
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchLock",
+            "touchTone",
+            "wearingTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3948,
+        m(),
+        "A3948",
+        &[
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3949,
+        m(),
+        "A3949",
+        &[
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3951,
+        m(),
+        "A3951",
+        &[
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "wearingDetection",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3952,
+        m(),
+        "A3952",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+            "wearingDetection",
+            "wearingTone",
+        ],
+    );
+}
+
+#[test]
+fn button_and_headphone_rows_follow_the_confirmed_catalog_for_remaining_models() {
+    use openscl4_transport_mock::*;
+    let m = model_target;
+    assert_button_and_headphone_rows(
+        VirtualA3953,
+        m(),
+        "A3953",
+        &[
+            "ambientSoundPrompt",
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "pressSensitivity",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "wearingDetection",
+            "wearingTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualSoundcoreDevice,
+        m(),
+        "A3954",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftSlideDown",
+            "leftSlideUp",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightSlideDown",
+            "rightSlideUp",
+            "rightTriplePress",
+            "wearingDetection",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3955,
+        m(),
+        "A3955",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3957,
+        m(),
+        "A3957",
+        &[
+            "autoPowerOff",
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchTone",
+            "wearingDetection",
+            "wearingTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3959,
+        m(),
+        "A3959",
+        &[
+            "autoPowerOff",
+            "gamingMode",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualA3968,
+        m(),
+        "A3968",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualD1101,
+        m(),
+        "D1101",
+        &[
+            "autoPowerOff",
+            "buttonsEnabled",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "lowBatteryPrompt",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+        ],
+    );
+    let d1202_target = || m().with_service(openscl4_models::D1202_SERVICE_ID);
+    assert_button_and_headphone_rows(
+        VirtualD1202,
+        d1202_target(),
+        "D1202",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchTone",
+        ],
+    );
+    let d1202c_target = || m().with_service(openscl4_models::D1202C_SERVICE_ID);
+    assert_button_and_headphone_rows(
+        VirtualD1202C,
+        d1202c_target(),
+        "D1202C",
+        &[
+            "autoPowerOff",
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "leftTriplePress",
+            "limitHighVolume",
+            "limitHighVolumeDbLimit",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+            "rightTriplePress",
+            "touchTone",
+        ],
+    );
+    assert_button_and_headphone_rows(
+        VirtualD1301,
+        m(),
+        "D1301",
+        &[
+            "autoPowerOffPrompt",
+            "buttonsEnabled",
+            "leftDoublePress",
+            "leftTriplePress",
+            "listeningModePrompt",
+            "lowBatteryPrompt",
+            "noiseCancelingPrompt",
+            "resetButtonsToDefault",
+            "rightDoublePress",
+            "rightTriplePress",
+        ],
+    );
+}
+
+#[test]
+fn disabled_buttons_hide_their_actions_while_the_other_confirmed_controls_stay() {
+    use openscl4_transport_mock::*;
+    fn check(provider: impl TransportProvider + 'static, code: &str) {
+        let (service, frames) = open_recorded(provider, model_target());
+        let ready = wait_for_ready(&service);
+        for id in [
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "rightDoublePress",
+            "rightLongPress",
+            "rightSinglePress",
+        ] {
+            assert!(
+                catalog_entry(&ready, id).is_none(),
+                "{code} reports this button disabled, so the legacy screen does not offer {id}"
+            );
+        }
+        for id in ["autoPowerOff", "resetButtonsToDefault", "touchTone"] {
+            assert!(
+                catalog_entry(&ready, id).is_some(),
+                "{code} still reports {id} beside the disabled buttons"
+            );
+        }
+        let before = frames.count();
+        let result = write_setting(
+            &service,
+            &ready,
+            "leftSinglePress",
+            &string_json("NextSong"),
+        );
+        assert_eq!(
+            result,
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            },
+            "{code} refuses a hidden disabled button before a frame"
+        );
+        assert_eq!(frames.count(), before);
+        let _ = service.close_session();
+    }
+    check(VirtualA3931, "A3931");
+    check(VirtualA3935, "A3935");
+}
+
+#[test]
+fn unknown_tws_hides_button_rows_and_refuses_before_any_frame() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| rewrite_a3954_state_frame(bytes, 1, 2));
+    let provider = RewriteProvider {
+        inner: VirtualSoundcoreDevice,
+        rewrite,
+    };
+    let (service, frames) = open_recorded(provider, virtual_a3954_target());
+    let ready = wait_for_ready(&service);
+    for id in [
+        "leftSinglePress",
+        "leftDoublePress",
+        "leftLongPress",
+        "leftTriplePress",
+        "leftSlideUp",
+        "leftSlideDown",
+        "rightSinglePress",
+        "rightDoublePress",
+        "rightLongPress",
+        "rightTriplePress",
+        "rightSlideUp",
+        "rightSlideDown",
+    ] {
+        assert!(
+            catalog_entry(&ready, id).is_none(),
+            "an unconfirmed TWS byte cannot offer the {id} action"
+        );
+    }
+    assert!(catalog_entry(&ready, "resetButtonsToDefault").is_some());
+    let before = frames.count();
+    let result = write_setting(
+        &service,
+        &ready,
+        "leftSinglePress",
+        &string_json("NextSong"),
+    );
+    assert_eq!(
+        result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnsupportedSetting,
+        }
+    );
+    assert_eq!(frames.count(), before, "no button frame is sent");
+    let _ = service.close_session();
+}
+
+fn changed_optional_value(setting: &Setting) -> String {
+    let Setting::OptionalSelect { setting, value } = setting else {
+        panic!("expected an optional button action, got {setting:?}");
+    };
+    setting
+        .options
+        .iter()
+        .find(|option| Some(option.as_ref()) != value.as_deref())
+        .expect("the button offers another action")
+        .to_string()
+}
+
+#[test]
+fn a3945_enables_a_disabled_button_with_the_two_frame_operation() {
+    use openscl4_transport_mock::VirtualA3945;
+
+    let (service, frames) = open_recorded(VirtualA3945, model_target());
+    let ready = wait_for_ready(&service);
+    let entry =
+        catalog_entry(&ready, "leftDoublePress").expect("the disabled gesture stays visible");
+    let Setting::OptionalSelect { value, .. } = &entry.setting.0 else {
+        panic!("the gesture is an optional select");
+    };
+    assert_eq!(
+        *value, None,
+        "the measured A3945 starts with left double press disabled"
+    );
+    let requested = changed_optional_value(&entry.setting.0);
+    // A3945's legacy table offers id 3 (NextSong) for this gesture. The test
+    // changes to a known different action and checks both frames and read-back.
+    let result = write_setting(
+        &service,
+        &ready,
+        "leftDoublePress",
+        &string_json("NextSong"),
+    );
+    let snapshot = expect_applied(result);
+    let applied = snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "leftDoublePress")
+        .expect("the enabled gesture is still reported");
+    let Setting::OptionalSelect { value, .. } = &applied.setting.0 else {
+        panic!("the gesture remains an optional select");
+    };
+    assert_eq!(value.as_deref(), Some("NextSong"));
+    assert_ne!(requested, "NextSong");
+    assert_eq!(
+        frames.bodies(BUTTON_CONFIGURATION_COMMAND),
+        vec![vec![0, 0, 3]],
+        "the action frame addresses the measured left double press wire id"
+    );
+    assert_eq!(
+        frames.bodies(BUTTON_ENABLED_COMMAND),
+        vec![vec![0, 0, 1]],
+        "the second frame enables the disabled button in the confirmed layout"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn an_unknown_button_action_hides_only_that_button_and_the_neighbour_stays_writable() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| {
+        rewrite_a3954_state_frame(bytes, openscl4_models::A3954_BUTTONS_MAIN.start, 0x69);
+    });
+    let provider = RewriteProvider {
+        inner: VirtualSoundcoreDevice,
+        rewrite,
+    };
+    let (service, frames) = open_recorded(provider, virtual_a3954_target());
+    let ready = wait_for_ready(&service);
+    assert!(
+        catalog_entry(&ready, "leftSinglePress").is_none(),
+        "an unrecognized action id makes only that button unavailable"
+    );
+    let entry = catalog_entry(&ready, "leftDoublePress").expect("the neighbouring button stays");
+    let requested = changed_optional_value(&entry.setting.0);
+    let snapshot = match write_setting(
+        &service,
+        &ready,
+        "leftDoublePress",
+        &string_json(&requested),
+    ) {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("the untouched neighbouring button is writable: {other:?}"),
+    };
+    let applied = snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "leftDoublePress")
+        .expect("the changed gesture is reported");
+    let Setting::OptionalSelect { value, .. } = &applied.setting.0 else {
+        panic!("the gesture remains an optional select");
+    };
+    assert_eq!(value.as_deref(), Some(requested.as_str()));
+    assert!(
+        !snapshot
+            .catalog
+            .iter()
+            .any(|entry| entry.setting_id.0.to_string() == "leftSinglePress"),
+        "the unrecognized neighbour stays absent instead of being rewritten as a known action"
+    );
+    assert_eq!(
+        frames.bodies(BUTTON_CONFIGURATION_COMMAND).len(),
+        1,
+        "writing the neighbour sends one action frame only"
+    );
+    let request = &frames.bodies(BUTTON_CONFIGURATION_COMMAND)[0];
+    assert_eq!(
+        request[..2],
+        [0, 0],
+        "the frame addresses left double press"
+    );
+    assert_eq!(request.len(), 3);
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3954_gesture_write_reaches_the_family_command_and_restores_the_original_action() {
+    let (service, frames) = open_recorded(VirtualSoundcoreDevice, virtual_a3954_target());
+    let ready = wait_for_ready(&service);
+    let entry = catalog_entry(&ready, "leftSinglePress").expect("A3954 reports left single press");
+    let Setting::OptionalSelect { value, .. } = &entry.setting.0 else {
+        panic!("the gesture is an optional select");
+    };
+    let original = value.clone().expect("the gesture has a confirmed action");
+    let requested = changed_optional_value(&entry.setting.0);
+    let changed = expect_applied(write_setting(
+        &service,
+        &ready,
+        "leftSinglePress",
+        &string_json(&requested),
+    ));
+    let changed_entry = changed
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "leftSinglePress")
+        .unwrap();
+    let Setting::OptionalSelect { value, .. } = &changed_entry.setting.0 else {
+        unreachable!()
+    };
+    assert_eq!(value.as_deref(), Some(requested.as_str()));
+    let fresh = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && catalog_entry(view, "leftSinglePress").is_some_and(|entry| {
+                matches!(
+                    &entry.setting.0,
+                    Setting::OptionalSelect { value, .. } if value.as_deref() == Some(requested.as_str())
+                )
+            })
+    });
+    let restored = expect_applied(write_setting(
+        &service,
+        &fresh,
+        "leftSinglePress",
+        &string_json(&original),
+    ));
+    let restored_entry = restored
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "leftSinglePress")
+        .unwrap();
+    let Setting::OptionalSelect { value, .. } = &restored_entry.setting.0 else {
+        unreachable!()
+    };
+    assert_eq!(value.as_deref(), Some(original.as_ref()));
+    assert_eq!(
+        frames.bodies(BUTTON_CONFIGURATION_COMMAND).len(),
+        2,
+        "each explicit gesture write sends one action frame; no automatic repeat is added"
+    );
+    let _ = service.close_session();
+}
+
+fn applied_and_settled(
+    service: &ModularSessionService,
+    view: &mut ModularSessionView,
+    setting_id: &str,
+    value_json: &str,
+) -> ModularSnapshot {
+    let previous_revision = view.revision;
+    let snapshot = expect_applied(write_setting(service, view, setting_id, value_json));
+    *view = wait_settled(service, |next| next.revision > previous_revision);
+    snapshot
+}
+
+fn optional_select_value<'a>(snapshot: &'a ModularSnapshot, id: &str) -> Option<&'a str> {
+    match &snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == id)
+        .unwrap_or_else(|| panic!("{id} is reported"))
+        .setting
+        .0
+    {
+        Setting::OptionalSelect { value, .. } => value.as_deref(),
+        other => panic!("{id} is an optional select: {other:?}"),
+    }
+}
+
+fn toggle_value(snapshot: &ModularSnapshot, id: &str) -> bool {
+    match &snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == id)
+        .unwrap_or_else(|| panic!("{id} is reported"))
+        .setting
+        .0
+    {
+        Setting::Toggle { value } => *value,
+        other => panic!("{id} is a toggle: {other:?}"),
+    }
+}
+
+#[test]
+fn ordinary_headphone_switches_and_prompts_write_through_the_catalog() {
+    let (service, _frames) = open_a3062();
+    let mut view = wait_for_ready(&service);
+    let mut snapshot =
+        applied_and_settled(&service, &mut view, "doublePress", &string_json("BassUp"));
+    assert_eq!(
+        optional_select_value(&snapshot, "doublePress"),
+        Some("BassUp")
+    );
+    snapshot = applied_and_settled(
+        &service,
+        &mut view,
+        "doublePress",
+        "{\"type\":\"optionalString\",\"value\":null}",
+    );
+    assert_eq!(
+        optional_select_value(&snapshot, "doublePress"),
+        None,
+        "double press keeps None distinct from a BassUp selection"
+    );
+    snapshot = applied_and_settled(&service, &mut view, "limitHighVolume", &bool_json(true));
+    assert!(toggle_value(&snapshot, "limitHighVolume"));
+    snapshot = applied_and_settled(&service, &mut view, "limitHighVolumeDbLimit", &i32_json(90));
+    assert!(matches!(
+        snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "limitHighVolumeDbLimit")
+            .map(|entry| &entry.setting.0),
+        Some(Setting::I32Range { value: 90, .. })
+    ));
+    snapshot = applied_and_settled(
+        &service,
+        &mut view,
+        "limitHighVolumeRefreshRate",
+        &string_json("1m"),
+    );
+    assert!(matches!(
+        snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "limitHighVolumeRefreshRate")
+            .map(|entry| &entry.setting.0),
+        Some(Setting::Select { value, .. }) if value.as_ref() == "1m"
+    ));
+    for id in ["voicePrompt", "lowBatteryPrompt", "sideTone"] {
+        snapshot = applied_and_settled(&service, &mut view, id, &bool_json(false));
+        assert!(!toggle_value(&snapshot, id), "{id} accepted the disable");
+    }
+    snapshot = applied_and_settled(&service, &mut view, "autoPowerOff", &string_json("30m"));
+    assert!(matches!(
+        snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "autoPowerOff")
+            .map(|entry| &entry.setting.0),
+        Some(Setting::Select { value, .. }) if value.as_ref() == "30m"
+    ));
+    let _ = service.close_session();
+}
+
+#[test]
+fn paired_and_dual_buttons_ordinary_controls_write_through_the_catalog() {
+    // A3330: inverted buttons-enabled flag, second call-button table, ordinary
+    // prompt/touch-tone toggles and the explicit reset.
+    let (service, _frames) = open_recorded(openscl4_transport_mock::VirtualA3330, model_target());
+    let mut view = wait_for_ready(&service);
+    let snapshot = applied_and_settled(&service, &mut view, "buttonsEnabled", &bool_json(false));
+    assert!(!toggle_value(&snapshot, "buttonsEnabled"));
+    let snapshot = applied_and_settled(
+        &service,
+        &mut view,
+        "leftDoublePress",
+        &string_json("PlayPause"),
+    );
+    assert_eq!(
+        optional_select_value(&snapshot, "leftDoublePress"),
+        Some("PlayPause")
+    );
+    let snapshot = applied_and_settled(
+        &service,
+        &mut view,
+        "leftDoublePressDuringCall",
+        &string_json("AnswerCall"),
+    );
+    assert_eq!(
+        optional_select_value(&snapshot, "leftDoublePressDuringCall"),
+        Some("AnswerCall")
+    );
+    let snapshot = applied_and_settled(&service, &mut view, "lowBatteryPrompt", &bool_json(false));
+    assert!(!toggle_value(&snapshot, "lowBatteryPrompt"));
+    let snapshot = applied_and_settled(&service, &mut view, "touchTone", &bool_json(false));
+    assert!(!toggle_value(&snapshot, "touchTone"));
+    let reset = write_setting(&service, &view, "resetButtonsToDefault", &bool_json(true));
+    assert!(matches!(reset, ModularWriteResult::Accepted { .. }));
+    let _ = service.close_session();
+
+    // A3936: dual-button action, gaming mode, touch tone and auto power off.
+    let (service, _frames) = open_recorded(openscl4_transport_mock::VirtualA3936, model_target());
+    let mut view = wait_for_ready(&service);
+    let entry = catalog_entry(&view, "leftSinglePress").expect("the dual button is reported");
+    let requested = changed_optional_value(&entry.setting.0);
+    let snapshot = applied_and_settled(
+        &service,
+        &mut view,
+        "leftSinglePress",
+        &string_json(&requested),
+    );
+    assert_eq!(
+        optional_select_value(&snapshot, "leftSinglePress"),
+        Some(requested.as_str())
+    );
+    let snapshot = applied_and_settled(&service, &mut view, "gamingMode", &bool_json(true));
+    assert!(toggle_value(&snapshot, "gamingMode"));
+    let snapshot = applied_and_settled(&service, &mut view, "touchTone", &bool_json(false));
+    assert!(!toggle_value(&snapshot, "touchTone"));
+    let snapshot = applied_and_settled(&service, &mut view, "autoPowerOff", &string_json("60m"));
+    assert!(matches!(
+        snapshot
+            .catalog
+            .iter()
+            .find(|entry| entry.setting_id.0.to_string() == "autoPowerOff")
+            .map(|entry| &entry.setting.0),
+        Some(Setting::Select { value, .. }) if value.as_ref() == "60m"
+    ));
+    let _ = service.close_session();
+}
+
+fn rewrite_a3949_connection(bytes: &mut [u8], tws: u8, host: u8) {
+    rewrite_a3954_state_frame(bytes, 1, tws);
+    rewrite_a3954_state_frame(bytes, 0, host);
+}
+
+#[test]
+fn a3949_one_earbud_uses_the_present_host_side_and_refuses_the_absent_side_before_a_frame() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| rewrite_a3949_connection(bytes, 0, 1));
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualA3949,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let info = |id: &str| match &catalog_entry(&ready, id)
+        .expect("information row")
+        .setting
+        .0
+    {
+        Setting::Information { value, .. } => value.clone(),
+        other => panic!("{id} is information: {other:?}"),
+    };
+    assert_eq!(info("twsStatus"), "Disconnected");
+    assert_eq!(info("hostDevice"), "Right");
+    let before = frames.bodies(BUTTON_CONFIGURATION_COMMAND).len();
+    let entry =
+        catalog_entry(&ready, "rightSinglePress").expect("the present side reports its gesture");
+    let Setting::OptionalSelect { value, .. } = &entry.setting.0 else {
+        panic!("the gesture is an optional select");
+    };
+    assert_eq!(*value, None, "the measured A3949 single press is disabled");
+    let applied = write_setting(
+        &service,
+        &ready,
+        "rightSinglePress",
+        &string_json("PreviousSong"),
+    );
+    let snapshot = expect_applied(applied);
+    let right = snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == "rightSinglePress")
+        .unwrap();
+    let Setting::OptionalSelect { value, .. } = &right.setting.0 else {
+        unreachable!()
+    };
+    assert_eq!(value.as_deref(), Some("PreviousSong"));
+    let written = frames.bodies(BUTTON_CONFIGURATION_COMMAND);
+    assert_eq!(written.len(), before + 1);
+    assert_eq!(
+        written.last().unwrap(),
+        &vec![1, 2, 0x2f],
+        "the present right side writes the high TWS nibble and keeps the low neighbour sentinel"
+    );
+
+    let changed = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && catalog_entry(view, "rightSinglePress").is_some_and(|entry| {
+                matches!(&entry.setting.0, Setting::OptionalSelect { value, .. } if value.as_deref() == Some("PreviousSong"))
+            })
+    });
+    let before_absent = frames.bodies(BUTTON_CONFIGURATION_COMMAND).len();
+    let absent = write_setting(
+        &service,
+        &changed,
+        "leftSinglePress",
+        &string_json("NextSong"),
+    );
+    assert!(
+        matches!(
+            absent,
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::UnavailableSetting
+            } | ModularWriteResult::Failed {
+                failure: ModularCommandFailure::Rejected {
+                    reason: ModularRejection::UnavailableSetting
+                }
+            }
+        ),
+        "the absent side of a one-earbud A3949 is refused as unavailable: {absent:?}"
+    );
+    assert_eq!(
+        frames.bodies(BUTTON_CONFIGURATION_COMMAND).len(),
+        before_absent,
+        "the absent side cannot send a button frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3949_one_earbud_refuses_a_host_side_change_on_the_fresh_read_before_a_frame() {
+    let host_changed = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&host_changed);
+    let rewrite: Arc<RewriteFn> = Arc::new(move |bytes| {
+        let host = u8::from(flag.load(Ordering::SeqCst));
+        rewrite_a3949_connection(bytes, 0, host);
+    });
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualA3949,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let host =
+        |view: &ModularSessionView| match &catalog_entry(view, "hostDevice").unwrap().setting.0 {
+            Setting::Information { value, .. } => value.clone(),
+            other => panic!("hostDevice is information: {other:?}"),
+        };
+    assert_eq!(host(&ready), "Left");
+    let before = frames.bodies(BUTTON_CONFIGURATION_COMMAND).len();
+    // The displayed snapshot belongs to host Left; the fresh pre-read before
+    // the write now reports host Right.
+    host_changed.store(true, Ordering::SeqCst);
+    let result = write_setting(
+        &service,
+        &ready,
+        "leftSinglePress",
+        &string_json("NextSong"),
+    );
+    assert!(
+        matches!(
+            result,
+            ModularWriteResult::Failed {
+                failure: ModularCommandFailure::Rejected {
+                    reason: ModularRejection::UnavailableSetting
+                }
+            }
+        ),
+        "a host change before the write must be a typed refusal: {result:?}"
+    );
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(
+        frames.bodies(BUTTON_CONFIGURATION_COMMAND).len(),
+        before,
+        "the changed host refuses before any action frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3949_unknown_host_refuses_a_button_action_before_a_frame() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| rewrite_a3949_connection(bytes, 0, 0xff));
+    let (service, frames) = open_recorded(
+        RewriteProvider {
+            inner: VirtualA3949,
+            rewrite,
+        },
+        model_target(),
+    );
+    let ready = wait_for_ready(&service);
+    assert!(
+        catalog_entry(&ready, "hostDevice").is_none(),
+        "an unconfirmed host byte is not published as a side"
+    );
+    let before = frames.count();
+    let result = write_setting(
+        &service,
+        &ready,
+        "rightSinglePress",
+        &string_json("PreviousSong"),
+    );
+    assert!(
+        matches!(
+            result,
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::UnavailableSetting
+            } | ModularWriteResult::Failed {
+                failure: ModularCommandFailure::Rejected {
+                    reason: ModularRejection::UnavailableSetting
+                }
+            }
+        ),
+        "an unknown host cannot select the write side: {result:?}"
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "no frame is sent for an unknown host"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_lost_reset_ack_is_a_typed_failure_without_an_automatic_repeat() {
+    let cut = Arc::new(AtomicBool::new(false));
+    let provider = CutLinkAfterWrite {
+        inner: VirtualA3949,
+        command: BUTTON_RESET_COMMAND,
+        cut: Arc::clone(&cut),
+        error: TransportError::Closed,
+    };
+    let (service, frames) = open_recorded(provider, model_target());
+    let ready = wait_for_ready(&service);
+    let result = write_setting(&service, &ready, "resetButtonsToDefault", &bool_json(true));
+    assert!(
+        matches!(
+            result,
+            ModularWriteResult::Failed {
+                failure: ModularCommandFailure::Disconnected
+            } | ModularWriteResult::Failed {
+                failure: ModularCommandFailure::ConfirmationInterrupted { .. }
+            }
+        ),
+        "the reset acknowledgement is lost, so the result must not be Accepted or Applied: {result:?}"
+    );
+    assert_eq!(
+        frames.bodies(BUTTON_RESET_COMMAND),
+        vec![Vec::<u8>::new()],
+        "the reset was sent once explicitly and never retried automatically"
+    );
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        frames.bodies(BUTTON_RESET_COMMAND).len(),
+        1,
+        "the failed reset stays failed without an automatic repeat"
+    );
+    let failed = wait_for(&service, |view| {
+        matches!(view.connection, ModularConnection::Failed { .. })
+    });
+    let ModularConnection::Failed {
+        last_confirmed: Some(snapshot),
+        ..
+    } = failed.connection
+    else {
+        panic!("the last confirmed snapshot stays after the lost ACK");
+    };
+    assert!(
+        snapshot
+            .catalog
+            .iter()
+            .any(|entry| entry.setting_id.0.to_string() == "resetButtonsToDefault")
+    );
+    let _ = service.close_session();
+}
