@@ -460,7 +460,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             }
         }
 
-        waitFor(hasText(russianContext.getString(R.string.sound_overview_customize)))
+        waitFor(hasText(russianContext.getString(R.string.equalizer)) and hasClickAction())
         composeRule.onNode(hasText(russianContext.getString(R.string.equalizer)) and hasClickAction())
             .performScrollTo().performClick()
         waitFor(hasTestTag("sound_setting_volumeAdjustments"))
