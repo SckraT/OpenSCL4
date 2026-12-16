@@ -35,6 +35,7 @@ mod single_instance;
 mod system_settings;
 #[cfg(test)]
 mod test_window;
+pub mod tray_window;
 mod view;
 mod window_chrome;
 

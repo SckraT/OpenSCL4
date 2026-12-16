@@ -1,0 +1,76 @@
+#440 W2 — isolated tray window probe on Windows (round 3)
+
+Code revision: `990d8a149fc71d940fac7dde2377f94064551dd7` (commit "fix(desktop): hide tray
+window on drop and confirm final placement"; later docs/evidence commits do not change code).
+Branch: `codex/tray-440-window`, base `6ffbed9c3f25a13d8ee49e5377dcf43092dd2192`.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (120 DPI). Work area 2560x1380;
+taskbar 60 px. The tray icon was in the Windows 11 overflow flyout; its geometry was read by the
+test harness with the documented `Shell_NotifyIconGetRect` and clicked with Win32 mouse input.
+
+Probe binary: `target/debug/examples/tray_window_probe.exe` (built in an isolated target directory
+from the code revision above), 31,020,544 bytes, SHA-256
+`ff9b2da07ae0845da09601f544173c09354489bac6dde31e81e448964511536b`.
+Build command: `cargo build --locked -p openscq30-desktop --example tray_window_probe`.
+The probe is test-only: a `ProbePanelContent` root Rectangle wrapped in `ProbePanelWindow` (a
+`Window { no-frame: true; }`) and the real `Tray` component from `desktop/ui/tray.slint`. The
+tray click handler reads `panel-width`/`panel-height` at click time; it does not cache a startup
+size. No product screen or main window was opened.
+
+Observed with a real isolated window (cleaned, no local paths or third-party window content):
+
+1. First show: clicking the overflow icon at physical (2308,1297) gave
+   `PROBE shown x=1838 y=832 width=470 height=450 clamped=false`.
+   470x450 is 376x360 logical at 125%; the position is the cursor anchor minus the panel
+   width/height and the 12 logical px gap. Win32 reported the window at (1838,832)-(2308,1282),
+   foreground = probe, exstyle 0x190 (`WS_EX_TOOLWINDOW`, no `WS_EX_APPWINDOW`).
+   A background poller read `IsWindowVisible` and `GetWindowLong(GWL_EXSTYLE)` around the show:
+   6,660,295 samples, 1,414,442 visible samples, and zero visible samples with
+   `WS_EX_APPWINDOW` set or `WS_EX_TOOLWINDOW` missing. This checks the show transition where
+   winit rewrites EXSTYLE, not only the settled visible phase.
+2. Child click and live resize: clicking "Add child row" changed the window rectangle from
+   (1838,832)-(2308,1282) to (1838,762)-(2308,1282): height +70 physical (+56 logical), top
+   moved up 70, bottom stayed 1282, window remained visible and foreground, and no hide callback
+   arrived. The deferred/refresh path repositioned from the new window size.
+3. Reopen reads the current wrapper size at click time: after the child row made the content
+   416 logical px high, the next tray show logged
+   `PROBE shown x=1838 y=762 width=470 height=520 clamped=false` (520 = 416 x 1.25), not the
+   startup 360/450. A cached startup size would have been wrong here.
+4. Outside / focus-loss hide: a click outside the panel (`hidden: FocusLost`) hid it; the process
+   stayed alive and `IsWindowVisible` became false.
+5. 500 ms press on the tray icon with the panel open (the S5 scenario): mouse-down caused
+   `hidden: FocusLost`; mouse-up 500 ms later produced `ignored focus race`, not `shown`; the
+   panel stayed hidden. The next click on the icon immediately after produced `shown` at
+   (1838,762)-(2308,1282) (height 520). This is the structural same-cursor rule, not a 400 ms cutoff.
+6. Probe log from the run:
+
+   PROBE ready; waiting for a tray click
+   PROBE shown x=1838 y=832 width=470 height=450 clamped=false
+   PROBE hidden: FocusLost
+   PROBE shown x=1838 y=762 width=470 height=520 clamped=false
+   PROBE hidden: FocusLost
+   PROBE ignored focus race
+   PROBE shown x=1838 y=762 width=470 height=520 clamped=false
+
+The screenshot `docs/images/440-tray-window-probe.png` is a masked top crop (470x250 physical)
+of the foreground probe window at the first show. It contains only the probe's own UI, no
+third-party window pixels. It documents the isolated test window, not W3's panel design.
+
+Windows unit test `tray_window::windows::tests::style_guard_is_removed_and_the_original_procedure_is_restored`
+creates a real STATIC HWND, installs and releases the WNDPROC guard, reads back the original
+WNDPROC, and checks that a second release is a safe no-op.
+
+Not re-observed in this round-3 run: Escape and Alt+F4/CloseRequested were observed on
+`4183de3c4` and their event-filter branches are covered by headless tests. A quick click on the
+overflow icon immediately after an outside click was not completed in one harness step because
+the inactive overflow flyout consumed the first click; the quick-next-click-after-outside case is
+covered by `an_outside_focus_loss_does_not_swallow_a_quick_click_on_the_tray_icon`.
+
+Limits: this host has one 125% monitor. 100/150/200% DPI, negative coordinates of a second
+monitor, and cross-monitor DPI changes (including `hint != window_dpi`) were exercised only by
+table/headless tests (`the_fast_show_uses_authoritative_window_dpi_over_the_monitor_hint`,
+`a_deferred_show_reports_the_confirmed_clamped_placement_to_w7`,
+`a_window_on_another_monitor_uses_the_anchor_hint_until_the_hidden_move`,
+`a_scale_change_is_waited_out_before_the_first_show`); Alt+Tab was not opened (the visible
+window's EXSTYLE stayed `WS_EX_TOOLWINDOW` with `WS_EX_APPWINDOW` clear, and no separate taskbar
+button was observed). W7/#445 integration and #446 UIA acceptance remain out of scope here.
