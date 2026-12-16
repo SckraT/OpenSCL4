@@ -121,6 +121,12 @@ the notification or widget closes the session through the coordinator and stops 
 service; the screen observes the explicit Closed state and releases its binding. The channel label
 is the shared `modular_pilot_notification_channel` resource.
 
+On the emulator (`Pixel_8_Pro`, x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` covers the
+closed-mode foreground notification, its `PendingIntent` actions and refusal of a stale
+sequence/viewRevision/session token, the Glance widget state/configuration source and
+revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle.
+Real RFCOMM loss and manual SystemUI clicks remain for #276/#431.
+
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
 is retained, the versioned store is published atomically, and the 1.x profiles and

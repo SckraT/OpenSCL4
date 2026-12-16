@@ -405,3 +405,12 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 (194 row gap + 87 open capabilityGap), A6 strict остаётся ожидаемо красным с 281 блокирующим
 элементом. Для `ldac-tile.write` обновлена ссылка на `modularService.writeSetting` вместо
 прежнего `setLdac`: клик плитки теперь передаёт ревизию снимка вместе с токеном сессии.
+
+На эмуляторе `Pixel_8_Pro` (x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` (7 тестов;
+полный набор 48/48, базовый прогон до них 41/41) проверил на виртуальном A3954 закрытый
+foreground-`DeviceService`, одно модульное уведомление и его смену с новой ревизией, избранный
+заряд из каталога, `PendingIntent` уведомления (включая отказ устаревшим sequence/viewRevision/
+поколению сессии), остановку службы по Disconnect и повторный выбор устройства, Glance-строки
+из каталога и запись `settingIntent`→`writeSetting`, состояние плитки LDAC и запись с ревизией,
+а также `Reconnecting`/read-only через реальный presenter/sink. Остальные коды, реальный RFCOMM
+и ручные системные нажатия остаются #431/#276; статусы строк не менялись.

@@ -299,6 +299,36 @@ class ModularSystemSurfacesTest {
     }
 
     @Test
+    fun anActionOfAnotherSessionGenerationNeverRuns() = runTest {
+        var disconnects = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { 5L },
+            processId = "process",
+            disconnect = { disconnects += 1 },
+            retry = {},
+            currentSessionGeneration = { 3L },
+            timeoutMillis = 1_000L,
+        )
+        val wrong = ModularPilotActionRequest(
+            action = ModularPilotAction.DISCONNECT,
+            sequence = 5L,
+            processId = "process",
+            sessionGeneration = 2L,
+        )
+
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.STALE_SESSION),
+            handler.handle(wrong),
+        )
+        assertEquals("a token of another session must not close this one", 0, disconnects)
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(wrong.copy(sessionGeneration = 3L)),
+        )
+        assertEquals(1, disconnects)
+    }
+
+    @Test
     fun theNewActionIntentsAreIncompleteWithoutTheirTargetAndRevision() {
         assertNull(
             ModularPilotActionRequest.fromExtras(

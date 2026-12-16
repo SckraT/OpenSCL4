@@ -142,6 +142,8 @@ internal class ModularPilotActionHandler(
     private val setSetting: suspend (ModularPilotActionRequest) -> Unit = {},
     /** The revision of the displayed snapshot, when the caller has one to compare. */
     private val currentViewRevision: (() -> Long)? = null,
+    /** The generation of the session that currently owns the displayed state, when known. */
+    private val currentSessionGeneration: (() -> Long?)? = null,
     private val timeoutMillis: Long = ACTION_BUDGET_MILLIS,
 ) {
     sealed interface Result {
@@ -158,6 +160,9 @@ internal class ModularPilotActionHandler(
 
         /** A newer or replaced session published after the request was built. */
         STALE_REVISION,
+
+        /** The request names another session generation than the one that owns the state. */
+        STALE_SESSION,
     }
 
     suspend fun handle(request: ModularPilotActionRequest): Result {
@@ -171,6 +176,11 @@ internal class ModularPilotActionHandler(
             request.viewRevision != currentViewRevision()
         ) {
             return Result.Ignored(Reason.STALE_REVISION)
+        }
+        if (request.sessionGeneration != null && currentSessionGeneration != null &&
+            request.sessionGeneration != currentSessionGeneration()
+        ) {
+            return Result.Ignored(Reason.STALE_SESSION)
         }
         val completed = withTimeoutOrNull(timeoutMillis) {
             when (request.action) {

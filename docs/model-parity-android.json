@@ -476,7 +476,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -511,7 +511,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -640,7 +640,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -677,7 +677,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -815,7 +815,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -852,7 +852,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -981,7 +981,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -1018,7 +1018,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -1156,7 +1156,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -1193,7 +1193,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -1331,7 +1331,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -1368,7 +1368,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -1510,7 +1510,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -1553,7 +1553,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -1676,7 +1676,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -1711,7 +1711,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -1890,7 +1890,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -1944,7 +1944,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -2130,7 +2130,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -2183,7 +2183,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -2376,7 +2376,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -2432,7 +2432,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -2578,7 +2578,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -2616,7 +2616,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -2813,7 +2813,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -2868,7 +2868,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -3038,7 +3038,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -3087,7 +3087,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -3285,7 +3285,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -3343,7 +3343,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -3490,7 +3490,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -3531,7 +3531,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -3712,7 +3712,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -3759,7 +3759,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -3916,7 +3916,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -3964,7 +3964,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -4133,7 +4133,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -4185,7 +4185,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -4422,7 +4422,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -4479,7 +4479,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -4648,7 +4648,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -4700,7 +4700,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -4956,7 +4956,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -5020,7 +5020,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -5212,7 +5212,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -5269,7 +5269,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -5413,7 +5413,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -5456,7 +5456,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -5621,7 +5621,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -5672,7 +5672,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -5893,7 +5893,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -5963,7 +5963,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -6120,7 +6120,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -6168,7 +6168,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -6325,7 +6325,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -6373,7 +6373,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -6553,7 +6553,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -6607,7 +6607,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -6831,7 +6831,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -6893,7 +6893,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -7100,7 +7100,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -7165,7 +7165,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -7434,7 +7434,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -7518,7 +7518,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -7791,7 +7791,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -7862,7 +7862,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -8110,7 +8110,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -8183,7 +8183,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -8401,7 +8401,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -8467,7 +8467,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -8669,7 +8669,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -8730,7 +8730,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -8907,7 +8907,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -8958,7 +8958,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -9187,7 +9187,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -9257,7 +9257,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -9500,7 +9500,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -9570,7 +9570,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -9759,7 +9759,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431."
+            "reason": "На #430 уведомление закрытого режима читает подтверждённый снимок общей сессии (DeviceService.modularPilotState → ModularPilotSurfacePresenter → ModularDeviceNotification): избранные настройки и заряд берутся из ModularSnapshot.catalog той же ревизии, кнопки быстрых пресетов — из сохранённых слотов модели с sequence/токеном/ревизией; legacy DeviceService больше не публикует своё уведомление в closed mode (ModularSystemSurfacesTest, ModularPilotActionTest). Построчное подтверждение на границе клиента для этой модели и остальных поверхностей остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 уведомление из общего снимка (избранный заряд, смена режима) проверено ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         },
         {
@@ -9809,7 +9809,7 @@
           "status": "gap",
           "gap": {
             "ticket": "#431",
-            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431."
+            "reason": "На #430 виджет получает строки из ModularSnapshot.catalog той же ревизии по сохранённым settingIds своей модели (ключ settingIdsKey не изменился), показывает доступность/причины и пишет через ModularPilotActionReceiver → ModularDeviceService.writeSetting с токеном и ревизией; конфигурация читает тот же снимок (SettingWidget.updateState/modularWidgetRows, SettingWidgetConfigurationActivity; ModularSystemSurfacesTest). Построчное подтверждение для этой модели остаётся #431. На эмуляторе Pixel_8_Pro (API 37) на виртуальном A3954 строки виджета из каталога и запись с ревизией проверены ModularSystemSurfacesInstrumentedTest; остальные коды — #431."
           }
         }
       ],
@@ -9868,7 +9868,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 кнопка быстрого пресета уведомления строится из слота модели только для свежей записываемой ревизии и существующего пресета; интент несёт sequence, поколение сессии и ревизию, receiver проверяет их и применяет пресет через StoredQuickPresetLibrary → ModularDeviceService.applyStoredQuickPreset; устаревшая кнопка отклоняется (ModularPilotActionTest, ModularSystemSurfacesTest). Проверка на устройстве и итоговых профилях — #426/#431."
+        "reason": "На #430 кнопка быстрого пресета уведомления строится из слота модели только для свежей записываемой ревизии и существующего пресета; интент несёт sequence, поколение сессии и ревизию, receiver проверяет их и применяет пресет через StoredQuickPresetLibrary → ModularDeviceService.applyStoredQuickPreset; устаревшая кнопка отклоняется (ModularPilotActionTest, ModularSystemSurfacesTest). Проверка на устройстве и итоговых профилях — #426/#431. На эмуляторе проверены PendingIntent/действия уведомления (ModularSystemSurfacesInstrumentedTest); кнопка пресета — JVM-контракт."
       }
     },
     {
@@ -9987,7 +9987,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 избранные настройки читаются из каталога подтверждённой ревизии (ModularDeviceNotification), а не из legacy-устройства; значения обновляются с каждой ревизией общей сессии. Проверено ModularSystemSurfacesTest; полная приёмка на границе клиента — #431."
+        "reason": "На #430 избранные настройки читаются из каталога подтверждённой ревизии (ModularDeviceNotification), а не из legacy-устройства; значения обновляются с каждой ревизией общей сессии. Проверено ModularSystemSurfacesTest; полная приёмка на границе клиента — #431. На эмуляторе избранный batteryLevelLeft в уведомлении проверен ModularSystemSurfacesInstrumentedTest."
       }
     },
     {
@@ -10004,7 +10004,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 виджет читает общий снимок службы (ModularPilotState → SettingWidgetState.Modular с viewRevision и строками modularWidgetRows из того же каталога); собственного представления настроек из legacy-устройства больше нет. ModularSystemSurfacesTest; полная приёмка — #431."
+        "reason": "На #430 виджет читает общий снимок службы (ModularPilotState → SettingWidgetState.Modular с viewRevision и строками modularWidgetRows из того же каталога); собственного представления настроек из legacy-устройства больше нет. ModularSystemSurfacesTest; полная приёмка — #431. На эмуляторе SettingWidget.updateState/DataStore и строки из каталога проверены ModularSystemSurfacesInstrumentedTest."
       }
     },
     {
@@ -10022,7 +10022,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 запись виджета идёт через ModularPilotActionReceiver.settingIntent → ModularDeviceService.writeSetting с токеном сессии, ревизией снимка и sequence; устаревшая кнопка/ревизия отклоняется до кадра (ModularPilotActionTest, ModularSystemSurfacesTest). Общая приёмка — #431."
+        "reason": "На #430 запись виджета идёт через ModularPilotActionReceiver.settingIntent → ModularDeviceService.writeSetting с токеном сессии, ревизией снимка и sequence; устаревшая кнопка/ревизия отклоняется до кадра (ModularPilotActionTest, ModularSystemSurfacesTest). Общая приёмка — #431. На эмуляторе settingIntent→writeSetting с ревизией проверен ModularSystemSurfacesInstrumentedTest."
       }
     },
     {
@@ -10039,7 +10039,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 конфигурация виджета берёт список настроек из общего ModularSnapshot.catalog, пока modular-поверхности владеют сессией (widgetConfigurationSource), и сохраняет прежний ключ слотов settingIdsKey модели; legacy-путь сохранён, когда legacy владеет поверхностями (ModularSystemSurfacesTest; приёмка — #431)."
+        "reason": "На #430 конфигурация виджета берёт список настроек из общего ModularSnapshot.catalog, пока modular-поверхности владеют сессией (widgetConfigurationSource), и сохраняет прежний ключ слотов settingIdsKey модели; legacy-путь сохранён, когда legacy владеет поверхностями (ModularSystemSurfacesTest; приёмка — #431). На эмуляторе widgetConfigurationSource на реальном снимке проверен ModularSystemSurfacesInstrumentedTest."
       }
     },
     {
@@ -10056,7 +10056,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 плитка читает ModularPilotTile.state из общего снимка (enabled/writable/reason/viewRevision) и обновляется на каждой ревизии; при legacy-владении — прежний путь (ModularPilotSurfaceTest, ModularSystemSurfacesTest; полная приёмка — #431)."
+        "reason": "На #430 плитка читает ModularPilotTile.state из общего снимка (enabled/writable/reason/viewRevision) и обновляется на каждой ревизии; при legacy-владении — прежний путь (ModularPilotSurfaceTest, ModularSystemSurfacesTest; полная приёмка — #431). На эмуляторе состояние ModularPilotTile из общего снимка проверено ModularSystemSurfacesInstrumentedTest."
       }
     },
     {
@@ -10074,7 +10074,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 клик плитки пишет ldac через ModularDeviceService.writeSetting с токеном и ревизией снимка; при Reconnecting/read-only плитка не записывает (ModularSystemSurfacesTest, ModularPilotSurfaceTest; приёмка — #431)."
+        "reason": "На #430 клик плитки пишет ldac через ModularDeviceService.writeSetting с токеном и ревизией снимка; при Reconnecting/read-only плитка не записывает (ModularSystemSurfacesTest, ModularPilotSurfaceTest; приёмка — #431). На эмуляторе writeSetting с ревизией и отказ STALE_REVISION проверены ModularSystemSurfacesInstrumentedTest."
       }
     },
     {
@@ -10370,7 +10370,7 @@
       "status": "gap",
       "gap": {
         "ticket": "#431",
-        "reason": "На #430 виджет хранит SettingWidgetState.Modular без MAC/SN (только код модели, подтверждённые значения, token/revision и выбранные строки); stale modular state сбрасывается при старте процесса, legacy-состояние и настройки не трогаются (ModularSystemSurfacesTest, SettingWidgetStateTest; приёмка — #431)."
+        "reason": "На #430 виджет хранит SettingWidgetState.Modular без MAC/SN (только код модели, подтверждённые значения, token/revision и выбранные строки); stale modular state сбрасывается при старте процесса, legacy-состояние и настройки не трогаются (ModularSystemSurfacesTest, SettingWidgetStateTest; приёмка — #431). На эмуляторе SettingWidgetState.Modular с viewRevision/rows/без MAC проверен ModularSystemSurfacesInstrumentedTest."
       }
     },
     {

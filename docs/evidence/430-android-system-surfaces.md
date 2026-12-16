@@ -8,8 +8,9 @@
 - База: `44af175d5a7e949e0a25d591267428d82421f4b7` (`codex/android-424-screen`, PR #455);
   целевая ветка PR — `codex/android-424-screen`. Legacy-путь по умолчанию, `master` и
   Desktop/CLI-матрица не менялись.
-- Эмулятор в этом прогоне не запускался: слот эмулятора у координатора. Ниже явно разделены
-  JVM-доказательства и сценарии, которые остаются для эмулятора/#276.
+- Эмулятор: `Pixel_8_Pro` x86_64, API 37, AVD; слот получен после первого JVM-прогона.
+  `connectedX86_64DebugAndroidTest` выполнен, к существующим 41 тесту добавлены 7
+  инструментальных тестов #430 (`ModularSystemSurfacesInstrumentedTest`).
 
 ## Что изменено
 
@@ -31,13 +32,13 @@
 - **Типизированные действия.** `ModularPilotActionRequest` получил `viewRevision`, `settingId`,
   `value`, `presetModel`, `presetName` и отдельные `QUICK_PRESET`/`SET_SETTING`; у каждого
   адресного действия свой `identityKey` (уникальный data URI PendingIntent). `ModularPilotActionHandler`
-  отклоняет запрос с устаревшей `sequence` или `viewRevision`, а `ModularDeviceService.writeSetting`
-  и `StoredQuickPresetLibrary.apply` повторно проверяют токен сессии и ревизию до кадра.
-  `ModularPilotActionReceiver` применяет быстрый пресет и запись настройки виджета, ловит
-  типизированные отказы/ошибки и показывает существующий toast, а явный Disconnect также
-  останавливает closed-mode `DeviceService` (broadcast `ACTION_DISCONNECT` + `stopService`).
-  `OpenSCQ30RootViewModel` отпускает binding, когда координатор явно опубликовал `Closed`, поэтому
-  остановленный сервис доходит до `onDestroy`.
+  отклоняет запрос с устаревшей `sequence`, `viewRevision` или с чужим поколением сессии, а
+  `ModularDeviceService.writeSetting` и `StoredQuickPresetLibrary.apply` повторно проверяют токен
+  сессии и ревизию до кадра. `ModularPilotActionReceiver` применяет быстрый пресет и запись
+  настройки виджета, ловит типизированные отказы/ошибки и показывает существующий toast, а явный
+  Disconnect также останавливает closed-mode `DeviceService` (broadcast `ACTION_DISCONNECT` +
+  `stopService`). `OpenSCQ30RootViewModel` отпускает binding, когда координатор явно опубликовал
+  `Closed`, поэтому остановленный сервис доходит до `onDestroy`.
 - **Виджет.** `SettingWidgetState.Modular` хранит `viewRevision` и `rows`. `modularWidgetRows`
   строит строки из каталога того же снимка по сохранённым `settingIds` конкретного виджета
   (`settingIdsKey` с прежним legacy-ключом модели), применяет общие правила
@@ -59,128 +60,155 @@
   исключения не менялись; A0 зелёный, A6 strict по-прежнему 281 блокирующий элемент
   (194 row gap + 87 open capabilityGap).
 
-## Доказательства по критериям
+## Эмуляторный прогон (#430)
 
-### Одна подписка, один подтверждённый снимок, запуск из фона
+Команда: `.\gradlew.bat :app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`
+на `Pixel_8_Pro(AVD) - 17` (x86_64, API 37), Hilt-приложение теста. До новых тестов на том же AVD
+прошёл исходный набор: **41/41**. После добавления `ModularSystemSurfacesInstrumentedTest` полный
+прогон: **48/48** (41 прежний + 7 новых), 0 failures/errors/skipped. Отдельный прогон нового
+класса — 7/7. Эмулятор остановлен после прогона.
 
-- `ModularSystemSurfacesTest.anOsEventOpensTheSessionAndEverySurfaceWithoutAScreen` — без экрана
-  (только application-scoped presenter и координатор) системное событие с `closedMode=true`
-  открывает demo-сессию; `subscribeCount == 1`, `ModularDeviceService.subscriptionCount == 1`;
-  наблюдатель Compose-пути (`coordinator.pilotState`) и sink получают одну `sequence`/
-  `viewRevision`, `surface.revision` совпадает с ревизией снимка. Это JVM-доказательство
-  фонового запуска на уровне оркестрации; реальный BOOT_COMPLETED/ACL-путь и Android-сервис
-  требует эмулятора/#276 (см. ограничения).
-- `ModularSystemSurfacesTest.refreshRedeliversTheCurrentRevisionWithoutANewSubscription` —
-  `DeviceService` после перестройки foreground-уведомления перепубликует ту же ревизию без новой
-  подписки/сессии; `refreshLeavesAnInactiveSurfaceAlone` не воскрешает уведомление закрытой
-  сессии.
-- `ModularPilotSurfaceTest` (существующие) — порядок sequence, отбрасывание запаздывающей
-  ревизии, повтор после сбоя sink, один `resetStaleSurfaces` при старте процесса.
-- Гонка издателей уведомления устранена в `DeviceService`: в closed mode `startForeground` и
-  `sendNotification` используют `ModularDeviceNotification`, а legacy-ветка `sendNotification`
-  выходит до `NotificationManager.notify`. `DeviceService` больше не создаёт собственное
-  legacy-уведомление в closed mode.
-- `ModularPilotActionTest` (существующие) — устаревшая sequence/другой процесс игнорируются,
-  медленное действие ограничено бюджетом, у каждой ревизии свой identity.
+`ModularSystemSurfacesInstrumentedTest` использует реальный `DeviceService`/`ModularDeviceService`
+закрытого режима и виртуальный A3954. Hilt-тестовое приложение не выполняет
+`OpenSCQ30Application.onCreate`, поэтому presenter поверхностей запускается тестом явно
+(`ensureStarted()`), как это делает production-приложение при старте процесса.
 
-### Заряд, быстрый пресет, LDAC, отключение/повтор, устаревшие кнопки
+1. `closedModeForegroundNotificationUsesTheSharedSnapshotAndOnePublisher` — реальный closed-mode
+   `DeviceService` в foreground: активно ровно одно device-уведомление с id 1 на канале
+   `DeviceService.NOTIFICATION_CHANNEL_ID`; заголовок — модульный `Connected to A3954`, не legacy
+   `Awaiting Connection`; текст содержит подтверждённые Mode/LDAC; MAC/серийник отсутствуют.
+   После подтверждённой записи режима через `ModularSettingsWriter` то же единственное
+   уведомление показывает новую ревизию, второго уведомления не появляется.
+2. `notificationRendersConfiguredFeaturedSettingsFromTheSameCatalog` — в реальный Room
+   `FeaturedSettingSlotDao` пишется слот `batteryLevelLeft` для `SoundcoreA3954`; уведомление
+   содержит локализованную строку `setting_id_with_value` с подтверждённым зарядом из каталога
+   того же снимка. Слот удаляется в `finally`.
+3. `notificationActionsRequireTheCurrentSequenceAndViewRevisionAndDisconnectStopsTheService` —
+   берётся фактический `PendingIntent` действия Disconnect активного уведомления.
+    - после подтверждённой записи режима (новая `sequence`) старый `PendingIntent` отправляется
+      через `PendingIntent.send()`: сессия жива, сервис работает, состояние `Ready`
+      (устаревшая sequence отклонена);
+    - `disconnectIntent` с текущей sequence, но `viewRevision - 1`: отклонён;
+    - с текущими sequence/viewRevision, но чужим поколением сессии: отклонён (новый token-check);
+    - свежий Disconnect текущего уведомления: сессия закрывается, `DeviceService.isRunning=false`,
+      состояние `Closed`, уведомление удаляется;
+    - обычный повторный выбор сохранённого устройства (`viewModel.selectDevice(savedAddress)`)
+      снова поднимает foreground-сервис, открывает новую сессию с новым токеном и одной новой
+      подпиской, уведомление появляется снова.
+      UI-нажатие в шторке не эмулировалось: путь проверен через реальный PendingIntent
+      уведомления → manifest receiver → handler → coordinator/service.
+4. `glanceWidgetReadsTheSharedCatalogAndWritesWithTheSessionRevision` — синтетический
+   `AppWidgetId(430430)` в реальном Glance DataStore: предварительно записывается
+   `settingIdsKey("SoundcoreA3954") = {ambientSoundMode, ldac, batteryLevelLeft}`, затем
+   вызывается реальный `SettingWidget.updateState(context, glanceId, surface, revision)`.
+   Сохранённый `SettingWidgetState.Modular` несёт `sequence`, `viewRevision`, поколение токена и
+   строки из `ModularSnapshot.catalog` (Editable с подтверждённым значением). Проверены
+   `widgetConfigurationSource` (ключ модели и категории содержат эти настройки) и запись:
+   отправляется реальный `ModularPilotActionReceiver.settingIntent` для `ambientSoundMode=Normal`;
+   сессия подтверждает новую ревизию, повторный `updateState` показывает `Normal` в строке.
+   Это не launcher-размещённый виджет и не проверка RemoteViews/UI конфигуратора.
+5. `ldacTileStateAndWriteUseTheSessionRevisionAndRefuseStaleSnapshots` — реальный
+   `ModularPilotTile.state` после Ready: `enabled`, `writable`, `viewRevision`, токен совпадают со
+   снимком; запись `ldac` через `ModularDeviceService.writeSetting(settingId, value,
+expectedRevision, expectedSession)` (тот же вызов, который делает `LdacTileService.onClick`)
+   подтверждается и меняет состояние плитки; запись со старой ревизией даёт
+   `Rejected(STALE_REVISION)` и не меняет состояние; возврат исходного значения выполнен.
+   UI плитки в шторке и binding `TileService` не нажимались.
+6. `reconnectingAndReadOnlyProjectionsKeepTheLastValuesWithoutAWrite` — синтетическая проекция
+   `Reconnecting` (последний подтверждённый снимок + typed failure) и `ReadOnly` подаётся через
+   реальный `ModularPilotSurfacePresenter`/Android sink: уведомление становится
+   `Reconnecting to A3954` с причиной, плитка сохраняет последнее значение, но
+   `writable=false` с новым `viewRevision`; read-only снимок оставляет значение без записи;
+   `refresh()` возвращает реальное подтверждённое состояние. Это проверка Android-поверхностей
+   для таких состояний, а не реальный обрыв RFCOMM.
+7. `closedModeSessionSurvivesBackgroundAndActivityRecreationWithOneNotification` — Activity
+   переводится в `CREATED` на 500 мс: сервис жив, сессия открыта, подписка не добавлена,
+   уведомление остаётся; после `RESUMED` токен/sequence/подписка прежние; после
+   `scenario.recreate()` — тот же токен/sequence/подписка и одно уведомление.
 
-- `ModularSystemSurfacesTest.aNewConfirmedRevisionUpdatesTheConfiguredBatteryRow` — новая
-  подтверждённая ревизия меняет заряд в строке виджета, взятой из `catalog`.
-- `ModularSystemSurfacesTest.quickPresetButtonsNeedAFreshWritableRevisionAndAnExistingPreset` —
-  кнопки пресетов есть только для свежего writable `Ready` и существующих пресетов; удалённый
-  слот отбрасывается с сохранением индексов; `Reconnecting`/read-only — без записи.
-- `ModularSystemSurfacesTest.anOlderViewRevisionActionNeverReachesTheNewerRevision` — пресет и
-  запись настройки с устаревшей `viewRevision` отклоняются, с текущей — доходят до callback.
-- `ModularSystemSurfacesTest.theNewActionIntentsAreIncompleteWithoutTheirTargetAndRevision` —
-  контракт extras: без цели/ревизии запрос не строится; уникальные identity для разных
-  пресетов/настроек/значений.
-- `ModularSystemSurfacesTest.theWidgetStateKeepsTheSessionRevisionAndRowsWithoutAnIdentifier` —
-  состояние виджета хранит `viewRevision`/`rows`, проходит JSON-цикл, не содержит MAC/SN.
-- `ModularSystemSurfacesTest.aReadOnlySurfaceKeepsConfiguredValuesWithoutAControl` — read-only
-  снимок не даёт контроля записи; `configuredWidgetRowsUseTheSharedCatalogAvailabilityAndPresentation`
-  — скрытие зависимой строки, read-only причина и blocked-причина из каталога.
-- `ModularSystemSurfacesTest.theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery` —
-  плитка сохраняет последнее значение, но `writable=false` и несёт `viewRevision`; запись
-  привязана к ревизии (`writeSetting`). `ModularPilotSurfaceTest.aReadyRevisionMapsTheSameValuesForEverySurface`
-  и `aReadOnlyLdacFlagKeepsTheTileValueAndItsReason` обновлены под `viewRevision`.
-- Явное отключение и повтор сценария восстановления уже покрыты #422/#424:
+## JVM-доказательства по критериям
+
+- **Одна подписка, один подтверждённый снимок, запуск из фона.**
+  `ModularSystemSurfacesTest.anOsEventOpensTheSessionAndEverySurfaceWithoutAScreen` — без экрана
+  системное событие с `closedMode=true` открывает demo-сессию; `subscribeCount == 1`,
+  `ModularDeviceService.subscriptionCount == 1`; наблюдатель `coordinator.pilotState` и sink
+  получают одну sequence/viewRevision. `refreshRedeliversTheCurrentRevisionWithoutANewSubscription`
+  и `refreshLeavesAnInactiveSurfaceAlone` — перепубликация после перестройки
+  foreground-уведомления без новой сессии/подписки. `ModularPilotSurfaceTest` — порядок
+  sequence, отбрасывание запаздывающей ревизии, retry sink, reset stale-состояния.
+- **Заряд, пресет, LDAC, устаревшие кнопки.** `aNewConfirmedRevisionUpdatesTheConfiguredBatteryRow`,
+  `quickPresetButtonsNeedAFreshWritableRevisionAndAnExistingPreset`,
+  `anOlderViewRevisionActionNeverReachesTheNewerRevision`,
+  `anActionOfAnotherSessionGenerationNeverRuns`,
+  `theNewActionIntentsAreIncompleteWithoutTheirTargetAndRevision`,
+  `theWidgetStateKeepsTheSessionRevisionAndRowsWithoutAnIdentifier`,
+  `aReadOnlySurfaceKeepsConfiguredValuesWithoutAControl`,
+  `configuredWidgetRowsUseTheSharedCatalogAvailabilityAndPresentation`,
+  `theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery`; `ModularPilotActionTest`.
+  Явное отключение/повтор orchestration — существующие
   `DeviceServiceConnectionsTest.explicitDisconnectReleasesTheModularSessionSubscriptionQueueAndSocket`,
   `AutoConnectCoordinatorRecoveryTest`, `ModularPilotSessionReplacementTest`,
-  `AutoConnectCoordinatorTargetTest`. В #430 явный Disconnect из уведомления/виджета дополнительно
-  проходит через `ModularPilotActionReceiver` → `AutoConnectCoordinator.disconnectSession` и
-  останавливает closed-mode службу; `OpenSCQ30RootViewModel` отпускает binding по явному
-  `Closed`. Сам Android-путь PendingIntent → receiver → `stopService` проверяется эмулятором.
-
-### Восстановление, окно, автозапуск, перезапуск, загрузка/обновление, разрешения
-
-- Проекция сохраняет последний подтверждённый снимок в `Reconnecting`, а запись открывается
-  только на свежем `Ready`: `ModularPilotSurface.toSurface()` (carries `catalog`+`revision`),
-  `ModularPilotTile` (`writable=false` в `Reconnecting`), `SettingWidget.updateState`
-  (строки только для `Ready`), `LdacTileService` (клик не пишет при `!writable`).
-- Существующие JVM-тесты оркестрации: `AutoConnectCoordinatorRecoveryTest`,
-  `AutoConnectCoordinatorTargetTest`, `AutoConnectCoordinatorOrderingTest`,
+  `AutoConnectCoordinatorTargetTest`; на эмуляторе путь действия проверен выше.
+- **Восстановление/окно/автозапуск/разрешения.** Запись открывается только на свежем `Ready`:
+  `ModularPilotSurface.toSurface()`, `ModularPilotTile` (`writable=false` в `Reconnecting`),
+  `SettingWidget.updateState` (строки только для `Ready`), `LdacTileService` (`!writable` не
+  пишет). Существующие `AutoConnectCoordinatorRecoveryTest`, `AutoConnectCoordinatorTargetTest`,
   `AutoConnectSystemEventRoutingTest`, `AutoConnectReconcilerTest`,
   `BluetoothConnectionReceiverTest`, `AutoConnectStartTest` (включая отсутствие
-  POST_NOTIFICATIONS и отказ фонового старта), `DeviceServiceConnectionsTest` (handover,
-  явное отключение, отмена). Они не менялись в #430.
-- Перезапуск процесса: `ModularPilotSurfaceTest.thePresenterClearsStaleModularSurfacesBeforeTheFirstRevision`
-  (только stale modular-состояние виджета, legacy-список сохраняется);
-  `ModularPilotSurfacePresenter` сбрасывает поверхности при старте приложения
-  (`OpenSCQ30Application`). Старое действие другого процесса отклоняется по `processId`.
-- События загрузки/обновления обрабатывает существующий `AutoStartReceiver` →
-  `startAutoConnectServiceIfEnabled` → `AutoConnectService` → app-scoped координатор
-  (`requestSessionSystemEvent`); путь из фона без экрана — JVM-тест выше. На устройстве
-  BOOT_COMPLETED/MY_PACKAGE_REPLACED не запускались (эмуляторный слот).
-
-### Приватность, слоты и привязки, матрица
-
-- `ModularSystemSurfacesTest.theWidgetStateKeepsTheSessionRevisionAndRowsWithoutAnIdentifier` и
-  существующие `ModularPilotSurfaceTest.theProjectionNeverCarriesADeviceIdentifier` /
-  `theTypedFailureJournalCarriesNoIdentifier` / `anUnknownModelFallsBackWithoutAnIdentifier`:
-  проекция/состояние виджета не содержат MAC, серийника и имени источника; fallback — строковый
-  ресурс.
-- `SettingWidgetConfigurationActivity`/`SettingWidget.updateState` используют тот же
-  `settingIdsKey(legacyDeviceModelKey(model))`, поэтому сохранённые привязки настроек виджета и
-  слоты уведомлений не переименованы и не очищаются; `resetStaleModularState` заменяет только
-  `SettingWidgetState.Modular`, legacy-состояние не трогает.
-- Матрица: обновлены 80 модельных и 11 прикладных строк (причины `gap`, тикет `#431`), статусы
-  не менялись. `python scripts/model_parity_android.py --check` — green A0, 281 блокирующий
-  элемент A6 strict (без изменения счётчика).
+  POST_NOTIFICATIONS), `DeviceServiceConnectionsTest` не менялись. Stale modular-состояние
+  виджета сбрасывается при старте процесса
+  (`thePresenterClearsStaleModularSurfacesBeforeTheFirstRevision`), действие старого процесса
+  отклоняется по `processId`.
+- **Приватность / слоты / матрица.** Новые и существующие тесты
+  (`theProjectionNeverCarriesADeviceIdentifier`, `theTypedFailureJournalCarriesNoDeviceIdentifier`,
+  `anUnknownModelFallsBackWithoutAnIdentifier`, `theWidgetStateKeeps…`) подтверждают отсутствие
+  MAC/SN/имени источника в проекции и JSON виджета; `settingIdsKey` и слоты не переименованы.
+  На эмуляторе отсутствие MAC/SN в заголовке/тексте уведомления и состоянии виджета проверено в
+  тестах 1–2.
 
 ## Проверки
 
-| Команда                                                                                 | Результат                                            |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `cargo fmt --all --check`                                                               | PASS                                                 |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                         | PASS: 97 + 4                                         |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock` | PASS                                                 |
-| `cargo test --locked -p openscl4-diagnostics`                                           | PASS: 57                                             |
-| `cargo test --locked -p openscl4-protocol --test conformance`                           | PASS: 1                                              |
-| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`               | PASS                                                 |
-| `cargo clippy --locked -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings`  | PASS                                                 |
-| `python -m unittest discover -s scripts/tests`                                          | PASS: 219                                            |
-| `python scripts/model_parity_surfaces.py --check`                                       | PASS                                                 |
-| `python scripts/model_parity_android.py --check`                                        | PASS (A0); strict остаётся red: 281                  |
-| ktlint 1.8.0 по изменённым Kotlin-файлам                                                | PASS                                                 |
-| Prettier 3.9.10 по изменённым Markdown                                                  | PASS                                                 |
-| `:app:generate-uniffi-bindings-debug-x86_64`                                            | PASS (UniFFI-поверхность не менялась)                |
-| `:buildSrc:test :app:testX86_64DebugUnitTest`                                           | PASS: 579 JVM (14 новых) + 1 Robolectric; buildSrc 4 |
-| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                 | PASS                                                 |
+| Команда                                                                                                     | Результат                                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                   | PASS                                                                                                    |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                             | PASS: 97 + 4                                                                                            |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                     | PASS                                                                                                    |
+| `cargo test --locked -p openscl4-diagnostics`                                                               | PASS: 57                                                                                                |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                               | PASS: 1                                                                                                 |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli --all-targets -- -D warnings` | PASS                                                                                                    |
+| `python -m unittest discover -s scripts/tests`                                                              | PASS: 219                                                                                               |
+| `python scripts/model_parity_surfaces.py --check`                                                           | PASS (green)                                                                                            |
+| `python scripts/model_parity_android.py --check`                                                            | PASS (A0 green, 281 blocking for A6)                                                                    |
+| `python scripts/model_parity_android.py --check --strict`                                                   | ожидаемо FAIL: 194 row gap + 87 capabilityGap                                                           |
+| ktlint 1.8.0 по изменённым Kotlin-файлам                                                                    | PASS                                                                                                    |
+| Prettier 3.9.10 по изменённым Markdown                                                                      | PASS                                                                                                    |
+| `:app:generate-uniffi-bindings-debug-x86_64`                                                                | PASS (UniFFI-поверхность не менялась)                                                                   |
+| `:buildSrc:test :app:testX86_64DebugUnitTest`                                                               | PASS: 580 JVM (15 новых в `ModularSystemSurfacesTest`) + 1 Robolectric; buildSrc 4                      |
+| `:app:assembleX86_64Debug` / `:app:compileX86_64DebugAndroidTestKotlin`                                     | PASS                                                                                                    |
+| `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`   | PASS на `Pixel_8_Pro` x86_64 API 37: 48/48 (41 прежний + 7 новых); базовый прогон до новых тестов 41/41 |
 
-## Ограничения и что остаётся на эмулятор/#276
+## Ограничения и что остаётся ручным/непроверяемым на эмуляторе
 
-- Эмулятор не запускался (слот у координатора): `:app:connectedX86_64DebugAndroidTest` и
-  реальные системные действия (PendingIntent уведомления, кнопки Glance-виджета, `TileService`,
-  старт/останов foreground-службы, перезапуск процесса, BOOT_COMPLETED/MY_PACKAGE_REPLACED,
-  отзыв POST_NOTIFICATIONS/BLUETOOTH_CONNECT, TL; системный UI) не проверялись в этом прогоне.
-  JVM-тесты покрывают владение, порядок ревизий, контракт запросов и маппинг; Android-компоненты
-  (`ModularPilotActionReceiver`, `DeviceService`, `SettingWidgetConfigurationActivity`,
-  `LdacTileService`) требуют инструментального прогона.
-- Телефон #276: реальный A3954/RFCOMM, потеря RFCOMM при активном ACL, восстановление с
-  выключенным экраном, LDAC и подтверждённая запись после свежей синхронизации; здесь только
-  виртуальный/сессионный уровень.
-- Интеграция с итоговыми профилями (#426) и LDAC-семействами (#428) повторяется в #431.
+- Реальный RFCOMM, потеря связи при активном ACL, 30-секундное окно восстановления и запись после
+  свежей синхронизации на устройстве — только #276; на эмуляторе Reconnecting/ReadOnly проверены
+  через реальный presenter/sink с синтетической проекцией, без реального транспорта.
+- Перезапуск процесса/системы, `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` и отзыв разрешений
+  POST_NOTIFICATIONS/BLUETOOTH_CONNECT на лету в этом прогоне не выполнялись. Сброс stale
+  modular-состояния виджета при старте процесса и проверка разрешений покрыты JVM-тестами;
+  foreground-уведомление и lifecycle сервиса проверены на эмуляторе в пределах одного процесса.
+- Нажатие кнопки в шторке уведомления через SystemUI и нажатие плитки LDAC в Quick Settings не
+  автоматизированы: проверены реальные `PendingIntent` действия уведомления (через `send()`),
+  `BroadcastReceiver`, `writeSetting` с токеном/ревизией и состояние `ModularPilotTile`. Сами
+  `TileService.onClick`/`qsTile` и отрисовка RemoteViews launcher-ом не проверялись.
+- Glance-виджет проверен через реальный `SettingWidget.updateState`/DataStore для синтетического
+  `AppWidgetId`, без размещения на launcher и без UI-конфигуратора
+  `SettingWidgetConfigurationActivity`; список настроек конфигуратора проверен через его pure
+  источник `widgetConfigurationSource` на реальном снимке сессии.
+- Кнопка быстрого пресета уведомления на эмуляторе не нажималась: её контракт и фильтрация слотов
+  покрыты JVM-тестами; итоговая интеграция профилей и пресетов — #426/#431.
+- В Hilt-тестах `HiltTestApplication` не выполняет `OpenSCQ30Application.onCreate`, поэтому
+  `ModularPilotSurfacePresenter.ensureStarted()` вызван тестом; production-путь старта
+  приложения не отличался от #424 и проверен чтением кода.
 - Существующие тесты #422/#424 не переписывались; новые JVM-тесты — в
-  `android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt`.
+  `ModularSystemSurfacesTest.kt`, инструментальные — в `ModularSystemSurfacesInstrumentedTest.kt`.
 - MAC, серийники, имена источников и байтовые представления в отчёт не включались.

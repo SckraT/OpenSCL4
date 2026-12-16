@@ -187,6 +187,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         val handler = ModularPilotActionHandler(
             currentSequence = { coordinator.pilotState.value.sequence },
             currentViewRevision = { coordinator.pilotState.value.view.revision },
+            currentSessionGeneration = { coordinator.pilotState.value.sessionToken?.generation },
             processId = ModularPilotProcess.id,
             disconnect = { action ->
                 coordinator.disconnectSession(
