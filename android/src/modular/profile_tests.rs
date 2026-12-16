@@ -899,11 +899,11 @@ fn a_stored_strength_sets_the_shared_scale_position() {
     service
         .open_demo()
         .expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    let mut current = wait_for_ready(&updates);
 
     // The shared client scale owns the position: noise canceling at strength 3
     // is 6 + 3, transparency at strength 3 is 6 - 3.
-    for (name, mode, position) in [
+    for (index, (name, mode, position)) in [
         (
             "Ночной",
             super::types::ModularSoundMode::NoiseCanceling,
@@ -914,8 +914,10 @@ fn a_stored_strength_sets_the_shared_scale_position() {
             super::types::ModularSoundMode::Transparency,
             3_i32,
         ),
-    ] {
-        let current = service.current_view();
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let applied = service
             .apply_stored_quick_preset(
                 current.session_token,
@@ -934,6 +936,17 @@ fn a_stored_strength_sets_the_shared_scale_position() {
         assert_eq!(snapshot.mode, Some(mode));
         assert_eq!(snapshot.mode_position, Some(position));
         assert_eq!(applied.omitted_fields, 0);
+        if index == 0 {
+            // The next write binds to the mirrored view, so wait until it settles on this confirmation.
+            current = wait_for(&updates, |view| {
+                matches!(
+                    &view.connection,
+                    ModularConnection::Ready { snapshot }
+                        if snapshot.mode.as_ref() == Some(&mode)
+                            && snapshot.mode_position == Some(position)
+                )
+            });
+        }
     }
 
     subscription.unsubscribe();
