@@ -224,6 +224,25 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("modular_source_disconnect_21").assertIsNotEnabled()
         composeRule.onNodeWithTag("modular_source_forget_22").assertIsNotEnabled()
+
+        // The last confirmed snapshot and its opaque sources stay visible but read-only after the link
+        // fails; the production bridge now retains that list through the service's projection cache.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Failed(
+                        disconnectedFailure(),
+                        lastConfirmed = a3062Snapshot("Normal", peers = listOf(active, remembered)),
+                    ),
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modular_source_disconnect_21").assertIsNotEnabled()
+        composeRule.onNodeWithTag("modular_source_connect_22").assertIsNotEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsNotEnabled()
     }
 
     @Test

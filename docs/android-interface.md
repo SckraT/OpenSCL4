@@ -403,7 +403,13 @@ bridge, session and model keep addresses, names and list indices internal. The s
 Connections page renders `ModularPeerSources`, and `ModularSettingsWriter.submitPeerAction`
 binds each action to the displayed token and revision: a reordered list keeps the original
 target token, while a stale revision, unknown token or replaced identity is refused before any
-frame. The A3954 spatial profile change while spatial is disabled is the session's two-step
+frame. The service caches the last Ready projection, so the retained `last_confirmed` snapshot
+of `Reconnecting`, `Failed` and `ReadOnly` keeps its source list visible read-only after the
+session drops its private peer list on link loss. Token entries exist only for peers of the
+current confirmed list; forgotten peers are pruned on list updates, a confirmed multipoint-off
+state and an explicit close/reopen clear them, and a transient Ready revision awaiting a
+refreshed list while multipoint stays enabled keeps the tokens and last confirmed projection.
+The A3954 spatial profile change while spatial is disabled is the session's two-step
 enable/fresh-read/disable sequence, confirmed with the retained disabled profile. The Rust
 `catalog_tests` cover these paths, the real-binding JVM `ModularCatalogTest` covers source
 actions through UniFFI, and `docs/evidence/428-android-modes.md` records the checks.

@@ -395,6 +395,65 @@ class ModularSettingsWriterTest {
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
 
+    @Test
+    fun aCancelledPeerActionClearsPendingAndDoesNotBlockTheNextAction() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        var calls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source action must not call the setting writer") },
+        )
+
+        writer.submitPeerAction(displayed, 41L, ModularPilotPeerAction.CONNECT) { _, _, _, _ ->
+            calls += 1
+            throw kotlinx.coroutines.CancellationException("peer action cancelled")
+        }
+        repeat(3) { kotlinx.coroutines.yield() }
+
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertNull(writer.feedback.value)
+
+        val confirmed = displayed.snapshot()!!
+        writer.submitPeerAction(displayed, 42L, ModularPilotPeerAction.DISCONNECT) { _, _, _, _ ->
+            calls += 1
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+        val feedback = withTimeout(5_000) {
+            writer.feedback.first { it?.settingId == "dualConnectionsDevices" && it.outcome != null }
+        }!!
+
+        assertEquals(2, calls)
+        assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun aTimedOutPeerActionShowsTheTypedFailureAndKeepsTheConfirmedList() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val timedOut = ModularPilotWriteOutcome.Failed(
+            ModularPilotCommandFailure.ConfirmationInterrupted(
+                ModularPilotFailure.Timeout(ModularPilotIoStage.RECEIVE),
+            ),
+        )
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source action must not call the setting writer") },
+        )
+
+        writer.submitPeerAction(displayed, 43L, ModularPilotPeerAction.FORGET) { _, _, _, _ -> timedOut }
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals("dualConnectionsDevices", feedback.settingId)
+        assertEquals(timedOut, feedback.outcome)
+        assertNull(feedback.failure)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertEquals(displayed.snapshot(), state.value.snapshot())
+    }
+
     private data class WriteArgs(
         val settingId: String,
         val value: Value,

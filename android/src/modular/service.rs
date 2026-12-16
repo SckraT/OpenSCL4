@@ -138,20 +138,84 @@ struct Inner {
     /// strengths of a previous one. Access is serialized by `writes`, like the
     /// catalog command itself.
     strengths: Mutex<(u64, RememberedStrengths)>,
-    /// Stable opaque identities for the remembered multipoint sources seen by
-    /// this service. Tokens are process-unique and never reused by another
+    /// Stable opaque identities and the last confirmed source projection seen
+    /// by this service. Tokens are process-unique and never reused by another
     /// service instance.
     ///
     /// The session addresses a peer by its private [`PeerId`]; a client only
     /// sees the token allocated here. The token stays with the same remembered
     /// peer when the device reorders its list, and an unknown token is refused
     /// before a frame instead of falling back to a position.
-    peer_tokens: Mutex<PeerTokens>,
+    peer_projection: Mutex<PeerProjection>,
 }
 
 #[derive(Default)]
 struct PeerTokens {
     entries: Vec<(PeerId, u64)>,
+}
+
+#[derive(Default)]
+struct PeerProjection {
+    tokens: PeerTokens,
+    /// The projected remembered-source list of the last Ready revision.
+    ///
+    /// The session drops its private peer list on a link loss, but a client
+    /// keeps the last confirmed snapshot available read-only during recovery.
+    /// This projection lets that snapshot retain its source list and tokens
+    /// without crossing the boundary with any address or name.
+    last_confirmed: Option<Vec<ModularPeer>>,
+}
+
+impl PeerProjection {
+    /// Projects the confirmed Ready list, keeping only tokens of sources that
+    /// are still remembered by this revision.
+    fn project_ready(
+        &mut self,
+        peers: Option<&[DualConnectionsPeer]>,
+        multipoint_enabled: bool,
+    ) -> Option<Vec<ModularPeer>> {
+        match peers {
+            Some(peers) => {
+                self.tokens
+                    .entries
+                    .retain(|(known, _)| peers.iter().any(|peer| peer.id == *known));
+                let projected = self.tokens.project(peers);
+                self.last_confirmed = Some(projected.clone());
+                Some(projected)
+            }
+            // While multipoint is confirmed enabled, a state revision can be
+            // published before its refreshed peer list completes. Keep the
+            // tokens and last confirmed list so that completion (and a link
+            // loss in the meantime) never swaps identities or loses the list.
+            None if multipoint_enabled => None,
+            // A confirmed state without multipoint cannot own remembered peers;
+            // its previous list and private identities are no longer needed.
+            None => {
+                self.clear();
+                None
+            }
+        }
+    }
+
+    /// Returns the projection for a session revision: fresh confirmed list for
+    /// Ready, cached last confirmed list for the snapshots of a lost link.
+    fn project_view(
+        &mut self,
+        ready: bool,
+        multipoint_enabled: bool,
+        peers: Option<&[DualConnectionsPeer]>,
+    ) -> Option<Vec<ModularPeer>> {
+        if ready {
+            self.project_ready(peers, multipoint_enabled)
+        } else {
+            self.last_confirmed.clone()
+        }
+    }
+
+    fn clear(&mut self) {
+        self.tokens.entries.clear();
+        self.last_confirmed = None;
+    }
 }
 
 /// Opaque source tokens are allocated for the whole process so a token from a
@@ -338,7 +402,7 @@ impl ModularSessionService {
                 lifecycle: Mutex::new(()),
                 writes: Mutex::new(()),
                 strengths: Mutex::new((0, RememberedStrengths::default())),
-                peer_tokens: Mutex::new(PeerTokens::default()),
+                peer_projection: Mutex::new(PeerProjection::default()),
             }),
         })
     }
@@ -623,7 +687,7 @@ impl ModularSessionService {
                 }
             }
         }
-        let Some(peer) = lock(&self.inner.peer_tokens).peer_id(peer_id) else {
+        let Some(peer) = self.inner.peer_id_for_token(peer_id) else {
             return Ok(ModularWriteResult::Rejected {
                 reason: ModularRejection::PeerNotFound,
             });
@@ -832,6 +896,7 @@ impl ModularSessionService {
             let mut state = lock(&self.inner.state);
             state.accepted_epoch = None;
             state.subscription = None;
+            self.inner.clear_peer_projection();
             return Ok(());
         };
         let session_token = lock(&self.inner.state).accepted_epoch.unwrap_or(0);
@@ -840,6 +905,7 @@ impl ModularSessionService {
             let mut state = lock(&self.inner.state);
             state.accepted_epoch = None;
             state.subscription = None;
+            self.inner.clear_peer_projection();
             return Err(ModularServiceError::RuntimeUnavailable);
         };
         let Session { handle, mirror, .. } = session;
@@ -868,6 +934,9 @@ impl ModularSessionService {
             // Closing the service releases the subscription with the link.
             state.subscription = None;
         }
+        // The final revision owns its projected source snapshot; the service
+        // no longer keeps any private peer addresses once the session is closed.
+        self.inner.clear_peer_projection();
         match close_result {
             Ok(()) => Ok(()),
             Err(error) => Err(ModularServiceError::CloseFailed {
@@ -878,6 +947,12 @@ impl ModularSessionService {
 }
 
 impl ModularSessionService {
+    /// Number of private remembered-peer identities retained by this service.
+    #[cfg(test)]
+    pub(super) fn tracked_peer_entries(&self) -> usize {
+        self.inner.tracked_peer_entries()
+    }
+
     /// The number of equalizer bands the connected model measures, when the session is ready.
     fn confirmed_equalizer_bands(&self) -> Option<usize> {
         let handle = {
@@ -931,6 +1006,7 @@ impl ModularSessionService {
         if lock(&self.inner.state).session.is_some() {
             return Err(ModularServiceError::AlreadyOpen);
         }
+        self.inner.clear_peer_projection();
         let runtime = self.inner.runtime()?;
         let handle = {
             let _entered = runtime.enter();
@@ -967,6 +1043,7 @@ impl ModularSessionService {
 
 impl Drop for ModularSessionService {
     fn drop(&mut self) {
+        self.inner.clear_peer_projection();
         let session = {
             let mut state = lock(&self.inner.state);
             state.accepted_epoch = None;
@@ -992,11 +1069,30 @@ impl Inner {
     /// Maps a session revision and projects its opaque peer identities onto
     /// this service's stable client tokens.
     fn mapped_view(&self, view: &SessionView, session_token: u64) -> ModularSessionView {
-        let peers = view
-            .peers
-            .as_deref()
-            .map(|peers| lock(&self.peer_tokens).project(peers));
+        let (ready, multipoint_enabled) = match &view.connection {
+            ConnectionState::Ready(state) => (true, state.dual_connections_enabled() == Some(true)),
+            _ => (false, false),
+        };
+        let peers = lock(&self.peer_projection).project_view(
+            ready,
+            multipoint_enabled,
+            view.peers.as_deref(),
+        );
         view_from_session(view, session_token, peers)
+    }
+
+    fn peer_id_for_token(&self, token: u64) -> Option<PeerId> {
+        lock(&self.peer_projection).tokens.peer_id(token)
+    }
+
+    fn clear_peer_projection(&self) {
+        lock(&self.peer_projection).clear();
+    }
+
+    /// Number of private peer identities currently retained by this service.
+    #[cfg(test)]
+    fn tracked_peer_entries(&self) -> usize {
+        lock(&self.peer_projection).tokens.entries.len()
     }
 
     fn runtime(&self) -> Result<Arc<Runtime>, ModularServiceError> {
@@ -1055,24 +1151,28 @@ async fn mirror_views(
 /// strengths, so a strength changed outside a service write (on the device or
 /// by an adaptive mode) is remembered when the state is next published.
 fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
-    let mapped = inner.mapped_view(view, epoch);
     let _callbacks = inner.callbacks.enter();
-    let listener = {
+    let (mapped, listener) = {
         let mut state = lock(&inner.state);
         if state.accepted_epoch != Some(epoch) {
             // A revision of a session that has already been replaced or closed.
             return;
         }
-        if mapped.revision <= state.view.revision {
+        if view.revision <= state.view.revision {
             // Revisions of one session only move forward; a repeated or stale
             // value must not overwrite the cached one or reach the listener.
             return;
         }
+        // Project peers only for a revision this service accepts, so a late
+        // revision of a replaced session cannot replace the last confirmed
+        // source projection or allocate tokens in the new session.
+        let mapped = inner.mapped_view(view, epoch);
         state.view = mapped.clone();
-        state
+        let listener = state
             .subscription
             .as_ref()
-            .map(|subscription| Arc::clone(&subscription.listener))
+            .map(|subscription| Arc::clone(&subscription.listener));
+        (mapped, listener)
     };
     if let ConnectionState::Ready(device) = &view.connection {
         remember_strengths(inner, epoch, device);
@@ -1245,4 +1345,73 @@ fn apply_mode(
     setting: SoundModeSetting,
 ) -> ModularWriteResult {
     dispatch_write(runtime, handle, SessionCommand::SetSoundMode(setting))
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_models::decode_dual_connections_page;
+
+    use super::{ModularPeer, PeerProjection};
+
+    fn remembered_peers() -> Vec<openscl4_models::DualConnectionsPeer> {
+        decode_dual_connections_page(&[
+            1, 1, // one page, index one
+            8, 1, 1, 2, 3, 4, 5, 6, // active remembered peer, no name
+            8, 0, 1, 2, 3, 4, 5, 7, // remembered inactive peer, no name
+        ])
+        .expect("a complete page")
+        .peers()
+    }
+
+    #[test]
+    fn a_lost_link_and_refresh_keep_the_last_confirmed_projection_without_swapping_tokens() {
+        let peers = remembered_peers();
+        let mut projection = PeerProjection::default();
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready.len(), 2);
+        assert!(ready[0].connected && !ready[1].connected);
+
+        // A Ready revision while multipoint is still enabled can be published
+        // before a refreshed list completes. It exposes no unconfirmed list and
+        // must keep both the tokens and the last confirmed projection.
+        assert_eq!(projection.project_view(true, true, None), None);
+        assert_eq!(
+            projection.project_view(false, false, None),
+            Some(ready.clone()),
+            "Reconnecting and ReadOnly last-confirmed snapshots retain the projected list"
+        );
+
+        let reversed = [peers[1], peers[0]];
+        let reordered = projection
+            .project_view(true, true, Some(&reversed))
+            .expect("the reordered list");
+        assert_eq!(
+            reordered,
+            vec![
+                ModularPeer {
+                    id: ready[1].id,
+                    connected: false,
+                },
+                ModularPeer {
+                    id: ready[0].id,
+                    connected: true,
+                },
+            ],
+            "a reorder keeps each remembered peer's opaque token"
+        );
+        assert_eq!(projection.tokens.entries.len(), 2);
+
+        assert_eq!(
+            projection.project_view(true, false, None),
+            None,
+            "a state that confirms multipoint disabled exposes no list"
+        );
+        assert_eq!(projection.project_view(false, false, None), None);
+        assert!(
+            projection.tokens.entries.is_empty(),
+            "disabling multipoint releases the private identities"
+        );
+    }
 }

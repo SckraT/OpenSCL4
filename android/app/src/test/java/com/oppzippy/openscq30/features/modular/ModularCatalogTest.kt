@@ -248,6 +248,15 @@ class ModularCatalogTest {
             expectedSession = token,
         )
         assertEquals(ModularWriteResult.Rejected(ModularRejection.PEER_NOT_FOUND), unknown)
+        val renderedResults = listOf(stale, unknown).joinToString(separator = "\n")
+        assertFalse(
+            "a source name never appears in a typed result either",
+            renderedResults.contains("Synthetic"),
+        )
+        assertFalse(
+            "a source address never appears in a typed result either",
+            Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}").containsMatchIn(renderedResults),
+        )
 
         val restored = service.writePeer(
             peerId = selected.id.toLong(),
