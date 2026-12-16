@@ -34,6 +34,18 @@ pub struct QuickPresetActivation {
     activation: Mutex<()>,
 }
 
+/// A failed quick-preset activation with every setting outcome the device reported before it stopped.
+///
+/// `outcomes` is empty when the activation was refused before a device outcome existed (a disconnected session, a
+/// missing preset or a storage failure) or when the write itself returned a local error; `error` is then the same
+/// typed cause [`QuickPresetActivation::activate`] returns. A stopped field carries the outcomes in request order,
+/// including the fields confirmed before it.
+#[derive(Debug)]
+pub struct QuickPresetActivationFailure {
+    pub error: device::Error,
+    pub outcomes: Vec<SettingWriteOutcome>,
+}
+
 impl QuickPresetActivation {
     pub fn new(device: Arc<dyn OpenSCQ30Device + Send + Sync>) -> Self {
         Self {
@@ -61,24 +73,55 @@ impl QuickPresetActivation {
         handler: &QuickPresetsHandler,
         name: String,
     ) -> device::Result<()> {
+        self.activate_outcomes(handler, name)
+            .await
+            .map(|_| ())
+            .map_err(|failure| failure.error)
+    }
+
+    /// Applies a quick preset like [`Self::activate`] and returns the per-setting outcomes.
+    ///
+    /// On a field that did not confirm, the failure carries every outcome the device reported, so a caller can tell
+    /// which fields were confirmed before the stop instead of only naming the first one that failed. The applied
+    /// mark is set only when every requested field was confirmed.
+    pub async fn activate_outcomes(
+        &self,
+        handler: &QuickPresetsHandler,
+        name: String,
+    ) -> Result<Vec<SettingWriteOutcome>, QuickPresetActivationFailure> {
         let _activation = self.activation.lock().await;
         if *self.connection_status.borrow() != ConnectionStatus::Connected {
-            return Err(device::Error::Disconnected);
+            return Err(QuickPresetActivationFailure {
+                error: device::Error::Disconnected,
+                outcomes: Vec::new(),
+            });
         }
-        let outcomes = handler.activate(self.device.as_ref(), name.clone()).await?;
+        let outcomes = handler
+            .activate(self.device.as_ref(), name.clone())
+            .await
+            .map_err(|error| QuickPresetActivationFailure {
+                error,
+                outcomes: Vec::new(),
+            })?;
         if *self.connection_status.borrow() != ConnectionStatus::Connected {
-            return Err(device::Error::Disconnected);
+            return Err(QuickPresetActivationFailure {
+                error: device::Error::Disconnected,
+                outcomes,
+            });
         }
         if let Some(outcome) = outcomes
             .iter()
             .find(|outcome| !matches!(outcome.outcome, WriteOutcome::Applied { .. }))
         {
-            return Err(device::Error::SettingWriteNotApplied {
-                setting_id: outcome.setting_id,
+            return Err(QuickPresetActivationFailure {
+                error: device::Error::SettingWriteNotApplied {
+                    setting_id: outcome.setting_id,
+                },
+                outcomes,
             });
         }
         self.last_applied.send_replace(Some(name));
-        Ok(())
+        Ok(outcomes)
     }
 }
 
@@ -454,6 +497,51 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(activation.last_applied().as_deref(), Some("First"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stopped_activation_returns_its_outcomes_without_marking_it_applied() {
+        let (device, mut writes, handler) = activation_setup().await;
+        let activation = QuickPresetActivation::new(device);
+        let (result, ()) = tokio::join!(
+            activation.activate_outcomes(&handler, "First".into()),
+            async {
+                // The first value is rejected and the retry is rejected too.
+                for _ in 0..2 {
+                    writes
+                        .recv()
+                        .await
+                        .expect("the activation writes")
+                        .send(WriteBehavior::Ignore)
+                        .expect("the test runner answers");
+                }
+            }
+        );
+        let failure = result.expect_err("a rejected field does not confirm the preset");
+        assert!(matches!(
+            failure.error,
+            device::Error::SettingWriteNotApplied {
+                setting_id: SettingId::WearingDetection
+            }
+        ));
+        assert_eq!(
+            vec![SettingId::WearingDetection],
+            failure
+                .outcomes
+                .iter()
+                .map(|outcome| outcome.setting_id)
+                .collect::<Vec<_>>(),
+            "the caller receives the device's outcomes for the stopped activation"
+        );
+        assert!(matches!(
+            failure.outcomes[0].outcome,
+            WriteOutcome::Rejected { .. }
+        ));
+        assert_eq!(
+            activation.last_applied(),
+            None,
+            "a stopped activation is not the last applied preset"
+        );
     }
 
     #[tokio::test(start_paused = true)]

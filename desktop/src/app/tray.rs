@@ -369,7 +369,52 @@ impl App {
             view.mode_index = mode_index;
             view.presets = super::tray_panel::presets_from_snapshot(snapshot, live);
         }
+        let progress = &self.tray_presets;
+        view.pending_preset = progress.pending().map(str::to_owned);
+        if let Some(result) = progress.result() {
+            view.notice = result.notice;
+            view.preset_result = Some(result.clone());
+        }
         view
+    }
+
+    /// Applies the saved quick preset with the stable `key` from the tray panel through the release window's
+    /// existing `Command::ActivatePreset` path. The key is admitted against the current view, so a removed or renamed
+    /// preset, another target's stamp or a busy view sends no command. Returns whether the command was sent.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_apply_preset(&mut self, key: &str) -> bool {
+        let Some(request) = self
+            .tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(key.to_owned()))
+        else {
+            return false;
+        };
+        self.tray_apply_preset_request(&request)
+    }
+
+    /// Applies the preset of a request admitted from an earlier view; a view that no longer offers that key on the
+    /// same target/attempt stamp (or a view that is already busy) is refused before any command is sent.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
+        let view = self.tray_panel_view();
+        if !view.still_admits(request) || !view.accepts(&request.action) {
+            return false;
+        }
+        let TrayPanelAction::ApplyPreset(key) = &request.action else {
+            return false;
+        };
+        let Some(preset) = view
+            .presets
+            .iter()
+            .find(|preset| preset.key == *key && preset.enabled)
+        else {
+            return false;
+        };
+        let name = preset.name.clone();
+        self.send(Command::ActivatePreset(name));
+        self.tray_presets.pending().is_some()
     }
 
     /// Shows or takes away the tray icon, as the settings say.

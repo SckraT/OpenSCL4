@@ -12,6 +12,7 @@
 use std::fmt;
 
 use openscl4_models::{DeviceState, ModelDriver};
+use openscq30_i18n::Translate;
 use openscq30_lib::{
     DeviceModel,
     client::{
@@ -107,6 +108,149 @@ pub enum TrayPanelNotice {
     PartialPreset,
 }
 
+/// One setting a saved quick preset writes: the shared setting id and its localized name.
+///
+/// `setting` is the stable key (its `&'static str` spelling is the localization key the window already uses for the
+/// presets page); `label` is that setting's name in the app's current language. A tray renderer names a confirmed or
+/// unconfirmed field through these two values instead of keeping its own table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPresetField {
+    /// The shared setting identifier naming the preset field.
+    pub setting: SettingId,
+    /// The setting's localized name in the app's current language.
+    pub label: String,
+}
+
+impl TrayPresetField {
+    /// A preset field of `setting`, localized by the shared setting catalogue.
+    pub fn new(setting: SettingId) -> Self {
+        Self {
+            setting,
+            label: setting.translate(),
+        }
+    }
+}
+
+/// Why a saved quick preset stopped before confirming every enabled field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayPresetStopReason {
+    /// The device did not confirm the requested value of the field (a read-back mismatch or a refusal).
+    NotConfirmed,
+    /// The write was interrupted before it could be confirmed; `may_have_written` says whether the unfinished write
+    /// may have reached the device.
+    Interrupted { may_have_written: bool },
+    /// The command failed without a typed per-field result; no field of the stop is known.
+    Failed,
+}
+
+/// The typed result of the last tray preset application that did not end in a full success.
+///
+/// It accompanies [`TrayPanelNotice::CommandFailed`] and [`TrayPanelNotice::PartialPreset`]. In a partial stop the
+/// device independently confirmed `confirmed_fields` before it stopped at `stopped_at` for `reason`; those fields are
+/// changes the panel may name, and the preset is not marked applied. `notice` is repeated here so a renderer holding
+/// only this value can choose the wording. A full success clears the result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayPresetResult {
+    /// The saved preset key/name the result belongs to.
+    pub preset: String,
+    /// The notice shown for this result: `CommandFailed` or `PartialPreset`.
+    pub notice: TrayPanelNotice,
+    /// The fields the device confirmed before a partial stop, in application order; empty for a plain failure.
+    pub confirmed_fields: Vec<TrayPresetField>,
+    /// The field the application stopped at, when the typed result names one.
+    pub stopped_at: Option<TrayPresetField>,
+    /// Why the application stopped.
+    pub reason: TrayPresetStopReason,
+}
+
+/// The per-connection progress of the tray's preset action: the preset waiting to confirm and the last typed result.
+///
+/// Both backends own one. The W6 handlers call [`Self::begin`] when the existing preset path accepted a request and
+/// update it only from that command's typed completion ([`Self::succeed`], [`Self::finish`]); the view adapters copy
+/// it into [`TrayPanelView::pending_preset`], [`TrayPanelView::notice`] and [`TrayPanelView::preset_result`].
+/// A connection that stops being `Ready` calls [`Self::connection_left_ready`]: the pending mark goes at once while a
+/// result the session still reports is admitted when it arrives. A new target or attempt calls [`Self::reset`],
+/// which drops the pending mark, the in-flight identity and the result.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayPresetProgress {
+    /// The preset the view shows as waiting to confirm; cleared when the connection stage stops being Ready.
+    pending: Option<String>,
+    /// The preset whose command is running, kept through a link loss until its typed result arrives or the attempt
+    /// ends. It makes a late result of an earlier attempt or another target inadmissible.
+    active: Option<String>,
+    result: Option<TrayPresetResult>,
+}
+
+impl TrayPresetProgress {
+    /// The preset key the view shows as pending, when one is in flight on a Ready connection.
+    pub fn pending(&self) -> Option<&str> {
+        self.pending.as_deref()
+    }
+
+    /// The typed result of the last preset application that failed or stopped partially.
+    pub fn result(&self) -> Option<&TrayPresetResult> {
+        self.result.as_ref()
+    }
+
+    /// The existing preset path accepted an application of `preset`: it becomes pending and the previous result is
+    /// cleared.
+    pub fn begin(&mut self, preset: &str) {
+        self.pending = Some(preset.to_owned());
+        self.active = Some(preset.to_owned());
+        self.result = None;
+    }
+
+    /// The connection stopped being Ready: the pending mark goes, the in-flight command may still report its typed
+    /// result. The result remains while the view is stale; it is replaced by the result or a new application.
+    pub fn connection_left_ready(&mut self) {
+        self.pending = None;
+    }
+
+    /// The tracked application of `preset` succeeded: the pending mark and any previous result clear. Returns whether
+    /// this progress was following that preset; a report of another target or attempt changes nothing.
+    pub fn succeed(&mut self, preset: &str) -> bool {
+        if self.active.as_deref() != Some(preset) {
+            return false;
+        }
+        self.reset();
+        true
+    }
+
+    /// The tracked application of `preset` ended with the typed result `notice` and the fields `confirmed_fields`,
+    /// stopped at `stopped_at` for `reason`. Returns whether this progress was following that preset.
+    pub fn finish(
+        &mut self,
+        preset: &str,
+        notice: TrayPanelNotice,
+        confirmed_fields: Vec<TrayPresetField>,
+        stopped_at: Option<TrayPresetField>,
+        reason: TrayPresetStopReason,
+    ) -> bool {
+        if self.active.as_deref() != Some(preset) {
+            return false;
+        }
+        debug_assert_ne!(notice, TrayPanelNotice::None);
+        self.pending = None;
+        self.active = None;
+        self.result = Some(TrayPresetResult {
+            preset: preset.to_owned(),
+            notice,
+            confirmed_fields,
+            stopped_at,
+            reason,
+        });
+        true
+    }
+
+    /// Forgets the pending mark, the in-flight preset and the result (a new target, a new attempt or an explicit
+    /// disconnect).
+    pub fn reset(&mut self) {
+        self.pending = None;
+        self.active = None;
+        self.result = None;
+    }
+}
+
 /// An opaque stamp of the target attempt and connection generation a view was built for.
 ///
 /// The release window fills `target` with its `tray_epoch` and `attempt` with `0` (the legacy controller exposes no
@@ -161,6 +305,9 @@ pub struct TrayPanelView {
     pub pending_preset: Option<String>,
     /// The last command result shown in the panel.
     pub notice: TrayPanelNotice,
+    /// The typed detail of the result: the preset, the fields the device confirmed before a partial stop, the field it
+    /// stopped at and why. `None` on success, before any result and after a reset.
+    pub preset_result: Option<TrayPresetResult>,
     /// Whether the Connect action is available.
     pub can_connect: bool,
     /// Whether the Retry action is available.
@@ -565,6 +712,7 @@ mod tests {
             pending_mode: None,
             pending_preset: None,
             notice: TrayPanelNotice::None,
+            preset_result: None,
             can_connect: false,
             can_retry: false,
             stamp: TrayPanelStamp::new(7, 3),
@@ -745,6 +893,76 @@ mod tests {
             partial.presets[0].state,
             "a partial notice changes no confirmed preset state by itself"
         );
+    }
+
+    #[test]
+    fn preset_progress_keeps_pending_until_the_tracked_presets_own_result() {
+        let mut progress = TrayPresetProgress::default();
+        assert_eq!(None, progress.pending());
+        assert_eq!(None, progress.result());
+
+        progress.begin("Work");
+        assert_eq!(Some("Work"), progress.pending());
+        assert_eq!(None, progress.result());
+        // A report of another preset cannot clear or complete this application.
+        assert!(!progress.succeed("Commute"));
+        assert!(!progress.finish(
+            "Commute",
+            TrayPanelNotice::CommandFailed,
+            Vec::new(),
+            None,
+            TrayPresetStopReason::Failed,
+        ));
+        assert_eq!(Some("Work"), progress.pending());
+        assert_eq!(None, progress.result());
+
+        // Losing the Ready stage clears the pending mark at once, but the command's own result is still admitted.
+        progress.connection_left_ready();
+        assert_eq!(None, progress.pending());
+        assert!(progress.succeed("Work"));
+        assert_eq!(None, progress.result());
+
+        let sound_mode = TrayPresetField::new(SettingId::AmbientSoundMode);
+        assert_eq!(
+            sound_mode.label,
+            SettingId::AmbientSoundMode.translate(),
+            "the field carries the localized setting name beside its stable id"
+        );
+        progress.begin("Work");
+        assert!(progress.finish(
+            "Work",
+            TrayPanelNotice::PartialPreset,
+            vec![sound_mode.clone()],
+            Some(sound_mode.clone()),
+            TrayPresetStopReason::NotConfirmed,
+        ));
+        assert_eq!(None, progress.pending());
+        let result = progress.result().expect("the partial result is kept");
+        assert_eq!("Work", result.preset);
+        assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
+        assert_eq!(vec![sound_mode.clone()], result.confirmed_fields);
+        assert_eq!(Some(sound_mode), result.stopped_at);
+        assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+
+        // A new application clears the shown result; its success clears everything.
+        progress.begin("Commute");
+        assert_eq!(None, progress.result());
+        assert!(progress.succeed("Commute"));
+        assert_eq!(None, progress.pending());
+        assert_eq!(None, progress.result());
+
+        // A new target or attempt rejects the result of the previous one's preset.
+        progress.begin("Work");
+        progress.reset();
+        assert!(!progress.succeed("Work"));
+        assert!(!progress.finish(
+            "Work",
+            TrayPanelNotice::CommandFailed,
+            Vec::new(),
+            None,
+            TrayPresetStopReason::Failed,
+        ));
+        assert_eq!(None, progress.result());
     }
 
     #[test]

@@ -118,6 +118,13 @@ pub enum Event {
         mac_address: MacAddr6,
         name: String,
     },
+    /// The preset's write reached the device but not every requested field was confirmed. `outcomes` are the
+    /// per-setting results in request order, so a partial application can name the fields confirmed before the stop.
+    PresetIncomplete {
+        mac_address: MacAddr6,
+        name: String,
+        outcomes: Vec<SettingWriteOutcome>,
+    },
     LegacyProfiles(Vec<(String, LegacyEqualizerProfile)>),
 }
 
@@ -378,12 +385,30 @@ impl Actor {
                 let Some(activation) = &self.preset_activation else {
                     return;
                 };
-                match activation.activate(&self.presets, name.clone()).await {
-                    Ok(()) => {
+                match activation
+                    .activate_outcomes(&self.presets, name.clone())
+                    .await
+                {
+                    Ok(_) => {
                         (self.emit)(Event::PresetApplied { mac_address, name });
                         self.emit_snapshot(false);
                     }
-                    Err(err) => self.failed(command, &err),
+                    Err(failure)
+                        if matches!(
+                            failure.error,
+                            device::Error::SettingWriteNotApplied { .. }
+                        ) =>
+                    {
+                        // The device reported the fields it confirmed before the stop through the refreshed
+                        // snapshot and the outcome list; a partial application is not the applied mark.
+                        self.emit_snapshot(false);
+                        (self.emit)(Event::PresetIncomplete {
+                            mac_address,
+                            name,
+                            outcomes: failure.outcomes,
+                        });
+                    }
+                    Err(failure) => self.failed(command, &failure.error),
                 }
             }
             Command::DeletePreset(name) => {

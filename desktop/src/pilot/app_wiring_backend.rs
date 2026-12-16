@@ -27,7 +27,9 @@ use crate::pilot::{
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
     LocalizedText, Page, QuickToggle,
-    app::tray::{TrayPanelConnection, TrayPanelView, TraySession},
+    app::tray::{
+        TrayPanelAction, TrayPanelConnection, TrayPanelRequest, TrayPanelView, TraySession,
+    },
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
 };
@@ -1221,7 +1223,54 @@ impl Backend {
             view.mode_index = mode_index;
             view.presets = self.library.tray_presets(entry.model);
         }
+        let progress = self.library.tray_preset_progress();
+        view.pending_preset = progress.pending().map(str::to_owned);
+        if let Some(result) = progress.result() {
+            view.notice = result.notice;
+            view.preset_result = Some(result.clone());
+        }
         view
+    }
+
+    /// Applies the saved quick preset with the stable `key` from the tray panel through the one session the window
+    /// already uses: the same [`LibraryBinding::apply_preset`] the Presets page calls. The key is admitted against
+    /// the current view, so a removed or renamed preset, another target's stamp or a busy view sends no command.
+    /// Returns whether the existing path accepted the application.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_apply_preset(&mut self, key: &str) -> bool {
+        let Some(request) = self
+            .tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(key.to_owned()))
+        else {
+            return false;
+        };
+        self.tray_apply_preset_request(&request)
+    }
+
+    /// Applies the preset of a request admitted from an earlier view; a slot of the current view no longer offering
+    /// the same key for the same target/attempt stamp is refused before any command reaches the session.
+    // W7 routes the panel's apply-preset callback here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
+        let view = self.tray_panel_view();
+        if !view.still_admits(request) || !view.accepts(&request.action) {
+            return false;
+        }
+        let TrayPanelAction::ApplyPreset(key) = &request.action else {
+            return false;
+        };
+        let Some(preset) = view
+            .presets
+            .iter()
+            .find(|preset| preset.key == *key && preset.enabled)
+        else {
+            return false;
+        };
+        let Some(window) = self.window() else {
+            return false;
+        };
+        self.library.apply_preset(&window, &preset.name)
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
