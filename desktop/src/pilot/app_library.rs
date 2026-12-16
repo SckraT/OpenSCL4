@@ -96,8 +96,9 @@ pub(super) struct LibraryBinding {
     skipped: i32,
     /// The last preset application stopped before confirming every field.
     partial: bool,
-    /// The fields of the stopped application that the confirmed device state carries, as localized names.
-    preset_confirmed: Vec<String>,
+    /// The fields of the stopped application that the confirmed device state carries. The setting ids are stored
+    /// without a frozen translation, so publishing in another language localizes them again.
+    preset_confirmed: Vec<TrayPresetField>,
     /// The enabled fields of the preset being applied, so a partial stop can name the fields the confirmed
     /// snapshot carries instead of re-reading the saved preset.
     pending_values: Option<QuickPresetValues>,
@@ -344,7 +345,14 @@ impl LibraryBinding {
         state.set_eq_legacy(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(self.skipped);
         state.set_preset_partial(self.partial);
-        state.set_preset_confirmed(self.preset_confirmed.join(", ").into());
+        state.set_preset_confirmed(
+            self.preset_confirmed
+                .iter()
+                .map(|field| field.label())
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+        );
         self.publish_transfer(window);
         let Some(model) = model else {
             state.set_eq_profiles(ModelRc::new(VecModel::default()));
@@ -597,6 +605,7 @@ impl LibraryBinding {
             Ok(waiting) => {
                 if let Some(preset) = &tracked_preset {
                     self.tray_presets.begin(preset);
+                    self.tray_presets.set_skipped(skipped);
                 }
                 waiting
             }
@@ -604,6 +613,7 @@ impl LibraryBinding {
                 if let Some(preset) = &tracked_preset {
                     // The command never entered the session queue, so its failure is this attempt's own result.
                     self.tray_presets.begin(preset);
+                    self.tray_presets.set_skipped(skipped);
                     self.tray_presets.finish(
                         preset,
                         TrayPanelNotice::CommandFailed,
@@ -654,13 +664,13 @@ impl LibraryBinding {
             if tone_of_end(&report.end).is_none() {
                 self.tray_presets.succeed(name);
             } else {
-                let (notice, stopped_at, reason) =
+                let (notice, unconfirmed_field, reason) =
                     tray_preset_notice(&report.end, requested, partial, &confirmed_fields);
                 self.tray_presets.finish(
                     name,
                     notice,
                     confirmed_fields.clone(),
-                    stopped_at,
+                    unconfirmed_field,
                     reason,
                 );
             }
@@ -673,10 +683,7 @@ impl LibraryBinding {
             // application was partial instead of claiming it was not applied at all, and names the fields the
             // stop's own confirmed snapshot reports.
             self.partial = partial;
-            self.preset_confirmed = confirmed_fields
-                .iter()
-                .map(|field| field.label.clone())
-                .collect();
+            self.preset_confirmed = confirmed_fields;
         }
         let tone = tone_of_end(&report.end);
         match tone {
@@ -1145,7 +1152,7 @@ fn confirmed_preset_fields(
 
 /// The tray panel's notice and typed detail of a finished preset application.
 ///
-/// Only a typed partial stop (`PresetMismatch` or `PresetInterrupted`) is `PartialPreset`; a mismatch names the
+/// Only a typed partial result (`PresetMismatch` or `PresetInterrupted`) is `PartialPreset`; a mismatch names the
 /// field whose read-back differed, an interruption names the first requested field the confirmed snapshot does not
 /// carry and whether the unfinished write may have reached the device. Every other failure is `CommandFailed`.
 fn tray_preset_notice(
@@ -1165,7 +1172,7 @@ fn tray_preset_notice(
             TrayPresetStopReason::Failed,
         );
     }
-    let stopped_at = stopped_preset_field(requested, confirmed);
+    let unconfirmed_field = unconfirmed_preset_field(requested, confirmed);
     let reason = match end {
         End::Command(CommandError::PresetInterrupted {
             may_have_written, ..
@@ -1174,12 +1181,12 @@ fn tray_preset_notice(
         },
         _ => TrayPresetStopReason::NotConfirmed,
     };
-    (TrayPanelNotice::PartialPreset, stopped_at, reason)
+    (TrayPanelNotice::PartialPreset, unconfirmed_field, reason)
 }
 
-/// The requested preset field the confirmed fields do not include, in application order: the field a partial stop
-/// did not confirm.
-fn stopped_preset_field(
+/// The first requested preset field the confirmed fields do not include, in application order: the field the
+/// modular session stopped at (it applies sound mode first and the curve second).
+fn unconfirmed_preset_field(
     requested: Option<QuickPresetValues>,
     confirmed: &[TrayPresetField],
 ) -> Option<TrayPresetField> {

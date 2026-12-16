@@ -118,12 +118,15 @@ pub enum Event {
         mac_address: MacAddr6,
         name: String,
     },
-    /// The preset's write reached the device but not every requested field was confirmed. `outcomes` are the
-    /// per-setting results in request order, so a partial application can name the fields confirmed before the stop.
+    /// The preset's write reached the device but not every requested field was confirmed, or the link was lost before
+    /// the activation could be declared complete. `outcomes` are the per-setting results in request order, so a partial
+    /// application can name the fields confirmed before the stop. `may_have_written` says the link/confirmation was
+    /// lost (or an unfinished write may have reached the device), including when every reported outcome was `Applied`.
     PresetIncomplete {
         mac_address: MacAddr6,
         name: String,
         outcomes: Vec<SettingWriteOutcome>,
+        may_have_written: bool,
     },
     LegacyProfiles(Vec<(String, LegacyEqualizerProfile)>),
 }
@@ -393,19 +396,24 @@ impl Actor {
                         (self.emit)(Event::PresetApplied { mac_address, name });
                         self.emit_snapshot(false);
                     }
-                    Err(failure)
-                        if matches!(
-                            failure.error,
-                            device::Error::SettingWriteNotApplied { .. }
-                        ) =>
-                    {
-                        // The device reported the fields it confirmed before the stop through the refreshed
-                        // snapshot and the outcome list; a partial application is not the applied mark.
+                    Err(failure) if !failure.outcomes.is_empty() => {
+                        // Classify by the reported outcomes, not only by the error kind: a link that drops after some
+                        // fields were applied returns Disconnected together with those outcomes. The device reported
+                        // what it confirmed through the refreshed snapshot and the outcome list; a partial
+                        // application is not the applied mark.
+                        let may_have_written = matches!(failure.error, device::Error::Disconnected)
+                            || failure.outcomes.iter().any(|outcome| {
+                                matches!(
+                                    outcome.outcome,
+                                    WriteOutcome::TimedOut | WriteOutcome::Disconnected
+                                )
+                            });
                         self.emit_snapshot(false);
                         (self.emit)(Event::PresetIncomplete {
                             mac_address,
                             name,
                             outcomes: failure.outcomes,
+                            may_have_written,
                         });
                     }
                     Err(failure) => self.failed(command, &failure.error),
@@ -674,9 +682,17 @@ fn address_at(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::{
         sync::mpsc as sync_channel,
         time::{Duration, Instant},
+    };
+
+    use async_trait::async_trait;
+    use openscq30_lib::{
+        client::availability::AvailabilityReason,
+        settings::Setting,
+        storage::{OpenSCQ30Database, QuickPreset, QuickPresetField},
     };
 
     #[test]
@@ -891,5 +907,266 @@ mod tests {
             elapsed < Duration::from_millis(2500),
             "shutdown took {elapsed:?}"
         );
+    }
+
+    /// What the fake device reports for the two fields of the test preset.
+    #[derive(Clone, Copy)]
+    enum ScriptedPresetWrite {
+        /// The first field is applied, the next one is rejected by the device.
+        AppliedThenRejected,
+        /// Every field is reported applied, then the connection status goes to Disconnected before the activation's
+        /// final check (so the activation fails with Disconnected although it has outcomes).
+        AppliedThenLinkLost,
+        /// The only field is unavailable in the current device state; no write is reported.
+        Unavailable,
+    }
+
+    /// A legacy device double: it reports the configured preset outcomes and no readable settings, so the preset
+    /// handler has nothing to retry on its own.
+    struct ScriptedPresetDevice {
+        status: tokio::sync::watch::Sender<connection::ConnectionStatus>,
+        session_status: tokio::sync::watch::Receiver<connection::SessionStatus>,
+        _session_status_sender: tokio::sync::watch::Sender<connection::SessionStatus>,
+        changes: tokio::sync::watch::Sender<()>,
+        script: ScriptedPresetWrite,
+        writes: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl OpenSCQ30Device for ScriptedPresetDevice {
+        fn connection_status(&self) -> tokio::sync::watch::Receiver<connection::ConnectionStatus> {
+            self.status.subscribe()
+        }
+
+        fn session_status(&self) -> tokio::sync::watch::Receiver<connection::SessionStatus> {
+            self.session_status.clone()
+        }
+
+        fn model(&self) -> DeviceModel {
+            DeviceModel::SoundcoreA3954
+        }
+
+        fn categories(&self) -> Vec<CategoryId> {
+            Vec::new()
+        }
+
+        fn settings_in_category(&self, _category: &CategoryId) -> Vec<SettingId> {
+            Vec::new()
+        }
+
+        fn setting(&self, _setting_id: &SettingId) -> Option<Setting> {
+            None
+        }
+
+        fn watch_for_changes(&self) -> tokio::sync::watch::Receiver<()> {
+            self.changes.subscribe()
+        }
+
+        async fn set_setting_values(
+            &self,
+            values: Vec<(SettingId, Value)>,
+        ) -> device::Result<Vec<SettingWriteOutcome>> {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+            let outcomes = values
+                .iter()
+                .enumerate()
+                .map(|(index, (setting_id, value))| SettingWriteOutcome {
+                    setting_id: *setting_id,
+                    outcome: match self.script {
+                        ScriptedPresetWrite::AppliedThenRejected if index == 0 => {
+                            WriteOutcome::Applied {
+                                observed: value.clone(),
+                            }
+                        }
+                        ScriptedPresetWrite::AppliedThenRejected => {
+                            WriteOutcome::Rejected { observed: None }
+                        }
+                        ScriptedPresetWrite::AppliedThenLinkLost => WriteOutcome::Applied {
+                            observed: value.clone(),
+                        },
+                        ScriptedPresetWrite::Unavailable => WriteOutcome::UnsupportedInState {
+                            reason: AvailabilityReason::RequiresBothEarbuds,
+                        },
+                    },
+                })
+                .collect();
+            if matches!(self.script, ScriptedPresetWrite::AppliedThenLinkLost) {
+                self.status
+                    .send_replace(connection::ConnectionStatus::Disconnected);
+            }
+            Ok(outcomes)
+        }
+    }
+
+    /// Runs the controller's own `Command::ActivatePreset` handling against the scripted device and returns the
+    /// events it emitted.
+    async fn scripted_activation_events(script: ScriptedPresetWrite) -> (Vec<Event>, usize) {
+        let database = Arc::new(
+            OpenSCQ30Database::new_in_memory()
+                .await
+                .expect("the in-memory database opens"),
+        );
+        let model = DeviceModel::SoundcoreA3954;
+        database
+            .upsert_quick_preset(
+                model,
+                QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![
+                        QuickPresetField {
+                            setting_id: SettingId::WearingDetection,
+                            value: Value::Bool(true),
+                            is_enabled: true,
+                        },
+                        QuickPresetField {
+                            setting_id: SettingId::SpatialAudio,
+                            value: Value::Bool(true),
+                            is_enabled: true,
+                        },
+                    ],
+                },
+            )
+            .await
+            .expect("the preset is stored");
+        let (status, _) = tokio::sync::watch::channel(connection::ConnectionStatus::Connected);
+        let (session_status_sender, session_status) =
+            tokio::sync::watch::channel(connection::SessionStatus::Connected);
+        let (changes, _) = tokio::sync::watch::channel(());
+        let device = Arc::new(ScriptedPresetDevice {
+            status,
+            session_status,
+            _session_status_sender: session_status_sender,
+            changes,
+            script,
+            writes: AtomicUsize::new(0),
+        });
+        let device_trait: Device = device.clone();
+        let session = Arc::new(
+            OpenSCQ30Session::new_with_in_memory_db()
+                .await
+                .expect("the in-memory session opens"),
+        );
+        let (events_sender, events) = sync_channel::channel();
+        let emit = Arc::new(move |event: Event| {
+            let _ = events_sender.send(event);
+        });
+        let (messages, _inbox) = mpsc::unbounded_channel();
+        let mut actor = Actor {
+            session,
+            presets: QuickPresetsHandler::new(database),
+            config_dir: std::env::temp_dir(),
+            emit,
+            messages,
+            generation: 1,
+            connecting: None,
+            device: Some((MacAddr6::nil(), device_trait.clone())),
+            watchers: Vec::new(),
+            paired: Vec::new(),
+            preset_list: Vec::new(),
+            preset_activation: Some(QuickPresetActivation::new(device_trait)),
+        };
+        actor.handle(Command::ActivatePreset("Work".into())).await;
+        drop(actor);
+        let writes = device.writes.load(Ordering::SeqCst);
+        (events.try_iter().collect(), writes)
+    }
+
+    fn preset_incomplete(events: &[Event]) -> &Event {
+        events
+            .iter()
+            .find(|event| matches!(event, Event::PresetIncomplete { .. }))
+            .expect("the controller emitted PresetIncomplete")
+    }
+
+    #[tokio::test]
+    async fn a_rejected_preset_field_is_preset_incomplete_with_the_confirmed_field() {
+        let (events, writes) =
+            scripted_activation_events(ScriptedPresetWrite::AppliedThenRejected).await;
+        assert_eq!(1, writes);
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::CommandFailed { .. })),
+            "a partial preset is not reported as a plain command failure: {events:?}"
+        );
+        let Event::PresetIncomplete {
+            mac_address,
+            name,
+            outcomes,
+            may_have_written,
+        } = preset_incomplete(&events)
+        else {
+            unreachable!()
+        };
+        assert_eq!(&MacAddr6::nil(), mac_address);
+        assert_eq!("Work", name);
+        assert!(!may_have_written);
+        assert_eq!(
+            vec![SettingId::WearingDetection, SettingId::SpatialAudio],
+            outcomes
+                .iter()
+                .map(|outcome| outcome.setting_id)
+                .collect::<Vec<_>>()
+        );
+        assert!(matches!(outcomes[0].outcome, WriteOutcome::Applied { .. }));
+        assert!(matches!(outcomes[1].outcome, WriteOutcome::Rejected { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_preset_that_lost_the_link_after_applied_fields_is_preset_incomplete() {
+        let (events, writes) =
+            scripted_activation_events(ScriptedPresetWrite::AppliedThenLinkLost).await;
+        assert_eq!(1, writes);
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::CommandFailed { .. })),
+            "the lost-link outcome is not a plain command failure: {events:?}"
+        );
+        let Event::PresetIncomplete {
+            outcomes,
+            may_have_written,
+            ..
+        } = preset_incomplete(&events)
+        else {
+            unreachable!()
+        };
+        assert!(
+            may_have_written,
+            "a lost link may have written the unfinished field"
+        );
+        assert_eq!(2, outcomes.len());
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| matches!(outcome.outcome, WriteOutcome::Applied { .. })),
+            "both fields were confirmed before the link was reported lost"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_preset_field_is_preset_incomplete_with_its_reason() {
+        let (events, writes) = scripted_activation_events(ScriptedPresetWrite::Unavailable).await;
+        assert_eq!(1, writes);
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::CommandFailed { .. }))
+        );
+        let Event::PresetIncomplete {
+            outcomes,
+            may_have_written,
+            ..
+        } = preset_incomplete(&events)
+        else {
+            unreachable!()
+        };
+        assert!(!may_have_written);
+        assert!(matches!(
+            outcomes[0].outcome,
+            WriteOutcome::UnsupportedInState {
+                reason: AvailabilityReason::RequiresBothEarbuds
+            }
+        ));
     }
 }

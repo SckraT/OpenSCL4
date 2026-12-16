@@ -1351,13 +1351,15 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
+    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_COMMAND, ModelDriver};
     use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
         SessionHandle, SessionRunner, SessionView,
     };
-    use openscl4_transport::{ConnectTarget, LinkRx, LinkTx, TransportLink, TransportProvider};
+    use openscl4_transport::{
+        ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
+    };
     use openscl4_transport_mock::{
         VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
         VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
@@ -1380,8 +1382,8 @@ mod tests {
     use crate::PilotText;
     use crate::TransferNote;
     use crate::app::tray::{
-        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelView,
-        TrayPresetState, TrayPresetStopReason,
+        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
+        TrayPanelView, TrayPresetState, TrayPresetStopReason,
     };
     use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
@@ -6881,6 +6883,10 @@ mod tests {
         assert_eq!(Some(PRESET), pending.pending_preset.as_deref());
         assert_eq!(TrayPanelNotice::None, pending.notice);
         assert!(pending.preset_result.is_none());
+        assert_eq!(
+            1, pending.preset_skipped,
+            "the migrated preset names the enabled field outside the modular write path"
+        );
         assert!(!pending.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
         // Neither a repeat nor another preset enters the queue while the application is pending.
         assert!(!tray_apply_preset(PRESET));
@@ -6900,7 +6906,13 @@ mod tests {
         });
         let applied = tray_panel_view();
         assert_eq!(TrayPanelNotice::None, applied.notice);
+        assert_eq!(None, applied.notice_owner);
+        assert!(applied.preset_notice().is_none());
         assert!(applied.preset_result.is_none());
+        assert_eq!(
+            1, applied.preset_skipped,
+            "the skipped-field count stays after the supported fields were applied"
+        );
         assert_eq!(TrayPanelConnection::Ready, applied.connection);
         assert!(applied.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
         assert!(
@@ -7042,15 +7054,17 @@ mod tests {
         );
         assert_eq!(
             SettingId::AmbientSoundMode.translate(),
-            result.confirmed_fields[0].label,
+            result.confirmed_fields[0].label(),
             "the field carries its localized name for the panel"
         );
         assert_eq!(
             Some(SettingId::VolumeAdjustments),
-            result.stopped_at.as_ref().map(|field| field.setting),
+            result.unconfirmed_field.as_ref().map(|field| field.setting),
             "the curve is the field whose read-back did not confirm"
         );
         assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+        assert_eq!(Some(TrayPanelNoticeOwner::Preset), after.notice_owner);
+        assert!(after.preset_notice().is_some());
         assert!(
             after
                 .presets
@@ -7062,6 +7076,28 @@ mod tests {
             after.accepts(&TrayPanelAction::ApplyPreset("Работа".into())),
             "after reporting the stop the panel admits the saved preset again"
         );
+        // The detail stores setting ids, not a frozen translation: switching the language re-localizes it in the
+        // view and on the presets page without re-applying the preset.
+        let english_label = after.preset_result.as_ref().unwrap().confirmed_fields[0].label();
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        window.global::<Actions>().invoke_set_language(ru);
+        let russian_label = tray_panel_view()
+            .preset_result
+            .as_ref()
+            .expect("the result survives a language change")
+            .confirmed_fields[0]
+            .label();
+        assert_ne!(english_label, russian_label);
+        assert_eq!(SettingId::AmbientSoundMode.translate(), russian_label);
+        assert_eq!(
+            russian_label,
+            window.global::<AppState>().get_preset_confirmed().as_str(),
+            "the presets page and the tray detail use the current language"
+        );
         let stored = openscl4_profiles::ProfileStore::new(store_path)
             .load()
             .expect("the store still reads")
@@ -7069,6 +7105,224 @@ mod tests {
         assert!(
             stored.quick_preset("A3936", "Работа").is_some(),
             "the saved preset stays in the library after a partial application"
+        );
+        super::stop();
+    }
+
+    /// Opens the saved A3062 record through the virtual A3062 transport whose equalizer write fails with a lost link.
+    /// The virtual Liberty 4 Pro remains on the window's first catalog card.
+    #[derive(Default)]
+    struct DisconnectOnEqOpener {
+        opens: AtomicUsize,
+    }
+
+    impl DisconnectOnEqOpener {
+        fn opens(&self) -> usize {
+            self.opens.load(SeqCst)
+        }
+    }
+
+    impl SessionOpener for DisconnectOnEqOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.opens.fetch_add(1, SeqCst);
+            let handle = if entry.model == ModelDriver::A3062 {
+                SessionRunner::start_with_policy(
+                    DisconnectOnEqualizer,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                )
+            } else {
+                lifecycle::start_virtual_session(entry.model)
+                    .expect("the test model has a virtual responder")
+            };
+            Box::pin(async move { Ok(handle) })
+        }
+    }
+
+    struct DisconnectOnEqualizer;
+
+    #[async_trait]
+    impl TransportProvider for DisconnectOnEqualizer {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            Ok(Box::new(DisconnectingLink(
+                VirtualA3062.connect(target).await?,
+            )))
+        }
+    }
+
+    struct DisconnectingLink(Box<dyn TransportLink>);
+
+    impl TransportLink for DisconnectingLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            let (tx, rx) = self.0.split();
+            (Box::new(DisconnectingTx(tx)), rx)
+        }
+    }
+
+    struct DisconnectingTx(Box<dyn LinkTx>);
+
+    #[async_trait]
+    impl LinkTx for DisconnectingTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+            if data.get(5..7) == Some(&EQUALIZER_COMMAND) {
+                return Err(TransportError::Disconnected);
+            }
+            self.0.send(data).await
+        }
+
+        async fn close(&mut self) {
+            self.0.close().await;
+        }
+    }
+
+    #[test]
+    fn a_tray_preset_interrupted_on_its_curve_is_partial_and_interrupted() {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
+            QuickPresetField as StoredField,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join("profiles.json");
+        let preset_name = "Прерванный";
+        ProfileStore::new(path.clone())
+            .replace(&ProfileSnapshot {
+                quick_presets: vec![StoredPreset {
+                    key: ProfileKey {
+                        model: "A3062".to_owned(),
+                        name: preset_name.to_owned(),
+                    },
+                    fields: vec![
+                        StoredField {
+                            setting_id: "ambientSoundMode".to_owned(),
+                            value: PresetValue::String("Transparency".to_owned()),
+                            is_enabled: true,
+                        },
+                        StoredField {
+                            setting_id: "volumeAdjustments".to_owned(),
+                            value: PresetValue::I16Vec(vec![10, 0, -20, 0, 0, 0, 0, 0, 0, 0]),
+                            is_enabled: true,
+                        },
+                    ],
+                }],
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test profile store writes");
+        let library = crate::pilot::profiles::Store::open(ProfileStore::new(path));
+        let window = seeded_headless_window();
+        let opener = Arc::new(DisconnectOnEqOpener::default());
+        let events = start_for_test_with_catalog(
+            &window,
+            opener.clone(),
+            catalog_with(vec![saved_entry(
+                ModelDriver::A3062,
+                "Space One Pro · saved",
+                2,
+            )]),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(&window, &events, "the virtual A3062 session", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+                && card(window, 1).current
+        });
+        let before = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, before.connection);
+        assert!(
+            before
+                .presets
+                .iter()
+                .any(|preset| preset.name == preset_name && preset.enabled)
+        );
+        assert_eq!(2, opener.opens());
+
+        // The ambient field is confirmed; the equalizer write then loses the link inside the session, so the real
+        // typed PresetInterrupted arrives through the normal report path.
+        assert!(tray_apply_preset(preset_name));
+        assert_eq!(
+            Some(preset_name),
+            tray_panel_view().pending_preset.as_deref()
+        );
+        wait(&window, &events, "the interrupted tray preset", |_| {
+            let panel = tray_panel_view();
+            panel.pending_preset.is_none() && panel.notice == TrayPanelNotice::PartialPreset
+        });
+        let after = tray_panel_view();
+        assert_eq!(Some(TrayPanelNoticeOwner::Preset), after.notice_owner);
+        assert!(after.preset_notice().is_some());
+        let result = after
+            .preset_result
+            .as_ref()
+            .expect("the interrupted result carries its typed detail");
+        assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
+        assert_eq!(preset_name, result.preset);
+        assert_eq!(
+            TrayPresetStopReason::Interrupted {
+                may_have_written: true
+            },
+            result.reason,
+            "the session reported a write whose send was interrupted"
+        );
+        assert_eq!(
+            vec![SettingId::AmbientSoundMode],
+            result
+                .confirmed_fields
+                .iter()
+                .map(|field| field.setting)
+                .collect::<Vec<_>>(),
+            "the mode write was confirmed before the curve write was interrupted"
+        );
+        assert_eq!(
+            Some(SettingId::VolumeAdjustments),
+            result.unconfirmed_field.as_ref().map(|field| field.setting)
+        );
+        assert!(
+            after
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "an interrupted application is not the applied mark"
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the interruption opened no extra session by itself"
+        );
+
+        // Let recovery run: the interrupted preset is not replayed automatically.
+        std::thread::sleep(Duration::from_millis(250));
+        while let Ok(event) = events.try_recv() {
+            dispatch(event);
+        }
+        let settled = tray_panel_view();
+        assert_eq!(None, settled.pending_preset);
+        assert!(
+            settled
+                .presets
+                .iter()
+                .all(|preset| preset.state != TrayPresetState::AppliedLast),
+            "recovery does not apply the interrupted preset again"
+        );
+        assert!(
+            settled
+                .presets
+                .iter()
+                .any(|preset| preset.name == preset_name),
+            "the saved preset stays listed after the interruption"
         );
         super::stop();
     }
@@ -7140,7 +7394,7 @@ mod tests {
         assert_eq!(TrayPanelNotice::CommandFailed, result.notice);
         assert_eq!(TrayPresetStopReason::Failed, result.reason);
         assert!(result.confirmed_fields.is_empty());
-        assert_eq!(None, result.stopped_at);
+        assert_eq!(None, result.unconfirmed_field);
         assert!(
             after
                 .presets

@@ -319,6 +319,8 @@ mod tests {
         Apply,
         Ignore,
         Fail,
+        /// Confirm the first requested field and reject the rest.
+        ApplyFirstRejectRest,
     }
 
     struct ControlledDevice {
@@ -379,6 +381,29 @@ mod tests {
                 WriteBehavior::Fail => Err(device::Error::ActionTimedOut {
                     action: "test write",
                 }),
+                WriteBehavior::ApplyFirstRejectRest => {
+                    let mut outcomes = Vec::new();
+                    let mut values = values.into_iter();
+                    if let Some((setting_id, value)) = values.next() {
+                        outcomes.extend(
+                            self.inner
+                                .set_setting_values(vec![(setting_id, value)])
+                                .await?,
+                        );
+                    }
+                    for (setting_id, _) in values {
+                        outcomes.push(SettingWriteOutcome {
+                            setting_id,
+                            outcome: WriteOutcome::Rejected {
+                                observed: self
+                                    .inner
+                                    .setting(&setting_id)
+                                    .map(settings::Value::from),
+                            },
+                        });
+                    }
+                    Ok(outcomes)
+                }
             }
         }
     }
@@ -541,6 +566,82 @@ mod tests {
             activation.last_applied(),
             None,
             "a stopped activation is not the last applied preset"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_multi_field_activation_keeps_the_field_confirmed_before_the_rejected_one() {
+        let (device, mut writes, handler) = activation_setup().await;
+        let flipped = |value: settings::Value| -> settings::Value {
+            match value {
+                settings::Value::Bool(on) => settings::Value::Bool(!on),
+                other => panic!("the test settings are toggles, got {other:?}"),
+            }
+        };
+        let wearing = flipped(current_value(device.as_ref(), SettingId::WearingDetection));
+        let spatial = flipped(current_value(device.as_ref(), SettingId::SpatialAudio));
+        handler
+            .database
+            .upsert_quick_preset(
+                DeviceModel::SoundcoreA3954,
+                QuickPreset {
+                    name: "Pair".into(),
+                    fields: vec![
+                        field(SettingId::WearingDetection, wearing, true),
+                        field(SettingId::SpatialAudio, spatial, true),
+                    ],
+                },
+            )
+            .await
+            .expect("the two-field preset is stored");
+        let activation = QuickPresetActivation::new(device);
+        let (result, ()) = tokio::join!(
+            activation.activate_outcomes(&handler, "Pair".into()),
+            async {
+                // The first field is confirmed; the second is rejected and stays rejected on its retry.
+                writes
+                    .recv()
+                    .await
+                    .expect("the two-field activation writes")
+                    .send(WriteBehavior::ApplyFirstRejectRest)
+                    .expect("the test runner answers");
+                writes
+                    .recv()
+                    .await
+                    .expect("the rejected field is retried")
+                    .send(WriteBehavior::Ignore)
+                    .expect("the test runner answers the retry");
+            }
+        );
+        let failure = result.expect_err("the rejected second field stops the preset");
+        assert!(matches!(
+            failure.error,
+            device::Error::SettingWriteNotApplied {
+                setting_id: SettingId::SpatialAudio
+            }
+        ));
+        let ids: Vec<_> = failure
+            .outcomes
+            .iter()
+            .map(|outcome| outcome.setting_id)
+            .collect();
+        assert_eq!(
+            vec![SettingId::WearingDetection, SettingId::SpatialAudio],
+            ids,
+            "the outcomes keep the request order of both fields"
+        );
+        assert!(matches!(
+            failure.outcomes[0].outcome,
+            WriteOutcome::Applied { .. }
+        ));
+        assert!(matches!(
+            failure.outcomes[1].outcome,
+            WriteOutcome::Rejected { .. }
+        ));
+        assert_eq!(
+            activation.last_applied(),
+            None,
+            "a preset with one confirmed field and one rejected field is not the applied mark"
         );
     }
 

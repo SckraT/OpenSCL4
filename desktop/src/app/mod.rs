@@ -678,41 +678,47 @@ impl App {
                 mac_address,
                 name,
                 outcomes,
+                may_have_written,
             } => {
                 if self.current == Some(mac_address) {
                     tracing::warn!("{name:?} was not confirmed by the device: {outcomes:?}");
                     self.equalizer_failed();
-                    let may_have_written = outcomes.iter().any(|outcome| {
-                        matches!(
-                            outcome.outcome,
-                            WriteOutcome::TimedOut | WriteOutcome::Disconnected
-                        )
-                    });
-                    self.failed_command = Some(Command::ActivatePreset(name.clone()));
-                    // Some fields were applied (or their outcome is unknown), so the generic "the device kept its
-                    // previous value" wording would be false: the preset's final state is not the previous one.
-                    self.failed_unconfirmed = true;
-                    let confirmed = outcomes
+                    let may_have_written = may_have_written
+                        || outcomes.iter().any(|outcome| {
+                            matches!(
+                                outcome.outcome,
+                                WriteOutcome::TimedOut | WriteOutcome::Disconnected
+                            )
+                        });
+                    let confirmed: Vec<_> = outcomes
                         .iter()
                         .filter(|outcome| matches!(outcome.outcome, WriteOutcome::Applied { .. }))
                         .map(|outcome| tray::TrayPresetField::new(outcome.setting_id))
                         .collect();
-                    let stopped_at = outcomes
+                    let first_unconfirmed = outcomes
                         .iter()
-                        .find(|outcome| !matches!(outcome.outcome, WriteOutcome::Applied { .. }))
+                        .find(|outcome| !matches!(outcome.outcome, WriteOutcome::Applied { .. }));
+                    let unconfirmed_field = first_unconfirmed
                         .map(|outcome| tray::TrayPresetField::new(outcome.setting_id));
-                    let reason = if may_have_written {
-                        tray::TrayPresetStopReason::Interrupted {
-                            may_have_written: true,
+                    let reason = match first_unconfirmed.map(|outcome| &outcome.outcome) {
+                        Some(WriteOutcome::UnsupportedInState { reason }) => {
+                            tray::TrayPresetStopReason::Unavailable { reason: *reason }
                         }
-                    } else {
-                        tray::TrayPresetStopReason::NotConfirmed
+                        _ if may_have_written => tray::TrayPresetStopReason::Interrupted {
+                            may_have_written: true,
+                        },
+                        Some(_) => tray::TrayPresetStopReason::NotConfirmed,
+                        None => tray::TrayPresetStopReason::Failed,
                     };
+                    self.failed_command = Some(Command::ActivatePreset(name.clone()));
+                    // A rejected or unavailable field alone kept its previous value: the banner says so. An applied
+                    // field, an interrupted write or a lost link makes the final state no longer "the previous one".
+                    self.failed_unconfirmed = may_have_written || !confirmed.is_empty();
                     self.tray_presets.finish(
                         &name,
                         tray::TrayPanelNotice::PartialPreset,
                         confirmed,
-                        stopped_at,
+                        unconfirmed_field,
                         reason,
                     );
                 }
@@ -1666,6 +1672,10 @@ mod tests {
         };
         use std::time::Instant;
 
+        // The demo device is the release client's virtual device; its legacy write branch applies values without a
+        // read-back. This test proves the tray -> controller -> snapshot path and the page/view agreement, not an
+        // independent read-back; the modular transport tests and the lib activation tests cover independent
+        // confirmation.
         const PRESET: &str = "Tray commute";
         const WEARING: &str = "wearingDetection";
 
@@ -1859,12 +1869,15 @@ mod tests {
 
     #[test]
     fn the_release_tray_reports_the_confirmed_fields_and_reason_of_a_partial_preset() {
+        use openscq30_lib::client::availability::AvailabilityReason;
+
         use crate::app::tray::{
-            TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPresetField,
-            TrayPresetState, TrayPresetStopReason,
+            TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
+            TrayPresetField, TrayPresetState, TrayPresetStopReason,
         };
 
-        with_headless_window(|_, _| {
+        with_headless_window(|window, _| {
+            let state = window.global::<AppState>();
             with_app(|app| {
                 let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
                 let model = DeviceModel::SoundcoreA3954;
@@ -1906,16 +1919,18 @@ mod tests {
                 // The device confirmed the mode and rejected the wearing-detection field.
                 let sound_mode = TrayPresetField::new(SettingId::AmbientSoundMode);
                 let wearing = TrayPresetField::new(SettingId::WearingDetection);
+                let applied_outcome = |setting_id, observed: Value| SettingWriteOutcome {
+                    setting_id,
+                    outcome: WriteOutcome::Applied { observed },
+                };
                 app.on_event(Event::PresetIncomplete {
                     mac_address: mac,
                     name: "Work".into(),
                     outcomes: vec![
-                        SettingWriteOutcome {
-                            setting_id: SettingId::AmbientSoundMode,
-                            outcome: WriteOutcome::Applied {
-                                observed: Value::String("Normal".into()),
-                            },
-                        },
+                        applied_outcome(
+                            SettingId::AmbientSoundMode,
+                            Value::String("Normal".into()),
+                        ),
                         SettingWriteOutcome {
                             setting_id: SettingId::WearingDetection,
                             outcome: WriteOutcome::Rejected {
@@ -1923,10 +1938,14 @@ mod tests {
                             },
                         },
                     ],
+                    may_have_written: false,
                 });
                 let view = app.tray_panel_view();
                 assert_eq!(None, view.pending_preset);
                 assert_eq!(TrayPanelNotice::PartialPreset, view.notice);
+                assert_eq!(Some(TrayPanelNoticeOwner::Preset), view.notice_owner);
+                assert!(view.preset_notice().is_some());
+                assert!(view.notice_sequence > 0);
                 let result = view
                     .preset_result
                     .as_ref()
@@ -1934,8 +1953,13 @@ mod tests {
                 assert_eq!("Work", result.preset);
                 assert_eq!(TrayPanelNotice::PartialPreset, result.notice);
                 assert_eq!(vec![sound_mode.clone()], result.confirmed_fields);
-                assert_eq!(Some(wearing.clone()), result.stopped_at);
+                assert_eq!(Some(wearing.clone()), result.unconfirmed_field);
                 assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                    state.get_error_message().key.as_str(),
+                    "a preset that applied a field did not keep its previous value"
+                );
                 assert!(
                     view.presets
                         .iter()
@@ -1949,17 +1973,16 @@ mod tests {
                     mac_address: mac,
                     name: "Work".into(),
                     outcomes: vec![
-                        SettingWriteOutcome {
-                            setting_id: SettingId::AmbientSoundMode,
-                            outcome: WriteOutcome::Applied {
-                                observed: Value::String("Normal".into()),
-                            },
-                        },
+                        applied_outcome(
+                            SettingId::AmbientSoundMode,
+                            Value::String("Normal".into()),
+                        ),
                         SettingWriteOutcome {
                             setting_id: SettingId::WearingDetection,
                             outcome: WriteOutcome::TimedOut,
                         },
                     ],
+                    may_have_written: true,
                 });
                 let interrupted = app.tray_panel_view();
                 let result = interrupted
@@ -1973,8 +1996,113 @@ mod tests {
                     result.reason
                 );
                 assert_eq!(vec![sound_mode.clone()], result.confirmed_fields);
-                assert_eq!(Some(wearing.clone()), result.stopped_at);
+                assert_eq!(Some(wearing.clone()), result.unconfirmed_field);
                 assert_eq!(TrayPanelNotice::PartialPreset, interrupted.notice);
+
+                // All reported outcomes are Applied, but the link was lost before the activation could be declared
+                // complete: the confirmed fields stay named and the reason is Interrupted, not Failed.
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![
+                        applied_outcome(
+                            SettingId::AmbientSoundMode,
+                            Value::String("Normal".into()),
+                        ),
+                        applied_outcome(SettingId::WearingDetection, Value::Bool(true)),
+                    ],
+                    may_have_written: true,
+                });
+                let lost = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::PartialPreset, lost.notice);
+                let result = lost
+                    .preset_result
+                    .as_ref()
+                    .expect("the link-loss result is kept");
+                assert_eq!(
+                    vec![sound_mode.clone(), wearing.clone()],
+                    result.confirmed_fields
+                );
+                assert_eq!(None, result.unconfirmed_field);
+                assert_eq!(
+                    TrayPresetStopReason::Interrupted {
+                        may_have_written: true
+                    },
+                    result.reason
+                );
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+                    state.get_error_message().key.as_str()
+                );
+                assert!(
+                    lost.presets
+                        .iter()
+                        .all(|preset| preset.state != TrayPresetState::AppliedLast),
+                    "a lost confirmation is not the applied mark"
+                );
+
+                // A single rejected field that kept its value is a plain error: the banner may still say the device
+                // kept its previous value.
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::WearingDetection,
+                        outcome: WriteOutcome::Rejected {
+                            observed: Some(Value::Bool(false)),
+                        },
+                    }],
+                    may_have_written: false,
+                });
+                let rejected = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::PartialPreset, rejected.notice);
+                let result = rejected
+                    .preset_result
+                    .as_ref()
+                    .expect("the rejected result is kept");
+                assert!(result.confirmed_fields.is_empty());
+                assert_eq!(Some(wearing.clone()), result.unconfirmed_field);
+                assert_eq!(TrayPresetStopReason::NotConfirmed, result.reason);
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE,
+                    state.get_error_message().key.as_str(),
+                    "nothing was applied, so the previous value is still the device's value"
+                );
+
+                // An unavailable field was never written: its shared availability cause is named instead of a
+                // misleading "not confirmed".
+                let ldac = TrayPresetField::new(SettingId::Ldac);
+                assert!(app.tray_apply_preset("Work"));
+                app.on_event(Event::PresetIncomplete {
+                    mac_address: mac,
+                    name: "Work".into(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::Ldac,
+                        outcome: WriteOutcome::UnsupportedInState {
+                            reason: AvailabilityReason::RequiresBothEarbuds,
+                        },
+                    }],
+                    may_have_written: false,
+                });
+                let unavailable = app.tray_panel_view();
+                let result = unavailable
+                    .preset_result
+                    .as_ref()
+                    .expect("the unavailable result is kept");
+                assert!(result.confirmed_fields.is_empty());
+                assert_eq!(Some(ldac), result.unconfirmed_field);
+                assert_eq!(
+                    TrayPresetStopReason::Unavailable {
+                        reason: AvailabilityReason::RequiresBothEarbuds
+                    },
+                    result.reason
+                );
+                assert_eq!(
+                    crate::messages::ERROR_SETTING_WRITE,
+                    state.get_error_message().key.as_str()
+                );
 
                 // The link recovers while the application is pending: the pending mark goes at once, and the
                 // command's typed failure is still admitted for the same attempt instead of staying pending or
@@ -2002,7 +2130,7 @@ mod tests {
                 assert_eq!(TrayPanelNotice::CommandFailed, result.notice);
                 assert_eq!(TrayPresetStopReason::Failed, result.reason);
                 assert!(result.confirmed_fields.is_empty());
-                assert_eq!(None, result.stopped_at);
+                assert_eq!(None, result.unconfirmed_field);
 
                 // A new target attempt clears the result, and a late report of the previous one changes nothing.
                 app.on_event(Event::Disconnected(mac));
@@ -2019,6 +2147,7 @@ mod tests {
                             observed: Value::String("Normal".into()),
                         },
                     }],
+                    may_have_written: true,
                 });
                 assert_eq!(TrayPanelNotice::None, app.tray_panel_view().notice);
                 assert!(app.tray_panel_view().preset_result.is_none());
