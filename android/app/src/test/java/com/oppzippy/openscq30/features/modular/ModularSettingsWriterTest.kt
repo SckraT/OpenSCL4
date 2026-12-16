@@ -320,6 +320,62 @@ class ModularSettingsWriterTest {
         assertNull(writer.feedback.value)
     }
 
+    @Test
+    fun aLiveEqualizerPublicationUsesTheDisplayedTokenAndRevisionAndQueuesWithoutConfirming() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        var args: Triple<Value, Long, ModularSessionToken?>? = null
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a live publication is not a catalog write") },
+            writeLiveEqualizer = { value, revision, session ->
+                args = Triple(value, revision, session)
+                ModularPilotLiveEqualizerOutcome.Queued
+            },
+        )
+        val curve = listOf<Short>(30, -30, 60, 0, -60, 20, 0, -20)
+
+        writer.submitLiveEqualizer(displayed, curve)
+
+        assertEquals(
+            Triple<Value, Long, ModularSessionToken?>(
+                Value.I16VecValue(curve),
+                displayed.view.revision,
+                displayed.sessionToken,
+            ),
+            args,
+        )
+        assertTrue("a queued live value is not a pending catalog write", writer.pendingWrites.value.isEmpty())
+        assertNull("a queued live value is not a confirmation", writer.feedback.value)
+        assertEquals(displayed.snapshot(), state.value.snapshot())
+    }
+
+    @Test
+    fun aRefusedLiveEqualizerShowsItsTypedReasonAndKeepsTheConfirmedCurve() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a live publication is not a catalog write") },
+            writeLiveEqualizer = { _, _, _ ->
+                ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+            },
+        )
+
+        writer.submitLiveEqualizer(displayed, listOf(30, 0, 0, 0, 0, 0, 0, 0))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals("volumeAdjustments", feedback.settingId)
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            feedback.outcome,
+        )
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertEquals(displayed.snapshot(), state.value.snapshot())
+    }
+
     private data class WriteArgs(
         val settingId: String,
         val value: Value,

@@ -50,11 +50,11 @@ use super::{
     profiles,
     rfcomm::{AndroidRfcommConnector, AndroidRfcommTransportProvider, ModularRfcommTarget},
     types::{
-        ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
-        ModularPostSleepAudio, ModularQuickPreset, ModularRejection, ModularServiceError,
-        ModularSessionView, ModularSleepAudio, ModularSoundModeSetting, ModularStoredPresetApply,
-        ModularWriteResult, quick_preset_values, session_failure, snapshot_from_state,
-        sound_mode_setting, view_from_session,
+        ModularCommandFailure, ModularConnection, ModularListenerError,
+        ModularLiveEqualizerOutcome, ModularModeCycle, ModularPostSleepAudio, ModularQuickPreset,
+        ModularRejection, ModularServiceError, ModularSessionView, ModularSleepAudio,
+        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult, quick_preset_values,
+        session_failure, snapshot_from_state, sound_mode_setting, view_from_session,
     },
 };
 
@@ -680,6 +680,116 @@ impl ModularSessionService {
         };
         remember_confirmed_strengths(&self.inner, current_token, &handle);
         Ok(result)
+    }
+
+    /// Publishes the latest live equalizer position for the displayed snapshot.
+    ///
+    /// The value is the shared catalog `volumeAdjustments` value (the `i16Vec`
+    /// the snapshot published) bound to the same session token and confirmed
+    /// revision as [`Self::write_setting`]. The shared catalog translation
+    /// decides the model's band count, scale, bounds, discreteness and custom
+    /// curve rule; the resulting measured setting goes to the session's own
+    /// live equalizer channel ([`SessionHandle::set_eq_live_in_generation`]),
+    /// which coalesces rapid positions and orders them against the accepted
+    /// commands. There is no completion handle: `Queued` never confirms the
+    /// curve, and the confirmed result is a later confirmed snapshot that
+    /// reports the curve.
+    pub fn set_equalizer_live(
+        &self,
+        session_token: u64,
+        revision: u64,
+        value_json: String,
+    ) -> Result<ModularLiveEqualizerOutcome, ModularServiceError> {
+        let _write = lock(&self.inner.writes);
+        let (current_token, handle) = {
+            let state = lock(&self.inner.state);
+            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            (state.accepted_epoch.unwrap_or(0), session.handle.clone())
+        };
+        if session_token != current_token {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::StaleSession,
+            });
+        }
+        let view = handle.subscribe();
+        let view = view.borrow();
+        if view.revision != revision {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::StaleRevision,
+            });
+        }
+        let state = match &view.connection {
+            ConnectionState::Ready(state) => *state,
+            ConnectionState::Unidentified(_) => {
+                return Ok(ModularLiveEqualizerOutcome::Rejected {
+                    reason: ModularRejection::ReadOnly,
+                });
+            }
+            connection if connection.is_terminal() => {
+                return Ok(ModularLiveEqualizerOutcome::Rejected {
+                    reason: ModularRejection::Closed,
+                });
+            }
+            _ => {
+                return Ok(ModularLiveEqualizerOutcome::Rejected {
+                    reason: ModularRejection::NotReady,
+                });
+            }
+        };
+        let generation = view.generation;
+        drop(view);
+        let Ok(value) = serde_json::from_str::<Value>(&value_json) else {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::InvalidValue,
+            });
+        };
+        let readout = Readout::default();
+        let entries = catalog_from_state(&state);
+        let Some(entry) = entries
+            .iter()
+            .find(|entry| entry.setting_id.0 == SettingId::VolumeAdjustments)
+        else {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            });
+        };
+        if entry.kind == ModularSettingKind::Information {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            });
+        }
+        if entry.availability != crate::client::ClientSettingAvailability::Available {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::UnavailableSetting,
+            });
+        }
+        if !catalog::value_is_valid(&entry.setting.0, &value) {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::InvalidValue,
+            });
+        }
+        let strengths = strengths_for(&self.inner, current_token, &state);
+        let setting = match catalog::command(
+            &state,
+            &readout,
+            SettingId::VolumeAdjustments,
+            &value,
+            &strengths,
+        ) {
+            Ok(Command::Session(SessionCommand::ApplyQuickPreset(preset))) => preset.equalizer,
+            Ok(_) | Err(_) => None,
+        };
+        let Some(setting) = setting else {
+            return Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            });
+        };
+        match handle.set_eq_live_in_generation(setting, generation) {
+            Ok(()) => Ok(ModularLiveEqualizerOutcome::Queued),
+            Err(error) => Ok(ModularLiveEqualizerOutcome::Rejected {
+                reason: error.into(),
+            }),
+        }
     }
 
     /// Closes the session and releases its listener and link.

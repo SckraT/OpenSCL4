@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
@@ -183,6 +185,60 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             "the local profile import action is not offered until #426 connects it",
             composeRule.onAllNodesWithText(translateSettingId("importCustomEqualizerProfiles"))
                 .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun equalizerPageShowsItsFactoryProfilesAndBandsFromTheCatalogAndPublishesALiveBandChange() {
+        var current by mutableStateOf(readyState(a3954EqualizerSnapshot()))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        val live = mutableListOf<List<Short>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values -> written += values },
+                    setLiveEqualizer = { values -> live += values },
+                )
+            }
+        }
+
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_volumeAdjustments"))
+        composeRule.onNodeWithText(getString(R.string.sound_profile_band_count, 8)).assertExists()
+        composeRule.onNodeWithTag("modular_eq_preset_Acoustic").assertExists().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf("presetEqualizerProfile" to Value.StringValue("Acoustic")),
+            written.single(),
+        )
+
+        val firstBand = getString(
+            R.string.sound_profile_band_accessibility,
+            getString(R.string.hz, 100),
+            "0",
+        )
+        composeRule.onNodeWithContentDescription(firstBand)
+            .performSemanticsAction(SemanticsActions.SetProgress) { setProgress -> setProgress(60f) }
+        composeRule.waitUntil(uiTimeoutMillis()) { live.isNotEmpty() && written.size > 1 }
+        assertEquals(60.toShort(), live.last().first())
+        assertEquals(
+            listOf(
+                "volumeAdjustments" to Value.I16VecValue(listOf(60, 0, 0, 0, 0, 0, 0, 0)),
+            ),
+            written.last(),
+        )
+        current = current.copy(
+            view = current.view.copy(
+                revision = current.view.revision + 1,
+                connection = ModularPilotConnection.Ready(a3954EqualizerSnapshot(firstBand = 60)),
+            ),
         )
     }
 
@@ -604,6 +660,55 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 info("isChargingRight", "deviceInformation", "No"),
                 info("twsStatus", "deviceInformation", "Connected"),
                 info("hostDevice", "deviceInformation", "Right"),
+            ),
+        )
+    }
+
+    private fun a3954EqualizerSnapshot(firstBand: Short = 0): ModularPilotSnapshot {
+        val bands = listOf<UShort>(100u, 200u, 400u, 800u, 1600u, 3200u, 6400u, 12800u)
+        val profiles = listOf("SoundcoreSignature", "Acoustic")
+        return snapshot(
+            model = "A3954",
+            firmware = "04.29",
+            battery = ModularPilotBattery(device = null, left = 96, right = 98, case = 100),
+            catalog = listOf(
+                info("firmwareVersionLeft", "deviceInformation", "04.29"),
+                ModularPilotCatalogEntry(
+                    settingId = "presetEqualizerProfile",
+                    category = "equalizer",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.PresetEqualizerProfileSelect(
+                        equalizer = Equalizer(
+                            bandHz = bands,
+                            fractionDigits = 1,
+                            min = (-120).toShort(),
+                            max = 134.toShort(),
+                        ),
+                        select = Select(profiles, profiles),
+                        presets = listOf(
+                            List(8) { 0.toShort() },
+                            listOf(40, 10, 20, 20, 40, 40, 40, 20),
+                        ),
+                        value = "SoundcoreSignature",
+                    ),
+                    availability = ModularPilotAvailability.Available,
+                ),
+                ModularPilotCatalogEntry(
+                    settingId = "volumeAdjustments",
+                    category = "equalizer",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.EqualizerSetting(
+                        setting = Equalizer(
+                            bandHz = bands,
+                            fractionDigits = 1,
+                            min = (-120).toShort(),
+                            max = 134.toShort(),
+                        ),
+                        readOnly = false,
+                        value = listOf(firstBand) + List(7) { 0.toShort() },
+                    ),
+                    availability = ModularPilotAvailability.Available,
+                ),
             ),
         )
     }

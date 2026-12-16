@@ -80,6 +80,7 @@ import com.oppzippy.openscq30.ui.sound.LocalSettingAvailability
 import com.oppzippy.openscq30.ui.sound.LocalSettingControls
 import com.oppzippy.openscq30.ui.sound.LocalSettingWriteErrors
 import com.oppzippy.openscq30.ui.sound.LocalSettingsReadOnly
+import com.oppzippy.openscq30.ui.sound.ModularEqualizerPage
 import com.oppzippy.openscq30.ui.sound.OverviewBlock
 import com.oppzippy.openscq30.ui.sound.OverviewLayoutEditor
 import com.oppzippy.openscq30.ui.sound.SettingGroup
@@ -132,6 +133,7 @@ fun ModularDeviceSettingsScreen(
     onRetry: () -> Unit,
     onDisconnect: () -> Unit,
     setSettingValues: (List<Pair<String, Value>>) -> Unit,
+    setLiveEqualizer: (List<Short>) -> Unit = {},
 ) {
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
@@ -403,7 +405,13 @@ fun ModularDeviceSettingsScreen(
                         SoundModesPage(content.deviceModel, modeSettings, writeIfWritable)
                     }
                     composable(MODULAR_EQUALIZER) {
-                        SoundSettingsListPage(equalizerSettings, writeIfWritable)
+                        ModularEqualizerPage(
+                            settings = equalizerSettings,
+                            setSettings = writeIfWritable,
+                            setLiveEqualizer = { values ->
+                                if (!readOnly && pendingWrites.isEmpty()) setLiveEqualizer(values)
+                            },
+                        )
                     }
                     composable(MODULAR_CONTROLS) {
                         SoundControlsPage(controlSettings, writeIfWritable)

@@ -11,6 +11,7 @@ import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
+import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
@@ -71,6 +72,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
         sessionState = modularCoordinator.pilotState,
         write = { settingId, value, revision, sessionToken ->
             modularDeviceService.writeSetting(settingId, value, revision, sessionToken).toPilotWriteOutcome()
+        },
+        writeLiveEqualizer = { value, revision, sessionToken ->
+            modularDeviceService.setEqualizerLive(value, revision, sessionToken).toPilotLiveEqualizerOutcome()
         },
     )
     val modularPendingWrites: StateFlow<Map<String, PendingSettingWrite>> = modularWriter.pendingWrites
@@ -330,6 +334,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
     fun setModularSettingValues(settingValues: List<Pair<String, Value>>) {
         val screen = modularScreenState.value ?: return
         modularWriter.submit(screen.pilotState, settingValues)
+    }
+
+    /** Publishes one live equalizer curve for the snapshot the bands were displayed from. */
+    fun setModularLiveEqualizer(values: List<Short>) {
+        val screen = modularScreenState.value ?: return
+        modularWriter.submitLiveEqualizer(screen.pilotState, values)
     }
 
     fun onDeviceUnpaired(macAddress: String) {

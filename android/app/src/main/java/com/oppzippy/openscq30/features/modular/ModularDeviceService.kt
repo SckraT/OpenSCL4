@@ -4,6 +4,7 @@ import android.content.Context
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommConnectorImpl
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
@@ -218,6 +219,28 @@ class ModularDeviceService internal constructor(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
             settingId = settingId,
+            valueJson = Json.encodeToString<Value>(value),
+        )
+    }
+
+    /**
+     * Publishes one live equalizer curve bound to the snapshot the bands were displayed from.
+     *
+     * The Rust service validates the same catalog value with the model's band layout, scale, bounds and
+     * custom-curve rule, then hands the measured setting to the session's own live equalizer channel. The
+     * session coalesces rapid positions and orders them against the accepted commands; there is no timer in
+     * Kotlin. [ModularLiveEqualizerOutcome.Queued] is an admission, not a confirmation: the confirmed curve
+     * is the one a later confirmed snapshot reports.
+     */
+    suspend fun setEqualizerLive(
+        value: Value,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularLiveEqualizerOutcome = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.setEqualizerLive(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
             valueJson = Json.encodeToString<Value>(value),
         )
     }

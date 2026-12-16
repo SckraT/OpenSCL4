@@ -395,7 +395,7 @@ fun SoundEqualizerPage(
 }
 
 @Composable
-private fun BandSlider(
+internal fun BandSlider(
     value: Short,
     equalizer: Equalizer,
     enabled: Boolean,
@@ -433,7 +433,7 @@ private fun BandSlider(
 }
 
 @Composable
-private fun EqualizerChart(
+internal fun EqualizerChart(
     values: List<Short>,
     equalizer: Equalizer,
     enabled: Boolean,
@@ -500,7 +500,7 @@ private fun EqualizerChart(
 }
 
 @Composable
-private fun NumericEqualizerSheet(
+internal fun NumericEqualizerSheet(
     equalizer: Setting.EqualizerSetting,
     onDismiss: () -> Unit,
     onApply: (List<Short>) -> Unit,
@@ -647,10 +647,10 @@ private fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Un
     )
 }
 
-private fun Select.localizedLabel(index: Int): String = localizedOptions.getOrNull(index) ?: options[index]
+internal fun Select.localizedLabel(index: Int): String = localizedOptions.getOrNull(index) ?: options[index]
 
 @Composable
-private fun frequencyLabel(hz: UShort): String {
+internal fun frequencyLabel(hz: UShort): String {
     val frequency = clientEqualizerFrequency(hz)
     return if (frequency.khz) {
         stringResource(R.string.khz, frequency.value)

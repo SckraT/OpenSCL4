@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The result of one action submitted from the standard device screen. */
@@ -39,6 +41,11 @@ internal class ModularSettingsWriter(
         revision: Long,
         sessionToken: ModularSessionToken,
     ) -> ModularPilotWriteOutcome,
+    private val writeLiveEqualizer: suspend (
+        value: Value,
+        revision: Long,
+        sessionToken: ModularSessionToken,
+    ) -> ModularPilotLiveEqualizerOutcome = { _, _, _ -> ModularPilotLiveEqualizerOutcome.Queued },
 ) {
     private val _pendingWrites = MutableStateFlow<Map<String, PendingSettingWrite>>(emptyMap())
     val pendingWrites: StateFlow<Map<String, PendingSettingWrite>> = _pendingWrites.asStateFlow()
@@ -47,6 +54,12 @@ internal class ModularSettingsWriter(
     val feedback: StateFlow<ModularSettingWriteFeedback?> = _feedback.asStateFlow()
 
     private val lock = Any()
+
+    /**
+     * Serializes the published writes in submission order: a live value submitted before a catalog write
+     * can never land after it, and the catalog write waits for the live publication it follows.
+     */
+    private val operations = Mutex()
     private var epoch = 0L
     private var nextGeneration = 0L
     private var batchActive = false
@@ -103,7 +116,7 @@ internal class ModularSettingsWriter(
                 }
             }
             try {
-                writeValues(displayed, values, startEpoch)
+                operations.withLock { writeValues(displayed, values, startEpoch) }
             } finally {
                 if (!isStale(startEpoch)) {
                     _pendingWrites.update { pending ->
@@ -174,6 +187,64 @@ internal class ModularSettingsWriter(
         }
     }
 
+    /**
+     * Publishes one live equalizer curve for the snapshot the bands were displayed from.
+     *
+     * The session's own live-equalizer channel coalesces rapid positions and orders them against accepted
+     * commands, so no timer lives here. A queued value is not a confirmation and never changes the
+     * confirmed snapshot: the confirmed curve arrives with a later session revision. A typed refusal is
+     * shown through the same feedback as a catalog write; a result of a replaced session is dropped.
+     */
+    fun submitLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
+        if (values.isEmpty()) return
+        val token = displayed.sessionToken ?: return
+        val revision = displayed.view.revision
+        val startEpoch = synchronized(lock) {
+            if (batchActive) return
+            epoch
+        }
+        scope.launch {
+            val outcome = try {
+                operations.withLock {
+                    if (isStale(startEpoch) || synchronized(lock) { batchActive }) {
+                        return@withLock null
+                    }
+                    writeLiveEqualizer(Value.I16VecValue(values), revision, token)
+                }
+            } catch (_: ModularSessionReplacedException) {
+                ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            } catch (_: ModularSessionNotOpenException) {
+                ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.CLOSED)
+            } catch (failure: ModularServiceException) {
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = VOLUME_ADJUSTMENTS,
+                        failure = failure.toPilotOperationError(),
+                    )
+                }
+                return@launch
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Throwable) {
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = VOLUME_ADJUSTMENTS,
+                        failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
+                    )
+                }
+                return@launch
+            }
+            if (outcome == null) return@launch
+            if (isStale(startEpoch)) return@launch
+            if (outcome is ModularPilotLiveEqualizerOutcome.Rejected) {
+                _feedback.value = ModularSettingWriteFeedback(
+                    settingId = VOLUME_ADJUSTMENTS,
+                    outcome = ModularPilotWriteOutcome.Rejected(outcome.reason),
+                )
+            }
+        }
+    }
+
     private fun publishFeedback(startEpoch: Long, feedback: ModularSettingWriteFeedback) {
         if (!isStale(startEpoch)) {
             _feedback.value = feedback
@@ -221,5 +292,6 @@ internal class ModularSettingsWriter(
 
     private companion object {
         const val FRESH_STATE_TIMEOUT_MILLIS = 5_000L
+        const val VOLUME_ADJUSTMENTS = "volumeAdjustments"
     }
 }

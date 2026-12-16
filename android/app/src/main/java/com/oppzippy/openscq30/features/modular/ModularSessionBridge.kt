@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
@@ -43,6 +44,8 @@ internal interface ModularSessionBridge {
 
     fun writeSetting(sessionToken: ULong, revision: ULong, settingId: String, valueJson: String): ModularWriteResult
 
+    fun setEqualizerLive(sessionToken: ULong, revision: ULong, valueJson: String): ModularLiveEqualizerOutcome
+
     fun closeSession()
 
     fun destroy()
@@ -84,6 +87,12 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         settingId: String,
         valueJson: String,
     ): ModularWriteResult = service.writeSetting(sessionToken, revision, settingId, valueJson)
+
+    override fun setEqualizerLive(
+        sessionToken: ULong,
+        revision: ULong,
+        valueJson: String,
+    ): ModularLiveEqualizerOutcome = service.setEqualizerLive(sessionToken, revision, valueJson)
 
     override fun closeSession() = service.closeSession()
 
