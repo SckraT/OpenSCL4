@@ -214,6 +214,9 @@ enum AvailabilityReason {
 - `Unavailable`: the device does not report a usable value, or the function does not work in this
   state. Show the reason; do not show a stale value.
 - A setting the model does not have is not `Unavailable`; it is absent (no `Возможность`).
+- `ModelWithoutWrite`: the model reports a value read-only and exposes no write for it. A read-only
+  equalizer (`Setting::Equalizer { read_only: true }`, the A3949 custom curve) is
+  `ReadOnly { ModelWithoutWrite }`; the value stays visible and no write is sent.
 
 The source is device-reported state only: `TwsStatus` and `DualConnections`. Phone audio routing is
 not an input.

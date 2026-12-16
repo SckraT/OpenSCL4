@@ -54,6 +54,7 @@ mod alarms;
 mod buttons;
 mod equalizer;
 mod helpers;
+mod sleep_audio;
 
 use alarms::{targeted_command, targeted_setting};
 use buttons::{button_command, button_setting, call_button_command, call_button_setting};
@@ -83,6 +84,7 @@ use helpers::{
     wind_noise_detected, wind_noise_suppression,
 };
 pub use helpers::{displayed_option, sleep_audio_code};
+pub use sleep_audio::{CatalogWriteFailure, SleepAudioWriteError, write_sleep_audio};
 
 /// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table
 /// in `openscq30_lib::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
@@ -925,6 +927,89 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         | Id::RightLongPressDuringCall => call_button_setting(state, setting_id)?,
         _ => return None,
     })
+}
+
+/// Whether a typed value is valid for the setting the catalog reported.
+///
+/// The catalog entry publishes the setting's type, range, options and labels; a
+/// client that submits the typed value directly checks it against that same
+/// entry before [`command`] translates it. The rules mirror the CLI's textual
+/// parser: the value must have the reported type, lie in the reported range
+/// and step, be one of the reported options and carry the reported number of
+/// equalizer bands inside the reported gain bounds. A read-only setting
+/// ([`Setting::Information`], or an equalizer the catalog reports as
+/// `read_only`) accepts no value. An [`Setting::Action`] carries no readable
+/// value, so both of its legacy boolean spellings are accepted: the CLI's
+/// trigger `true` and the read placeholder `false` returned by
+/// `Setting::Action.toValue()` in the Kotlin wrapper.
+pub fn value_is_valid(setting: &Setting, value: &Value) -> bool {
+    fn optional_option(setting: &Select, value: &Value) -> bool {
+        match value {
+            Value::OptionalString(None) => true,
+            Value::OptionalString(Some(selected)) | Value::String(selected) => {
+                setting.options.iter().any(|option| option == selected)
+            }
+            _ => false,
+        }
+    }
+
+    fn options_contain_all(setting: &Select, values: &[Cow<'static, str>]) -> bool {
+        values
+            .iter()
+            .all(|selected| setting.options.iter().any(|option| option == selected))
+    }
+
+    match setting {
+        Setting::Toggle { .. } => matches!(value, Value::Bool(_)),
+        Setting::I32Range { setting, .. } => match value {
+            Value::I32(number) => {
+                setting.range.contains(number) && setting.step != 0 && number % setting.step == 0
+            }
+            _ => false,
+        },
+        Setting::Select { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            _ => false,
+        },
+        Setting::OptionalSelect { setting, .. } => optional_option(setting, value),
+        Setting::PresetEqualizerProfileSelect {
+            select: setting, ..
+        } => optional_option(setting, value),
+        Setting::ModifiableSelect { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            Value::ModifiableSelectCommand(_) => true,
+            _ => false,
+        },
+        Setting::MultiSelect { setting, .. } => match value {
+            Value::StringVec(values) => options_contain_all(setting, values),
+            _ => false,
+        },
+        Setting::MultiSelectWithRemove { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            Value::StringVec(values) => options_contain_all(setting, values),
+            Value::MultiSelectWithRemoveCommand(_) => true,
+            _ => false,
+        },
+        Setting::Equalizer {
+            setting, read_only, ..
+        } if !read_only => match value {
+            Value::I16Vec(gains) => {
+                gains.len() == setting.band_hz.len()
+                    && gains
+                        .iter()
+                        .all(|gain| (setting.min..=setting.max).contains(gain))
+            }
+            _ => false,
+        },
+        Setting::Equalizer { .. } => false,
+        Setting::HueColorPicker { .. } => matches!(value, Value::F32(_)),
+        Setting::Information { .. } => false,
+        Setting::ImportString { .. } => matches!(value, Value::String(_)),
+        Setting::Action => matches!(value, Value::Bool(_)),
+        Setting::TimeOfDay { .. } => {
+            matches!(value, Value::I32(minutes) if (0..24 * 60).contains(minutes))
+        }
+    }
 }
 
 /// The command that writes one setting.

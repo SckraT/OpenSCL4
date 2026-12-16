@@ -91,6 +91,7 @@
     <string name="setting_availability_requires_both_earbuds">Changing is available when both earbuds are connected</string>
     <string name="setting_availability_no_read_back">The device cannot confirm changes</string>
     <string name="setting_availability_no_device_state">The device state is not available yet</string>
+    <string name="setting_availability_model_without_write">The model cannot change this setting</string>
     <string name="error_connecting">Error connecting</string>
     <string name="copy_x_to_clipboard">Copy %s to Clipboard</string>
     <string name="confirm">Confirm</string>
@@ -200,6 +201,8 @@
     <string name="modular_pilot_write_rejected">Rejected</string>
     <string name="modular_pilot_write_failed">Failed</string>
     <string name="modular_pilot_write_unsupported">Unsupported result</string>
+    <string name="modular_pilot_write_sleep_audio_partial">Only the enable flag was confirmed</string>
+    <string name="modular_pilot_write_sleep_audio_mismatch">The device reports a different sleep-audio choice</string>
     <string name="modular_pilot_write_unconfirmed">The write could not be confirmed</string>
     <string name="modular_pilot_rejection_not_ready">The session is not ready</string>
     <string name="modular_pilot_rejection_closed">The session is closed</string>
@@ -207,6 +210,8 @@
     <string name="modular_pilot_rejection_unsupported">The device cannot apply this setting</string>
     <string name="modular_pilot_rejection_unconfirmed">The action has no confirmed result</string>
     <string name="modular_pilot_rejection_sound_mode">The sound mode cannot be written</string>
+    <string name="modular_pilot_rejection_stale_session">The action belongs to a previous session</string>
+    <string name="modular_pilot_rejection_stale_revision">The device state changed; read the fresh snapshot</string>
     <string name="modular_pilot_change_and_restore">Change mode and restore</string>
     <string name="modular_pilot_close_session">Close session</string>
     <string name="modular_pilot_open_session">Open session</string>

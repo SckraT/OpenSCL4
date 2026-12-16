@@ -4,6 +4,7 @@ import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
+import com.oppzippy.openscq30.lib.bindings.ModularCatalogEntry
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
@@ -26,6 +27,14 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+
+/** One catalog write submitted to the fake bridge. */
+internal data class SettingWriteCall(
+    val sessionToken: ULong,
+    val revision: ULong,
+    val settingId: String,
+    val valueJson: String,
+)
 
 /**
  * A controllable stand-in for the generated UniFFI session service.
@@ -79,6 +88,7 @@ internal class FakeModularSessionBridge(
     val soundModeWrites = mutableListOf<ModularSoundModeSetting>()
     val quickPresetWrites = mutableListOf<ModularQuickPreset>()
     val ldacWrites = mutableListOf<Boolean>()
+    val settingWrites = mutableListOf<SettingWriteCall>()
 
     /** Stored presets applied by model and name, in order. */
     val storedPresetApplies = mutableListOf<Pair<String, String>>()
@@ -269,6 +279,17 @@ internal class FakeModularSessionBridge(
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), ldac = enabled))
     }
 
+    override fun writeSetting(
+        sessionToken: ULong,
+        revision: ULong,
+        settingId: String,
+        valueJson: String,
+    ): ModularWriteResult {
+        settingWrites += SettingWriteCall(sessionToken, revision, settingId, valueJson)
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
+    }
+
     private fun awaitWriteGate() {
         if (writeGateArmed) {
             writeEntered.release()
@@ -364,7 +385,12 @@ internal val DISCONNECTED_FAILURE = ModularSessionFailure.Transport(
     failure = ModularTransportFailure.DISCONNECTED,
 )
 
-internal fun closedView(revision: ULong, generation: ULong = 0uL): ModularSessionView = ModularSessionView(
+internal fun closedView(
+    revision: ULong,
+    generation: ULong = 0uL,
+    sessionToken: ULong = generation,
+): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Closed,
@@ -375,13 +401,20 @@ internal fun failedView(
     failure: ModularSessionFailure,
     lastConfirmed: ModularSnapshot?,
     generation: ULong = 1uL,
+    sessionToken: ULong = generation,
 ): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Failed(failure = failure, lastConfirmed = lastConfirmed),
 )
 
-internal fun connectingView(revision: ULong, generation: ULong = 1uL): ModularSessionView = ModularSessionView(
+internal fun connectingView(
+    revision: ULong,
+    generation: ULong = 1uL,
+    sessionToken: ULong = generation,
+): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Connecting,
@@ -392,7 +425,9 @@ internal fun readyView(
     mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
     model: String = "A3954",
     generation: ULong = 1uL,
+    sessionToken: ULong = generation,
 ): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Ready(snapshot(mode, model = model)),
@@ -411,6 +446,7 @@ internal fun snapshot(
         ModularAvailability.Unavailable(ModularAvailabilityReason.MODEL_WITHOUT_WRITE)
     },
     modeOptions: List<ModularSoundModeSetting> = if (model == "A3954") defaultModeOptions() else emptyList(),
+    catalog: List<ModularCatalogEntry> = emptyList(),
 ): ModularSnapshot = ModularSnapshot(
     model = model,
     firmware = if (model == "A3954") "04.29" else null,
@@ -428,6 +464,7 @@ internal fun snapshot(
         availability = equalizerAvailability,
     ),
     ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
+    catalog = catalog,
 )
 
 internal fun defaultModeOptions(): List<ModularSoundModeSetting> = listOf(

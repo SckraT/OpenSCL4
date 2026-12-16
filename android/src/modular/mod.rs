@@ -12,6 +12,9 @@
 //! keeps no client-side copy of a capability or availability rule. Addresses,
 //! serial numbers and peer names never cross this boundary.
 
+mod catalog;
+#[cfg(test)]
+mod catalog_tests;
 #[cfg(test)]
 mod profile_tests;
 mod profiles;

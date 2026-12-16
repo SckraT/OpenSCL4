@@ -1,0 +1,376 @@
+# Android: инвентаризация возможностей и матрица паритета
+
+[#421](https://github.com/SckraT/OpenSCL4/issues/421) · [#420](https://github.com/SckraT/OpenSCL4/issues/420) ·
+[волна #261](https://github.com/SckraT/OpenSCL4/issues/261) ·
+[решение #143](https://github.com/SckraT/OpenSCL4/issues/143#issuecomment-7135073153)
+
+Это отдельная машиночитаемая инвентаризация штатного Android на `ROOT_SHA`
+`6ffbed9c3f25a13d8ee49e5377dcf43092dd2192`. Она фиксирует, что пользователь
+читает, меняет и запускает в Android до переключения пути (`OpenScq30Session`),
+и какой результат должен дать модульный путь. Матрица Desktop/CLI
+([`model-parity-surfaces.json`](model-parity-surfaces.json), 3403 строки,
+`scripts/model_parity_surfaces.py`) остаётся самостоятельной и не менялась.
+
+## Файлы
+
+| Файл                                                                                                          | Роль                                                                                  |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.  |
+| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений; на A0 пуст.                          |
+| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                 |
+| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                   |
+| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.       |
+| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.        |
+| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция. |
+| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.     |
+| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.           |
+
+## Что зафиксировано на ROOT_SHA
+
+- **40 кодов** реестра: от A3004 до D1301, включая отдельные строки D1202 и
+  D1202C. Коды и порядок совпадают с `model-parity-1.2.json`.
+- **1131 возможность устройства**: 367 `information`, 738 `controls`,
+  26 `actions`. Каждая возможность покрыта строками своей модели.
+- **160 строк моделей**: по четыре строки на модель — `read-settings` в
+  `DeviceSettingsManager.settingsByCategoryFlow`, `write-settings` в
+  `DeviceSettingsManager.writeSettings`, `read-settings-notification` в
+  `NotificationBuilder` и `read-settings-widget` в `SettingWidget`.
+  `write-settings` покрывает ровно `controls` и `actions` модели.
+- **34 прикладные строки** (системные действия и хранилища), не привязанные к
+  коду модели: быстрые пресеты, слоты уведомления, уведомление, виджет,
+  плитка LDAC, локальные профили, миграция 1.x, выбор/связывание/подключение/
+  отключение/восстановление, автоподключение и присутствие, sqlite, Room,
+  SharedPreferences, Glance DataStore.
+- **37 операций** (4 операции моделей и 33 прикладные), **22 места вызова**,
+  **15 тикетов** (#297, #421–#431, #276, #278, #279).
+
+Итог по статусам на A0: `verified` 0, `gap` 194, `exception` 0, `unknown` 0.
+Все 194 строки — отслеживаемые пробелы нового пути с тикетом и причиной; к ним
+добавляются 87 открытых `capabilityGaps`. `--check` (A0) зелёный;
+`--check --strict` (A6) намеренно красный: 281 блокирующий элемент (194 строки
+плюс 87 открытых `capabilityGaps`). Это не ошибка инвентаризации: на ROOT_SHA
+штатный Android ещё работает через legacy `OpenScq30Session`, а экраны
+#424–#429 и общий снимок #430 ещё не подключены (каталог #423 уже выведен
+через UniFFI, но штатный Android его пока не читает). Строка становится
+`verified` только с `test:`/`run:` доказательством на границе Android.
+
+Типы `Setting`, диапазоны, варианты и зависимые `Hidden`/`Disabled` в полях
+`values`/`availability` получены из фактического legacy-каталога Android на
+ROOT_SHA и закоммичены в [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json):
+это санитизированная выгрузка 40 демо-устройств `demo_device_registry`
+(`settingsByCategory()` — те же 1131 id, что и `demoSettings` реестра; типы,
+диапазоны, варианты, `optionCount`, demo-значения Toggle/Select для контроля
+зависимостей, списки `hidden`/`disabled` по общему правилу `setting_control`).
+Rust-тест [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)
+сверяет фикстуру с живыми legacy-демо-драйверами; Python-тест
+[`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py)
+пересчитывает из неё `values`/`availability` всех 160 модельных строк,
+`Hidden`/`Disabled` и проверяет отсутствие MAC-литералов. Перегенерировать
+фикстуру после намеренного изменения legacy-драйверов:
+`ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --test android_parity_demo_catalog`.
+
+Например, A3954 не содержит `HueColorPicker`/`TimeOfDay` (их нет в его
+`demoSettings`), `lightsColor` с `HueColorPicker` есть только у A3876, а у
+D1301 нет эквалайзера и `PresetEqualizerProfileSelect`, зато есть
+`autoStopTimerDuration [1..240, шаг 1]` и два `Action` (`createAlarm`,
+`resetButtonsToDefault`). Модели с одинаковым набором возможностей (например,
+D1202 и D1202C) закономерно имеют одинаковые типы, но не общий шаблон.
+MAC-литералы списка peer-записей A3936 заменены количеством (`3 peer-записей
+(значения скрыты)`); значения в матрице не публикуются. Доступность в
+`write-settings` считается только по `controls`+`actions` (например, A3954:
+44 возможности записи, из них 40 `Available` после `TwsStatus=Disconnected`),
+`information` в знаменатель не входит.
+
+## Ключ, строка и статусы
+
+Ключ строки модели — **модель + операция + место вызова**
+(`code`, `operation`, `callSite`); повтор ключа внутри модели — ошибка. Ключ
+прикладной строки — `operation + callSite`; прикладных строк ровно столько,
+сколько перечислено в `APPLICATION_ROWS` скрипта, лишняя или удалённая строка —
+ошибка.
+
+Строка содержит:
+
+- `operation`, `callSite`, `capabilities` (у модели — id из `demoSettings`);
+- `legacy` — ссылки на источник исходного поведения (legacy-драйвер модели,
+  `lib/src`, место вызова Android, `matrix:docs/model-parity-1.2.json#<code>/demoSettings/<group>`);
+- `legacySha` — SHA исходного поведения, равен `sourceRevision`;
+- `availability` — условия доступности настройки этой модели: конкретные id
+  под `TwsStatus=Disconnected` (`controls` и `ldac` из
+  `clientSettingAvailability`), `Hidden`/`Disabled` из
+  `clientSettingsPresentation` для demo-снимка, `LocalSettingsReadOnly` при
+  Recovering/Lost;
+- `values` — фактические типы `Setting` этой модели с диапазонами и вариантами
+  (для `write-settings` — только `controls` и `actions`, для
+  `read-settings-widget` — отдельно редактируемые и читаемые типы) и
+  результат записи (`WriteOutcome`);
+- `newPath` — целевой результат модульного пути для этой модели: число
+  возможностей, подтверждение shared-поверхностей, список неподтверждённых
+  `capabilityGaps`, операции `coreCoverage`;
+- `status` — `verified`, `gap`, `exception` или `unknown`;
+- `evidence` — ссылки доказательства для `verified`/`exception`; для
+  `verified` обязательны `test:` или `run:`;
+- `gap` — `{ticket, reason}` для `gap`; тикет обязан быть в `tickets`, причина
+  непустая;
+- `exception` — id `AEXC-NNN` только для `exception`.
+
+`capabilityGaps[]` содержит `capability`, `status` (`gap` или `resolved`),
+`ticket`, `reason`, `sharedExceptions`; для `resolved` обязательны `evidence` с
+`test:`/`run:`, для открытого `gap` доказательства не принимаются.
+
+`unknown` не может нести доказательства. Ошибка в строке, неразрешимая ссылка
+или нарушение области исключения дают exit 2 в любом режиме.
+
+### Независимая полнота
+
+Гейт сверяет манифест с `docs/model-parity-1.2.json`:
+
+- набор кодов моделей равен 40 кодам реестра;
+- на каждую модель обязательны ровно четыре операции со своими местами
+  вызова: `read-settings` (`device-settings-read`), `write-settings`
+  (`device-settings-write`), `read-settings-notification` (`notification`),
+  `read-settings-widget` (`widget`);
+- `capabilities` каждой строки **точно** равны членству её операции:
+  `read-settings`, `read-settings-notification` и `read-settings-widget` — все
+  `demoSettings` модели, `write-settings` — только `controls` и `actions`
+  (добавление `information` в запись — ошибка);
+- `capabilityGaps` модели **точно** совпадает с возможностями, которые не
+  подтверждены на обеих shared-поверхностях `desktop-pilot` и `cli` в
+  `docs/model-parity-surfaces.json` (87 возможностей у 40 моделей), вместе с
+  их `sharedExceptions`.
+
+Поэтому удаление модели, строки, одного id возможности из строки или из
+`capabilityGaps`, дубликат ключа, пропавшее доказательство, неверная ссылка
+или несогласованное исключение ловятся тестами. Отдельный тест проверяет,
+что id Desktop-исключения (`EXC-001`) не принимается в Android-строке.
+
+### Ссылки доказательств
+
+Грамматика та же, что у Desktop-гейта: `source:path::symbol`,
+`test:path::symbol`, `doc:path::phrase`, `fixture:path`,
+`matrix:docs/model-parity-1.2.json#<code>/demoSettings/<group>` и
+`run:docs/evidence/<log>::PASS ...`. Файл, символ или строка проверяются
+гейтом; `run:` принимает только закоммиченный лог прогона, а не обзорный
+документ.
+
+### Исключения
+
+Реестр Android-исключений пуст: решения владельца именно для Android пока
+нет. Desktop/CLI-исключения не наследуются: 87 возможностей, на которых
+`desktop-pilot`/`cli` не подтверждены, записаны в `capabilityGaps` с тикетом
+#431 и списком shared-исключений — это **пробелы Android**, а не исключения.
+Чтобы строка стала `exception`, нужна запись в
+[`model-parity-android-exceptions.md`](model-parity-android-exceptions.md) с
+областью (модели, возможности, операции, места вызова), причиной и
+доказательством, а колонка `Decision` должна называть запись `OD-NNN` из
+верхнеуровневого объекта `ownerDecisions` в `model-parity-android.json`.
+Запись `ownerDecisions` содержит `owner`, `decidedAt` (ГГГГ-ММ-ДД),
+`reference` (ссылку на конкретный комментарий issue/pull GitHub с якорем
+`#issuecomment-…` или `#discussion_r…`) и `summary`. Произвольный `#NNN` или
+простая ссылка на issue решением владельца не считаются; гейт отклоняет
+неизвестный, неуказанный или неиспользованный `OD-NNN`. Неиспользованное
+исключение, устаревшая область, строка вне области — тоже ошибки гейта.
+
+## Системные действия и хранилища
+
+Прикладные строки перечисляют фактические точки Android:
+
+- **Быстрые пресеты**: `DeviceSettingsManager` (`activate`, `create`, `delete`,
+  `toggleField`, слоты), `DeviceService.ACTION_QUICK_PRESET` в уведомлении,
+  `OpenSCQ30Root.onQuickPresetLoadCurrentSettings` (на ROOT_SHA это тот же
+  `createQuickPreset(preset.name)`, то есть перезапись пресета, а не отдельная
+  загрузка текущих настроек), таблица `quick_preset` в legacy sqlite.
+- **Уведомление и слоты**: `NotificationBuilder`, `DeviceService`
+  (`featuredSettingIds`, `ACTION_QUICK_PRESET`), Room-таблицы
+  `QuickPresetSlot` и `FeaturedSettingSlot`.
+- **Виджет**: `SettingWidget.updateConnectionStatus` / `widgetSettings` /
+  `actionSetSettingValue` → `DeviceService.ACTION_SET_SETTING_VALUE`;
+  конфигурация в `SettingWidgetConfigurationActivity`; состояние в Glance
+  DataStore (`settingIdsKey(model)`, `COMPACT_LAYOUT_KEY`).
+- **Плитка LDAC**: `LdacTileService` и `DeviceService.ldacState` +
+  `clientSettingAvailability`; запись legacy-ветки идёт broadcast-действием
+  `ACTION_SET_SETTING_VALUE("ldac")`, модульная ветка пилота — через
+  `ModularDeviceService.setLdac` только при `ModularPilotTile.state`.
+- **Локальные профили**: `DeviceSettingsScreen` / `SoundEqualizerProfiles`
+  (`importCustomEqualizerProfiles`, `exportCustomEqualizerProfiles*`,
+  `shareProfiles`), `DeviceSettingsManager.migrateLegacyEqualizerProfiles`,
+  Room `LegacyEqualizerProfile`, `LegacyProfileMigration.start()` при старте
+  приложения (`profiles.json`, `profiles-migration.json`, резервная копия
+  `legacy-profiles.sqlite`).
+- **Устройство и связь**: `DeviceSelectionViewModel`
+  (`listDevicesWithBackends` / `listDemoDevices` / `pair`),
+  `OpenSCQ30RootViewModel.onDeviceUnpaired`, `DeviceService` +
+  `DeviceConnectionController` (`connectWithBackends`, `ACTION_DISCONNECT`,
+  `ACTION_RETRY`, `Lost`-удержание 5 минут, `linkReceiver`),
+  `ConnectionBackends.AndroidRfcommConnectionBackendImpl`.
+- **Автоподключение**: `AutoConnectService`, `AutoConnectReconciler`,
+  `CompanionPresenceService` (присутствие, Android 12+),
+  `AutoConnectPresence` / `AutoConnectStart` (загрузка и обновление).
+- **Хранилища**: `OpenSCQ30SessionModule` открывает
+  `dataDir/openscq30_lib.sqlite` (`OpenSCQ30Database`: `paired_device`,
+  `quick_preset`, `equalizer_profile` — эти три таблицы создаёт
+  `lib/src/storage/migrations/0.sql`); Room `AppDatabase` версии 13
+  (`custom_equalizer_profile` — отдельно от sqlite `equalizer_profile` — и
+  слоты); `SharedPreferences("preferences")` (`autoConnect`, `theme`,
+  `dynamicColor`, `earbudsColor`, `lastDeviceMacAddress`, `soundModesView`,
+  `showOneEarbudBadge`, `systemBatteryMode`, legacy `systemBattery`,
+  `overviewLayout.*`, `quickToggles.*`); отдельный
+  `SharedPreferences("whats-new")` (`version2BreakingChangesMessageShown`);
+  резервная копия `dataDir/legacy-profiles.sqlite`; Glance DataStore виджета.
+
+### Особые модели
+
+- **A3954 (Liberty 4 Pro)**: 59 возможностей (15 `information`, 43 `controls`,
+  1 `action`), у модели 4 строки матрицы. Пробелы
+  `capabilityGaps`: `airplaneMode` и `windNoiseSuppression` (EXC-012),
+  `caseSerialNumber` (EXC-002), `dualConnectionsDevices` (EXC-003),
+  `serialNumber` (EXC-001), `windNoiseDetected` (EXC-005). Это shared-решения
+  других поверхностей; Android-исключений нет, они остаются пробелами #431.
+  Доступность учитывает `twsStatus` (EQ/LDAC по `RequiresBothEarbuds`).
+- **A3062 (Space One Pro)**: 32 возможности (7/25/0), пробелы
+  `dualConnectionsDevices` (EXC-003) и `serialNumber` (EXC-001). Запись и
+  чтение идут через legacy-драйвер `lib/src/devices/soundcore/a3062.rs`;
+  сохранение EQ при смене режима и работа со списком источников — цель #425 и
+  #428, в матрице это строки `write-settings` и `read-settings`.
+- **A3949 (P20i/P25i/R50i)**: 23 возможности (10/12/1), единственный пробел —
+  `serialNumber` (EXC-001). В матрице есть `presetEqualizerProfile`,
+  `volumeAdjustments`, `gamingMode`, кнопки и TWS-статус; 22 заводских
+  пресета, отказ custom EQ и работа с одной половиной TWS — приёмка #425/#427.
+- **D1202 и D1202C**: два отдельных кода с одинаковым набором из 45
+  возможностей (13/31/1) и общим legacy-драйвером
+  `lib/src/devices/soundcore/d1202.rs`. Пробелы у обоих: `dualConnectionsDevices`
+  (EXC-003), `serialNumber` (EXC-001), `windNoiseDetected` (EXC-005). На
+  ROOT_SHA legacy Android берёт вариант из сохранённой записи `PairedDevice` и
+  выбирает первый Soundcore vendor UUID (или `RFCOMM_UUID`), поэтому UUID
+  текущего соединения вариант не различает. По #429 новый путь должен
+  различать D1202/D1202C по UUID соединения, а при неоднозначности оставлять
+  только чтение.
+
+### Потребители legacy для согласования с Ф0
+
+Текущие потребители общего legacy-слоя, которые #422/#423/#426 и Ф0 Desktop
+должны согласовать:
+
+- **`OpenScq30Session`** (`android/src/api.rs`, `lib/src/api/session.rs`) —
+  `pair`/`unpair`/`paired_devices`, `list_devices_with_backends`,
+  `connect_with_backends`, `quick_preset_handler`; Kotlin-потребители:
+  `DeviceService`, `DeviceSelectionViewModel`, `SettingWidget`,
+  `OpenSCQ30RootViewModel`. Открывается в `OpenSCQ30SessionModule` над
+  `dataDir/openscq30_lib.sqlite`.
+- **`OpenScq30Device`** (`android/src/device.rs`, `lib/src/api/device.rs`) —
+  `settings_by_category`, `setting`, `set_setting_values`,
+  `watch_for_changes`, `connection_status`, `session_status`; его реализуют
+  legacy-драйверы `lib/src/devices` (`demo_device_registry` для демо).
+  Потребители: `DeviceConnectionManager`, `DeviceSettingsManager`,
+  `NotificationBuilder`, `SettingWidget`, `LdacTileService`,
+  `DeviceService`.
+- **DTO и UniFFI** (`android/src/serializable.rs`, `android/src/client.rs`,
+  `android/src/quick_presets.rs`, `android/src/connection.rs`,
+  сгенерированные привязки) — `Setting`, `Value`, `SettingId`,
+  `SettingWriteOutcome`, `QuickPreset`, `PairedDevice`,
+  `ConnectionDescriptor`, `AvailabilityReason`; значения пересекают границу
+  JSON-записью. `android/src/client.rs` отдаёт общие правила
+  `lib/src/client` (`clientSettingAvailability`, `clientSettingsPresentation`,
+  `clientDisplayedSettings`, `clientGroupSettings`, батареи, шкала режимов,
+  профили) — их нельзя дублировать в Kotlin.
+- **Каталог и ядро**: `lib/src/client/catalog.rs` — новый общий каталог,
+  который #423 выводит через UniFFI в `ModularSnapshot.catalog` и типизированную
+  команду `ModularSessionService.writeSetting`; штатный Android его пока не читает.
+  `docs/model-parity-1.2.json` (`demoSettings`, `coreCoverage`) и
+  `docs/model-parity-surfaces.json` — вход и источник полноты матрицы.
+- **Хранилища**: `OpenSCQ30Database` (`lib/src/storage/`, sqlite
+  `paired_device`, `quick_preset`, `equalizer_profile`; ровно эти три таблицы
+  создаёт `lib/src/storage/migrations/0.sql`, а `profile_migration` — не
+  таблица, а Rust-модуль миграции) разделяется с Desktop/CLI по формату; Room
+  `AppDatabase` версии 13 (`custom_equalizer_profile`, слоты),
+  `SharedPreferences("preferences")`, `SharedPreferences("whats-new")` и бэкап
+  `legacy-profiles.sqlite` — Android-локальные; миграция 1.x
+  `LegacyProfileMigration` вызывает общий UniFFI `mergeLegacyProfileStore`
+  (`android/src/modular/profiles.rs` → `merge_legacy_profiles`).
+  `docs/android-interface.md` описывает уже существующий модульный пилот
+  (`android/src/modular/`, `features/modular/`, `ModularDeviceService`),
+  потребляющий `SessionHandle` отдельно от штатных экранов.
+
+Эти владельцы общих контрактов — вход для #422/#423/#426 и согласования с
+Desktop (#420): Android-код не дублирует правила `lib/src/client`, а
+хранилища 1.x и их миграцию нельзя менять до #426/#278.
+
+## Команды
+
+```sh
+# Сводка и пробелы (exit 0 для структурно корректного документа)
+python scripts/model_parity_android.py --report
+python scripts/model_parity_android.py --report --json
+
+# A0: структура и полнота; отслеживаемые gap с тикетом допустимы
+python scripts/model_parity_android.py --check
+
+# A6 (#431): gap и unknown блокируют, принимаются только verified/exception
+python scripts/model_parity_android.py --check --strict
+
+# Отрицательные тесты и весь Python-набор
+python -m unittest scripts.tests.test_model_parity_android -v
+python -m unittest scripts.tests.test_model_parity_android_fixture -v
+python -m unittest discover -s scripts/tests
+
+# Desktop/CLI-проверка сохраняется без изменений (3403 строки)
+python scripts/model_parity_surfaces.py --check
+
+# Проверка фикстуры против живых legacy-демо-драйверов
+cargo test --locked -p openscq30-lib --test android_parity_demo_catalog
+```
+
+В CI #431 обязательна строгая команда `--check --strict`; на A0 и до
+заполнения строк её красный результат фиксируется как 281 блокирующий элемент
+(194 строки-пробела и 87 открытых `capabilityGaps`), а `--check` остаётся
+зелёной проверкой структуры и полноты.
+
+### Отрицательные тесты
+
+`scripts/tests/test_model_parity_android.py` проверяет: удаление модели,
+строки (включая `read-settings-notification` и `read-settings-widget`) и
+отдельной возможности (из строки и из `capabilityGaps`), дубликат модели,
+ключа и прикладной строки, неизвестные операцию/место вызова/поле, добавление
+`information` в `write-settings`, потерю `control` из записи, неверное место
+вызова операции, gap без тикета или причины и с неизвестным тикетом,
+`verified` без доказательства или только с `source:`, несуществующий файл,
+отсутствующий символ, неверный `matrix:`-якорь, недопустимый `run:`-лог,
+`legacy` без источника/matrix и с чужим SHA, статус/доказательство
+`capabilityGaps` и блокировку строгого режима открытыми `capabilityGaps`.
+Проверяются также модельно-специфичные типы/диапазоны и различия строк,
+хранилища (`whats-new`, `equalizer_profile`, `legacy-profiles.sqlite`,
+ключи `preferences`), исключения (необъявленное, Desktop-id `EXC-001`, вне
+области модели/возможности/операции/места вызова, неиспользованное, дубликат,
+причина/доказательство, id на строке не со статусом `exception`, решение
+владельца только через `OD-NNN` и `ownerDecisions`) и структурно неверные
+типы JSON, которые обязаны давать exit 2 без traceback. Он также ловит
+MAC-литерал в строке. `test_model_parity_android_fixture.py` независимо
+пересчитывает все 1131 тип/диапазон/опцию по закоммиченной фикстуре,
+проверяет `hidden`/`disabled` по общему правилу и отсутствие MAC в фикстуре
+и манифесте. `scripts/model_parity_surfaces.py` и его тесты в этом PR не
+менялись (эталонный `--check`: 3403/3403).
+
+## Как обновлять в #425–#430 и #431
+
+Меняйте только строки своей модели/семейства: `newPath`, `evidence`,
+`status`, `gap`. `verified` ставится с `test:` или `run:` на границе Android
+(не по одному чтению исходника); `gap` остаётся с тикетом и причиной.
+Открытый `capabilityGap` закрывается переводом `status` в `resolved` с
+`evidence` (`test:`/`run:`); без этого он блокирует A6.
+Исключение возможно только после решения владельца в
+`model-parity-android-exceptions.md` и записи `ownerDecisions` в JSON. При изменении
+`docs/model-parity-1.2.json` или `docs/model-parity-surfaces.json` обновите
+`capabilities`, `capabilityGaps` и `sharedExceptions` тем же изменением:
+гейт назовёт точную модель и строку. На A6 открытых `gap`, `unknown` и
+открытых `capabilityGaps`, неподтверждённых строк быть не должно; отдельно
+согласованные исключения перечисляются вместе с числом подтверждённых строк.
+
+## Ограничения A0
+
+Матрица фиксирует исходное поведение и целевой результат, но не меняет
+транспорт, `DeviceSettingsManager`, Room, виджеты, уведомления или поведение
+клиента. `verified`-строк на ROOT_SHA нет, поэтому строгая проверка #431
+остаётся красной (281 блокирующий элемент) до #425–#430 и приёмки #431.
+Виртуальные доказательства не заменяют аппаратную приёмку #276; UIA и
+эмулятор в #421 не требуются. В матрице нет MAC, серийников, имён источников
+и их байтовых представлений.

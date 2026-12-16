@@ -93,6 +93,7 @@ class ModularPilotSurfaceTest {
     @Test
     fun reconnectingKeepsTheLastConfirmedValuesAndTheTypedCauseForTheWidget() {
         val failed = ModularSessionView(
+            sessionToken = 2uL,
             revision = 5uL,
             generation = 2uL,
             connection = ModularConnection.Reconnecting(
@@ -120,6 +121,7 @@ class ModularPilotSurfaceTest {
     @Test
     fun aLostRevisionCarriesTheRetryRevisionAndTheTypedCause() {
         val failed = ModularSessionView(
+            sessionToken = 2uL,
             revision = 6uL,
             generation = 2uL,
             connection = ModularConnection.Failed(
@@ -888,6 +890,7 @@ class ModularPilotSurfaceTest {
         ldacAvailability: ModularAvailability = ModularAvailability.Available,
         model: String = "A3954",
     ): ModularPilotView = ModularSessionView(
+        sessionToken = generation.toULong(),
         revision = revision.toULong(),
         generation = generation.toULong(),
         connection = ModularConnection.Ready(
