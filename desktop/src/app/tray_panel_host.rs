@@ -1927,6 +1927,14 @@ mod tests {
             host.panel().get_mode_index(),
             "the confirmed index shifts to the remaining tile"
         );
-        assert_eq!("", host.panel().get_pending_mode().as_str());
+        assert_eq!(
+            "AirplaneMode",
+            host.panel().get_pending_mode().as_str(),
+            "the host keeps a pending hidden mode so W3 disables every action until it settles"
+        );
+        assert!(
+            host.panel().get_busy(),
+            "a hidden pending mode keeps the panel busy"
+        );
     }
 }
