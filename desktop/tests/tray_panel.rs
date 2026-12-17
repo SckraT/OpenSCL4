@@ -461,6 +461,17 @@ mod tests {
             text_bounds(panel, "Right: 76 %"),
             text_bounds(panel, "Case: 60 %"),
         ];
+        let card = ElementQuery::from_root(panel)
+            .match_accessible_role(AccessibleRole::Region)
+            .find_all()
+            .into_iter()
+            .find(|element| element.accessible_label().as_deref() != Some("Quick controls"))
+            .expect("the device card is a region");
+        let card_bounds = Bounds::of(&card);
+        assert!(
+            card_bounds.bottom - card_bounds.top <= 181.0,
+            "the battery row does not leave spare height in the device card: {card_bounds:?}"
+        );
         for bounds in three {
             assert!(
                 bounds.right - bounds.left >= 91.0 && bounds.bottom - bounds.top >= 67.0,
