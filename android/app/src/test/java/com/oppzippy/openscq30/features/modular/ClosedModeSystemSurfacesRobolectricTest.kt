@@ -4,8 +4,11 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectService
@@ -60,6 +63,32 @@ class ClosedModeSystemSurfacesRobolectricTest {
     fun resetPreferences() {
         Preferences(application).autoConnect = false
         shadowOf(application).clearStartedServices()
+    }
+
+    @Test
+    fun surfaceDisconnectReachesTheRuntimeReceiverOfABoundService() {
+        var deliveries = 0
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                assertEquals(application.packageName, intent.`package`)
+                // Robolectric can also route a component-targeted broadcast by action.
+                // Android only resolves runtime receivers when the component is absent.
+                assertEquals(null, intent.component)
+                deliveries++
+            }
+        }
+        application.registerReceiver(
+            receiver,
+            IntentFilter(DeviceService.ACTION_DISCONNECT),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
+        try {
+            ModularPilotActionReceiver().stopClosedModeService(application)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, deliveries)
+        } finally {
+            application.unregisterReceiver(receiver)
+        }
     }
 
     @Test

@@ -191,7 +191,9 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             currentSessionGeneration = { coordinator.pilotState.value.sessionToken?.generation },
             processId = ModularPilotProcess.id,
             disconnect = { action ->
-                disconnectSurfaceSession(coordinator, action) { stopClosedModeService(context) }
+                disconnectSurfaceSession(coordinator, action) {
+                    if (DeviceService.isRunning.value) stopClosedModeService(context)
+                }
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
             quickPreset = { action ->
@@ -254,14 +256,10 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
      * Stops the closed-mode foreground service after a surface Disconnect, the same way the screen's
      * explicit disconnect does. A standalone pilot session has no device service, so nothing is stopped.
      */
-    private fun stopClosedModeService(context: Context) {
-        if (!DeviceService.isRunning.value) return
+    internal fun stopClosedModeService(context: Context) {
         val application = context.applicationContext
-        application.sendBroadcast(
-            Intent(application, DeviceService::class.java)
-                .setAction(DeviceService.ACTION_DISCONNECT)
-                .setPackage(application.packageName),
-        )
+        // The runtime receiver publishes isRunning=false so a bound screen can unbind.
+        application.sendBroadcast(Intent(DeviceService.ACTION_DISCONNECT).setPackage(application.packageName))
         application.stopService(Intent(application, DeviceService::class.java))
     }
 
