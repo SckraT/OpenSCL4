@@ -22,7 +22,7 @@ use crate::model::{
 
 type Device = Arc<dyn OpenSCQ30Device + Send + Sync>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// What can be paired as the model: Windows' paired devices, or a demo device.
     ListDevices {
@@ -373,8 +373,13 @@ impl Actor {
             }
             Command::SavePreset(name) => {
                 let Some(device) = self.current() else { return };
-                if let Err(err) = self.presets.save(device.as_ref(), name).await {
-                    self.failed(command, &err);
+                match self.presets.save(device.as_ref(), name.clone()).await {
+                    Ok(()) => {
+                        if let Some(activation) = &self.preset_activation {
+                            activation.forget(&name);
+                        }
+                    }
+                    Err(err) => self.failed(command, &err),
                 }
                 self.refresh_presets(&device).await;
             }
@@ -386,10 +391,12 @@ impl Actor {
                 let Some(device) = self.current() else { return };
                 if let Err(err) = self
                     .presets
-                    .toggle_field(device.as_ref(), name, setting_id, enabled)
+                    .toggle_field(device.as_ref(), name.clone(), setting_id, enabled)
                     .await
                 {
                     self.failed(command, &err);
+                } else if let Some(activation) = &self.preset_activation {
+                    activation.forget(&name);
                 }
                 self.refresh_presets(&device).await;
             }
@@ -433,8 +440,13 @@ impl Actor {
             }
             Command::DeletePreset(name) => {
                 let Some(device) = self.current() else { return };
-                if let Err(err) = self.presets.delete(device.as_ref(), name).await {
-                    self.failed(command, &err);
+                match self.presets.delete(device.as_ref(), name.clone()).await {
+                    Ok(()) => {
+                        if let Some(activation) = &self.preset_activation {
+                            activation.forget(&name);
+                        }
+                    }
+                    Err(err) => self.failed(command, &err),
                 }
                 self.refresh_presets(&device).await;
             }
@@ -753,6 +765,59 @@ mod tests {
         next_snapshot(&|s| s.presets[0].fields.iter().any(|field| field.is_enabled));
         controller.send(Command::ActivatePreset("First".into()));
         next_snapshot(&|s| s.last_applied_preset.as_deref() == Some("First"));
+
+        // Replacing the applied record under its own name clears its applied mark, even though the record still
+        // matches the confirmed settings.
+        controller.send(Command::SavePreset("First".into()));
+        let replaced = next_snapshot(&|s| s.last_applied_preset.is_none());
+        assert_eq!(1, replaced.presets.len());
+        assert_eq!("First", replaced.presets[0].name);
+        controller.send(Command::ActivatePreset("First".into()));
+        next_snapshot(&|s| s.last_applied_preset.as_deref() == Some("First"));
+
+        // Changing or deleting another record keeps the applied mark of the applied one.
+        controller.send(Command::SavePreset("Other".into()));
+        let other = next_snapshot(&|s| s.presets.iter().any(|p| p.name == "Other"));
+        assert_eq!(other.last_applied_preset.as_deref(), Some("First"));
+        controller.send(Command::DeletePreset("Other".into()));
+        let without_other = next_snapshot(&|s| s.presets.len() == 1);
+        assert_eq!(without_other.last_applied_preset.as_deref(), Some("First"));
+
+        // Editing a field of the applied record also clears its applied mark.
+        controller.send(Command::TogglePresetField {
+            name: "First".into(),
+            setting_id: SettingId::WearingDetection,
+            enabled: false,
+        });
+        let edited =
+            next_snapshot(&|s| {
+                s.presets[0].fields.iter().any(|field| {
+                    field.setting_id == SettingId::WearingDetection && !field.is_enabled
+                }) && s.last_applied_preset.is_none()
+            });
+        assert_eq!("First", edited.presets[0].name);
+        controller.send(Command::TogglePresetField {
+            name: "First".into(),
+            setting_id: SettingId::WearingDetection,
+            enabled: true,
+        });
+        next_snapshot(&|s| {
+            s.presets[0]
+                .fields
+                .iter()
+                .any(|field| field.setting_id == SettingId::WearingDetection && field.is_enabled)
+        });
+        controller.send(Command::ActivatePreset("First".into()));
+        next_snapshot(&|s| s.last_applied_preset.as_deref() == Some("First"));
+
+        // Deleting the applied record clears its mark; a new record created under the same name is not applied.
+        controller.send(Command::DeletePreset("First".into()));
+        let deleted = next_snapshot(&|s| s.presets.is_empty());
+        assert_eq!(None, deleted.last_applied_preset);
+        controller.send(Command::SavePreset("First".into()));
+        let recreated = next_snapshot(&|s| s.presets.len() == 1);
+        assert_eq!(None, recreated.last_applied_preset);
+
         controller.send(Command::Disconnect);
         controller.send(Command::Connect(address));
         let reconnected = next_snapshot(&|s| s.last_applied_preset.is_none());

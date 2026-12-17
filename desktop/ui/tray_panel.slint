@@ -92,6 +92,12 @@ global TrayPanelText {
         if notice == 2 {
             return @tr("The preset was not applied in full: the device did not confirm every setting.");
         }
+        if notice == 3 {
+            return @tr("The change was rejected. The device kept its previous value.");
+        }
+        if notice == 4 {
+            return @tr("The change was sent, but the device did not confirm it. Its current value is unknown.");
+        }
         return @tr("The command could not be applied. Try again.");
     }
 }

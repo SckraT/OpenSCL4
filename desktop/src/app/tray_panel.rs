@@ -98,6 +98,10 @@ pub struct TrayPanelPreset {
     pub name: String,
     pub state: TrayPresetState,
     pub enabled: bool,
+    /// An opaque version token of the saved record this view offered. It changes when the record's content is
+    /// replaced under the same name, so a request admitted from an older view cannot apply the replacement. It is
+    /// never rendered and never carries the saved values themselves.
+    pub revision: u64,
 }
 
 /// The reported result of a tray command. The values only grow by adding variants; 0, 1 and 2 are the Slint state
@@ -106,8 +110,15 @@ pub struct TrayPanelPreset {
 pub enum TrayPanelNotice {
     #[default]
     None,
+    /// A command or a saved-preset application did not succeed for a reason that does not fit the sound-mode
+    /// distinctions below.
     CommandFailed,
     PartialPreset,
+    /// A sound-mode change was refused before a frame was written: the device kept its previous value.
+    ModeRejected,
+    /// A sound-mode change may have reached the device (sent, timed out, or the link or its confirmation was lost)
+    /// without being confirmed: the current value is unknown.
+    ModeUnconfirmed,
 }
 
 /// One setting a saved quick preset writes, named by the shared setting id.
@@ -480,9 +491,21 @@ impl TrayPanelView {
     /// returned request while the command is pending and checks [`Self::still_admits`] against the current view
     /// before letting its result or a queued click reach the session.
     pub fn admit(&self, action: TrayPanelAction) -> Option<TrayPanelRequest> {
-        self.accepts(&action).then_some(TrayPanelRequest {
+        if !self.accepts(&action) {
+            return None;
+        }
+        let preset_revision = match &action {
+            TrayPanelAction::ApplyPreset(key) => self
+                .presets
+                .iter()
+                .find(|preset| preset.key == *key && preset.enabled)
+                .map_or(0, |preset| preset.revision),
+            _ => 0,
+        };
+        Some(TrayPanelRequest {
             action,
             stamp: self.stamp,
+            preset_revision,
         })
     }
 
@@ -491,7 +514,15 @@ impl TrayPanelView {
     /// Unlike [`Self::accepts`] this ignores `busy`: the pending command is the request being checked, and a result
     /// of that request must still reach a session of the same target generation.
     pub fn still_admits(&self, request: &TrayPanelRequest) -> bool {
-        self.stamp == request.stamp && self.offers(&request.action)
+        if self.stamp != request.stamp || !self.offers(&request.action) {
+            return false;
+        }
+        match &request.action {
+            TrayPanelAction::ApplyPreset(key) => self.presets.iter().any(|preset| {
+                preset.key == *key && preset.enabled && preset.revision == request.preset_revision
+            }),
+            _ => true,
+        }
     }
 }
 
@@ -523,6 +554,8 @@ pub fn apply_airplane_mode_visibility(view: &mut TrayPanelView, visible: bool) {
 pub struct TrayPanelRequest {
     pub action: TrayPanelAction,
     pub stamp: TrayPanelStamp,
+    /// The saved record's version token when this request was admitted; only meaningful for `ApplyPreset`.
+    pub preset_revision: u64,
 }
 
 /// The events the panel and the menu can ask the application to perform. W7 routes them; W5/W6 execute them through
@@ -712,7 +745,8 @@ pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<Tr
     let words = crate::presets::OnOff { on: "", off: "" };
     overview::presets(snapshot, snapshot.last_applied_preset.as_deref(), words)
         .into_iter()
-        .map(|preset| {
+        .zip(snapshot.presets.iter())
+        .map(|(preset, saved)| {
             let name = preset.name.to_string();
             TrayPanelPreset {
                 key: name.clone(),
@@ -723,9 +757,21 @@ pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<Tr
                     _ => TrayPresetState::NotApplied,
                 },
                 enabled: enabled && preset.enabled_count > 0,
+                revision: preset_content_revision(saved),
             }
         })
         .collect()
+}
+
+/// An opaque fingerprint of one saved record's contents, used only to tell a replacement of the same name from the
+/// record an action was admitted for. The values themselves never enter the view or a log.
+pub fn preset_content_revision<T: serde::Serialize>(preset: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let bytes = serde_json::to_vec(preset).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(test)]
@@ -837,6 +883,7 @@ mod tests {
             name: key.into(),
             state,
             enabled,
+            revision: 0,
         }
     }
 

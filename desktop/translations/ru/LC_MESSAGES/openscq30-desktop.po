@@ -2022,6 +2022,12 @@ msgstr "Ожидание подтверждения"
 msgid "The command could not be applied. Try again."
 msgstr "Не удалось выполнить команду. Попробуйте ещё раз."
 
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Изменение отклонено. На устройстве осталось прежнее значение."
+
+msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Изменение отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
+
 msgid "Could not change “{}”. {}."
 msgstr "Не удалось изменить «{}». {}."
 

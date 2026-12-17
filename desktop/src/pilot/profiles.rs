@@ -632,7 +632,7 @@ fn shared_ambient_select() -> openscq30_lib::settings::Select {
 }
 
 /// The stable model key of a profile: the public code, as the store's examples use it.
-fn key_model(model: ModelDriver) -> &'static str {
+pub(super) fn key_model(model: ModelDriver) -> &'static str {
     model.code()
 }
 

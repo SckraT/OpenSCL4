@@ -1495,6 +1495,12 @@ msgstr "ממתין לאישור"
 msgid "The command could not be applied. Try again."
 msgstr "לא ניתן להחיל את הפקודה. נסו שוב."
 
+msgid "The change was rejected. The device kept its previous value."
+msgstr "השינוי נדחה. המכשיר שמר על הערך הקודם."
+
+msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "השינוי נשלח, אך ההתקן לא אישר אותו. הערך הנוכחי אינו ידוע."
+
 msgid "Could not change “{}”. {}."
 msgstr "לא ניתן לשנות את „{}”. {}."
 

@@ -1498,6 +1498,12 @@ msgstr "Очікування підтвердження"
 msgid "The command could not be applied. Try again."
 msgstr "Не вдалося виконати команду. Спробуйте ще раз."
 
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Зміну відхилено. Пристрій зберіг попереднє значення."
+
+msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Зміну надіслано, але пристрій її не підтвердив. Поточне значення невідоме."
+
 msgid "Could not change “{}”. {}."
 msgstr "Не вдалося змінити «{}». {}."
 

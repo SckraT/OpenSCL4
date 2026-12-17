@@ -7507,6 +7507,7 @@ mod tests {
         let forged = TrayPanelRequest {
             action: TrayPanelAction::ChooseMode("NoiseCanceling".into()),
             stamp: view.stamp,
+            preset_revision: 0,
         };
         assert!(!execute_tray_request(forged));
         assert_eq!(
@@ -7610,7 +7611,7 @@ mod tests {
         assert!(!execute_tray_request(request));
         let refused = tray_panel_view();
         assert_eq!(None, refused.pending_mode);
-        assert_eq!(TrayPanelNotice::CommandFailed, refused.notice);
+        assert_eq!(TrayPanelNotice::ModeRejected, refused.notice);
         assert!(
             ledger.mode_frames().is_empty(),
             "a refusal before transmission sends no frame"
@@ -7622,7 +7623,7 @@ mod tests {
         // Retrying with the handle still gone is refused before any frame again and keeps the failure notice.
         assert!(!retry_tray_mode());
         assert_eq!(None, tray_panel_view().pending_mode);
-        assert_eq!(TrayPanelNotice::CommandFailed, tray_panel_view().notice);
+        assert_eq!(TrayPanelNotice::ModeRejected, tray_panel_view().notice);
         assert!(ledger.mode_frames().is_empty());
         super::stop();
     }
@@ -7808,7 +7809,7 @@ mod tests {
         );
         let recovering = tray_panel_view();
         assert_eq!(None, recovering.pending_mode);
-        assert_eq!(TrayPanelNotice::CommandFailed, recovering.notice);
+        assert_eq!(TrayPanelNotice::ModeUnconfirmed, recovering.notice);
         assert_eq!(
             1,
             ledger.mode_frames().len(),
@@ -7880,7 +7881,7 @@ mod tests {
             "the tray refresh after the unconfirmed write",
             |_| {
                 let view = tray_panel_view();
-                view.pending_mode.is_none() && view.notice == TrayPanelNotice::CommandFailed
+                view.pending_mode.is_none() && view.notice == TrayPanelNotice::ModeUnconfirmed
             },
         );
         let failed = tray_panel_view();
@@ -7889,7 +7890,7 @@ mod tests {
             failed.connection,
             "the link never dropped"
         );
-        assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+        assert_eq!(TrayPanelNotice::ModeUnconfirmed, failed.notice);
         assert_eq!(
             Some("NoiseCanceling"),
             failed
@@ -12414,7 +12415,7 @@ mod tests {
             "the unconfirmed mode after the partial preset",
             |_| {
                 let panel = tray_panel_view();
-                panel.pending_mode.is_none() && panel.notice == TrayPanelNotice::CommandFailed
+                panel.pending_mode.is_none() && panel.notice == TrayPanelNotice::ModeUnconfirmed
             },
         );
         let mode_failed = tray_panel_view();
@@ -12826,20 +12827,20 @@ mod tests {
         actions.invoke_preset_load("Work".into());
         let loaded = tray_panel_view();
         assert_eq!(
-            Some(TrayPresetState::AppliedLast),
+            Some(TrayPresetState::MatchesCurrent),
             loaded
                 .presets
                 .iter()
                 .find(|preset| preset.name == "Work")
                 .map(|preset| preset.state),
-            "Load refreshes the preset from the current settings and keeps the last-applied mark"
+            "Load changes the saved record, so it matches the current settings but was not applied"
         );
         assert!(
             backend_value(|backend| backend
                 .tray_menu_presets
                 .iter()
-                .any(|(name, enabled, applied)| name == "Work" && *enabled && *applied)),
-            "Load republishes the menu's applied mark immediately"
+                .any(|(name, enabled, applied)| name == "Work" && *enabled && !*applied)),
+            "Load republishes the menu's cleared applied mark immediately"
         );
 
         actions.invoke_preset_delete("Work".into());
@@ -12858,6 +12859,253 @@ mod tests {
             .tray_menu_presets
             .iter()
             .all(|(name, _, _)| name != "Work")));
+        super::stop();
+    }
+
+    /// F4: the applied mark belongs to the saved record, not its name. Overwriting the applied preset, or deleting
+    /// and recreating it under the same name, leaves it matching the current settings without being applied; editing
+    /// or deleting another preset keeps the applied record's mark.
+    #[test]
+    fn replacing_or_recreating_the_applied_preset_does_not_keep_the_applied_mark() {
+        let (_directory, window, events, opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let name = PRESET;
+        let state = || {
+            tray_panel_view()
+                .presets
+                .iter()
+                .find(|preset| preset.name == name)
+                .map(|preset| preset.state)
+        };
+        let change_current = || {
+            let gain = {
+                let app = window.global::<AppState>();
+                let band = app.get_eq_bands().row_data(0).expect("the first band");
+                if band.value < app.get_eq_max() - 10 {
+                    band.value + 10
+                } else {
+                    band.value - 10
+                }
+            };
+            actions.invoke_eq_preview(0, gain);
+        };
+
+        assert!(tray_apply_preset(name));
+        wait(&window, &events, "the preset applied", |_| {
+            tray_panel_view().pending_preset.is_none()
+                && state() == Some(TrayPresetState::AppliedLast)
+        });
+
+        // The user changes the settings, then overwrites the applied preset from the current state.
+        change_current();
+        wait(
+            &window,
+            &events,
+            "the changed setting no longer matches the applied preset",
+            |_| !tray_panel_view().busy() && state() == Some(TrayPresetState::NotApplied),
+        );
+        actions.invoke_preset_create(name.into(), true);
+        wait(
+            &window,
+            &events,
+            "the overwritten preset matches the current settings",
+            |_| !tray_panel_view().busy() && state() == Some(TrayPresetState::MatchesCurrent),
+        );
+        assert_ne!(
+            Some(TrayPresetState::AppliedLast),
+            state(),
+            "Overwriting the applied record under the same name does not make the new record applied"
+        );
+        assert!(
+            preset_marks(&window)
+                .iter()
+                .any(|(preset, mark)| preset == name && *mark == 1),
+            "the presets page shows the same matched, not applied, state"
+        );
+
+        // Applying the recreated record works, then deleting and recreating it under the same name clears the mark.
+        assert!(tray_apply_preset(name));
+        wait(&window, &events, "the replaced preset applied", |_| {
+            tray_panel_view().pending_preset.is_none()
+                && state() == Some(TrayPresetState::AppliedLast)
+        });
+        actions.invoke_preset_delete(name.into());
+        wait(&window, &events, "the applied preset deleted", |_| {
+            state().is_none()
+        });
+        actions.invoke_preset_create(name.into(), false);
+        wait(
+            &window,
+            &events,
+            "the recreated preset matches the current settings",
+            |_| !tray_panel_view().busy() && state() == Some(TrayPresetState::MatchesCurrent),
+        );
+        assert_ne!(
+            Some(TrayPresetState::AppliedLast),
+            state(),
+            "a recreated record under the same name is not the record that was applied"
+        );
+
+        // Editing or deleting another preset leaves the applied record's mark alone.
+        assert!(tray_apply_preset(name));
+        wait(&window, &events, "the recreated preset applied", |_| {
+            tray_panel_view().pending_preset.is_none()
+                && state() == Some(TrayPresetState::AppliedLast)
+        });
+        actions.invoke_preset_create("Другой".into(), false);
+        wait(&window, &events, "another preset saved", |_| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == "Другой")
+        });
+        actions.invoke_preset_toggle("Другой".into(), "manualNoiseCanceling".into(), false);
+        assert_eq!(
+            Some(TrayPresetState::AppliedLast),
+            state(),
+            "editing another preset keeps the applied record's mark"
+        );
+        actions.invoke_preset_delete("Другой".into());
+        wait(&window, &events, "the other preset deleted", |_| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .all(|preset| preset.name != "Другой")
+        });
+        assert_eq!(
+            Some(TrayPresetState::AppliedLast),
+            state(),
+            "deleting another preset keeps the applied record's mark"
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    /// F4: a request admitted before the saved record was replaced or deleted no longer admits its key. A fresh
+    /// request from the new record is accepted; the stale one sends no frame.
+    #[test]
+    fn a_stale_preset_request_does_not_apply_a_replaced_or_recreated_record() {
+        let opener = Arc::new(RecordingOpener::new());
+        let (_directory, window, events) = migrated_window_with(
+            silent_transfer(),
+            Arc::clone(&opener) as Arc<dyn SessionOpener>,
+        );
+        let actions = window.global::<Actions>();
+        let name = PRESET;
+        let change_current = || {
+            let gain = {
+                let app = window.global::<AppState>();
+                let band = app.get_eq_bands().row_data(0).expect("the first band");
+                if band.value < app.get_eq_max() - 10 {
+                    band.value + 10
+                } else {
+                    band.value - 10
+                }
+            };
+            actions.invoke_eq_preview(0, gain);
+        };
+
+        let stale = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .expect("the initial preset is offered");
+        actions.invoke_preset_create(name.into(), true);
+        assert!(
+            !tray_panel_view().still_admits(&stale),
+            "replacing the record under the same name invalidates the admitted request"
+        );
+        let frames = opener.ledger().frames().len();
+        assert!(!tray_apply_preset_request(&stale));
+        assert!(tray_panel_view().pending_preset.is_none());
+        assert_eq!(
+            frames,
+            opener.ledger().frames().len(),
+            "the stale request sent no preset frame"
+        );
+
+        // The fresh request from the replaced record applies it.
+        change_current();
+        wait(
+            &window,
+            &events,
+            "the setting changed before the fresh preset request",
+            |window| {
+                let view = tray_panel_view();
+                view.pending_preset.is_none()
+                    && !view.busy()
+                    && preset_marks(window)
+                        .iter()
+                        .any(|(preset, mark)| preset == name && *mark == 0)
+            },
+        );
+        let fresh = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .expect("the replaced record is offered");
+        assert!(tray_apply_preset_request(&fresh));
+        wait(&window, &events, "the replaced preset applied", |_| {
+            let view = tray_panel_view();
+            view.pending_preset.is_none()
+                && view.presets.iter().any(|preset| {
+                    preset.name == name && preset.state == TrayPresetState::AppliedLast
+                })
+        });
+        let after_fresh = opener.ledger().frames().len();
+        assert!(
+            after_fresh > frames,
+            "the fresh request sent its preset write"
+        );
+
+        // Deleting the record also invalidates a request admitted from its old view.
+        let stale_delete = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .expect("the saved record is offered before deletion");
+        actions.invoke_preset_delete(name.into());
+        assert!(
+            tray_panel_view()
+                .presets
+                .iter()
+                .all(|preset| preset.name != name)
+        );
+        assert!(!tray_panel_view().still_admits(&stale_delete));
+        let frames = opener.ledger().frames().len();
+        assert!(!tray_apply_preset_request(&stale_delete));
+        assert!(tray_panel_view().pending_preset.is_none());
+        assert_eq!(
+            frames,
+            opener.ledger().frames().len(),
+            "the deleted record's request sent no preset frame"
+        );
+
+        // A fresh request after recreating the record under the same name works.
+        actions.invoke_preset_create(name.into(), false);
+        change_current();
+        wait(
+            &window,
+            &events,
+            "the setting changed before the recreated preset request",
+            |window| {
+                let view = tray_panel_view();
+                view.pending_preset.is_none()
+                    && !view.busy()
+                    && preset_marks(window)
+                        .iter()
+                        .any(|(preset, mark)| preset == name && *mark == 0)
+            },
+        );
+        let fresh = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .expect("the recreated record is offered");
+        assert!(tray_apply_preset_request(&fresh));
+        wait(&window, &events, "the recreated preset applied", |_| {
+            let view = tray_panel_view();
+            view.pending_preset.is_none()
+                && view.presets.iter().any(|preset| {
+                    preset.name == name && preset.state == TrayPresetState::AppliedLast
+                })
+        });
+        assert!(
+            opener.ledger().frames().len() > frames,
+            "the fresh request for the recreated record sent its preset write"
+        );
         super::stop();
     }
 
