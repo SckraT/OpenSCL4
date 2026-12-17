@@ -200,10 +200,11 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   default on) is applied to the W7 tray view for the panel and the native menu in both launch paths. Turning it off
   removes the `AirplaneMode` mode key from the panel and menu, remaps the confirmed `mode-index` by key (to `-1` when
   the confirmed mode was the hidden one) and refuses a stale hidden-key request before admission. A pending hidden
-  mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its already accepted
-  command settles; a successful snapshot for that original key clears the pending without a failure notice even
-  while its tile is hidden, and the confirmed index is then `-1`. Other modes keep their keys, enabled flags and
-  relative order, and the main Sound mode page is not changed.
+  mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its own accepted command
+  reaches its typed completion; that completion clears the pending without a failure notice on success even while
+  its tile is hidden, and the confirmed index is then `-1`. A snapshot alone does not clear the hidden pending
+  selection. Other modes keep their keys, enabled flags and relative order, and the main Sound mode page is not
+  changed.
 - Modes and presets draw only the entries passed, at most three equal columns per row (a `FlexboxLayout` whose
   children have an explicit width and whose preset label has a definite width so its wrapped height is measured).
   Further entries wrap to another row; a long label wraps inside its cell instead of clipping or pushing the action.
@@ -231,18 +232,31 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   rejected. The device kept its previous value.” only for a refusal that ended before transmitting a write frame (an
   invalid or stale mode choice, a pre-submission refusal, `RejectedBeforeWrite`, `QueueTimeout`, or a synchronous
   `DispatchError`; a pre-read may already have sent read frames, but no write frame was sent); notice 4
-  (`ModeUnconfirmed`) says “The device did not confirm the change. Its current value is unknown.” for every
-  other failed result — an unconfirmed write, a read-back mismatch, a lost acknowledgement, a timeout, `Disconnected`,
-  a session end or read timeout before the write was attempted, or a snapshot that no longer offers the requested
-  mode. It deliberately does not say the frame was sent: the typed result `Disconnected` and a session error may
-  arrive before transmission as well as after it. Notice 1 stays the generic command/preset failure (“The command did
-  not complete. Try again.”) and notice 2 the partial preset. Neither notice changes the confirmed mode or sends a
-  repeat; Retry is only the explicit action. A result is matched to the exact submission that caused it — the legacy
-  controller's monotonic submission ID distinguishes value-identical writes queued from two surfaces, and the panel
-  checks its request/generation stamp: another command's snapshot or failure, and a late answer of an older target
-  or connection generation, cannot settle or replace the current pending selection. A snapshot reporting another
-  offered mode is not a result for the pending write; a same-generation snapshot that no longer offers the mode
-  clears pending as unconfirmed with its Retry key.
+  (`ModeUnconfirmed`) says “The device did not confirm the change. Its current value is unknown.” for the other
+  failed typed completions of the request — an unconfirmed write, a read-back mismatch, a lost acknowledgement, a
+  timeout, `Disconnected`, or a session end or read timeout before the write was attempted. It deliberately does not
+  say the frame was sent: the typed result `Disconnected` and a session error may arrive before transmission as well
+  as after it. In the modular path a snapshot never settles, drops or fails an unfinished tray selection — not a
+  `Reconnecting` snapshot, a new generation, another offered mode or a list without the key — and never produces
+  `ModeUnconfirmed`; that notice comes only from the request's own failed typed completion. Notice 1 stays the
+  generic command/preset failure (“The command did not complete. Try again.”) and notice 2 the partial preset.
+  Neither notice changes the confirmed mode or sends a repeat; Retry is only the explicit action.
+- The modular tray wait is held until that request's own typed result. Its identity is the admitted request/stamp
+  and key plus the open-attempt epoch, connection generation, session command id and a local operation sequence;
+  only a completion matching all of them settles it, and a late or stale completion of another target, attempt,
+  generation, command, operation or value-identical request is ignored. A newer confirmed snapshot has priority over
+  an outcome: a snapshot replaces the confirmed state, while a successful outcome applies its confirmed state only
+  when its revision is newer than the shown snapshot, so an older outcome never overwrites a newer snapshot. The
+  request's own success clears pending, notice and the retry key; its own failure clears pending, records the key for
+  explicit Retry and shows the notice for its tone (`ModeUnconfirmed`, or `ModeRejected` for a refusal before a write
+  frame). A pre-dispatch refusal (`fail_tray`, for example no session handle or a synchronous `DispatchError`) clears
+  the matching pending and shows `ModeRejected` with the retry key. Only an explicit target/attempt/open reset clears
+  the wait without its own completion: `clear_tray` drops pending, notice, retry and the per-generation memory when
+  the attempt or target changes, and `reset_for_open` resets the page and its notice slot on a rejected open
+  attempt. Once no pending selection exists, a newer confirmed snapshot whose confirmed mode changed clears an older
+  failure notice and its retry key (the notice no longer describes the device state). The legacy release controller
+  still checks snapshot updates for its own pending tray mode and may settle it or set `ModeUnconfirmed` there; that
+  is the legacy path, not this modular W7 panel contract.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability
