@@ -1109,6 +1109,8 @@ class TestEvidenceReferenceTest(unittest.TestCase):
                         "class NamesTest {",
                         "    // @Test fun commentOnly() {}",
                         "    /* @Test fun blockCommentOnly() {} */",
+                        "    /* old tests /* temporary */",
+                        "    @Test fun nestedCommentOnly() {} */",
                         "    @Test",
                         "    fun `a backtick test name`() {}",
                         "    @Test",
@@ -1130,12 +1132,12 @@ class TestEvidenceReferenceTest(unittest.TestCase):
                         "def test_top_level():",
                         "    pass",
                         "def helper():",
-                        "    pass",
+                        "    def test_nested(): pass",
                         "class ExampleTest:",
                         "    def test_method(self):",
                         "        pass",
                         "    def helper_method(self):",
-                        "        pass",
+                        "        def test_nested_method(): pass",
                     ]
                 ),
                 encoding="utf-8",
@@ -1153,7 +1155,10 @@ class TestEvidenceReferenceTest(unittest.TestCase):
             self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::a backtick test name"))
             self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::annotatedName"))
             self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::annotatedWithOptIn"))
-            for bad in ("commentOnly", "blockCommentOnly", "helper", "annotated", "annotatedNameExtra"):
+            for bad in (
+                "commentOnly", "blockCommentOnly", "nestedCommentOnly",
+                "helper", "annotated", "annotatedNameExtra",
+            ):
                 with self.subTest(kotlin=bad):
                     error = gate._resolve_reference(f"test:{kotlin_path}::{bad}")
                     self.assertIsNotNone(error)
@@ -1169,6 +1174,8 @@ class TestEvidenceReferenceTest(unittest.TestCase):
             for bad in (
                 "helper",
                 "test_commented_out",
+                "test_nested",
+                "ExampleTest.test_nested_method",
                 "test_top",
                 "ExampleTest.helper_method",
                 "ExampleTest.missing",

@@ -31,6 +31,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -268,7 +269,7 @@ def _mask_test_source(text: str, language: str) -> str:
         depth = 0
         index = start
         while index < length:
-            if text.startswith("/*", index) and (language == "rust" or depth == 0):
+            if text.startswith("/*", index):
                 depth += 1
                 index += 2
             elif text.startswith("*/", index):
@@ -283,24 +284,17 @@ def _mask_test_source(text: str, language: str) -> str:
     index = 0
     while index < length:
         char = text[index]
-        if language == "python" and char == "#":
+        if text.startswith("//", index):
             end = text.find("\n", index)
             end = length if end == -1 else end
             blank(index, end)
             index = end
             continue
-        if language != "python":
-            if text.startswith("//", index):
-                end = text.find("\n", index)
-                end = length if end == -1 else end
-                blank(index, end)
-                index = end
-                continue
-            if text.startswith("/*", index):
-                end = block_comment_end(index)
-                blank(index, end)
-                index = end
-                continue
+        if text.startswith("/*", index):
+            end = block_comment_end(index)
+            blank(index, end)
+            index = end
+            continue
         if language == "rust" and char in "rbc":
             raw = re.match(r"(?:b|c)?r(#*)\"", text[index:])
             if raw is not None and (
@@ -312,17 +306,9 @@ def _mask_test_source(text: str, language: str) -> str:
                 blank(index, end)
                 index = end
                 continue
-        if language in ("python", "kotlin") and text.startswith(('"""', "'''"), index):
-            quote = text[index : index + 3]
-            end = index + 3
-            while end < length:
-                if text[end] == "\\":
-                    end += 2
-                    continue
-                if text.startswith(quote, end):
-                    end += 3
-                    break
-                end += 1
+        if language == "kotlin" and text.startswith('"""', index):
+            end = text.find('"""', index + 3)
+            end = length if end == -1 else end + 3
             blank(index, end)
             index = end
             continue
@@ -407,31 +393,21 @@ def _kotlin_test_names(text: str) -> set[str]:
 
 def _python_test_names(text: str) -> tuple[set[str], dict[str, set[str]]]:
     """Top-level Python defs and `class -> methods` maps of a test module."""
-    masked = _mask_test_source(text, "python")
-    definitions: set[str] = set()
-    methods: dict[str, set[str]] = defaultdict(set)
-    classes: list[tuple[int, str]] = []
-    for line in masked.splitlines():
-        stripped = line.lstrip(" \t")
-        if not stripped:
-            continue
-        indent = len(line) - len(stripped)
-        while classes and indent <= classes[-1][0]:
-            classes.pop()
-        class_match = re.match(r"class\s+([A-Za-z_][A-Za-z0-9_]*)\b", stripped)
-        if class_match is not None:
-            classes.append((indent, class_match.group(1)))
-            continue
-        function = re.match(
-            r"(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", stripped
-        )
-        if function is not None:
-            name = function.group(1)
-            if classes:
-                methods[classes[-1][1]].add(name)
-            else:
-                definitions.add(name)
-    return definitions, methods
+    try:
+        module = ast.parse(text)
+    except SyntaxError:
+        return set(), {}
+
+    def functions(nodes: list[ast.stmt]) -> set[str]:
+        return {
+            node.name for node in nodes
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+
+    # Local functions inside helpers and test methods are not discoverable.
+    return functions(module.body), {
+        cls.name: functions(cls.body) for cls in module.body if isinstance(cls, ast.ClassDef)
+    }
 
 
 def _is_test_source_path(path_text: str, language: str, text: str) -> bool:
