@@ -1,6 +1,6 @@
 PASS the release window opens the Settings page of the demo device
 PASS the release Settings page scrolls from Appearance to the tray Quit button
-PASS the Windows tray settings offer battery, sound modes and presets without LDAC
+PASS the Windows tray settings offer battery, sound modes, the optional airplane mode and presets without LDAC
 PASS the release window keeps the legacy diagnostics panel on Settings
 PASS the release window has no modular diagnostics page
 PASS the demo device gives the page its device-dependent controls
@@ -45,6 +45,12 @@ PASS Tab reaches a tray item CheckRow
 PASS Space on a tray item CheckRow saves the unchecked state
 PASS the CheckRow publishes the changed checked state
 PASS Space on the tray item CheckRow saves the checked state again
+PASS Tab reaches the modes CheckRow
+PASS Tab reaches the Airplane Mode CheckRow
+PASS Space on the Airplane Mode CheckRow saves the unchecked state
+PASS the Airplane Mode CheckRow publishes the changed checked state
+PASS Space on the Airplane Mode CheckRow saves the checked state again
+PASS the Airplane Mode CheckRow publishes the checked state again
 PASS Tab reaches the quick-presets CheckRow
 PASS Space on the quick-presets CheckRow saves the unchecked state
 PASS Tab reaches the close-to-notification-area Toggle

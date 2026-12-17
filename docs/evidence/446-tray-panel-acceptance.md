@@ -10,25 +10,36 @@ is not modified by this branch.
 
 ## Revisions and build
 
-- Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The current acceptance base is
-  `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (`fix(tray): polish panel UX and add optional airplane mode (#445)`),
-  on top of `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split), `e3daf9ff93da795fe47f7701460b82afe43bc427`
-  (integration `77a56ad04` + F-S2/lifecycle/seams `429dc861d`) and the earlier W7 base. The polish commit changes the
-  panel footer padding, control radius/bar inset and 1 px line outline, replaces battery lines with `TrayBatteryTile`s
-  in a `FlexboxLayout`, and adds the optional default-on `airplaneMode` tray setting (`TrayItems` index 4,
-  `AppState.tray-airplane-mode`, Settings CheckRow between Sound mode and Quick presets) applied to the panel and
-  native menu of both launch paths. The W7 debug seams and env protocols are unchanged from `e3daf9ff9`/`a675adc93`.
+- Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The acceptance base is
+  `0aa0e07c469b5db862572f85091a3ec1518a28b6` (`fix(tray): keep a hidden pending airplane mode busy until it settles (#445)`),
+  the final W7 revision, on top of `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (`fix(tray): polish panel UX and add
+optional airplane mode (#445)`), `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split),
+  `e3daf9ff93da795fe47f7701460b82afe43bc427` (integration `77a56ad04` + F-S2/lifecycle/seams `429dc861d`) and the
+  earlier W7 base. The polish commit (`38d626fd9`) changes the panel footer padding, control radius/bar inset and
+  1 px line outline, replaces battery lines with `TrayBatteryTile`s in a `FlexboxLayout`, and adds the optional
+  default-on `airplaneMode` tray setting (`TrayItems` index 4, `AppState.tray-airplane-mode`, Settings CheckRow
+  between Sound mode and Quick presets) applied to the panel and native menu of both launch paths. The final W7
+  commit (`0aa0e07c4`, +158/−18 in six files) changes only the pending-mode rules and their tests/docs: an
+  `AirplaneMode` selection whose tile is hidden by the tray option stays in `pending-mode` and keeps the view busy
+  until its accepted command settles by its original stamp/key, a successful snapshot for that original key clears
+  it without a false `CommandFailed`, and legacy retries no longer confuse a successful confirmation with a failure
+  (`desktop/src/app/{mod,tray,tray_panel,tray_panel_host}.rs`, `desktop/ui/{GUIDE,UI_KIT}.md`; no seam/env/UI
+  change). The W7 debug seams and env protocols are unchanged from `e3daf9ff9`/`a675adc93`.
 - Acceptance branch: `codex/tray-446-acceptance`. It carries the earlier W8 acceptance, the review fixes (`P4`/`P5`),
-  the W7-seam acceptance and this polish/airplane-mode acceptance, rebased onto `38d626fd9` (no conflicts) and
-  rebuilt. The tested scripts/tests/GUIDE revision is `__CODE_REV__`; the evidence/report commit on top changes only
-  `docs/` (regenerated logs/screenshots and this report). The PR body records the final HEAD and CI statuses.
-- Build (from the worktree root on a clean checkout of the tested tree): `CARGO_TARGET_DIR` set to an isolated target
-  directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
-  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0.
-- Binary: `openscl4.exe`, **121,886,208 bytes**, SHA-256
-  `DBB57510FCE3A53A99079CA8E03385A60654C35CA050C644BF33006B53B02F1C` (debug build, 2026-12-17 00:20:31 local,
-  2.14.0 windows x86_64), built from the tree at this base and used for every tray/transition run and the four UIA
-  regressions below.
+  the W7-seam acceptance and this polish/airplane-mode acceptance. W7's final `0aa0e07c4` was merged into it
+  (merge `3ae7e9d3a3bc0c86be118f6b698733f82c9ffccf`, no conflicts; the W8 test/GUIDE commit is `e76e03297`). The
+  tested scripts/tests/GUIDE revision is `3ae7e9d3a3bc0c86be118f6b698733f82c9ffccf`; the evidence/report commit on
+  top changes only `docs/` (regenerated logs/screenshots and this report). The PR body records the final HEAD and
+  CI statuses.
+- Build (from the worktree root on a clean checkout of the tested tree, at `3ae7e9d3a`): `CARGO_TARGET_DIR` set to an
+  isolated target directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
+  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 277 s (07:01:29 → 07:06:07 local; cargo
+  `Finished dev profile ... in 4m 37s`).
+- Binary: `openscl4.exe`, **121,886,720 bytes**, SHA-256
+  `5AF4803AC0A3A71B5598F072B7591BC5D360D9074F721DF79DC9D2F74D73670C` (debug build, 2026-12-17 07:06:05 local,
+  2.14.0 windows x86_64), built from the tree at `3ae7e9d3a` and used for every tray/transition run and the four UIA
+  regressions below. (The previous `DBB57510…` binary, 121,886,208 bytes, was built from `38d626fd9` before the W7
+  `0aa0e07c4` merge.)
 - Host: Windows 11 Pro 10.0.26300, interactive desktop, one 2560×1440 display at 125 % (120 DPI), taskbar 60 px,
   work area 2560×1380. Application content scale 100 % for all tray runs. No physical Bluetooth device was used.
 - Device seams (all documented W7 debug-only seams; a release build ignores them): `OPENSCQ30_DEMO=A3954` for the
@@ -102,19 +113,19 @@ is not modified by this branch.
 
 ## Commands and results
 
-All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the DBB57510… binary above), `-EvidenceSet 446`
-and the corresponding output directory `.local/tray-446/r7/final/<name>`. All exited 0 with **0 FAIL**.
+All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the 5AF4803A… binary above), `-EvidenceSet 446`
+and the corresponding output directory `.local/tray-446/r8b/final/<name>`. All exited 0 with **0 FAIL**.
 
-| Run name (`-OutDir .local/tray-446/r7/final/<name>`) | Command scope                                                                                        | Result               |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
-| `release-en-light`                                   | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
-| `release-ru-dark`                                    | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
-| `pilot-en-light`                                     | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
-| `pilot-ru-dark`                                      | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
-| `pilot-a3062-en-light`                               | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
-| `pilot-a3949-ru-dark`                                | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
-| `pilot-a3949-one-earbud-en-light`                    | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
-| `pilot-fault-en-light`                               | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
+| Run name (`-OutDir .local/tray-446/r8b/final/<name>`) | Command scope                                                                                        | Result               |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
+| `release-en-light`                                    | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
+| `release-ru-dark`                                     | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
+| `pilot-en-light`                                      | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
+| `pilot-ru-dark`                                       | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
+| `pilot-a3062-en-light`                                | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
+| `pilot-a3949-ru-dark`                                 | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
+| `pilot-a3949-one-earbud-en-light`                     | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
+| `pilot-fault-en-light`                                | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
 
 Total for the eight runs: **574 PASS / 0 FAIL**. The A3954 runs grew from 78/79 to 92/90 checks with the explicit
 Airplane Mode default/hidden/restored checks; the other four scenarios keep their previous check counts and all pass
@@ -123,14 +134,14 @@ on the new panel visuals.
 Observed panel sizes on first real click after the W7 polish (battery tiles, control radius, outline and footer
 padding):
 
-| Model / path           | First-click panel physical size    | Logical size | Batteries                            | Sound modes                                                                              | Presets  |
-| ---------------------- | ---------------------------------- | ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- | -------- |
-| release A3954          | 470×781 at (1759,584)-(2229,1365)  | 376×625      | Left 0 %, Right 0 %, Case 10 %       | Noise Canceling (selected), Transparency, Normal, Airplane Mode                          | Tray 446 |
-| pilot A3954            | 470×696 at (1759,669)-(2229,1365)  | 376×557      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency                                         | Tray 446 |
-| pilot A3062            | 470×508 at (1759,857)-(2229,1365)  | 376×406      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)                                  | none     |
-| pilot A3949 two-earbud | 470×373 at (1759,992)-(2229,1365)  | 376×298      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                                                     | none     |
-| pilot A3949 one-earbud | 470×373 at (1759,992)-(2229,1365)  | 376×298      | Left 100 %, Right Unknown            | no Sound mode section / no ANC entry                                                     | none     |
-| pilot A3954 fault      | 470×600 physical (fault screenshots) | 376×480    | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency (no preset created in this focused run) | none     |
+| Model / path           | First-click panel physical size      | Logical size | Batteries                            | Sound modes                                                                              | Presets  |
+| ---------------------- | ------------------------------------ | ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- | -------- |
+| release A3954          | 470×781 at (1759,584)-(2229,1365)    | 376×625      | Left 0 %, Right 0 %, Case 10 %       | Noise Canceling (selected), Transparency, Normal, Airplane Mode                          | Tray 446 |
+| pilot A3954            | 470×696 at (1759,669)-(2229,1365)    | 376×557      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency                                         | Tray 446 |
+| pilot A3062            | 470×508 at (1759,857)-(2229,1365)    | 376×406      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)                                  | none     |
+| pilot A3949 two-earbud | 470×373 at (1759,992)-(2229,1365)    | 376×298      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                                                     | none     |
+| pilot A3949 one-earbud | 470×373 at (1759,992)-(2229,1365)    | 376×298      | Left 100 %, Right Unknown            | no Sound mode section / no ANC entry                                                     | none     |
+| pilot A3954 fault      | 470×600 physical (fault screenshots) | 376×480      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency (no preset created in this focused run) | none     |
 
 ### Common tray contract still verified
 
@@ -146,10 +157,10 @@ panel screenshots (`shell tooltip popups ...: 0`; all panel-open PNGs inspected 
 weakening; the polished 12 px control radius, 1 px `Theme.line` outline, 16 px footer padding and outline-aware
 screenshots are visible in the regenerated PNGs.
 
-### W7 visual polish and optional Airplane Mode tray setting (`38d626fd9`)
+### W7 visual polish, optional Airplane Mode tray setting and pending settlement (`38d626fd9`, `0aa0e07c4`)
 
-All four A3954 runs (release/pilot × EN light/RU dark) were rerun on the final exe after the W7 polish and the new
-setting. `settings-tray-choices.png` records the release/pilot Settings page with the new `Airplane Mode` (EN) /
+All four A3954 runs (release/pilot × EN light/RU dark) were rerun on the final exe after the W7 polish, the new
+setting and the `0aa0e07c4` hidden-pending settlement fix. `settings-tray-choices.png` records the release/pilot Settings page with the new `Airplane Mode` (EN) /
 `Режим полёта` (RU) CheckRow checked by default; the Settings phase also checks LDAC is absent and the Battery,
 Sound mode and Quick presets rows exist. Then each A3954 run:
 
@@ -157,7 +168,7 @@ Sound mode and Quick presets rows exist. Then each A3954 run:
   the config line `airplaneMode = false` (no restart);
 - reopens the real tray panel and native `#32768` menu. In **release A3954** the default first panel/menu had the
   optional 4th `Airplane Mode` tile/entry checked explicitly (`the default A3954 release panel shows the optional
-  Airplane Mode tile`, `... native menu offers the optional Airplane Mode entry`); with the setting Off the panel
+Airplane Mode tile`, `... native menu offers the optional Airplane Mode entry`); with the setting Off the panel
   and menu now have exactly Noise Canceling, Transparency and Normal, keep selected Normal (`toggle=On`, matching the
   confirmed Overview slider 6), keep Noise Canceling/Transparency Off, keep the battery tiles, Open/Quit, Tray 446
   preset and Sound mode submenu, and contain no `Airplane Mode`. The hidden-airplane release panel is `470×696` at
@@ -275,20 +286,23 @@ in the tray runs above.
 
 ### Local gates
 
-- `cargo fmt --all --check` — exit 0 (run on the final `a675adc93` tree). No Rust source changed in W8.
-- `cargo test --locked -p openscq30-lib -p openscq30-desktop` — exit 0; 14 test result groups, **1065 passed, 0
-  failed, 2 ignored** (two lib doctests) on the final `a675adc93` tree.
-- `cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings` — exit 0.
-- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (121,903,104 bytes, SHA-256 ED330E70…).
-- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (`test_tray_panel_check.py` 18 tests).
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (277 s; 121,886,720 bytes, SHA-256
+  5AF4803A…), from the merged tree at `3ae7e9d3a` with `CARGO_TARGET_DIR` outside the worktree,
+  `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`.
+- `cargo fmt --all --check` — exit 0 on `3ae7e9d3a`.
+- W7's own CI on the final base `0aa0e07c4` is green for lint (49971284723), test (49971284778), test android
+  (49971284727) and test windows (49971284848), so the W7 Rust/UI tests, clippy and fmt gates passed there; they were
+  not rerun locally on the merged tree. (The earlier local Rust gate on `a675adc93` was 1065 passed / 0 failed / 2
+  ignored; W8 changes no Rust code.)
+- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (86.6 s; `test_tray_panel_check.py` 18
+  tests, `test_uia_delete_confirmation.py` 15 tests).
 - `python -B scripts/model_parity_surfaces.py --check` — `model parity surface gate: green`.
 - `git diff --check` — exit 0.
-- PowerShell parser (`System.Management.Automation.Language.Parser::ParseFile`) on
-  `scripts/tray-panel-check.ps1`, `scripts/tray-check-helpers.ps1`, `scripts/pilot-app-check.ps1`,
-  `scripts/uia-postconditions.ps1` — 0 errors.
-- Prettier 3.9.10 `--check` on GUIDE and this report — OK.
-- Changed source/test files contain no literal machine path; the source assertion matches drive-path shape via a
-  regex without spelling a machine path, and scrub tests use synthetic fixture paths only.
+- PowerShell parser (`System.Management.Automation.Language.Parser::ParseFile`) on `scripts/tray-panel-check.ps1`,
+  `scripts/tray-check-helpers.ps1`, `scripts/pilot-app-check.ps1`, `scripts/uia-postconditions.ps1` — 0 errors.
+- Prettier 3.9.10 `--check` on `desktop/ui/GUIDE.md` and this report — OK.
+- Changed source/test files contain no literal machine path; the source assertion matches drive-path shape via a regex
+  without spelling a machine path, and scrub tests use synthetic fixture paths only.
 
 ### CI
 

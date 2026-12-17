@@ -1,7 +1,7 @@
 scenario: mode=pilot device=A3954 scenario=fault opener=virtual-fault language=en theme=light contentScale=100
 exe: openscl4.exe
 launch: openscl4.exe --desktop-pilot (modular window, fault responder through OPENSCL4_PILOT_TEST_OPENER=virtual-fault)
-main window: hwnd=0x301A78 1618x1072 at 96,96
+main window: hwnd=0x4592A42 1618x1072 at 32,32
 pilot session events after startup: opened
 fault baseline Overview slider before drop: 11
 saved 446-tray-pilot-fault-en-light-fault-ready-main.png (1618x1072 PrintWindow capture of the app's own window)
@@ -113,8 +113,8 @@ saved 446-tray-pilot-fault-en-light-fault-recovered-normal-panel.png (470x600 ph
 === application log ===
 log file: logs/openscl4.log (5 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-16T21:35:55.049410Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
-  2026-12-16T21:36:19.382575Z  INFO openscq30_desktop::pilot_fault: pilot fault scenario requested a link drop disconnected=true
-  2026-12-16T21:36:21.872230Z  INFO openscq30_desktop::pilot_fault: pilot fault scenario allows reconnect
-  2026-12-16T21:36:23.378892Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-17T04:16:52.412996Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-17T04:17:16.548470Z  INFO openscq30_desktop::pilot_fault: pilot fault scenario requested a link drop disconnected=true
+  2026-12-17T04:17:19.058667Z  INFO openscq30_desktop::pilot_fault: pilot fault scenario allows reconnect
+  2026-12-17T04:17:20.545589Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
 session events: opened,closed

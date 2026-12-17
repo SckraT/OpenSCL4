@@ -166,6 +166,7 @@ PASS Tab reaches the notification area choice
 PASS Space turns the notification area icon on and saves it
 PASS the notification area icon Toggle publishes the enabled state with the icon on
 PASS the pilot with the icon on offers the tray-item choices its native menu uses
+PASS the pilot tray settings publish the optional Airplane Mode choice checked by default
 PASS the Windows pilot with the icon on offers no LDAC tray choice
 PASS the icon choice is saved off again
 PASS the Settings page offers the wired home-screen editor

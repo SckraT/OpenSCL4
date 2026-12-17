@@ -151,6 +151,8 @@ tab focus: Notification area icon
 tab focus: Battery
 saved 446-release-settings-checkrow-focus-en.png
 tab focus: Sound mode
+tab focus: Airplane Mode
+saved 446-release-settings-airplane-focus-en.png
 tab focus: Quick presets
 tab focus: Close to notification area
 saved 446-release-effects-en.png

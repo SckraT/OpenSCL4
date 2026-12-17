@@ -151,6 +151,8 @@ tab focus: Значок в области уведомлений
 tab focus: Заряд
 saved 446-release-settings-checkrow-focus-ru.png
 tab focus: Режим звука
+tab focus: Режим полёта
+saved 446-release-settings-airplane-focus-ru.png
 tab focus: Быстрые пресеты
 tab focus: Закрывать в область уведомлений
 saved 446-release-effects-ru.png
