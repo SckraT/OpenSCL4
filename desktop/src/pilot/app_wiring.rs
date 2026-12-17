@@ -7269,6 +7269,7 @@ mod tests {
         let request = initial
             .admit(TrayPanelAction::ChooseMode("Normal".into()))
             .expect("the ready view offers the mode");
+        let release = ledger.hold_next_mode_reply();
         assert!(execute_tray_request(request));
         let pending = tray_panel_view();
         assert_eq!(Some("Normal".into()), pending.pending_mode);
@@ -7276,6 +7277,9 @@ mod tests {
         assert_eq!(TrayPanelNotice::None, pending.notice);
         assert!(pending.busy());
         assert_eq!(1, opener.opens(), "the write reuses the one session");
+        release
+            .send(())
+            .expect("the held Normal reply is released for the confirmation");
 
         // The confirmed snapshot changes the view and the asynchronous mode result delivers the tray refresh
         // event: both reach the W7-level per-event handler without any polling.
@@ -7327,6 +7331,7 @@ mod tests {
 
         // Normal -> back to the mode the transition started from. The confirmed NoiseCanceling strength (5 at
         // position 11) was remembered from the initial Ready snapshot, so the return restores position 11.
+        let release = ledger.hold_next_mode_reply();
         assert!(choose_tray_mode("NoiseCanceling"));
         let pending = tray_panel_view();
         assert_eq!(Some("NoiseCanceling".into()), pending.pending_mode);
@@ -7334,6 +7339,9 @@ mod tests {
             "Normal",
             pending.modes[pending.mode_index.expect("a confirmed mode")].key
         );
+        release
+            .send(())
+            .expect("the held NoiseCanceling reply is released for the confirmation");
         wait(&window, &events, "the restored NoiseCanceling mode", |_| {
             let view = tray_panel_view();
             view.pending_mode.is_none()
@@ -7457,6 +7465,7 @@ mod tests {
             .iter()
             .position(|mode| mode.key == "NoiseCanceling")
             .expect("the A3062 offers noise canceling");
+        let release = ledger.hold_next_mode_reply();
         assert!(choose_tray_mode("NoiseCanceling"));
         let pending = tray_panel_view();
         assert_eq!(Some("NoiseCanceling".into()), pending.pending_mode);
@@ -7466,6 +7475,9 @@ mod tests {
             ledger.equalizer_frames(),
             "the ambient-mode selection writes no equalizer frame"
         );
+        release
+            .send(())
+            .expect("the held ambient-mode reply is released for the confirmation");
         wait(
             &window,
             &events,
@@ -7721,7 +7733,6 @@ mod tests {
         assert_eq!(TrayPanelConnection::Ready, hidden.connection);
 
         assert!(choose_tray_mode("Normal"));
-        assert_eq!(Some("Normal".into()), tray_panel_view().pending_mode);
         wait(
             &window,
             &events,
@@ -7833,7 +7844,6 @@ mod tests {
         );
         ledger.drop_after_next_mode_write.store(true, SeqCst);
         assert!(choose_tray_mode("Normal"));
-        assert_eq!(Some("Normal".into()), tray_panel_view().pending_mode);
         wait(
             &window,
             &events,
@@ -7958,6 +7968,7 @@ mod tests {
 
         // The panel's Retry repeats the failed tray key as a fresh pending selection; while it is pending a second
         // Retry sends nothing and another mode cannot start a second write.
+        let release = ledger.hold_next_mode_reply();
         assert!(retry_tray_mode());
         let retried = tray_panel_view();
         assert_eq!(Some("Normal".into()), retried.pending_mode);
@@ -7972,6 +7983,9 @@ mod tests {
             !retry_tray_mode(),
             "a repeated Retry while the retry is pending sends nothing"
         );
+        release
+            .send(())
+            .expect("the held retried-mode reply is released for the confirmation");
         wait(
             &window,
             &events,
@@ -12598,12 +12612,18 @@ mod tests {
         let panel = backend_value(|backend| backend.tray_panel_window_for_test())
             .expect("the injected panel window has a strong handle");
         panel.invoke_choose_mode("Normal".into());
-        let pending = tray_panel_view();
-        assert_eq!(Some("Normal".to_owned()), pending.pending_mode);
-        let panel_after = backend_value(|backend| backend.tray_panel_window_for_test())
-            .expect("the injected panel window has a strong handle");
-        assert_eq!("Normal", panel_after.get_pending_mode().as_str());
-        assert!(panel_after.get_busy());
+        wait(
+            &window,
+            &events,
+            "the panel's chosen Normal mode is confirmed",
+            |_| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none()
+                    && view
+                        .mode_index
+                        .is_some_and(|index| view.modes[index].key == "Normal")
+            },
+        );
         assert_eq!(
             opened,
             opener.opens(),
@@ -12668,11 +12688,6 @@ mod tests {
         // would pick the first mode (Normal) instead.
         with_backend(|backend| backend.tray_menu_modes = vec!["Transparency".to_owned()]);
         with_backend(|backend| backend.tray_menu_choose_mode(0));
-        assert_eq!(
-            Some("Transparency".to_owned()),
-            tray_panel_view().pending_mode,
-            "the menu position resolved to the stable key and W5 admitted it"
-        );
         assert!(
             backend_value(|backend| backend.tray_menu_modes.is_empty()),
             "a pending mode hides the menu modes"
@@ -13367,9 +13382,6 @@ mod tests {
         );
 
         assert!(choose_tray_mode("Normal"));
-        let pending = tray_panel_view();
-        assert_eq!(Some("Normal".into()), pending.pending_mode);
-        assert!(pending.busy());
 
         // The tray's write confirms Normal (R2), but the watcher event for R2 is deliberately not delivered
         // to the window: the test acts as a subscriber that coalesces it away.

@@ -254,12 +254,15 @@ impl BannerState {
     /// Resolves the banner of the request that just succeeded.
     ///
     /// Only the same request (a retry keeps its identity) or an earlier one of the same area is resolved; another
-    /// area's banner, and the newer failure of a command this success cannot confirm, stay.
+    /// area's banner, and the newer failure of a command this success cannot confirm, stay. A success of an
+    /// older submission never clears a failure of a newer terminal submission of the same area.
     fn succeed(&mut self, token: CommandToken) -> bool {
         if token.epoch != self.epoch || token.generation != self.generation {
             return false;
         }
         let slot = token.action.area().slot();
+        let newer_terminal =
+            self.latest_terminal[slot].is_some_and(|latest| latest > token.submission);
         self.latest_success[slot] = Some(
             self.latest_success[slot]
                 .map_or(token.submission, |latest| token.submission.max(latest)),
@@ -268,9 +271,11 @@ impl BannerState {
             self.latest_terminal[slot]
                 .map_or(token.submission, |latest| token.submission.max(latest)),
         );
-        if self.shown.as_ref().is_some_and(|shown| {
-            shown.token.action.area() == token.action.area() && shown.token.id <= token.id
-        }) {
+        if !newer_terminal
+            && self.shown.as_ref().is_some_and(|shown| {
+                shown.token.action.area() == token.action.area() && shown.token.id <= token.id
+            })
+        {
             self.shown = None;
             return true;
         }
@@ -908,5 +913,101 @@ mod tests {
         assert!(state.fail(fresh.clone(), FailureTone::Refused));
         assert_shown(&state, &fresh);
         assert_eq!(Some(mode(4)), state.retry(1).map(|token| token.action()));
+    }
+
+    /// R7-01: the older retry's success arrives after the newer retry already failed and its failure is
+    /// shown. It must not clear that newer failure/Retry or lower the terminal watermark; the newer failure's
+    /// tone may still be refreshed by a repeated result of the same submission.
+    #[test]
+    fn an_older_retry_success_does_not_clear_a_newer_retries_failure_banner() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let initial = state.submit(1, mode(3));
+        assert!(state.fail(initial, FailureTone::Refused));
+        let first_retry = state.retry(1).expect("the shown failure offers Retry");
+        let second_retry = state
+            .retry(1)
+            .expect("a second Retry click while the first is in flight");
+        assert_ne!(first_retry.submission, second_retry.submission);
+        assert!(state.fail(second_retry.clone(), FailureTone::Unconfirmed));
+        let slot = RetryArea::Mode.slot();
+        assert_eq!(Some(second_retry.submission), state.latest_terminal[slot]);
+
+        assert!(
+            !state.succeed(first_retry.clone()),
+            "an older retry success must not clear the newer retry's failure banner"
+        );
+        let shown = state
+            .shown
+            .as_ref()
+            .expect("the newer retry's failure stays shown");
+        assert!(same_banner(&shown.token, &second_retry));
+        assert_eq!(FailureTone::Unconfirmed, shown.tone);
+        assert_eq!(
+            Some(second_retry.submission),
+            state.latest_terminal[slot],
+            "the older success must not lower the terminal watermark"
+        );
+        assert_eq!(
+            Some(first_retry.submission),
+            state.latest_success[slot],
+            "the older success remains only its own success watermark"
+        );
+        assert!(
+            state.fail(second_retry.clone(), FailureTone::Refused),
+            "a repeated result of the same terminal submission may refresh its tone"
+        );
+        let shown = state.shown.as_ref().expect("the newer failure stays shown");
+        assert!(same_banner(&shown.token, &second_retry));
+        assert_eq!(FailureTone::Refused, shown.tone);
+        assert_eq!(Some(second_retry.submission), state.latest_terminal[slot]);
+        let retried = state
+            .retry(1)
+            .expect("the newer retry's failure remains retryable");
+        assert_eq!(second_retry.action(), retried.action());
+    }
+
+    /// Mixed orders: another area's failure is untouched by a mode success; a newer retry success clears an
+    /// older retry failure; a success while a newer retry is still pending clears the old banner but leaves
+    /// the newer retry's future failure able to show.
+    #[test]
+    fn mixed_area_and_retry_orderings_keep_the_newest_terminal_result() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let eq = failed(&mut state, equalizer(30), FailureTone::Refused);
+        let mode_initial = state.submit(1, mode(3));
+        assert!(!state.succeed(mode_initial));
+        assert_shown(&state, &eq);
+
+        // Newer success r2 clears the older failure r1 of the same area.
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let initial = state.submit(1, mode(3));
+        assert!(state.fail(initial, FailureTone::Refused));
+        let r1 = state.retry(1).expect("first retry");
+        let r2 = state.retry(1).expect("second retry");
+        assert!(state.fail(r1.clone(), FailureTone::Unconfirmed));
+        assert_shown(&state, &r1);
+        assert!(
+            state.succeed(r2.clone()),
+            "a newer success clears the area's older failure banner"
+        );
+        assert_eq!(None, state.retry(1));
+        assert_eq!(
+            Some(r2.submission),
+            state.latest_terminal[RetryArea::Mode.slot()]
+        );
+
+        // r1 succeeds while r2 is still pending: the old banner clears and a later r2 failure shows again.
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let initial = state.submit(1, mode(3));
+        assert!(state.fail(initial, FailureTone::Refused));
+        let r1 = state.retry(1).expect("first retry");
+        let r2 = state.retry(1).expect("second retry");
+        assert!(state.succeed(r1));
+        assert_eq!(None, state.retry(1));
+        assert!(state.fail(r2.clone(), FailureTone::Unconfirmed));
+        assert_shown(&state, &r2);
     }
 }
