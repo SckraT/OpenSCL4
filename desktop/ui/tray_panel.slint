@@ -115,7 +115,10 @@ component TrayBatteryTile inherits Rectangle {
     border-radius: Theme.radius-control;
     background: Theme.surface.transparentize(32%);
     min-width: 92px * Theme.content-scale;
-    min-height: 68px * Theme.content-scale;
+    // Keep the main BatteryTile's compact footprint. A plain min-height in the card's vertical layout let the
+    // Flexbox row hand the tile all spare height (105 px in the harness, 142 px in the real window). Pin the tile
+    // to the content's preferred height with a 68 px floor so a wrapped 125 % translation can still grow it.
+    height: max(68px * Theme.content-scale, content.preferred-height);
     accessible-role: text;
     accessible-label: root.label + ": " + root.value-text;
 

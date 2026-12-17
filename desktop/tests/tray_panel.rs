@@ -466,6 +466,10 @@ mod tests {
                 bounds.right - bounds.left >= 91.0 && bounds.bottom - bounds.top >= 67.0,
                 "a compact tile follows the main BatteryTile's 92x68 footprint: {bounds:?}"
             );
+            assert!(
+                bounds.bottom - bounds.top <= 68.75,
+                "the compact tile keeps the 68 px footprint instead of absorbing the card's spare height: {bounds:?}"
+            );
         }
         for pair in three.windows(2) {
             assert!(
@@ -490,7 +494,11 @@ mod tests {
         set_batteries(panel, vec![battery(2, 60, true)]);
         harness.settle();
         let one = text_bounds(panel, "Case: 60 %");
-        assert!(one.right - one.left >= 91.0 && one.bottom - one.top >= 67.0);
+        assert!(
+            one.right - one.left >= 91.0
+                && one.bottom - one.top >= 67.0
+                && one.bottom - one.top <= 68.75
+        );
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             !texts.iter().any(|text| text.starts_with("Left:")
@@ -533,6 +541,10 @@ mod tests {
             assert!(
                 bounds.right - bounds.left >= 92.0 * 1.25 - 1.0,
                 "the compact size grows with the content scale: {bounds:?}"
+            );
+            assert!(
+                bounds.bottom - bounds.top <= 68.0 * 1.25 + 0.75,
+                "the scaled tile stays at the 68 logical px height at 125 %: {bounds:?}"
             );
         }
         for pair in large.windows(2) {
