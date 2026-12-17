@@ -445,6 +445,9 @@ $errors = $null
         self.assertIn("Get-ReleaseLifecycleEvents", source)
         self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'drop')", source)
         self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'recover')", source)
+        self.assertIn("Set-TrayItemCheckBoxState", source)
+        self.assertIn("'airplaneMode'", source)
+        self.assertIn("settings-tray-choices", source)
         for expected in (
             "the pilot log records the initial A3954 session opened before any target switch",
             "the target switch closed the initial A3954 session before opening the saved $Device session",
@@ -460,6 +463,17 @@ $errors = $null
             "recovery stays inside the one opened pilot session (no second opened or closed event)",
             "the pilot fault scenario keeps one session: opened once and closed once after the final Quit",
             "the fault log records exactly one requested link drop and one allowed reconnect",
+            "the default A3954 release panel shows the optional Airplane Mode tile",
+            "the default A3954 release native menu offers the optional Airplane Mode entry",
+            "the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets",
+            "the Settings page publishes the optional Airplane Mode tray choice checked by default",
+            "the optional Airplane Mode tray choice saves off without a restart",
+            "with Airplane Mode off the panel keeps the other three modes, the confirmed selected Normal mode and its preset, and drops Airplane Mode",
+            "with Airplane Mode off the native menu keeps the other three modes and its preset, and drops only Airplane Mode",
+            "the optional Airplane Mode tray choice can be enabled again and saves true without restart",
+            "the release A3954 panel shows the Airplane Mode tile again after it is enabled",
+            "enabling the Airplane Mode tray choice again restores the panel modes exactly as this path offers them",
+            "enabling the Airplane Mode tray choice again restores the native menu modes exactly as this path offers them",
         ):
             self.assertIn(expected, source)
         self.assertNotIn("the legacy controller emits no opened/closed lifecycle lines", source)

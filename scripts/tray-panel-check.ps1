@@ -979,6 +979,59 @@ function Invoke-TrayFaultAcceptance {
     Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
 }
 
+# Drives one Settings tray-item CheckRow to the requested state through UI Automation, waits until the control
+# reports that state and the config file has the matching camelCase key saved. Returns whether both held.
+function Set-TrayItemCheckBoxState([long]$mainHwnd, [string]$label, [bool]$wantOn, [string]$configKey, [string]$configFile) {
+    $wantWord = if ($wantOn) { 'true' } else { 'false' }
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        $checkBox = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $label }
+        if ($null -eq $checkBox) { return $false }
+        $toggle = $null
+        if (-not $checkBox.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { return $false }
+        $isOn = $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+        if ($isOn -ne $wantOn) {
+            $toggle.Toggle()
+            Start-Sleep -Milliseconds 350
+        }
+        $stateOk = Wait-Condition {
+            $c = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $label }
+            $t = $null
+            if ($null -ne $c -and $c.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$t)) {
+                ($t.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) -eq $wantOn
+            } else { $false }
+        } 5 150
+        $saved = Wait-Condition { (Get-Content -LiteralPath $configFile -Raw) -match ("(?m)^" + $configKey + " = " + $wantWord + "\s*$") } 8 150
+        if ($stateOk -and $saved) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return $false
+}
+
+# Opens the tray panel with the real icon click and activates its Open button to bring the hidden main window back.
+function Show-MainWindowFromPanel {
+    $opened = Show-PanelByTrayClick
+    if (-not $opened) { return $false }
+    Start-Sleep -Milliseconds 700
+    $panel = Get-PanelWindow $script:appPid $true
+    if ($null -eq $panel) { return $false }
+    $openButton = Get-PanelButton ([long]$panel.Hwnd) $labels.Open
+    if ($null -eq $openButton) { return $false }
+    if (-not (Click-UiaElement $openButton)) { return $false }
+    return (Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 8 100)
+}
+
+# Opens the native tray menu with a real right click and returns its #32768 window handle, or 0.
+function Get-OpenNativeTrayMenu([int]$attempts = 3) {
+    $menuHwnd = [long]0
+    for ($attempt = 0; $attempt -lt $attempts -and $menuHwnd -eq 0; $attempt++) {
+        $icon = Get-TrayIcon
+        [TrayNative]::Click([int](($icon.Left + $icon.Right) / 2), [int](($icon.Top + $icon.Bottom) / 2), $true)
+        Start-Sleep -Milliseconds 900
+        $menuHwnd = [long][TrayNative]::MenuWindow($script:appPid)
+    }
+    return $menuHwnd
+}
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1316,6 +1369,10 @@ try {
     }
     Check 'the panel has no LDAC entry on Windows' (-not $treeChecks.HasLdac)
     Check 'the panel accessibility tree carries no MAC-like address or drive path' (-not $treeChecks.HasMacOrDrivePath)
+    if ($Mode -eq 'release' -and $Device -eq 'A3954') {
+        $defaultAirplaneTilePattern = "(?m)^Button name='" + [regex]::Escape($labels.Airplane) + "' enabled=True[^\r\n]*toggle=(?!On)"
+        Check 'the default A3954 release panel shows the optional Airplane Mode tile' ($panelTree -match $defaultAirplaneTilePattern)
+    }
     if ($Device -ne 'A3954') {
         $oldCasePrefix = if ($Language -eq 'ru') { 'Кейс:' } else { 'Case:' }
         Check 'the panel after the target switch shows only the new target, without the previous A3954 name or case battery' (
@@ -1567,6 +1624,10 @@ try {
         Add-Log ('native menu evaluation: ' + (($menuEval.PSObject.Properties | Where-Object { $_.Name -notmatch 'Titles' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
         Check 'the native tray menu lists the confirmed device and connection word' $menuEval.DeviceStatus
         Check 'the native tray menu shows the confirmed battery line' $menuEval.BatteryLine
+        if ($Mode -eq 'release' -and $Device -eq 'A3954') {
+            $airplaneMenuEntries = @($menuEntries | Where-Object { $_.Enabled -and (($_.Title -replace '^✓\s*', '').Trim()) -eq $labels.Airplane })
+            Check 'the default A3954 release native menu offers the optional Airplane Mode entry' ($airplaneMenuEntries.Count -ge 1 -and $menuEval.ModesPresent -and $menuEval.AbsentModesAbsent)
+        }
         if ($Device -ne 'A3954') {
             $menuTitles = (@($menuEntries | ForEach-Object { $_.Title }) -join "`n")
             $oldCaseTitle = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
@@ -1645,16 +1706,132 @@ try {
                 $settingsTree = Get-UiaTree $mainHwnd
                 if (($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.Battery) + "'")) -and
                     ($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.SoundMode) + "'")) -and
+                    ($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.Airplane) + "'")) -and
                     ($settingsTree -match ("CheckBox name='" + [regex]::Escape($labels.QuickPresets) + "'"))) {
                     $foundCheckboxes = $true
                     break
                 }
                 Scroll-MainWindow $mainHwnd 1
             }
-            Check 'the Settings page offers the tray-item choices for battery, sound mode and quick presets' ($settingsClicked -and $foundCheckboxes)
+            Check 'the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets' ($settingsClicked -and $foundCheckboxes)
             if ($foundCheckboxes) {
                 $settingsTree = Get-UiaTree $mainHwnd
                 Check 'the Settings page tray-item choices omit LDAC on Windows' (-not ($settingsTree -match "CheckBox name='LDAC'"))
+                $airplaneDefaultOn = $false
+                $airplaneBox = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.Airplane }
+                if ($null -ne $airplaneBox) {
+                    $airplaneToggle = $null
+                    if ($airplaneBox.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$airplaneToggle)) {
+                        $airplaneDefaultOn = $airplaneToggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On
+                    }
+                }
+                Check 'the Settings page publishes the optional Airplane Mode tray choice checked by default' $airplaneDefaultOn
+                $settingsShot = Save-WindowCapture 'settings-tray-choices' $mainHwnd
+
+                Step 'turning the optional Airplane Mode tray item off and on without restarting the app'
+                $airplaneOffSaved = Set-TrayItemCheckBoxState $mainHwnd $labels.Airplane $false 'airplaneMode' $configFile
+                Check 'the optional Airplane Mode tray choice saves off without a restart' $airplaneOffSaved
+                [TrayNative]::PostClose($mainHwnd)
+                $hiddenForAirplane = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
+                $openedAirplane = Show-PanelByTrayClick
+                Start-Sleep -Milliseconds 900
+                $airplanePanel = Get-PanelWindow $script:appPid $true
+                Check 'the panel opens after turning the Airplane Mode tray choice off' ($hiddenForAirplane -and $openedAirplane -and ($null -ne $airplanePanel))
+                $airplaneModes = @($labels.Noise, $labels.Transparency, $labels.Normal)
+                $airplanePresetNames = @($profile.PresetName | Where-Object { $_ -ne '' })
+                if ($null -ne $airplanePanel) {
+                    $airplanePanelHwnd = [long]$airplanePanel.Hwnd
+                    Park-PanelCursor $airplanePanelHwnd
+                    $airplanePanelTree = Get-UiaTree $airplanePanelHwnd
+                    Add-Log 'panel tree with the Airplane Mode tray choice off:'
+                    foreach ($line in ($airplanePanelTree -split "`n")) { Add-Log "  $line" }
+                    $null = Save-ScreenCrop 'panel-airplane-hidden' ([TrayNative]::Rect($airplanePanelHwnd))
+                    $airplanePanelEval = Test-TrayPanelTree -Tree $airplanePanelTree -RootLabel $labels.Root -DeviceName $profile.DeviceName -ConnectedLabel $labels.Connected `
+                        -BatteryLines $profile.Batteries -ModeLabels $airplaneModes -SelectedMode $labels.Normal -AbsentModeLabels @($labels.Airplane) `
+                        -PresetNames $airplanePresetNames -OpenLabel $labels.Open -QuitLabel $labels.Quit -SoundModeLabel $labels.SoundMode -QuickPresetsLabel $labels.QuickPresets
+                    Add-Log ('panel with Airplane Mode off: ' + (($airplanePanelEval.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
+                    Check 'with Airplane Mode off the panel keeps the other three modes, the confirmed selected Normal mode and its preset, and drops Airplane Mode' (
+                        $airplanePanelEval.DeviceAndStatus -and $airplanePanelEval.Batteries -and $airplanePanelEval.Modes -and
+                        $airplanePanelEval.AbsentModesAbsent -and $airplanePanelEval.Presets -and $airplanePanelEval.OpenButton -and $airplanePanelEval.QuitButton)
+                    [TrayNative]::Key(0x1B)
+                    $null = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
+                }
+                $menuAirplaneHwnd = Get-OpenNativeTrayMenu
+                Check 'the native tray menu opens with the Airplane Mode tray choice off' ($menuAirplaneHwnd -ne 0)
+                if ($menuAirplaneHwnd -ne 0) {
+                    $entriesAirplaneOff = [TrayNative]::ReadMenu($menuAirplaneHwnd)
+                    Add-Log 'native menu entries with the Airplane Mode tray choice off:'
+                    foreach ($entry in $entriesAirplaneOff) { Add-Log ("  " + ('  ' * $entry.Depth) + "enabled=$($entry.Enabled) submenu=$($entry.IsSubmenu) title='$($entry.Title)'") }
+                    $menuAirplaneEval = Test-TrayNativeMenu -Items $entriesAirplaneOff -DeviceName $profile.DeviceName -ConnectedWord $labels.Connected -SoundModeWord $labels.SoundMode -QuickPresetsWord $labels.QuickPresets -NoPresetsWord $labels.NoPresets -OpenLabel $labels.Open -QuitLabel $labels.Quit -ModeLabels $airplaneModes -AbsentModeLabels @($labels.Airplane) -PresetName $profile.PresetName
+                    Add-Log ('native menu with Airplane Mode off: ' + (($menuAirplaneEval.PSObject.Properties | Where-Object { $_.Name -notmatch 'Titles' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
+                    Check 'with Airplane Mode off the native menu keeps the other three modes and its preset, and drops only Airplane Mode' (
+                        $menuAirplaneEval.DeviceStatus -and $menuAirplaneEval.BatteryLine -and $menuAirplaneEval.ModesMenu -and $menuAirplaneEval.ModesPresent -and
+                        $menuAirplaneEval.AbsentModesAbsent -and $menuAirplaneEval.PresetsMenu -and $menuAirplaneEval.PresetPresent -and
+                        $menuAirplaneEval.OpenItem -and $menuAirplaneEval.QuitItem -and -not $menuAirplaneEval.HasLdac)
+                    $null = Save-ScreenCrop 'menu-airplane-hidden' ([TrayNative]::Rect($menuAirplaneHwnd))
+                    [TrayNative]::Key(0x1B)
+                    $null = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
+                }
+                $mainRestoredForAirplane = Show-MainWindowFromPanel
+                $mainWindow = if ($mainRestoredForAirplane) { Get-MainWindow $script:appPid $true } else { $null }
+                $airplaneRestoredSaved = $false
+                if ($null -ne $mainWindow) {
+                    $mainHwnd = [long]$mainWindow.Hwnd
+                    [TrayNative]::Activate($mainHwnd) | Out-Null
+                    $foundAirplaneAgain = $false
+                    for ($settingsScroll2 = 0; $settingsScroll2 -lt 14; $settingsScroll2++) {
+                        $settingsTree2 = Get-UiaTree $mainHwnd
+                        if (($settingsTree2 -match ("CheckBox name='" + [regex]::Escape($labels.Airplane) + "'")) -and
+                            ($settingsTree2 -match ("CheckBox name='" + [regex]::Escape($labels.Battery) + "'"))) { $foundAirplaneAgain = $true; break }
+                        Scroll-MainWindow $mainHwnd 1
+                    }
+                    if ($foundAirplaneAgain) { $airplaneRestoredSaved = Set-TrayItemCheckBoxState $mainHwnd $labels.Airplane $true 'airplaneMode' $configFile }
+                }
+                Check 'the optional Airplane Mode tray choice can be enabled again and saves true without restart' ($mainRestoredForAirplane -and $airplaneRestoredSaved)
+                [TrayNative]::PostClose($mainHwnd)
+                $hiddenForRestored = Wait-Condition { $null -eq (Get-MainWindow $script:appPid $true) } 5 100
+                $openedRestored = Show-PanelByTrayClick
+                Start-Sleep -Milliseconds 900
+                $restoredPanel = Get-PanelWindow $script:appPid $true
+                Check 'the panel opens after enabling the Airplane Mode tray choice again' ($hiddenForRestored -and $openedRestored -and ($null -ne $restoredPanel))
+                if ($null -ne $restoredPanel) {
+                    $restoredPanelHwnd = [long]$restoredPanel.Hwnd
+                    Park-PanelCursor $restoredPanelHwnd
+                    $restoredPanelTree = Get-UiaTree $restoredPanelHwnd
+                    Add-Log 'panel tree after enabling the Airplane Mode tray choice again:'
+                    foreach ($line in ($restoredPanelTree -split "`n")) { Add-Log "  $line" }
+                    $null = Save-ScreenCrop 'panel-airplane-restored' ([TrayNative]::Rect($restoredPanelHwnd))
+                    $restoredPanelEval = Test-TrayPanelTree -Tree $restoredPanelTree -RootLabel $labels.Root -DeviceName $profile.DeviceName -ConnectedLabel $labels.Connected `
+                        -BatteryLines $profile.Batteries -ModeLabels $profile.Modes -SelectedMode $labels.Normal -AbsentModeLabels $profile.AbsentModes `
+                        -PresetNames $airplanePresetNames -OpenLabel $labels.Open -QuitLabel $labels.Quit -SoundModeLabel $labels.SoundMode -QuickPresetsLabel $labels.QuickPresets
+                    Check 'enabling the Airplane Mode tray choice again restores the panel modes exactly as this path offers them' (
+                        $restoredPanelEval.Modes -and $restoredPanelEval.AbsentModesAbsent -and $restoredPanelEval.Batteries -and
+                        $restoredPanelEval.Presets -and $restoredPanelEval.OpenButton -and $restoredPanelEval.QuitButton)
+                    if ($Mode -eq 'release') {
+                        Check 'the release A3954 panel shows the Airplane Mode tile again after it is enabled' ($restoredPanelTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Airplane) + "' enabled=True"))
+                    }
+                    [TrayNative]::Key(0x1B)
+                    $null = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
+                }
+                $menuRestoredHwnd = Get-OpenNativeTrayMenu
+                if ($menuRestoredHwnd -ne 0) {
+                    $entriesRestored = [TrayNative]::ReadMenu($menuRestoredHwnd)
+                    Add-Log 'native menu after enabling the Airplane Mode tray choice again:'
+                    foreach ($entry in $entriesRestored) { Add-Log ("  " + ('  ' * $entry.Depth) + "enabled=$($entry.Enabled) submenu=$($entry.IsSubmenu) title='$($entry.Title)'") }
+                    $menuRestoredEval = Test-TrayNativeMenu -Items $entriesRestored -DeviceName $profile.DeviceName -ConnectedWord $labels.Connected -SoundModeWord $labels.SoundMode -QuickPresetsWord $labels.QuickPresets -NoPresetsWord $labels.NoPresets -OpenLabel $labels.Open -QuitLabel $labels.Quit -ModeLabels $profile.Modes -AbsentModeLabels $profile.AbsentModes -PresetName $profile.PresetName
+                    Check 'enabling the Airplane Mode tray choice again restores the native menu modes exactly as this path offers them' ($menuRestoredEval.ModesMenu -and $menuRestoredEval.ModesPresent -and $menuRestoredEval.AbsentModesAbsent -and $menuRestoredEval.DeviceStatus -and $menuRestoredEval.PresetPresent)
+                    $null = Save-ScreenCrop 'menu-airplane-restored' ([TrayNative]::Rect($menuRestoredHwnd))
+                    [TrayNative]::Key(0x1B)
+                    $null = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
+                }
+                $backToMain = Show-MainWindowFromPanel
+                $mainWindow = if ($backToMain) { Get-MainWindow $script:appPid $true } else { $null }
+                if ($null -ne $mainWindow) {
+                    $mainHwnd = [long]$mainWindow.Hwnd
+                    [TrayNative]::Activate($mainHwnd) | Out-Null
+                    $null = Wait-Condition { (Get-UiaTree $mainHwnd) -match ("CheckBox name='" + [regex]::Escape($labels.Battery) + "'") } 10 200
+                }
+                Check 'the main window returns to Settings after the Airplane Mode toggle checks' ($null -ne $mainWindow)
                 $allDisabledSaved = $true
                 foreach ($item in @(@{ Label = $labels.Battery; Key = 'battery' }, @{ Label = $labels.SoundMode; Key = 'modes' }, @{ Label = $labels.QuickPresets; Key = 'presets' })) {
                     $savedOff = $false
@@ -1728,7 +1905,7 @@ try {
                 }
             }
         } else {
-            Check 'the Settings page offers the tray-item choices for battery, sound mode and quick presets' $false
+            Check 'the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets' $false
         }
     }
 

@@ -461,6 +461,9 @@ $helperErrors = $null
             "$releaseSettingsScan.Tree -match \"CheckBox name='$presetsItem'\"", release
         )
         self.assertIn(
+            "$releaseSettingsScan.Tree -match \"CheckBox name='$airplaneItem'\"", release
+        )
+        self.assertIn(
             "-not ($releaseSettingsScan.Tree -match \"CheckBox name='LDAC'\")", release
         )
         self.assertIn("Scroll-Top", release)
@@ -476,12 +479,23 @@ $helperErrors = $null
         self.assertIn("CheckBox name='LDAC'", enabled)
         self.assertIn("CheckBox name='$batteryItem'", enabled)
         self.assertIn("CheckBox name='$traySoundModeItem'", enabled)
+        self.assertIn("CheckBox name='$airplaneItem'", enabled)
         self.assertIn("CheckBox name='$quickPresetItem'", enabled)
         self.assertNotIn("$settingsTree -match \"CheckBox name='LDAC'\"", source)
         self.assertLess(
             source.index("$trayOnTree = Read-Tree"),
             source.index("the Windows pilot with the icon on offers no LDAC tray choice"),
         )
+        self.assertIn(
+            "$airplaneItem = if ($Language -eq 'ru') { 'Режим полёта' } else { 'Airplane Mode' }",
+            source,
+        )
+        self.assertIn("Tab reaches the Airplane Mode CheckRow", source)
+        self.assertIn("Space on the Airplane Mode CheckRow saves the unchecked state", source)
+        self.assertIn("Space on the Airplane Mode CheckRow saves the checked state again", source)
+        self.assertIn("Wait-Config 'airplaneMode = false'", source)
+        self.assertIn("Wait-Config 'airplaneMode = true'", source)
+        self.assertIn("'Режим полёта'", source)
 
     def test_a_lower_ldac_row_is_rejected_by_the_full_page_tray_check(self):
         top = (
@@ -489,6 +503,7 @@ $helperErrors = $null
             "Button name='Notification area icon' toggle=On\n"
             "CheckBox name='Battery' toggle=On\n"
             "CheckBox name='Sound mode' toggle=On\n"
+            "CheckBox name='Airplane Mode' toggle=On\n"
         )
         lowered = top + "CheckBox name='Quick presets' toggle=On\nCheckBox name='LDAC' toggle=On\n"
         bottom = lowered + "Button name='Quit OpenSCL4'\n"
@@ -505,21 +520,24 @@ $reader = {{
 $scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ $script:reads = 0 }} -ScrollDown {{ }} -TopPattern {ps_quote(rx("Appearance"))} -BottomPattern {ps_quote(rx("Button name='Quit OpenSCL4'"))} -MaxNotches 6 -StableReads 2
 $battery = $scan.Tree -match "CheckBox name='Battery'"
 $modes = $scan.Tree -match "CheckBox name='Sound mode'"
+$airplane = $scan.Tree -match "CheckBox name='Airplane Mode'"
 $presets = $scan.Tree -match "CheckBox name='Quick presets'"
 $hasLdac = $scan.Tree -match "CheckBox name='LDAC'"
 [pscustomobject]@{{
     Complete = $scan.Complete
     Battery = $battery
     Modes = $modes
+    Airplane = $airplane
     Presets = $presets
     HasLdac = $hasLdac
-    Passed = ($scan.Complete -and $battery -and $modes -and $presets -and -not $hasLdac)
+    Passed = ($scan.Complete -and $battery -and $modes -and $airplane -and $presets -and -not $hasLdac)
 }} | ConvertTo-Json -Compress
 """
         )
         self.assertTrue(result["Complete"])
         self.assertTrue(result["Battery"])
         self.assertTrue(result["Modes"])
+        self.assertTrue(result["Airplane"])
         self.assertTrue(result["Presets"])
         self.assertTrue(
             result["HasLdac"],

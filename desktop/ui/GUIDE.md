@@ -253,7 +253,13 @@ with `-ReleaseWindow`, in the release window, and the two runs must agree.
    `docs/evidence/<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
    `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
    accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
-   the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, and
+   the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, the
+   optional `Airplane Mode`/`Режим полёта` CheckRow (checked by default; saving `airplaneMode = false` removes only
+   the `AirplaneMode` tile/menu item of the release A3954, whose four modes become Noise Canceling, Transparency,
+   Normal; the pilot A3954 keeps its three confirmed modes, and re-enabling saves true and restores the release
+   tile), and the new `TrayBatteryTile` readings stay addressable by their full `<caption>: <value>` labels
+   (`Left: 0 %`, `Right: Unknown`, ...). The A3954 runs record `settings-tray-choices`, `panel-airplane-hidden`,
+   `menu-airplane-hidden`, `panel-airplane-restored` and `menu-airplane-restored` beside the usual screenshots, and
    that no shell tooltip overlaps the panel when a panel screenshot is taken. The reference Windows host has one
    display at 125 % (120 DPI); that is a property of the host, not a fixed assumption of the scenario, which reads
    the window DPI, work area and taskbar it finds. Other display scales and multi-monitor geometry stay with the
