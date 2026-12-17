@@ -212,6 +212,12 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 observed_ambient: state.sound_mode,
             }
         }
+        WriteTarget::AmbientCustomNoiseCanceling(requested) => {
+            CommandError::AmbientCustomNoiseCancelingMismatch {
+                requested,
+                observed: state.ambient_custom_noise_canceling(),
+            }
+        }
         WriteTarget::Equalizer(requested) => {
             let field = if state.model.equalizer_is_stereo() {
                 PresetFieldMismatch::StereoEqualizer {

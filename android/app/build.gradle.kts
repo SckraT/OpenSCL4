@@ -268,6 +268,7 @@ val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric")
     filter {
         includeTestsMatching("*MigratedRoomQuickPresetSlotTest")
         includeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
+        includeTestsMatching("*ModularA3951SubmodesRobolectricTest")
     }
 }
 
@@ -282,6 +283,7 @@ afterEvaluate {
         filter {
             excludeTestsMatching("*MigratedRoomQuickPresetSlotTest")
             excludeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
+            excludeTestsMatching("*ModularA3951SubmodesRobolectricTest")
         }
     }
 }

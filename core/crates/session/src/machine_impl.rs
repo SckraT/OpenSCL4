@@ -438,6 +438,9 @@ impl SessionMachine {
                 SessionCommand::SetAmbientNoiseCancelingMode(mode) => {
                     (WriteTarget::AmbientNoiseCancelingMode(mode), None)
                 }
+                SessionCommand::SetAmbientCustomNoiseCanceling(level) => {
+                    (WriteTarget::AmbientCustomNoiseCanceling(level), None)
+                }
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
                 SessionCommand::SetButtonAction {
                     button,

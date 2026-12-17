@@ -170,10 +170,11 @@ impl ModelDriver {
                     | Self::A3933
                     | Self::A3935
                     | Self::A3939
+                    | Self::A3951
             ),
             ambient_transparency_mode_write: matches!(
                 self,
-                Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939
+                Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 | Self::A3951
             ),
             equalizer_write: matches!(
                 self,
@@ -821,6 +822,7 @@ impl ModelDriver {
             Self::A3031 => a3031::AMBIENT_NOISE_CANCELING_MODES,
             Self::A3931 | Self::A3935 => a3931::AMBIENT_NOISE_CANCELING_MODES,
             Self::A3933 | Self::A3939 => a3933::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3951 => a3951::AMBIENT_NOISE_CANCELING_MODES,
             _ => &[],
         }
     }

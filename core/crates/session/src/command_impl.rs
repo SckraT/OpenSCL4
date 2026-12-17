@@ -42,6 +42,9 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidNoiseCancelingModeWrite)
             }
+            Self::SetAmbientCustomNoiseCanceling(level) => device
+                .ambient_custom_noise_canceling_write_steps(level)
+                .map(|_| ()),
             // The managed block writes only the fields the confirmed state reports;
             // the body builder refuses a value outside the model's legacy range.
             Self::SetManagedSoundMode(write)

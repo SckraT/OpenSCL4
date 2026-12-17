@@ -6179,6 +6179,9 @@ fn a3951_is_distinct_from_a3949_and_publishes_only_its_shared_catalog() {
     );
     for present in [
         "ambientSoundMode",
+        "noiseCancelingMode",
+        "transparencyMode",
+        "customNoiseCanceling",
         "ldac",
         "wearingDetection",
         "touchTone",
@@ -6190,14 +6193,7 @@ fn a3951_is_distinct_from_a3949_and_publishes_only_its_shared_catalog() {
             "the A3951 catalog contains {present}"
         );
     }
-    for absent in [
-        "gamingMode",
-        "noiseCanceling",
-        "noiseCancelingMode",
-        "transparencyMode",
-        "customNoiseCanceling",
-        "serialNumber",
-    ] {
+    for absent in ["gamingMode", "noiseCanceling", "serialNumber"] {
         assert!(
             catalog_entry(&ready, absent).is_none(),
             "the A3951 must not inherit the A3949/A3954 row {absent}"

@@ -631,6 +631,7 @@ impl From<CommandError> for ModularCommandFailure {
             | CommandError::AirplaneModeMismatch { .. }
             | CommandError::AmbientModeMismatch { .. }
             | CommandError::AmbientNoiseCancelingMismatch { .. }
+            | CommandError::AmbientCustomNoiseCancelingMismatch { .. }
             | CommandError::ExtendedSoundModeMismatch { .. }
             | CommandError::TransparencyModeMismatch { .. }
             | CommandError::AncPersonalizedMismatch { .. }

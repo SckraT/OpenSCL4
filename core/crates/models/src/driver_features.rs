@@ -35,6 +35,7 @@ impl ModelDriver {
         match self {
             Self::A3931 | Self::A3935 => a3931::AMBIENT_TRANSPARENCY_MODES,
             Self::A3933 | Self::A3939 => a3933::AMBIENT_TRANSPARENCY_MODES,
+            Self::A3951 => a3951::AMBIENT_TRANSPARENCY_MODES,
             _ => &[],
         }
     }

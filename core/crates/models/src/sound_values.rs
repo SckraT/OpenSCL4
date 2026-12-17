@@ -252,12 +252,12 @@ impl MultiSceneNoiseCanceling {
     }
 }
 
-/// Noise-canceling sub-mode of the shared four-byte ambient sound-mode block.
+/// Noise-canceling sub-mode of the four-byte ambient sound-mode block.
 ///
 /// The values are the legacy `NoiseCancelingMode` byte order. The A3027, A3030,
 /// A3028, A3029 and A3031 register the `Transport`, `Indoor` and `Outdoor`
-/// entries; the fourth parser value (`Custom`) is not a selectable setting and
-/// is represented only as an unknown state byte.
+/// entries; the A3951 also registers the fourth parser value (`Custom`) as a
+/// selectable setting. For the other families it stays an unknown state byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AmbientNoiseCancelingMode {
     /// Transport scenario.
@@ -266,6 +266,11 @@ pub enum AmbientNoiseCancelingMode {
     Outdoor,
     /// Indoor scenario.
     Indoor,
+    /// A3951 user-defined noise-canceling level.
+    ///
+    /// The legacy parser accepts the fourth wire value for the shared family,
+    /// but only the A3951 registration exposes it as a selectable setting.
+    Custom,
 }
 
 impl AmbientNoiseCancelingMode {
@@ -275,6 +280,7 @@ impl AmbientNoiseCancelingMode {
             Self::Transport => 0,
             Self::Outdoor => 1,
             Self::Indoor => 2,
+            Self::Custom => 3,
         }
     }
 
@@ -284,15 +290,18 @@ impl AmbientNoiseCancelingMode {
             Self::Transport => "Transport",
             Self::Outdoor => "Outdoor",
             Self::Indoor => "Indoor",
+            Self::Custom => "Custom",
         }
     }
 
-    /// Decodes a selectable mode; the parser's fourth value stays unknown.
+    /// Decodes the parser's four wire values; model registration still decides
+    /// which of them are selectable.
     pub(crate) fn decode(byte: u8) -> Option<Self> {
         match byte {
             0 => Some(Self::Transport),
             1 => Some(Self::Outdoor),
             2 => Some(Self::Indoor),
+            3 => Some(Self::Custom),
             _ => None,
         }
     }
