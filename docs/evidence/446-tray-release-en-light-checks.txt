@@ -21,6 +21,7 @@ PASS the panel accessibility tree lists the saved quick preset
 PASS the panel accessibility tree offers the Open OpenSCL4 and Quit actions
 PASS the panel has no LDAC entry on Windows
 PASS the panel accessibility tree carries no MAC-like address or drive path
+PASS the default A3954 release panel shows the optional Airplane Mode tile
 PASS Escape hides the panel while the app stays alive and the main window stays hidden in the tray
 PASS the next real tray click reopens the panel
 PASS a repeated real left click on the tray icon hides the panel only
@@ -54,6 +55,7 @@ PASS a real right click on the tray icon opens the native popup menu window of t
 PASS UIA identifies the native menu popup window as a window of the app process
 PASS the native tray menu lists the confirmed device and connection word
 PASS the native tray menu shows the confirmed battery line
+PASS the default A3954 release native menu offers the optional Airplane Mode entry
 PASS the native tray menu offers the Sound mode submenu with every supported mode and no unsupported one
 PASS the native tray menu offers Quick presets with the saved preset
 PASS the native tray menu offers Open OpenSCL4 and Quit
@@ -63,8 +65,20 @@ PASS the main window is hidden into the tray before the menu Open item
 PASS the native tray menu opens again for its Open item
 PASS a real click on the native menu Open OpenSCL4 item restores the hidden main window
 PASS the menu-closed main window is foreground and no panel stays open
-PASS the Settings page offers the tray-item choices for battery, sound mode and quick presets
+PASS the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets
 PASS the Settings page tray-item choices omit LDAC on Windows
+PASS the Settings page publishes the optional Airplane Mode tray choice checked by default
+PASS the optional Airplane Mode tray choice saves off without a restart
+PASS the panel opens after turning the Airplane Mode tray choice off
+PASS with Airplane Mode off the panel keeps the other three modes, the confirmed selected Normal mode and its preset, and drops Airplane Mode
+PASS the native tray menu opens with the Airplane Mode tray choice off
+PASS with Airplane Mode off the native menu keeps the other three modes and its preset, and drops only Airplane Mode
+PASS the optional Airplane Mode tray choice can be enabled again and saves true without restart
+PASS the panel opens after enabling the Airplane Mode tray choice again
+PASS enabling the Airplane Mode tray choice again restores the panel modes exactly as this path offers them
+PASS the release A3954 panel shows the Airplane Mode tile again after it is enabled
+PASS enabling the Airplane Mode tray choice again restores the native menu modes exactly as this path offers them
+PASS the main window returns to Settings after the Airplane Mode toggle checks
 PASS the tray-item choices save off without a restart
 PASS the panel opens after the sections were turned off
 PASS turning the tray-item choices off removes the battery, sound mode and preset sections from the panel

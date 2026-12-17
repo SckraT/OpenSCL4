@@ -64,8 +64,19 @@ PASS the main window is hidden into the tray before the menu Open item
 PASS the native tray menu opens again for its Open item
 PASS a real click on the native menu Open OpenSCL4 item restores the hidden main window
 PASS the menu-closed main window is foreground and no panel stays open
-PASS the Settings page offers the tray-item choices for battery, sound mode and quick presets
+PASS the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets
 PASS the Settings page tray-item choices omit LDAC on Windows
+PASS the Settings page publishes the optional Airplane Mode tray choice checked by default
+PASS the optional Airplane Mode tray choice saves off without a restart
+PASS the panel opens after turning the Airplane Mode tray choice off
+PASS with Airplane Mode off the panel keeps the other three modes, the confirmed selected Normal mode and its preset, and drops Airplane Mode
+PASS the native tray menu opens with the Airplane Mode tray choice off
+PASS with Airplane Mode off the native menu keeps the other three modes and its preset, and drops only Airplane Mode
+PASS the optional Airplane Mode tray choice can be enabled again and saves true without restart
+PASS the panel opens after enabling the Airplane Mode tray choice again
+PASS enabling the Airplane Mode tray choice again restores the panel modes exactly as this path offers them
+PASS enabling the Airplane Mode tray choice again restores the native menu modes exactly as this path offers them
+PASS the main window returns to Settings after the Airplane Mode toggle checks
 PASS the tray-item choices save off without a restart
 PASS the panel opens after the sections were turned off
 PASS turning the tray-item choices off removes the battery, sound mode and preset sections from the panel

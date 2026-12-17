@@ -2,34 +2,33 @@
 
 End-to-end acceptance of the Windows tray panel (#439–#445) on the integrated W7 revision, including the W7 debug
 seams for a one-earbud A3949, a live target switch between saved virtual records, deterministic link loss and
-recovery on a live pilot session, and the legacy release lifecycle log. It also records what could not be observed on
-this machine (Linux shell runtime, other display scales/monitors, physical Bluetooth, packaging and remaining
-transient protocol states). W8 changes only acceptance scripts, their tests, GUIDE wording and evidence; the product
-Rust code is the tested W7 base revision and is not modified by this branch.
+recovery on a live pilot session, the legacy release lifecycle log, and the polished panel UI with its optional
+Airplane Mode tray setting. It also records what could not be observed on this machine (Linux shell runtime, other
+display scales/monitors, physical Bluetooth, packaging and remaining transient protocol states). W8 changes only
+acceptance scripts, their tests, GUIDE wording and evidence; the product Rust code is the tested W7 base revision and
+is not modified by this branch.
 
 ## Revisions and build
 
 - Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The current acceptance base is
-  `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (`fix(tray): split F-S2 preset stop wording by case (#445)`), the W7
-  string-split commit on top of `e3daf9ff93da795fe47f7701460b82afe43bc427` (merge of updated integration `77a56ad04`
-  with F-S2, lifecycle logs and debug acceptance seams `429dc861d`), itself on the previously accepted W7 fix
-  `cf9d853c93c413931d9f6b0c6e5e0da0d27f357f`. The W7 string split changes preset-stop UI strings/host tests/docs/po;
-  backend, logs, seams and env protocols are unchanged from `e3daf9ff9`. The base still contains `cf9d853`.
-- Acceptance branch: `codex/tray-446-acceptance`. It carries the earlier W8 acceptance, the round-1/round-2 review
-  fixes (`P4`/`P5`) rebased onto this W7 base, and the new W7-seam acceptance commit. It was rebased from
-  `e3daf9ff9` onto `a675adc93` (no conflicts) and rebuilt. The tested scripts/tests/GUIDE revision of this
-  acceptance (rebased onto `a675adc93`) is `47f7e09050459679015047573215075a8117d3b9`; the evidence/report commit
-  on top changes only `docs/` (regenerated logs/screenshots and this report). The PR body records the final HEAD
-  and CI statuses for the exact tree tested here.
+  `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (`fix(tray): polish panel UX and add optional airplane mode (#445)`),
+  on top of `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split), `e3daf9ff93da795fe47f7701460b82afe43bc427`
+  (integration `77a56ad04` + F-S2/lifecycle/seams `429dc861d`) and the earlier W7 base. The polish commit changes the
+  panel footer padding, control radius/bar inset and 1 px line outline, replaces battery lines with `TrayBatteryTile`s
+  in a `FlexboxLayout`, and adds the optional default-on `airplaneMode` tray setting (`TrayItems` index 4,
+  `AppState.tray-airplane-mode`, Settings CheckRow between Sound mode and Quick presets) applied to the panel and
+  native menu of both launch paths. The W7 debug seams and env protocols are unchanged from `e3daf9ff9`/`a675adc93`.
+- Acceptance branch: `codex/tray-446-acceptance`. It carries the earlier W8 acceptance, the review fixes (`P4`/`P5`),
+  the W7-seam acceptance and this polish/airplane-mode acceptance, rebased onto `38d626fd9` (no conflicts) and
+  rebuilt. The tested scripts/tests/GUIDE revision is `__CODE_REV__`; the evidence/report commit on top changes only
+  `docs/` (regenerated logs/screenshots and this report). The PR body records the final HEAD and CI statuses.
 - Build (from the worktree root on a clean checkout of the tested tree): `CARGO_TARGET_DIR` set to an isolated target
   directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
   `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0.
-- Binary: `openscl4.exe`, **121,903,104 bytes**, SHA-256
-  `ED330E70E8308687615823606208714283B9876BB7AB5EB27F72BCF16403EDF8` (debug build, 2026-12-16 21:14:30 local,
-  2.14.0 windows x86_64), built from the tree at this base and used for every tray/transition run below. The four
-  older UIA regression logs are from the earlier `cf9d853` acceptance build (121,550,848 bytes, SHA-256
-  `2524F3BA236E1454E55B909F9BE5F602ACD2E4FA3026E53CA5EE94DE8D9A7C4A`); `scripts/pilot-app-check.ps1` did not
-  change in this round and those logs were not regenerated on the W7 seams (see Existing UIA regressions).
+- Binary: `openscl4.exe`, **121,886,208 bytes**, SHA-256
+  `DBB57510FCE3A53A99079CA8E03385A60654C35CA050C644BF33006B53B02F1C` (debug build, 2026-12-17 00:20:31 local,
+  2.14.0 windows x86_64), built from the tree at this base and used for every tray/transition run and the four UIA
+  regressions below.
 - Host: Windows 11 Pro 10.0.26300, interactive desktop, one 2560×1440 display at 125 % (120 DPI), taskbar 60 px,
   work area 2560×1380. Application content scale 100 % for all tray runs. No physical Bluetooth device was used.
 - Device seams (all documented W7 debug-only seams; a release build ignores them): `OPENSCQ30_DEMO=A3954` for the
@@ -43,6 +42,16 @@ Rust code is the tested W7 base revision and is not modified by this branch.
 ## What was added / changed
 
 - `scripts/tray-panel-check.ps1`:
+    - W7 polish/airplane-mode additions: the A3954 runs check the Settings `Airplane Mode`/`Режим полёта` CheckRow
+      default On, save `airplaneMode = false`, then verify the panel and native menu; for release A3954 the default
+      four-mode panel/menu (including the optional Airplane Mode tile/entry) loses only Airplane Mode and keeps
+      Noise Canceling, Transparency, Normal, the confirmed selected Normal mode, battery tiles and the preset, then
+      saving `airplaneMode = true` restores the release tile and four modes. Pilot A3954 starts with its three
+      confirmed modes (Normal/Noise Canceling/Transparency); its optional setting saves Off/On and the panel/menu
+      keep exactly those three modes. The checks record `settings-tray-choices`, `panel-airplane-hidden`,
+      `menu-airplane-hidden`, `panel-airplane-restored` and `menu-airplane-restored` PNGs. Battery tiles are checked
+      through their unchanged full accessible labels (`Left: 0 %`, `Right: 0 %`, `Case: 10 %`, `Left: 96 %`,
+      `Right: 98 %`, `Case: 100 %`, `Battery: 30 %`, `Right: Unknown`).
     - One-earbud variant: `-PilotOpener virtual-one-earbud` (only `-Mode pilot -Device A3949`). The main window is
       navigated to Overview and checked for the `1 earbud` badge, `Left: 100%`, `Right: —`, the
       unavailable-equalizer/LDAC note and `Available when both earbuds are connected`, with no Sound mode tab, mode
@@ -77,42 +86,51 @@ Rust code is the tested W7 base revision and is not modified by this branch.
       Quit result.
 - `scripts/tray-check-helpers.ps1`: added `Get-ReleaseLifecycleEvents` (parses the release `opened`, `released`,
   `closed` lines) beside the pure geometry, menu, panel-tree, natural-Quit, pilot-log and scrub helpers.
-- `scripts/tests/test_tray_panel_check.py`: **18 tests** now (was 17): added the release lifecycle parser test and
-  source assertions for the W7 seam options, one-earbud/target-switch/release/fault checks. Full scripts suite:
-  **146 tests OK**.
+- `scripts/tests/test_tray_panel_check.py`: **18 tests**; source assertions include the new Airplane Mode
+  default/save-off/restore checks and screenshot names. `scripts/tests/test_uia_delete_confirmation.py` asserts the
+  new `Airplane Mode`/`Режим полёта` CheckRow in `pilot-app-check.ps1` (release full-page scan, keyboard Tab/Space,
+  pilot scrolled tray rows, `airplaneMode = false/true`). Full scripts suite: **146 tests OK**.
+- `scripts/pilot-app-check.ps1`: updated for W7's Settings CheckRow between Sound mode and Quick presets; the
+  release Settings chain now tabs through modes and Airplane Mode, verifies its default On through the
+  `airplaneMode = false`/`true` saves and TogglePattern states, and continues to Quick presets; the pilot Settings
+  tree requires the Airplane Mode choice alongside battery/modes/quick presets. All four UIA regressions (pilot
+  EN/RU, release EN/RU) were rerun on the final tree — see below.
 - `desktop/ui/GUIDE.md`: documents the new `-PilotOpener` and `-Scenario fault` options, the one-earbud and fault
-  debug env protocols and their log targets, the release lifecycle `RUST_LOG` filter, the target-switch checks, and
-  the variant evidence names.
-- `scripts/pilot-app-check.ps1`, product Rust code and W7's seams were not changed by W8.
+  debug env protocols and their log targets, the release lifecycle `RUST_LOG` filter, target-switch checks, the new
+  Airplane Mode tray checks and battery-tile labels, and the variant evidence names.
+- Product Rust code and W7's seams were not changed by W8.
 
 ## Commands and results
 
-All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the ED330E70… binary above), `-EvidenceSet 446`
-and the corresponding output directory `.local/tray-446/r5/<name>`. All exited 0 with **0 FAIL**.
+All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the DBB57510… binary above), `-EvidenceSet 446`
+and the corresponding output directory `.local/tray-446/r7/final/<name>`. All exited 0 with **0 FAIL**.
 
-| Run name (`-OutDir .local/tray-446/r5/<name>`) | Command scope                                                                                        | Result               |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
-| `release-en-light`                             | `-Mode release -Language en -Theme light`                                                            | **78 PASS / 0 FAIL** |
-| `release-ru-dark`                              | `-Mode release -Language ru -Theme dark`                                                             | **78 PASS / 0 FAIL** |
-| `pilot-en-light`                               | `-Mode pilot -Language en -Theme light`                                                              | **79 PASS / 0 FAIL** |
-| `pilot-ru-dark`                                | `-Mode pilot -Language ru -Theme dark`                                                               | **79 PASS / 0 FAIL** |
-| `pilot-a3062-en-light`                         | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
-| `pilot-a3949-ru-dark`                          | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
-| `pilot-a3949-one-earbud-en-light`              | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
-| `pilot-fault-en-light`                         | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
+| Run name (`-OutDir .local/tray-446/r7/final/<name>`) | Command scope                                                                                        | Result               |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
+| `release-en-light`                                   | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
+| `release-ru-dark`                                    | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
+| `pilot-en-light`                                     | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
+| `pilot-ru-dark`                                      | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
+| `pilot-a3062-en-light`                               | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
+| `pilot-a3949-ru-dark`                                | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
+| `pilot-a3949-one-earbud-en-light`                    | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
+| `pilot-fault-en-light`                               | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
 
-Total for the eight runs: **524 PASS / 0 FAIL**.
+Total for the eight runs: **574 PASS / 0 FAIL**. The A3954 runs grew from 78/79 to 92/90 checks with the explicit
+Airplane Mode default/hidden/restored checks; the other four scenarios keep their previous check counts and all pass
+on the new panel visuals.
 
-Observed panel sizes on first real click (unchanged from the earlier acceptance, now on the W7 base):
+Observed panel sizes on first real click after the W7 polish (battery tiles, control radius, outline and footer
+padding):
 
 | Model / path           | First-click panel physical size    | Logical size | Batteries                            | Sound modes                                                                              | Presets  |
 | ---------------------- | ---------------------------------- | ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- | -------- |
-| release A3954          | 470×631 at (1759,734)-(2229,1365)  | 376×505      | Left 0 %, Right 0 %, Case 10 %       | Noise Canceling (selected), Transparency, Normal, Airplane Mode                          | Tray 446 |
-| pilot A3954            | 470×546 at (1759,819)-(2229,1365)  | 376×437      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency                                         | Tray 446 |
-| pilot A3062            | 470×403 at (1759,962)-(2229,1365)  | 376×322      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)                                  | none     |
-| pilot A3949 two-earbud | 470×285 at (1759,1080)-(2229,1365) | 376×228      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                                                     | none     |
-| pilot A3949 one-earbud | 470×285 at (1759,1080)-(2229,1365) | 376×228      | Left 100 %, Right Unknown            | no Sound mode section / no ANC entry                                                     | none     |
-| pilot A3954 fault      | 470×450 at (1759,915)-(2229,1365)  | 376×360      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency (no preset created in this focused run) | none     |
+| release A3954          | 470×781 at (1759,584)-(2229,1365)  | 376×625      | Left 0 %, Right 0 %, Case 10 %       | Noise Canceling (selected), Transparency, Normal, Airplane Mode                          | Tray 446 |
+| pilot A3954            | 470×696 at (1759,669)-(2229,1365)  | 376×557      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency                                         | Tray 446 |
+| pilot A3062            | 470×508 at (1759,857)-(2229,1365)  | 376×406      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)                                  | none     |
+| pilot A3949 two-earbud | 470×373 at (1759,992)-(2229,1365)  | 376×298      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                                                     | none     |
+| pilot A3949 one-earbud | 470×373 at (1759,992)-(2229,1365)  | 376×298      | Left 100 %, Right Unknown            | no Sound mode section / no ANC entry                                                     | none     |
+| pilot A3954 fault      | 470×600 physical (fault screenshots) | 376×480    | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency (no preset created in this focused run) | none     |
 
 ### Common tray contract still verified
 
@@ -122,7 +140,39 @@ verify: real Win32 left click/right click, foreground panel, `WS_EX_TOOLWINDOW` 
 UIA root/device/battery/modes, unsupported modes absent and no mode section for A3949, strict empty preset groups,
 no LDAC in the panel, no MAC-like address or drive path, Escape/outside click/repeated-click behavior, Tab walk, Open
 button and native menu Open, second launch, natural Quit with exit code 0, and no shell tooltip overlap in the
-panel screenshots (`shell tooltip popups ...: 0`; all panel-open PNGs inspected — Open and Quit visible).
+panel screenshots (`shell tooltip popups ...: 0`; all panel-open PNGs inspected — Open and Quit visible). The new
+`TrayBatteryTile`s keep role `text` with the full `<caption>: <value>` accessible label (for example `Left: 0 %`,
+`Right: 98 %`, `Case: 100 %`, `Battery: 30 %`, `Right: Unknown`), so every existing tree check still passed without
+weakening; the polished 12 px control radius, 1 px `Theme.line` outline, 16 px footer padding and outline-aware
+screenshots are visible in the regenerated PNGs.
+
+### W7 visual polish and optional Airplane Mode tray setting (`38d626fd9`)
+
+All four A3954 runs (release/pilot × EN light/RU dark) were rerun on the final exe after the W7 polish and the new
+setting. `settings-tray-choices.png` records the release/pilot Settings page with the new `Airplane Mode` (EN) /
+`Режим полёта` (RU) CheckRow checked by default; the Settings phase also checks LDAC is absent and the Battery,
+Sound mode and Quick presets rows exist. Then each A3954 run:
+
+- saves `airplaneMode = false` through the real CheckRow TogglePattern and confirms both the control's Off state and
+  the config line `airplaneMode = false` (no restart);
+- reopens the real tray panel and native `#32768` menu. In **release A3954** the default first panel/menu had the
+  optional 4th `Airplane Mode` tile/entry checked explicitly (`the default A3954 release panel shows the optional
+  Airplane Mode tile`, `... native menu offers the optional Airplane Mode entry`); with the setting Off the panel
+  and menu now have exactly Noise Canceling, Transparency and Normal, keep selected Normal (`toggle=On`, matching the
+  confirmed Overview slider 6), keep Noise Canceling/Transparency Off, keep the battery tiles, Open/Quit, Tray 446
+  preset and Sound mode submenu, and contain no `Airplane Mode`. The hidden-airplane release panel is `470×696` at
+  `(1759,669)-(2229,1365)` (it shrinks by one tile row from `470×781`); `panel-airplane-hidden.png`,
+  `menu-airplane-hidden.png`;
+- **pilot A3954** has its confirmed three modes (Normal, Noise Canceling, Transparency) by design of the pilot
+  responder/scale (it offers no Airplane Mode tile before or after); the option still saves `airplaneMode = false`
+  live, and the panel/menu keep exactly the same three modes, selected Normal and preset. This is recorded as the
+  pilot path of the shared setting, not as an Airplane tile in the pilot;
+- enables the CheckRow again, confirms the On state and `airplaneMode = true` saved, reopens panel and menu. In
+  release A3954 the `Airplane Mode` tile/entry is back alongside Noise Canceling, Transparency and Normal
+  (`panel-airplane-restored.png`, `menu-airplane-restored.png`; panel `470×781` at `(1759,584)-(2229,1365)`), still
+  with confirmed Normal selected; pilot A3954 again keeps its three modes exactly as offered. The existing
+  disabled-section phase then turns Battery/Sound mode/Quick presets off and checks the sections vanish; no tree
+  check was loosened, and all 92/92 release and 90/90 pilot checks passed in EN and RU.
 
 ### Positive LDAC and fresh-main evidence (A3954, A3062)
 
@@ -137,10 +187,11 @@ panel screenshots (`shell tooltip popups ...: 0`; all panel-open PNGs inspected 
   Sound and effects with the localized note and enabled LDAC toggle (`toggle=Off`), and saves
   `446-tray-pilot-a3062-en-light-ldac-page.png`. **A3949 has no LDAC feature**, so no positive LDAC page check is run
   for it; its panel and native menu must carry no LDAC entry.
-- **Settings tray-item phase** runs only in the four A3954 runs: Battery/Sound mode/Quick presets checkboxes are
-  present there, LDAC is absent; saving all three off without restart makes those sections vanish from the panel
-  and native menu while Open/Quit remain. A3062/A3949 do not run this Settings composition phase; only their panel
-  and native menu are checked for no LDAC.
+- **Settings tray-item phase** runs only in the four A3954 runs: Battery/Sound mode/Airplane Mode/Quick presets
+  checkboxes are present there (Airplane Mode default On; see the dedicated section above), LDAC is absent; saving
+  the three section switches off without restart makes those sections vanish from the panel and native menu while
+  Open/Quit remain. A3062/A3949 do not run this Settings composition phase; only their panel and native menu are
+  checked for no LDAC.
 
 ### One-earbud A3949 (W7 `virtual-one-earbud` seam)
 
@@ -198,7 +249,7 @@ observed; no product defect was found.
 
 ### Release lifecycle logs (W7 `openscq30_desktop::lifecycle`)
 
-Release EN light and RU dark (78 checks each) are run with the existing
+Release EN light and RU dark (92 checks each on the polished panel) are run with the existing
 `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug` selector. After the
 explicit panel Quit and natural exit code 0, each log contains exactly one `installed a new transport generation=1`
 and exactly `opened,released,closed` from `Get-ReleaseLifecycleEvents`:
