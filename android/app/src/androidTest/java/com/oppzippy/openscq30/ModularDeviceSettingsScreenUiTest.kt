@@ -1043,6 +1043,122 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun a3931EnabledGestureRowsAreEditableInCompose() {
+        val allGestures = linkedMapOf(
+            "leftDoublePress" to "VolumeDown",
+            "leftLongPress" to "PreviousSong",
+            "rightDoublePress" to "NextSong",
+            "rightLongPress" to "AmbientSoundMode",
+            "leftSinglePress" to "VoiceAssistant",
+            "rightSinglePress" to "PreviousSong",
+        )
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(a3931FamilySnapshot("A3931", allGestures)),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values -> written += values },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_rightLongPress"))
+        for (id in allGestures.keys) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertExists()
+        }
+        composeRule.onNodeWithTag("sound_setting_rightLongPress").performScrollTo().performClick()
+        waitFor(hasText("Play/pause") and isSelectable())
+        composeRule.onNode(hasText("Play/pause") and isSelectable()).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf(listOf("rightLongPress" to Value.OptionalStringValue("PlayPause"))),
+            written.toList(),
+        )
+    }
+
+    @Test
+    fun a3935MixedGestureRowsShowOnlyEnabledRowsInCompose() {
+        val mixedGestures = linkedMapOf(
+            "leftDoublePress" to "VolumeDown",
+            "rightDoublePress" to "NextSong",
+            "leftSinglePress" to "VoiceAssistant",
+        )
+        show(readyState(a3931FamilySnapshot("A3935", mixedGestures)))
+        composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_leftDoublePress"))
+        for (id in mixedGestures.keys) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertExists()
+        }
+        for (id in listOf("leftLongPress", "rightLongPress", "rightSinglePress")) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun a3935DisabledGestureRowsAreAbsentFromCompose() {
+        show(readyState(a3931FamilySnapshot("A3935", emptyMap())))
+        composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_touchTone"))
+        for (id in listOf(
+            "leftDoublePress",
+            "leftLongPress",
+            "rightDoublePress",
+            "rightLongPress",
+            "leftSinglePress",
+            "rightSinglePress",
+        )) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
+        }
+    }
+
+    private fun a3931FamilySnapshot(model: String, gestures: Map<String, String>): ModularPilotSnapshot {
+        val options = listOf(
+            "VolumeUp",
+            "VolumeDown",
+            "PreviousSong",
+            "NextSong",
+            "AmbientSoundMode",
+            "VoiceAssistant",
+            "PlayPause",
+        )
+        val labels = listOf(
+            "Volume up",
+            "Volume down",
+            "Previous song",
+            "Next song",
+            "Ambient sound mode",
+            "Voice assistant",
+            "Play/pause",
+        )
+        return snapshot(
+            model = model,
+            firmware = "00.00",
+            battery = ModularPilotBattery(device = null, left = 80, right = 80, case = null),
+            catalog = listOf(
+                info("twsStatus", "deviceInformation", "Connected"),
+                toggle("autoPowerOff", "miscellaneous", false),
+                toggle("touchTone", "miscellaneous", false),
+            ) + gestures.map { (id, value) ->
+                ModularPilotCatalogEntry(
+                    settingId = id,
+                    category = "buttonConfiguration",
+                    kind = ModularPilotSettingKind.CONTROL,
+                    setting = Setting.OptionalSelectSetting(Select(options, labels), value),
+                    availability = ModularPilotAvailability.Available,
+                )
+            },
+        )
+    }
+
+    @Test
     fun russianControlsPageKeepsItsLocalizedChromeSideLabelsAndGestureOptions() {
         val activity = composeRule.activity
         val russianContext = activity.createConfigurationContext(

@@ -1,5 +1,2562 @@
 {
   "schemaVersion": 1,
   "description": "Virtual-acceptance fixtures for Android A6.1 (#465). Each model ticket #466-#470 appends records together with the implementing test; see docs/model-parity-android.md.",
-  "fixtures": []
+  "fixtures": [
+    {
+      "id": "a3931.leftDoublePress.reference-disabled-v1",
+      "model": "A3931",
+      "capability": "leftDoublePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3931.leftDoublePress.enabled-reconstruction-v1",
+      "model": "A3931",
+      "capability": "leftDoublePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VolumeDown"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            0,
+            38
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "leftDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 38,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3931.leftDoublePress.mixed-reconstruction-v1",
+      "model": "A3931",
+      "capability": "leftDoublePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VolumeDown"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            0,
+            38
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "mixed-reconstruction-v1",
+            "gesture": "leftDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 38,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3931.leftLongPress.reference-disabled-v1",
+      "model": "A3931",
+      "capability": "leftLongPress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3931.leftLongPress.enabled-reconstruction-v1",
+      "model": "A3931",
+      "capability": "leftLongPress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "PreviousSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            1,
+            54
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "leftLongPress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 54,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3931.leftLongPress.mixed-reconstruction-v1",
+      "model": "A3931",
+      "capability": "leftLongPress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3931.rightDoublePress.reference-disabled-v1",
+      "model": "A3931",
+      "capability": "rightDoublePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3931.rightDoublePress.enabled-reconstruction-v1",
+      "model": "A3931",
+      "capability": "rightDoublePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "NextSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            0,
+            70
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "rightDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 70,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3931.rightDoublePress.mixed-reconstruction-v1",
+      "model": "A3931",
+      "capability": "rightDoublePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "NextSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            0,
+            70
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "mixed-reconstruction-v1",
+            "gesture": "rightDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 70,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3931.rightLongPress.reference-disabled-v1",
+      "model": "A3931",
+      "capability": "rightLongPress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3931.rightLongPress.enabled-reconstruction-v1",
+      "model": "A3931",
+      "capability": "rightLongPress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "AmbientSoundMode"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            1,
+            86
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "rightLongPress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 86,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3931.rightLongPress.mixed-reconstruction-v1",
+      "model": "A3931",
+      "capability": "rightLongPress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3931.leftSinglePress.reference-disabled-v1",
+      "model": "A3931",
+      "capability": "leftSinglePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3931.leftSinglePress.enabled-reconstruction-v1",
+      "model": "A3931",
+      "capability": "leftSinglePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VoiceAssistant"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            2,
+            6
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "leftSinglePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 6,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3931.leftSinglePress.mixed-reconstruction-v1",
+      "model": "A3931",
+      "capability": "leftSinglePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VoiceAssistant"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            2,
+            6
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "mixed-reconstruction-v1",
+            "gesture": "leftSinglePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 6,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3931.rightSinglePress.reference-disabled-v1",
+      "model": "A3931",
+      "capability": "rightSinglePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3931.rightSinglePress.enabled-reconstruction-v1",
+      "model": "A3931",
+      "capability": "rightSinglePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "PreviousSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            2,
+            6
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3931",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "rightSinglePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 6,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3931.rightSinglePress.mixed-reconstruction-v1",
+      "model": "A3931",
+      "capability": "rightSinglePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3935.leftDoublePress.reference-disabled-v1",
+      "model": "A3935",
+      "capability": "leftDoublePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3935.leftDoublePress.enabled-reconstruction-v1",
+      "model": "A3935",
+      "capability": "leftDoublePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VolumeDown"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            0,
+            38
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "leftDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 38,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3935.leftDoublePress.mixed-reconstruction-v1",
+      "model": "A3935",
+      "capability": "leftDoublePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VolumeDown"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            0,
+            38
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "mixed-reconstruction-v1",
+            "gesture": "leftDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 38,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3935.leftLongPress.reference-disabled-v1",
+      "model": "A3935",
+      "capability": "leftLongPress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3935.leftLongPress.enabled-reconstruction-v1",
+      "model": "A3935",
+      "capability": "leftLongPress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "PreviousSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            1,
+            54
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "leftLongPress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 54,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3935.leftLongPress.mixed-reconstruction-v1",
+      "model": "A3935",
+      "capability": "leftLongPress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3935.rightDoublePress.reference-disabled-v1",
+      "model": "A3935",
+      "capability": "rightDoublePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3935.rightDoublePress.enabled-reconstruction-v1",
+      "model": "A3935",
+      "capability": "rightDoublePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "NextSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            0,
+            70
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "rightDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 70,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3935.rightDoublePress.mixed-reconstruction-v1",
+      "model": "A3935",
+      "capability": "rightDoublePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "NextSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            0,
+            70
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "mixed-reconstruction-v1",
+            "gesture": "rightDoublePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 70,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3935.rightLongPress.reference-disabled-v1",
+      "model": "A3935",
+      "capability": "rightLongPress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3935.rightLongPress.enabled-reconstruction-v1",
+      "model": "A3935",
+      "capability": "rightLongPress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "AmbientSoundMode"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            1,
+            86
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "rightLongPress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 86,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3935.rightLongPress.mixed-reconstruction-v1",
+      "model": "A3935",
+      "capability": "rightLongPress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3935.leftSinglePress.reference-disabled-v1",
+      "model": "A3935",
+      "capability": "leftSinglePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3935.leftSinglePress.enabled-reconstruction-v1",
+      "model": "A3935",
+      "capability": "leftSinglePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VoiceAssistant"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            2,
+            6
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "leftSinglePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 6,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3935.leftSinglePress.mixed-reconstruction-v1",
+      "model": "A3935",
+      "capability": "leftSinglePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VoiceAssistant"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            0,
+            2,
+            6
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "mixed-reconstruction-v1",
+            "gesture": "leftSinglePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 6,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3935.rightSinglePress.reference-disabled-v1",
+      "model": "A3935",
+      "capability": "rightSinglePress",
+      "state": {
+        "variant": "reference-disabled-buttons-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": false,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": false,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": false,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Copied from the committed legacy device-faker reference core/data/a3931-a3935-state-reference.json (inbound.state, 44 bytes): every button enabled flag and action byte is zero and the TWS host flag reports a connected pair. The faker identity carries a synthetic serial which is not part of this state fixture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+      "notes": "Original legacy faker state with all six gestures disabled. The disabled row is hidden by the shared catalog; no UI action is invented."
+    },
+    {
+      "id": "a3935.rightSinglePress.enabled-reconstruction-v1",
+      "model": "A3935",
+      "capability": "rightSinglePress",
+      "state": {
+        "variant": "enabled-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": true,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": true,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": true
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting all six button enabled-flag bytes (body offsets 24,26,28,30,32,34) to 1 and assigning the six action bytes (25,27,29,31,33,35) the literal values 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "PreviousSong"
+        },
+        "write": {
+          "state": "available",
+          "command": "04 81",
+          "outboundBody": [
+            1,
+            2,
+            6
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "model": "A3935",
+            "variant": "enabled-reconstruction-v1",
+            "gesture": "rightSinglePress",
+            "twsConnected": true,
+            "enabled": true,
+            "actionByte": 6,
+            "selection": "PlayPause"
+          },
+          "detail": "The fresh read-back reports the requested selection in the connected TWS half; the other five gesture entries and the other state fields remain as the fixture state reports them."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+      "notes": "Reconstruction marker: all six enabled flags are synthetic 1 bytes on the legacy reference state. Connected TWS reads the low action nibble of the first four entries and the single action byte of the two single presses."
+    },
+    {
+      "id": "a3935.rightSinglePress.mixed-reconstruction-v1",
+      "model": "A3935",
+      "capability": "rightSinglePress",
+      "state": {
+        "variant": "mixed-reconstruction-v1",
+        "lengthBytes": 44,
+        "firmware": "00.00",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftDoublePressEnabled": true,
+          "leftLongPressEnabled": false,
+          "rightDoublePressEnabled": true,
+          "rightLongPressEnabled": false,
+          "leftSinglePressEnabled": true,
+          "rightSinglePressEnabled": false
+        },
+        "unknownOrAbsent": []
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3931.rs",
+          "symbol": "BUTTON_CONFIGURATION_SETTINGS",
+          "revision": "1791f1518581271f95247272c05903b50df616b0",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3931.rs"
+        },
+        "origin": "Reconstructed from the committed reference 44-byte state by setting the enabled flags of leftDoublePress, rightDoublePress and leftSinglePress to 1 and those of leftLongPress, rightLongPress and rightSinglePress to 0, with the explicit action-byte literals 0x21, 0x32, 0x43, 0x54, 0x05, 0x02. The legacy default-enabled state is not used as evidence and these bytes are not a hardware capture.",
+        "masking": "No device identifiers are published: the 01 01 state body carries no serial or peer address, the faker address is synthetic and omitted, and serialNumber stays redacted under AEXC-001/OD-001.",
+        "basis": [
+          "fixture:core/data/a3931-a3935-state-reference.json::inbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateLength",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "source:lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs::ButtonDisableMode::NotDisablable"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Absent",
+          "reason": "The legacy NotDisablable registration reports this gesture disabled and hides its row; the shared catalog omits the capability in this state variant."
+        },
+        "read": {
+          "state": "absent",
+          "detail": "The disabled gesture row is omitted from the shared catalog; no action is invented in the UI."
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "The hidden gesture is not a catalog setting: the bridge rejects the write with UnsupportedSetting before any frame."
+        },
+        "basis": [
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+          "source:lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus",
+          "source:lib/src/devices/soundcore/a3931.rs::BUTTON_CONFIGURATION_SETTINGS",
+          "fixture:core/data/a3931-a3935-state-reference.json::outbound",
+          "fixture:core/data/a3931-a3935-state-reference.json::stateBodyOffsets"
+        ]
+      },
+      "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
+      "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+      "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    }
+  ]
 }
