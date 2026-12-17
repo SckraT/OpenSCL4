@@ -278,8 +278,10 @@ wait invalidates the pending presence request before it can take ownership or op
 anything; after the wait the closed mode and autoconnect switches are re-read, so
 turning either off prevents the open, and a failed legacy release is reported
 without opening the modular session. The shared surfaces move to the modular
-presenter only after the release succeeded. Without a running service there is no
-legacy connection and the coordinator opens the target itself. A presence event
+presenter only after the release succeeded. On cold start, the app waits for the matching
+`DeviceService` start intent so the service takes ownership before opening the
+session. Only a standalone coordinator without a service handover opens the
+target directly. A presence event
 and the DeviceService start it triggers for the same device are one pending
 request: the start carries a system-event origin through the service intent and
 coalesces with the pending presence (or upgrades a pending start of the same
