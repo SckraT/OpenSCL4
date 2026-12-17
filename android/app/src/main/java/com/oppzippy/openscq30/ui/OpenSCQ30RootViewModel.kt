@@ -638,6 +638,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
                         } catch (_: Throwable) {
                             cleanupFailed = true
                         }
+                        // Local deletion publishes no device revision. Even if slot cleanup
+                        // failed, the notification filters names against the updated library.
+                        modularPilotSurfacePresenter.refresh()
                     }
                     reloadStoredPresets(model)
                 }

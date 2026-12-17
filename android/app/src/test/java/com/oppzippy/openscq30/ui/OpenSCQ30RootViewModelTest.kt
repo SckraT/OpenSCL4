@@ -784,6 +784,7 @@ class OpenSCQ30RootViewModelTest {
         viewModel.deleteModularStoredPreset("В дороге")
         coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("SoundcoreA3954", "В дороге") }
         coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("A3954", "В дороге") }
+        verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
         assertEquals(
             ModularStoredPresetAction.DELETE,
             (viewModel.modularStoredPresets.value.feedback as ModularStoredPresetFeedback.Result).action,
@@ -795,6 +796,7 @@ class OpenSCQ30RootViewModelTest {
         showModularReady()
         coEvery { quickPresetSlotDao.deleteByName(any(), any()) } throws IllegalStateException("disk")
         viewModel.deleteModularStoredPreset("В дороге")
+        verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
         assertEquals(
             ModularStoredPresetFeedback.Failure(
                 "В дороге",
