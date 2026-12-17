@@ -10,9 +10,10 @@ is not modified by this branch.
 
 ## Revisions and build
 
-- Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The acceptance base is
-  `ee39cd99afa69c9b21a9eb8a9ef7f901b3022e70` (`fix(tray): close S1, F5 and F4 review findings (#445)`), the final
-  W7 revision, on top of `0aa0e07c469b5db862572f85091a3ec1518a28b6` (hidden pending AirplaneMode settlement),
+- Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The final base is
+  `d7c5fd32982eaa9d0592726476a335e955a04ada` (`fix(tray): address round-9 S1 and S1/S2 review findings (#445)`),
+  on top of `ee39cd99afa69c9b21a9eb8a9ef7f901b3022e70` (`fix(tray): close S1, F5 and F4 review findings (#445)`),
+  `0aa0e07c469b5db862572f85091a3ec1518a28b6` (hidden pending AirplaneMode settlement),
   `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (UI polish and optional Airplane Mode),
   `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split), `e3daf9ff93da795fe47f7701460b82afe43bc427`
   (integration `77a56ad04` + F-S2/lifecycle/seams `429dc861d`) and the earlier W7 base.
@@ -33,22 +34,33 @@ is not modified by this branch.
   applied mark and admitted preset requests to the saved record, clear legacy/pilot `last_applied` on
   save/toggle/delete and reject stale apply requests (`lib/src/api/quick_presets.rs`, tests/docs). The W7 debug seams
   and env protocols are unchanged from `e3daf9ff9`/`a675adc93`; W8 scripts did not add separate UIA checks for the
-  new notice values, which the happy-path scenarios do not show.
+  new notice values, which the happy-path scenarios do not show. The final W7 commit `d7c5fd329` (5 files, +458/−60)
+  is the round-9 S1/S2 fix: it separates the legacy pending selection's same target/generation check from whether the
+  mode is still offered, so a same-generation snapshot that removes or disables the pending mode clears it as
+  `ModeUnconfirmed` with its Retry key instead of silently dropping it; it adds monotonic controller submission IDs
+  echoed on `CommandFailed`/`SettingsNotApplied` and matches the legacy tray pending against its exact submission ID,
+  so an earlier value-identical `SetSettings` from the main window cannot settle the tray's write; and it adds
+  legacy, controller-ID and pilot symmetry regressions (`desktop/src/app/{mod,tray}.rs`, `desktop/src/controller.rs`,
+  `desktop/src/pilot/app_modes.rs`, `desktop/ui/UI_KIT.md`; no UI strings/`.po`/env/script/screenshot change).
 - Acceptance branch: `codex/tray-446-acceptance`. It carries the earlier W8 acceptance, the review fixes (`P4`/`P5`),
-  the W7-seam acceptance, the polish/Airplane Mode acceptance and the `0aa0e07c4` checkpoint. W7's final `ee39cd99a`
-  was merged into it (merge `6f0f32d133bf4c313a5d6799ce031f34047352f4`, no conflicts; the W8 test/GUIDE commit is
-  `e76e03297`). The tested scripts/tests/GUIDE revision is `6f0f32d133bf4c313a5d6799ce031f34047352f4`; the
-  evidence/report commit on top changes only `docs/` (regenerated logs/screenshots and this report). The PR body
-  records the final HEAD and CI statuses.
-- Build (from the worktree root on a clean checkout of the tested tree, at `6f0f32d13`): `CARGO_TARGET_DIR` set to an
-  isolated target directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
-  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 253 s (08:22:35 → 08:26:47 local; cargo
-  `Finished dev profile ... in 4m 12s`).
-- Binary: `openscl4.exe`, **121,913,344 bytes**, SHA-256
+  the W7-seam acceptance, the polish/Airplane Mode acceptance and the earlier W7 merges (`0aa0e07c4` merge
+  `3ae7e9d3a`, `ee39cd99a` merge `6f0f32d13`; the W8 test/GUIDE commit is `e76e03297`). The final W7 `d7c5fd329`
+  was merged into it (merge `16a04592a8b65b535a4d77bce8bc2416eb1480a4`, no conflicts). The evidence/report commit on
+  top changes only `docs/`; the PR body records the final HEAD and CI statuses.
+- Build of the final exe (from the worktree root, at `16a04592a`): `CARGO_TARGET_DIR` set to an isolated target
+  directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
+  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 182 s (09:36:48 → 09:39:50 local; cargo
+  `Finished dev profile ... in 3m 01s`).
+- Final binary (`d7c5fd329` tree): `openscl4.exe`, **121,914,368 bytes**, SHA-256
+  `423AF5C689890867ACC17FE661FEAFEEE108DBCF11CF2B0B5A8B4B5EBA861CF5` (debug build, 2026-12-17 09:39:48 local,
+  2.14.0 windows x86_64). All eight tray/transition runs below were repeated on this final exe; the four UIA
+  regressions below were run on the preceding `ee39cd99a` merge (`6f0f32d13`) exe `92082A93…`, because the
+  `d7c5fd329` delta is Rust pending/notice/controller logic + tests + UI_KIT only, with no UI strings/`.po`/env/
+  script/screenshot change (see "Final-W7 delta verification").
+- Binary used for the 8+4 runs before the final W7 merge: `openscl4.exe`, 121,913,344 bytes, SHA-256
   `92082A938D9E71EDA32F01D9E70C4DA796E1F44B245331F4F99B0B57FBC99F88` (debug build, 2026-12-17 08:26:45 local,
-  2.14.0 windows x86_64), built from the tree at `6f0f32d13` and used for every tray/transition run and the four UIA
-  regressions below. (Earlier binaries: `5AF4803A…`, 121,886,720 bytes, built from the `0aa0e07c4` merge
-  `3ae7e9d3a`; `DBB57510…`, 121,886,208 bytes, from `38d626fd9` before the W7 follow-up commits.)
+  2.14.0 windows x86_64), built from the `6f0f32d13` tree in 253 s (08:22:35 → 08:26:47 local; cargo `Finished dev
+profile ... in 4m 12s`).
 - Host: Windows 11 Pro 10.0.26300, interactive desktop, one 2560×1440 display at 125 % (120 DPI), taskbar 60 px,
   work area 2560×1380. Application content scale 100 % for all tray runs. No physical Bluetooth device was used.
 - Device seams (all documented W7 debug-only seams; a release build ignores them): `OPENSCQ30_DEMO=A3954` for the
@@ -114,7 +126,7 @@ is not modified by this branch.
   release Settings chain now tabs through modes and Airplane Mode, verifies its default On through the
   `airplaneMode = false`/`true` saves and TogglePattern states, and continues to Quick presets; the pilot Settings
   tree requires the Airplane Mode choice alongside battery/modes/quick presets. All four UIA regressions (pilot
-  EN/RU, release EN/RU) were rerun on the final tree — see below.
+  EN/RU, release EN/RU) were rerun on the `ee39cd99a` merge exe — see below.
 - `desktop/ui/GUIDE.md`: documents the new `-PilotOpener` and `-Scenario fault` options, the one-earbud and fault
   debug env protocols and their log targets, the release lifecycle `RUST_LOG` filter, target-switch checks, the new
   Airplane Mode tray checks and battery-tile labels, and the variant evidence names.
@@ -122,19 +134,20 @@ is not modified by this branch.
 
 ## Commands and results
 
-All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the 92082A93… binary above), `-EvidenceSet 446`
-and the corresponding output directory `.local/tray-446/r9/final/<name>`. All exited 0 with **0 FAIL**.
+All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the final 423AF5C6… binary above),
+`-EvidenceSet 446` and the corresponding output directory `.local/tray-446/r10/final/<name>`. All exited 0 with
+**0 FAIL**.
 
-| Run name (`-OutDir .local/tray-446/r9/final/<name>`) | Command scope                                                                                        | Result               |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
-| `release-en-light`                                   | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
-| `release-ru-dark`                                    | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
-| `pilot-en-light`                                     | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
-| `pilot-ru-dark`                                      | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
-| `pilot-a3062-en-light`                               | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
-| `pilot-a3949-ru-dark`                                | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
-| `pilot-a3949-one-earbud-en-light`                    | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
-| `pilot-fault-en-light`                               | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
+| Run name (`-OutDir .local/tray-446/r10/final/<name>`) | Command scope                                                                                        | Result               |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
+| `release-en-light`                                    | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
+| `release-ru-dark`                                     | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
+| `pilot-en-light`                                      | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
+| `pilot-ru-dark`                                       | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
+| `pilot-a3062-en-light`                                | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
+| `pilot-a3949-ru-dark`                                 | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
+| `pilot-a3949-one-earbud-en-light`                     | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
+| `pilot-fault-en-light`                                | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
 
 Total for the eight runs: **574 PASS / 0 FAIL**. The A3954 runs grew from 78/79 to 92/90 checks with the explicit
 Airplane Mode default/hidden/restored checks; the other four scenarios keep their previous check counts and all pass
@@ -283,28 +296,53 @@ and exactly `opened,released,closed` from `Get-ReleaseLifecycleEvents`:
 Thus the release path now proves by logs: one session opened, its transport released, the session closed after the
 explicit Quit, and the process exited on its own. The earlier release-log PARTIAL is closed for this scenario.
 
-### Existing UIA regressions (historical baseline logs)
+### UIA regressions rerun on the `ee39cd99a` exe
 
-The committed logs `docs/evidence/446-app-check-{en,ru}-{checks,uia}.txt` and
-`docs/evidence/446-release-app-check-{en,ru}-{checks,uia}.txt` come from the earlier accepted base (`cf9d853`):
-pilot EN 894 PASS / 0 FAIL (1080 s), pilot RU 894 / 0 (1075 s), release EN 331 / 0 (589 s), release RU 766 / 0
-(1062 s), `KEYBOARD-FOCUS-FAIL=0`, `OTHER-FAIL=0`. `scripts/pilot-app-check.ps1` did not change in this round and
-these four logs were **not** rerun on the W7 seam binary; they remain regression history for that scenario and are
-not used as evidence for the new W7 seams. In particular their LDAC relation is limited: pilot log contains only
-the Overview quick toggle and the release regression log has no LDAC; the positive Sound-and-effects LDAC checks are
-in the tray runs above.
+The four full UIA regression suites (`scripts/pilot-app-check.ps1`, updated for W7's Settings `Airplane Mode`
+CheckRow) were rerun, one at a time, on the `6f0f32d13` merge exe `92082A93…`: pilot EN **895 PASS / 0 FAIL**
+(1082 s), pilot RU **895 PASS / 0 FAIL** (1076 s), release EN **337 PASS / 0 FAIL** (596 s), release RU **772 PASS
+/ 0 FAIL** (1068 s). Every run reports `KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` and exited 0. The logs are
+`docs/evidence/446-app-check-{en,ru}-{checks,uia}.txt` and
+`docs/evidence/446-release-app-check-{en,ru}-{checks,uia}.txt`; their screenshots are in `docs/images/446-*.png`
+(including the new `446-release-settings-airplane-focus-{en,ru}.png`). The release runs verify the Settings chain
+now includes the Airplane Mode CheckRow with its default On and the saved `airplaneMode=false/true` states; the pilot
+runs verify the scrolled Settings page carries the Airplane Mode tray choice beside battery, sound mode and quick
+presets. Previous baseline logs (pilot 894/894, release 331/766 on `cf9d853`) are superseded by these runs. All four
+used `-ExePath <ee39 exe above> -EvidenceSet 446` and output dirs
+`.local/tray-446/r9/final/uia-{pilot,release}-{en,ru}`. They were not rerun again on `d7c5fd329`; the final delta
+has no UI string/`.po`/env/script/screenshot change (see "Final-W7 delta verification").
+
+### Final-W7 delta verification (`d7c5fd329` after `ee39cd99a`)
+
+After the four UIA regressions finished on the `ee39cd99a` merge, W7 added its final review-fix commit
+`d7c5fd32982eaa9d0592726476a335e955a04ada` (5 files, +458/−60): legacy pending is now cleared as `ModeUnconfirmed`
+with its Retry key when a same-generation snapshot removes or disables the pending mode, and the legacy tray
+pending is matched by a monotonic controller submission ID echoed on `CommandFailed`/`SettingsNotApplied`, so an
+earlier value-identical main-window `SetSettings` cannot settle the tray write; plus legacy/controller-ID/pilot
+symmetry regressions. `git diff --stat ee39cd99a d7c5fd329` touches only `desktop/src/app/mod.rs`,
+`desktop/src/app/tray.rs`, `desktop/src/controller.rs`, `desktop/src/pilot/app_modes.rs`, `desktop/ui/UI_KIT.md` —
+no UI strings/`.po`/env/script/evidence-format change. W7 CI is green on `d7c5fd329`: lint 49988629422, test
+49988630031, test android 49988629373, test windows 49988629386 (and on `ee39cd99a`: lint 49981720073, test
+49981720097, test android 49981720211, test windows 49981720071). The W8 branch merged it as
+`16a04592a8b65b535a4d77bce8bc2416eb1480a4` without conflicts and rebuilt the debug exe from that tree:
+`openscl4.exe`, **121,914,368 bytes**, SHA-256
+`423AF5C689890867ACC17FE661FEAFEEE108DBCF11CF2B0B5A8B4B5EBA861CF5`, mtime 09:39:48; build exit 0 (182 s). **All
+eight tray/transition runs were repeated on this final exe** — 574 PASS / 0 FAIL again (92, 92, 90, 90, 64, 58, 61, 27) — and their logs/screenshots were copied over the ee39 ones. The four UIA regressions were **not** rerun on the
+final exe; they remain the `ee39cd99a` runs (895/895/337/772 PASS, 0 FAIL) on `92082A93…`. No UI/string/`.po`/env/
+script change separates the two exes.
 
 ### Local gates
 
-- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (253 s; 121,913,344 bytes, SHA-256
-  92082A93…), from the merged tree at `6f0f32d13` with `CARGO_TARGET_DIR` outside the worktree,
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (182 s; 121,914,368 bytes, SHA-256
+  423AF5C6…), from the merged tree at `16a04592a` with `CARGO_TARGET_DIR` outside the worktree,
   `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`.
-- `cargo fmt --all --check` — exit 0 on `6f0f32d13`.
-- W7's own CI on the base `ee39cd99a` is green for lint (49981720073), test (49981720097), test android
-  (49981720211) and test windows (49981720071), so the W7 Rust/UI tests, clippy and fmt gates passed there; they were
-  not rerun locally on the merged tree. (The earlier local Rust gate on `a675adc93` was 1065 passed / 0 failed / 2
-  ignored; W8 changes no Rust code.)
-- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (75.0 s; `test_tray_panel_check.py` 18
+- `cargo fmt --all --check` — exit 0 on `16a04592a`.
+- W7's own CI on the final base `d7c5fd329` is green for lint (49988629422), test (49988630031), test android
+  (49988629373) and test windows (49988629386), so the W7 Rust/UI tests, clippy and fmt gates passed there; they were
+  not rerun locally on the merged tree. (The local Rust gate on `a675adc93` was 1065 passed / 0 failed / 2 ignored;
+  W8 changes no Rust code.) The `test windows` job log for `d7c5fd329` has 119 `test result: ok` groups:
+  **2884 passed, 0 failed, 2 ignored** across the workflow's packages.
+- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (110.5 s; `test_tray_panel_check.py` 18
   tests, `test_uia_delete_confirmation.py` 15 tests).
 - `python -B scripts/model_parity_surfaces.py --check` — `model parity surface gate: green`.
 - `git diff --check` — exit 0.
@@ -316,13 +354,14 @@ in the tray runs above.
 
 ### CI
 
-- Previous revisions of PR #463 (all green): `1d77d5fe8` — lint 49810075935, test 49810076015, test windows
-  49810075946; report-only `786bde9be` — lint 49815551230, test 49815551124, test windows 49815551023; final
-  previously accepted `f76db2270` — lint 49825282246, test 49825282217, test windows 49825282204.
-- The W7-seam acceptance revision (code with the new script/helper/tests/GUIDE, then this evidence/report commit) is
-  pushed to PR #463; its CI run URLs/statuses are recorded in the PR body and PR checks after the push. The Linux CI
-  `test` workflow with `dbus-run-session` is the only available Linux execution; it is not a live Linux shell
-  observation.
+- W7's final base `d7c5fd329` CI is green: lint 49988629422, test 49988630031, test android 49988629373, test windows 49988629386. The preceding `ee39cd99a` is green too: lint 49981720073, test 49981720097, test android
+  49981720211, test windows 49981720071.
+- The final W8 revision (merge `16a04592a8b65b535a4d77bce8bc2416eb1480a4` plus this evidence/report commit) is pushed
+  to PR #463; its CI run URLs/statuses are recorded in the PR body and PR checks after the push. The Linux CI `test`
+  workflow with `dbus-run-session` is the only available Linux execution; it is not a live Linux shell observation.
+- Earlier revisions of PR #463 were green too: `f76db2270` — lint 49825282246, test 49825282217, test windows
+  49825282204; report-only `786bde9be` — lint 49815551230, test 49815551124, test windows 49815551023; `1d77d5fe8`
+  — lint 49810075935, test 49810076015, test windows 49810075946.
 
 ## Requirement map (#446)
 
@@ -353,7 +392,7 @@ in the tray runs above.
    that fix. All current runs report `fits=True` at the full heights above with no recovery path.
 2. **Stale pilot Settings assertion after W7 wiring** (W8 test maintenance before this round): `pilot-app-check.ps1`
    asserted the pre-wiring absence of tray-item settings; replaced by positive Battery/Sound mode/Quick presets
-   checks with no LDAC. Four historical UIA regressions passed 894/894/331/766 with no failures.
+   checks with no LDAC. The four UIA regressions rerun on the W7 Settings passed 895/895/337/772 with no failures.
 3. **Earlier review fixes retained:** fresh main state (Normal 6 vs pre-hide 7/11), honest LDAC coverage (A3954 and
    A3062 positive; A3949 no LDAC feature), clean `panel-open` screenshots (shell `Xaml_WindowedPopupClass`
    `PopupHost` tooltip polled/waited; all six original plus one-earbud `panel-open` overlapping-popup count 0 and
@@ -373,6 +412,13 @@ in the tray runs above.
       fixtures only.
 5. **One transient settings-save flake** was seen once earlier (presets checkbox save); the wait/retry hardening was
    added and all current tray runs pass. No W7 seam defect was found in the new scenarios.
+6. **One transient tray-run attempt was discarded and rerun.** On the `0aa0e07c4` merge (`3ae7e9d3a`) the first
+   `release-en-light` attempt ended 79 PASS / 8 FAIL: after the real click on the Noise Canceling tile the panel was
+   no longer reported visible/foreground and the dependent preset/Open checks failed; the process stayed alive.
+   The immediately repeated run and all other runs at that base passed (574/0), as did the full sets at `ee39cd99a`
+   and the final `d7c5fd329` exe. The failed attempt is not counted as PASS; no code changed between it and the
+   passing repeat, and no causal attribution is made (the pending change touches the shared mode path but does not
+   hide the panel).
 
 ## What is not verified / unavailable
 
@@ -385,7 +431,7 @@ in the tray runs above.
 - **Other display scales/monitors and content scales.** Real host is one 2560×1440 @125 % display; 100/150/200 %,
   mixed-DPI transitions, negative second-monitor coordinates, multi-monitor placement are headless/table W2/W3
   evidence only. App content scale in tray runs is 100 %; existing UIA logs cover 100/110/125 % content scale and
-  800×600/1280×820 main-window geometry on the earlier base.
+  800×600/1280×820 main-window geometry on the `ee39cd99a` exe.
 - **One-earbud/fault language coverage.** One-earbud A3949 run is EN light; normal A3949 RU dark remains the
   two-earbud virtual state. Fault/recovery focused run is EN light (script validates EN for its UIA labels); RU fault
   wording was not separately run.
@@ -399,23 +445,26 @@ in the tray runs above.
   host; the scenario reads real HMENU items via the documented Win32 menu API, clicks top-level Open/Quit with real
   mouse coordinates and screenshots. Submenu items themselves were not clicked via the native menu (routing covered
   headlessly); the fault scenario exercises the panel rather than a native menu action during recovery.
-- **Historical UIA regression logs** are from `cf9d853` and not regenerated on the W7 seam base because
-  `scripts/pilot-app-check.ps1` did not change; they are not claimed as new-W7-seam observations.
+- **The four UIA regressions were not rerun on the final `d7c5fd329` exe.** They were rerun on the preceding
+  `ee39cd99a` merge exe; the final W7 delta touches no UI strings/`.po`/env/script/screenshots (Rust pending/notice/
+  controller logic + tests + UI_KIT only), and W7 CI covers it. The eight tray/transition runs were repeated on the
+  final exe.
 
 ## Evidence files
 
 - Tray logs (checks + scrubbed UIA/observation logs): `docs/evidence/446-tray-{release-en-light,release-ru-dark,
 pilot-en-light,pilot-ru-dark,pilot-a3062-en-light,pilot-a3949-ru-dark,pilot-a3949-one-earbud-en-light,
 pilot-fault-en-light}-{checks,uia}.txt` (16 files).
-- Tray screenshots: **77 PNGs** generated by the eight runs under `docs/images/446-tray-*.png` (A3954 release/pilot:
-  12 each; A3062: 8; A3949 normal: 6; one-earbud A3949: 7 including `*-one-earbud-main.png`; fault: 8 including
-  `*-fault-{ready,reconnecting,recovery-held,recovered}*.png`), plus two `446-tray-restored-{en,ru}.png` from the
-  historical pilot regression tray phase = **79 files matching `446-tray-*.png`**. Total `docs/images/446-*.png`
-  = **346** with the historical regression screenshots (326 original total minus 62 earlier tray inputs plus 77 new
-  tray PNGs).
-- Historical UIA regression evidence: `docs/evidence/446-app-check-{en,ru}-{checks,uia}.txt`,
-  `docs/evidence/446-release-app-check-{en,ru}-{checks,uia}.txt` and their `docs/images/446-*.png` (not regenerated
-  on this base; see above).
+- Tray screenshots: **99 files matching `446-tray-*.png`** under `docs/images/446-tray-*.png`: **97** generated by
+  the eight final runs — A3954 release/pilot: 17 each (12 previous plus `settings-tray-choices`,
+  `panel-airplane-hidden`, `menu-airplane-hidden`, `panel-airplane-restored`, `menu-airplane-restored`); A3062: 8;
+  A3949 normal: 6; one-earbud A3949: 7 including `*-one-earbud-main.png`; fault: 8 including
+  `*-fault-{ready,reconnecting,recovery-held,recovered}*.png` — plus the two `446-tray-restored-{en,ru}.png` from the
+  pilot UIA regression tray phase. Total `docs/images/446-*.png` = **368** (99 tray + 269 UIA regression
+  screenshots, including the new `446-release-settings-airplane-focus-{en,ru}.png`).
+- UIA regression evidence (rerun on the `ee39cd99a` exe, the final UI code): `docs/evidence/446-app-check-{en,ru}-
+{checks,uia}.txt`, `docs/evidence/446-release-app-check-{en,ru}-{checks,uia}.txt` and their `docs/images/446-*.png`
+  (pilot 895/895, release 337/772, 0 FAIL; see above).
 - Pre-fix defect reproduction log (old `0d622256c`): `docs/evidence/446-pre-fix-first-show-0d622256c.txt`.
 - Key new screenshots for review: `446-tray-pilot-a3949-one-earbud-en-light-one-earbud-main.png`,
   `446-tray-pilot-a3949-one-earbud-en-light-panel-open.png`,
