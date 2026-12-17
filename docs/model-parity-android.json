@@ -957,14 +957,21 @@
           "availability": "clientSettingAvailability: TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 13 возможностей модели Available). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3028.rs: Select (3): ambientSoundMode [Normal|Transparency|NoiseCanceling]; noiseCancelingMode [Transport|Indoor|Outdoor]; autoPowerOff [disabled|30m|60m|90m|120m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (5): exportCustomEqualizerProfilesOutput, isCharging, batteryLevel, serialNumber, firmwareVersion. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3028 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (autoPowerOff); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_example_and_a3029_reconstruction_identify_their_own_model_codes",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_old_read_back_is_unconfirmed_and_keeps_the_confirmed_value",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_lost_confirmation_after_auto_power_off_is_typed_without_retry",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off"
+          ]
         },
         {
           "operation": "write-settings",
@@ -994,11 +1001,18 @@
           "availability": "Запись только для controls и actions (information не пишется): TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 8 возможностей записи Available). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. isSettingEditorEnabled блокирует Disabled/Hidden/pending; actions: нет; Recovering/Lost → LocalSettingsReadOnly.",
           "values": "Запись по demo-снимку lib/src/devices/soundcore/a3028.rs (controls+actions, 8): Select (3): ambientSoundMode [Normal|Transparency|NoiseCanceling]; noiseCancelingMode [Transport|Indoor|Outdoor]; autoPowerOff [disabled|30m|60m|90m|120m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles. Результат: WriteOutcome.Applied/Rejected(observed)/TimedOut/Disconnected/UnsupportedInState(reason); Applied ждёт подтверждённого значения не дольше 2 с (CONFIRMED_STATE_TIMEOUT_MS); Action-настройки (нет) отправляют true и не имеют читаемого значения.",
           "newPath": "Целевой путь (записи штатного экрана) для A3028 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). Android boundary: строка gap — владелец 2026-12-16 отклонил Android-исключение; требуется отдельное решение или независимое подтверждение.",
-          "status": "gap",
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 не утвердил Android-исключение для autoPowerOff; write-строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. Остальные controls подтверждены отдельными тестами."
-          }
+          "status": "verified",
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_example_and_a3029_reconstruction_identify_their_own_model_codes",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_old_read_back_is_unconfirmed_and_keeps_the_confirmed_value",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_lost_confirmation_after_auto_power_off_is_typed_without_retry",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off"
+          ]
         },
         {
           "operation": "read-settings-notification",
@@ -1030,14 +1044,17 @@
           "availability": "До двух избранных настроек из 13 ids снимка модели A3028; TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 13 возможностей модели Available); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 13 возможностей модели (типы demo-снимка: Select 3, PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, Information 5); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3028 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (autoPowerOff); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029RobolectricTest.kt::theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -1070,24 +1087,41 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3028; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет); TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 13 возможностей модели Available); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3028): редактирует (5): Select (3): ambientSoundMode [Normal|Transparency|NoiseCanceling]; noiseCancelingMode [Transport|Indoor|Outdoor]; autoPowerOff [disabled|30m|60m|90m|120m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; только читает (8): Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (5): exportCustomEqualizerProfilesOutput, isCharging, batteryLevel, serialNumber, firmwareVersion. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3028 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (autoPowerOff); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029RobolectricTest.kt::theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off"
+          ]
         }
       ],
       "capabilityGaps": [
         {
           "capability": "autoPowerOff",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability autoPowerOff; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #466 (A3028/A3029): masked legacy-пример 67 байт для A3028, явная реконструкция A3029, отрицательные 60/70-байтные варианты, 01 86 и свежий 01 01; synthetic/legacy default не выдаются за аппаратный замер. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-009"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_example_and_a3029_reconstruction_identify_their_own_model_codes",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_old_read_back_is_unconfirmed_and_keeps_the_confirmed_value",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_lost_confirmation_after_auto_power_off_is_typed_without_retry",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029RobolectricTest.kt::theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent"
           ]
         },
         {
@@ -1145,14 +1179,20 @@
           "availability": "clientSettingAvailability: TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 13 возможностей модели Available). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3028.rs: Select (3): ambientSoundMode [Normal|Transparency|NoiseCanceling]; noiseCancelingMode [Transport|Indoor|Outdoor]; autoPowerOff [disabled|30m|60m|90m|120m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (5): exportCustomEqualizerProfilesOutput, isCharging, batteryLevel, serialNumber, firmwareVersion. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3029 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (autoPowerOff); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_example_and_a3029_reconstruction_identify_their_own_model_codes",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_old_read_back_is_unconfirmed_and_keeps_the_confirmed_value",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_lost_confirmation_after_auto_power_off_is_typed_without_retry",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget"
+          ]
         },
         {
           "operation": "write-settings",
@@ -1182,11 +1222,17 @@
           "availability": "Запись только для controls и actions (information не пишется): TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 8 возможностей записи Available). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. isSettingEditorEnabled блокирует Disabled/Hidden/pending; actions: нет; Recovering/Lost → LocalSettingsReadOnly.",
           "values": "Запись по demo-снимку lib/src/devices/soundcore/a3028.rs (controls+actions, 8): Select (3): ambientSoundMode [Normal|Transparency|NoiseCanceling]; noiseCancelingMode [Transport|Indoor|Outdoor]; autoPowerOff [disabled|30m|60m|90m|120m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles. Результат: WriteOutcome.Applied/Rejected(observed)/TimedOut/Disconnected/UnsupportedInState(reason); Applied ждёт подтверждённого значения не дольше 2 с (CONFIRMED_STATE_TIMEOUT_MS); Action-настройки (нет) отправляют true и не имеют читаемого значения.",
           "newPath": "Целевой путь (записи штатного экрана) для A3029 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). Android boundary: строка gap — владелец 2026-12-16 отклонил Android-исключение; требуется отдельное решение или независимое подтверждение.",
-          "status": "gap",
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 не утвердил Android-исключение для autoPowerOff; write-строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. Остальные controls подтверждены отдельными тестами."
-          }
+          "status": "verified",
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_example_and_a3029_reconstruction_identify_their_own_model_codes",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_old_read_back_is_unconfirmed_and_keeps_the_confirmed_value",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_lost_confirmation_after_auto_power_off_is_typed_without_retry",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget"
+          ]
         },
         {
           "operation": "read-settings-notification",
@@ -1218,14 +1264,16 @@
           "availability": "До двух избранных настроек из 13 ids снимка модели A3029; TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 13 возможностей модели Available); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 13 возможностей модели (типы demo-снимка: Select 3, PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, Information 5); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3029 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (autoPowerOff); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029RobolectricTest.kt::theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -1258,24 +1306,40 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3029; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет); TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 13 возможностей модели Available); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3029): редактирует (5): Select (3): ambientSoundMode [Normal|Transparency|NoiseCanceling]; noiseCancelingMode [Transport|Indoor|Outdoor]; autoPowerOff [disabled|30m|60m|90m|120m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; только читает (8): Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (5): exportCustomEqualizerProfilesOutput, isCharging, batteryLevel, serialNumber, firmwareVersion. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3029 (singleState): общий каталог #423 и SessionHandle, 13 возможностей (5/8/0); shared-поверхности подтверждают 11/13 (shared-поверхности не подтверждают: autoPowerOff, serialNumber); coreCoverage: 6 операций: identify, readState, writeAmbientSoundMode, writeEqualizer, writeAutoPowerOff, writeNoiseCancelingSubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (autoPowerOff); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029RobolectricTest.kt::theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent"
+          ]
         }
       ],
       "capabilityGaps": [
         {
           "capability": "autoPowerOff",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability autoPowerOff; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #466 (A3028/A3029): masked legacy-пример 67 байт для A3028, явная реконструкция A3029, отрицательные 60/70-байтные варианты, 01 86 и свежий 01 01; synthetic/legacy default не выдаются за аппаратный замер. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-009"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_example_and_a3029_reconstruction_identify_their_own_model_codes",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_old_read_back_is_unconfirmed_and_keeps_the_confirmed_value",
+            "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_lost_confirmation_after_auto_power_off_is_typed_without_retry",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::a3028AndA3029AutoPowerOffRoundTripThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt::unavailableAutoPowerOffIsAbsentFromTheStandardScreenAndWidget",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029RobolectricTest.kt::theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent"
           ]
         },
         {
@@ -3643,14 +3707,22 @@
           "availability": "clientSettingAvailability: TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 17 возможностей модели Available). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3909.rs: PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -120..120, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -12..12, fractionDigits=0]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (8): exportCustomEqualizerProfilesOutput, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight; Select (4): leftDoublePress, leftLongPress, rightDoublePress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|VoiceAssistant]. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3909 (separateIdentity): общий каталог #423 и SessionHandle, 17 возможностей (8/9/0); shared-поверхности подтверждают 13/17 (shared-поверхности не подтверждают: batteryLevelLeft, presetEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeCustomEqualizer, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (batteryLevelLeft); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_captured_disconnected_capture_keeps_left_level_absent",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_transitions_both_one_both_within_one_session_leave_no_stale_value",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_variants_do_not_change_equalizer_availability_or_other_rows",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909CapturedDisconnectedCapturePublishesOnlyTheReportedRightLevel",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909ReconstructedBatteryVariantsPublishReportedSidesAndNeverInventZero",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909BatteryTransitionsBothOneBothStayInOneSessionWithoutStaleOrSwappedValues",
+            "test:core/crates/session/tests/a3909_battery.rs::a3909_session_view_reports_reconstructed_battery_scale_sides_and_absence",
+            "test:core/crates/session/tests/a3909_battery.rs::a3909_session_view_transitions_both_one_both_without_stale_battery"
+          ]
         },
         {
           "operation": "write-settings",
@@ -3722,14 +3794,15 @@
           "availability": "До двух избранных настроек из 17 ids снимка модели A3909; TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 17 возможностей модели Available); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 17 возможностей модели (типы demo-снимка: PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, Information 8, Select 4); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3909 (separateIdentity): общий каталог #423 и SessionHandle, 17 возможностей (8/9/0); shared-поверхности подтверждают 13/17 (shared-поверхности не подтверждают: batteryLevelLeft, presetEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeCustomEqualizer, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (batteryLevelLeft); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909ReconstructedBatteryVariantsPublishReportedSidesAndNeverInventZero",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3909NotificationShowsOnlyReportedBatteryRowsThroughTheSharedCatalog"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -3766,24 +3839,38 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3909; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет); TwsStatus модель не сообщает — RequiresBothEarbuds не применяется (все 17 возможностей модели Available); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3909): редактирует (6): PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -120..120, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Select (4): leftDoublePress, leftLongPress, rightDoublePress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|VoiceAssistant]; только читает (11): Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -12..12, fractionDigits=0]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (8): exportCustomEqualizerProfilesOutput, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3909 (separateIdentity): общий каталог #423 и SessionHandle, 17 возможностей (8/9/0); shared-поверхности подтверждают 13/17 (shared-поверхности не подтверждают: batteryLevelLeft, presetEqualizerProfile, serialNumber, volumeAdjustments); coreCoverage: 5 операций: identify, readState, writeEqualizer, writeCustomEqualizer, writeButtonAction. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (batteryLevelLeft); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909ReconstructedBatteryVariantsPublishReportedSidesAndNeverInventZero",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3909WidgetShowsOnlyReportedBatteryRowsThroughTheSharedCatalog"
+          ]
         }
       ],
       "capabilityGaps": [
         {
           "capability": "batteryLevelLeft",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability batteryLevelLeft; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #467 (A3909): исходный disconnected capture с отсутствующим левым уровнем 0xFF и реконструкции both/right-only/left-only/absent; переходы both→one→both без устаревшего значения и 0 %. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-010"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_captured_disconnected_capture_keeps_left_level_absent",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+            "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_transitions_both_one_both_within_one_session_leave_no_stale_value",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909CapturedDisconnectedCapturePublishesOnlyTheReportedRightLevel",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909ReconstructedBatteryVariantsPublishReportedSidesAndNeverInventZero",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3909BatteryTest.kt::a3909BatteryTransitionsBothOneBothStayInOneSessionWithoutStaleOrSwappedValues",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3909NotificationShowsOnlyReportedBatteryRowsThroughTheSharedCatalog",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3909WidgetShowsOnlyReportedBatteryRowsThroughTheSharedCatalog",
+            "test:core/crates/session/tests/a3909_battery.rs::a3909_session_view_reports_reconstructed_battery_scale_sides_and_absence",
+            "test:core/crates/session/tests/a3909_battery.rs::a3909_session_view_transitions_both_one_both_without_stale_battery"
           ]
         },
         {
@@ -4314,14 +4401,21 @@
           "availability": "clientSettingAvailability: TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 24 — Available (всего 27 возможностей модели). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3931.rs: Select (10): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Outdoor|Indoor]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress, leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; autoPowerOff [disabled|5m|10m|30m|60m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (10): exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight; Action (1): resetButtonsToDefault; Toggle (1): touchTone. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3931 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
+          ]
         },
         {
           "operation": "write-settings",
@@ -4361,11 +4455,21 @@
           "availability": "Запись только для controls и actions (information не пишется): TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 14 — Available (всего 17 возможностей записи). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. isSettingEditorEnabled блокирует Disabled/Hidden/pending; actions: resetButtonsToDefault; Recovering/Lost → LocalSettingsReadOnly.",
           "values": "Запись по demo-снимку lib/src/devices/soundcore/a3931.rs (controls+actions, 17): Select (10): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Outdoor|Indoor]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress, leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; autoPowerOff [disabled|5m|10m|30m|60m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Action (1): resetButtonsToDefault; Toggle (1): touchTone. Результат: WriteOutcome.Applied/Rejected(observed)/TimedOut/Disconnected/UnsupportedInState(reason); Applied ждёт подтверждённого значения не дольше 2 с (CONFIRMED_STATE_TIMEOUT_MS); Action-настройки (resetButtonsToDefault) отправляют true и не имеют читаемого значения.",
           "newPath": "Целевой путь (записи штатного экрана) для A3931 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). Android boundary: строка gap — владелец 2026-12-16 отклонил Android-исключение; требуется отдельное решение или независимое подтверждение.",
-          "status": "gap",
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 не утвердил Android-исключение для leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress; write-строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. Остальные controls подтверждены отдельными тестами."
-          }
+          "status": "verified",
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture"
+          ]
         },
         {
           "operation": "read-settings-notification",
@@ -4412,14 +4516,22 @@
           "availability": "До двух избранных настроек из 27 ids снимка модели A3931; TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 24 — Available (всего 27 возможностей модели); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 27 возможностей модели (типы demo-снимка: Select 10, PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, Information 10, Action 1, Toggle 1); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3931 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -4467,69 +4579,197 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3931; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет); TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 24 — Available (всего 27 возможностей модели); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3931): редактирует (14): Select (10): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Outdoor|Indoor]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress, leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; autoPowerOff [disabled|5m|10m|30m|60m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Action (1): resetButtonsToDefault; Toggle (1): touchTone; только читает (13): Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (10): exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3931 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
+          ]
         }
       ],
       "capabilityGaps": [
         {
           "capability": "leftDoublePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability leftDoublePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "leftLongPress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability leftLongPress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "leftSinglePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability leftSinglePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "rightDoublePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability rightDoublePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "rightLongPress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability rightLongPress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "rightSinglePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability rightSinglePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
@@ -4855,14 +5095,21 @@
           "availability": "clientSettingAvailability: TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 24 — Available (всего 27 возможностей модели). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3931.rs: Select (10): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Outdoor|Indoor]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress, leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; autoPowerOff [disabled|5m|10m|30m|60m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (10): exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight; Action (1): resetButtonsToDefault; Toggle (1): touchTone. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3935 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
+          ]
         },
         {
           "operation": "write-settings",
@@ -4902,11 +5149,21 @@
           "availability": "Запись только для controls и actions (information не пишется): TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 14 — Available (всего 17 возможностей записи). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. isSettingEditorEnabled блокирует Disabled/Hidden/pending; actions: resetButtonsToDefault; Recovering/Lost → LocalSettingsReadOnly.",
           "values": "Запись по demo-снимку lib/src/devices/soundcore/a3931.rs (controls+actions, 17): Select (10): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Outdoor|Indoor]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress, leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; autoPowerOff [disabled|5m|10m|30m|60m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Action (1): resetButtonsToDefault; Toggle (1): touchTone. Результат: WriteOutcome.Applied/Rejected(observed)/TimedOut/Disconnected/UnsupportedInState(reason); Applied ждёт подтверждённого значения не дольше 2 с (CONFIRMED_STATE_TIMEOUT_MS); Action-настройки (resetButtonsToDefault) отправляют true и не имеют читаемого значения.",
           "newPath": "Целевой путь (записи штатного экрана) для A3935 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). Android boundary: строка gap — владелец 2026-12-16 отклонил Android-исключение; требуется отдельное решение или независимое подтверждение.",
-          "status": "gap",
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 не утвердил Android-исключение для leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress; write-строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. Остальные controls подтверждены отдельными тестами."
-          }
+          "status": "verified",
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture"
+          ]
         },
         {
           "operation": "read-settings-notification",
@@ -4953,14 +5210,22 @@
           "availability": "До двух избранных настроек из 27 ids снимка модели A3935; TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 24 — Available (всего 27 возможностей модели); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 27 возможностей модели (типы demo-снимка: Select 10, PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, Information 10, Action 1, Toggle 1); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3935 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -5008,69 +5273,197 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3935; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет); TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 24 — Available (всего 27 возможностей модели); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3935): редактирует (14): Select (10): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Outdoor|Indoor]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress, leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; autoPowerOff [disabled|5m|10m|30m|60m]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Action (1): resetButtonsToDefault; Toggle (1): touchTone; только читает (13): Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (10): exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3935 (separateIdentity): общий каталог #423 и SessionHandle, 27 возможностей (10/16/1); shared-поверхности подтверждают 20/27 (shared-поверхности не подтверждают: leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress, serialNumber); coreCoverage: 6 операций: writeButtonAction, identify, readState, writeAmbientSoundMode, writeNoiseCancelingSubmode, writeTransparencySubmode. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (leftDoublePress, leftLongPress, leftSinglePress, rightDoublePress, rightLongPress, rightSinglePress); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
+          ]
         }
       ],
       "capabilityGaps": [
         {
           "capability": "leftDoublePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability leftDoublePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "leftLongPress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability leftLongPress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "leftSinglePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability leftSinglePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "rightDoublePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability rightDoublePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "rightLongPress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability rightLongPress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
           "capability": "rightSinglePress",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability rightSinglePress; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #468 (A3931/A3935): disabled reference и enabled/mixed реконструкции, 04 81 → 04 83, TWS-половина и потерянное подтверждение. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-008"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_wire_oracle_matches_the_committed_fixture",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_reference_disabled_snapshot_hides_every_gesture_before_a_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_enabled_reconstruction_confirms_writes_refuses_disable_and_restores",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_fresh_disabled_gesture_is_confirmed_by_action_then_enabled_frames",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_second_confirmation_never_reports_success_or_touches_neighbours",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_lost_first_ack_stops_before_the_enabled_frame",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_read_back_without_action_and_enabled_flag_is_unconfirmed",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_unknown_action_and_damaged_block_never_claim_success",
+            "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half",
+            "test:core/crates/session/tests/a3931_family.rs::both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935EnabledReconstructionIsReversibleThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935MixedReconstructionWritesOnlyEnabledGesturesThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3931A3935GesturesEndToEndTest.kt::a3931AndA3935ReferenceDisabledStateHidesEveryGestureThroughGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3931EnabledGestureRowsAreEditableInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935MixedGestureRowsShowOnlyEnabledRowsInCompose",
+            "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::a3935DisabledGestureRowsAreAbsentFromCompose"
           ]
         },
         {
@@ -6863,14 +7256,17 @@
           "availability": "clientSettingAvailability: TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); ldac → ReadOnly(RequiresBothEarbuds); остальные 25 — Available (всего 29 возможностей модели). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3951.rs: Select (7): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Indoor|Outdoor|Custom]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; I32Range (1): customNoiseCanceling [0..10, шаг 1]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (10): exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight; OptionalSelect (2): leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; Action (1): resetButtonsToDefault; Toggle (3): ldac, touchTone, wearingDetection. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3951 (separateIdentity): общий каталог #423 и SessionHandle, 29 возможностей (10/18/1); shared-поверхности подтверждают 25/29 (shared-поверхности не подтверждают: customNoiseCanceling, noiseCancelingMode, serialNumber, transparencyMode); coreCoverage: 11 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons, writeTouchTone, writeWearingDetection, writeLdac, readSideTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). #428: LDAC A3951 подтверждается отдельным целевым чтением, а операция вне каталога модели отклоняется типизированно до отправки любого кадра.",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (customNoiseCanceling, noiseCancelingMode, transparencyMode); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_unknown_custom_byte_is_not_published_as_an_available_level_ten",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesTest.kt::a3951SubmodesTraverseGeneratedBindingsAndProjectToComposeAndWidget",
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_typed_submodes_distinguish_absent_custom_level_from_zero"
+          ]
         },
         {
           "operation": "write-settings",
@@ -6912,11 +7308,22 @@
           "availability": "Запись только для controls и actions (information не пишется): TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); ldac → ReadOnly(RequiresBothEarbuds); остальные 15 — Available (всего 19 возможностей записи). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет. isSettingEditorEnabled блокирует Disabled/Hidden/pending; actions: resetButtonsToDefault; Recovering/Lost → LocalSettingsReadOnly.",
           "values": "Запись по demo-снимку lib/src/devices/soundcore/a3951.rs (controls+actions, 19): Select (7): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Indoor|Outdoor|Custom]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; I32Range (1): customNoiseCanceling [0..10, шаг 1]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; OptionalSelect (2): leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; Action (1): resetButtonsToDefault; Toggle (3): ldac, touchTone, wearingDetection. Результат: WriteOutcome.Applied/Rejected(observed)/TimedOut/Disconnected/UnsupportedInState(reason); Applied ждёт подтверждённого значения не дольше 2 с (CONFIRMED_STATE_TIMEOUT_MS); Action-настройки (resetButtonsToDefault) отправляют true и не имеют читаемого значения.",
           "newPath": "Целевой путь (записи штатного экрана) для A3951 (separateIdentity): общий каталог #423 и SessionHandle, 29 возможностей (10/18/1); shared-поверхности подтверждают 25/29 (shared-поверхности не подтверждают: customNoiseCanceling, noiseCancelingMode, serialNumber, transparencyMode); coreCoverage: 11 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons, writeTouchTone, writeWearingDetection, writeLdac, readSideTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). #428: writeSetting для A3951 пишет LDAC только при доступном подтверждаемом состоянии и возвращает Applied только после целевого 01 7F; пространственные и прочие отсутствующие строки возвращают UnsupportedSetting без кадра. Android boundary: строка gap — владелец 2026-12-16 отклонил Android-исключение; требуется отдельное решение или независимое подтверждение.",
-          "status": "gap",
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 не утвердил Android-исключение для customNoiseCanceling, noiseCancelingMode, transparencyMode; write-строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. Остальные controls подтверждены отдельными тестами."
-          }
+          "status": "verified",
+          "evidence": [
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_ack_alone_does_not_confirm_a_contradictory_read_back",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesTest.kt::a3951SubmodesTraverseGeneratedBindingsAndProjectToComposeAndWidget",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_noise_canceling_supports_all_four_modes_and_confirms_each_read_back",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_transparency_confirms_both_modes_and_preserves_the_absent_custom_marker",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_custom_level_confirms_zero_and_ten_from_a_fresh_read_back",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_state_read_timeout_after_ack_is_unconfirmed",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_disconnected",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_fresh_pre_read_selects_the_transition_and_unknown_readback_is_unconfirmed",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_unknown_custom_byte_is_not_a_confirmed_ready_state",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_unknown_custom_pre_read_does_not_confirm_ten_without_a_frame",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_ack_with_unknown_custom_read_back_does_not_confirm_ten",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios"
+          ]
         },
         {
           "operation": "read-settings-notification",
@@ -6965,14 +7372,14 @@
           "availability": "До двух избранных настроек из 29 ids снимка модели A3951; TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); ldac → ReadOnly(RequiresBothEarbuds); остальные 25 — Available (всего 29 возможностей модели); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 29 возможностей модели (типы demo-снимка: Select 7, I32Range 1, PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, Information 10, OptionalSelect 2, Action 1, Toggle 3); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3951 (separateIdentity): общий каталог #423 и SessionHandle, 29 возможностей (10/18/1); shared-поверхности подтверждают 25/29 (shared-поверхности не подтверждают: customNoiseCanceling, noiseCancelingMode, serialNumber, transparencyMode); coreCoverage: 11 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons, writeTouchTone, writeWearingDetection, writeLdac, readSideTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (customNoiseCanceling, noiseCancelingMode, transparencyMode); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesRobolectricTest.kt::a3951SubmodeRowsRenderWithTheirConfirmedValuesInTheDeviceNotification",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -7022,33 +7429,55 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3951; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: нет); TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); ldac → ReadOnly(RequiresBothEarbuds); остальные 25 — Available (всего 29 возможностей модели); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3951): редактирует (15): Select (7): ambientSoundMode [Normal|Transparency|NoiseCanceling]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Transport|Indoor|Outdoor|Custom]; leftDoublePress, leftLongPress, rightDoublePress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; OptionalSelect (2): leftSinglePress, rightSinglePress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; Action (1): resetButtonsToDefault; Toggle (3): ldac, touchTone, wearingDetection; только читает (14): I32Range (1): customNoiseCanceling [0..10, шаг 1]; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; Information (10): exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, serialNumber, firmwareVersionLeft, firmwareVersionRight. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3951 (separateIdentity): общий каталог #423 и SessionHandle, 29 возможностей (10/18/1); shared-поверхности подтверждают 25/29 (shared-поверхности не подтверждают: customNoiseCanceling, noiseCancelingMode, serialNumber, transparencyMode); coreCoverage: 11 операций: identify, readState, readLdacState, writeAmbientSoundMode, writeEqualizer, writeButtonAction, resetButtons, writeTouchTone, writeWearingDetection, writeLdac, readSideTone. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (customNoiseCanceling, noiseCancelingMode, transparencyMode); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesTest.kt::a3951SubmodesTraverseGeneratedBindingsAndProjectToComposeAndWidget",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq"
+          ]
         }
       ],
       "capabilityGaps": [
         {
           "capability": "customNoiseCanceling",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability customNoiseCanceling; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #469 (A3951): типизированные 06 81 по свежему снимку, ANC/transparency/custom 0–10, свежий 01 01 и сохранение EQ/соседей. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-011"
+          ],
+          "evidence": [
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_typed_submodes_distinguish_absent_custom_level_from_zero",
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_raw_unknown_custom_byte_is_not_clamped_to_ten",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_unknown_custom_pre_read_does_not_confirm_ten_without_a_frame",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_ack_with_unknown_custom_read_back_does_not_confirm_ten",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_unknown_custom_byte_is_not_published_as_an_available_level_ten",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_matches_legacy_submode_transition_bodies_and_preserves_neighbours",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_custom_level_confirms_zero_and_ten_from_a_fresh_read_back",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_ack_with_an_old_custom_level_read_back_is_not_applied",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_absent_custom_marker_is_not_zero_and_survives_neighbour_writes",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesTest.kt::a3951AbsentCustomMarkerIsNotZeroAndIsEchoedByGeneratedBindingWrites"
           ]
         },
         {
           "capability": "noiseCancelingMode",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability noiseCancelingMode; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #469 (A3951): типизированные 06 81 по свежему снимку, ANC/transparency/custom 0–10, свежий 01 01 и сохранение EQ/соседей. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-011"
+          ],
+          "evidence": [
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_registers_all_legacy_submodes_without_widening_neighbours",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_matches_legacy_submode_transition_bodies_and_preserves_neighbours",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_noise_canceling_supports_all_four_modes_and_confirms_each_read_back",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_noise_canceling_from_normal_uses_three_frames_and_restores_the_original_state",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesTest.kt::a3951SubmodesTraverseGeneratedBindingsAndProjectToComposeAndWidget"
           ]
         },
         {
@@ -7066,11 +7495,20 @@
         },
         {
           "capability": "transparencyMode",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability transparencyMode; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #469 (A3951): типизированные 06 81 по свежему снимку, ANC/transparency/custom 0–10, свежий 01 01 и сохранение EQ/соседей. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-011"
+          ],
+          "evidence": [
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_registers_all_legacy_submodes_without_widening_neighbours",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+            "test:core/crates/models/tests/a3951_submodes.rs::a3951_matches_legacy_submode_transition_bodies_and_preserves_neighbours",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_transparency_confirms_both_modes_and_preserves_the_absent_custom_marker",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_ack_with_an_old_transparency_read_back_is_not_applied",
+            "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3951SubmodesTest.kt::a3951SubmodesTraverseGeneratedBindingsAndProjectToComposeAndWidget"
           ]
         }
       ]
@@ -8114,14 +8552,15 @@
           "availability": "clientSettingAvailability: TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 43 — Available (всего 46 возможностей модели). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: limitHighVolumeDbLimit, limitHighVolumeRefreshRate. Recovering/Lost → LocalSettingsReadOnly; до снимка — Unavailable(NoDeviceState).",
           "values": "Legacy Setting по demo-снимку lib/src/devices/soundcore/a3955.rs: Select (7): ambientSoundMode [NoiseCanceling|Transparency|Normal]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Manual|Adaptive|MultiScene]; multiSceneNoiseCanceling [Transport|Outdoor|Indoor]; limitHighVolumeRefreshRate [RealTime|10s|1m]; immersiveExperience [Disabled|GamingMode|MovieMode]; autoPowerOff [disabled|10m|20m|30m|60m]; Information (13): adaptiveNoiseCanceling, windNoiseDetected, exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, caseBatteryLevel, serialNumber, firmwareVersionLeft, firmwareVersionRight; I32Range (2): manualNoiseCanceling [1..5, шаг 1]; limitHighVolumeDbLimit [75..100, шаг 5]; Toggle (9): ancPersonalizedToEarCanal, windNoiseSuppression, normalModeInCycle, transparencyModeInCycle, noiseCancelingModeInCycle, limitHighVolume, dualConnections, touchTone, lowBatteryPrompt; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; OptionalSelect (8): leftSinglePress, rightSinglePress, leftDoublePress, rightDoublePress, leftTriplePress, rightTriplePress, leftLongPress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; Action (1): resetButtonsToDefault; MultiSelectWithRemove (1): dualConnectionsDevices. Показываются clientDisplayedSettings; SettingGroup раскладывает по группам в порядке устройства.",
           "newPath": "Целевой путь (чтения штатного экрана) для A3955 (dualWithPeers): общий каталог #423 и SessionHandle, 46 возможностей (13/32/1); shared-поверхности подтверждают 43/46 (shared-поверхности не подтверждают: dualConnectionsDevices, immersiveExperience, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeImmersiveExperience, writeTouchTone, writeLowBatteryPrompt, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode, writeSurroundSound, writeTouchLock, writeAutoPowerOff, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (immersiveExperience); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/src/modular/parity_a3955_tests.rs::android_action_rows_offer_a3955_immersive_without_a_selected_value",
+            "test:android/src/modular/parity_a3955_tests.rs::shared_catalog_and_desktop_cli_do_not_receive_the_android_action_row",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::composeContentPublishesTheActionWithoutInventingACurrentMode"
+          ]
         },
         {
           "operation": "write-settings",
@@ -8177,11 +8616,17 @@
           "availability": "Запись только для controls и actions (information не пишется): TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 30 — Available (всего 33 возможностей записи). clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: limitHighVolumeDbLimit, limitHighVolumeRefreshRate. isSettingEditorEnabled блокирует Disabled/Hidden/pending; actions: resetButtonsToDefault; Recovering/Lost → LocalSettingsReadOnly.",
           "values": "Запись по demo-снимку lib/src/devices/soundcore/a3955.rs (controls+actions, 33): Select (7): ambientSoundMode [NoiseCanceling|Transparency|Normal]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Manual|Adaptive|MultiScene]; multiSceneNoiseCanceling [Transport|Outdoor|Indoor]; limitHighVolumeRefreshRate [RealTime|10s|1m]; immersiveExperience [Disabled|GamingMode|MovieMode]; autoPowerOff [disabled|10m|20m|30m|60m]; I32Range (2): manualNoiseCanceling [1..5, шаг 1]; limitHighVolumeDbLimit [75..100, шаг 5]; Toggle (9): ancPersonalizedToEarCanal, windNoiseSuppression, normalModeInCycle, transparencyModeInCycle, noiseCancelingModeInCycle, limitHighVolume, dualConnections, touchTone, lowBatteryPrompt; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; OptionalSelect (8): leftSinglePress, rightSinglePress, leftDoublePress, rightDoublePress, leftTriplePress, rightTriplePress, leftLongPress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; Action (1): resetButtonsToDefault; MultiSelectWithRemove (1): dualConnectionsDevices. Результат: WriteOutcome.Applied/Rejected(observed)/TimedOut/Disconnected/UnsupportedInState(reason); Applied ждёт подтверждённого значения не дольше 2 с (CONFIRMED_STATE_TIMEOUT_MS); Action-настройки (resetButtonsToDefault) отправляют true и не имеют читаемого значения.",
           "newPath": "Целевой путь (записи штатного экрана) для A3955 (dualWithPeers): общий каталог #423 и SessionHandle, 46 возможностей (13/32/1); shared-поверхности подтверждают 43/46 (shared-поверхности не подтверждают: dualConnectionsDevices, immersiveExperience, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeImmersiveExperience, writeTouchTone, writeLowBatteryPrompt, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode, writeSurroundSound, writeTouchLock, writeAutoPowerOff, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). Android boundary: строка gap — владелец 2026-12-16 отклонил Android-исключение; требуется отдельное решение или независимое подтверждение.",
-          "status": "gap",
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 не утвердил Android-исключение для immersiveExperience; write-строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. Остальные controls подтверждены отдельными тестами."
-          }
+          "status": "verified",
+          "evidence": [
+            "test:android/src/modular/parity_a3955_tests.rs::three_choices_send_independent_12_81_bodies_and_ack_as_accepted",
+            "test:android/src/modular/parity_a3955_tests.rs::invalid_action_values_are_rejected_before_any_frame",
+            "test:android/src/modular/parity_a3955_tests.rs::an_unacknowledged_action_is_unconfirmed_and_never_retried_automatically",
+            "test:android/src/modular/parity_a3955_tests.rs::a_link_loss_after_the_action_frame_is_typed_and_never_repeats_the_write",
+            "test:android/src/modular/parity_a3955_tests.rs::explicit_acknowledged_actions_keep_the_existing_queue_order",
+            "test:core/crates/session/tests/a3947_a3955.rs::a_late_p40i_ack_is_ignored_and_the_next_queued_action_is_accepted_once",
+            "test:core/crates/session/tests/a3947_a3955.rs::repeating_a_p40i_immersive_action_is_another_acknowledged_action",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::theGeneratedBindingTranslatesTheActionAsUnknownWithoutEchoingAChoice"
+          ]
         },
         {
           "operation": "read-settings-notification",
@@ -8247,14 +8692,14 @@
           "availability": "До двух избранных настроек из 46 ids снимка модели A3955; TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 43 — Available (всего 46 возможностей модели); clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: limitHighVolumeDbLimit, limitHighVolumeRefreshRate; Recovering/Lost → причина вместо значений.",
           "values": "Уведомление: device.setting(settingId) → translateSettingId/translateValue(setting, setting.toValue()); избранная настройка выбирается из 46 возможностей модели (типы demo-снимка: Select 7, Information 13, I32Range 2, Toggle 9, PresetEqualizerProfileSelect 1, ModifiableSelect 1, Equalizer 1, ImportString 1, MultiSelect 1, OptionalSelect 8, Action 1, MultiSelectWithRemove 1); отсутствующая в снимке настройка пропускается.",
           "newPath": "Целевой путь (уведомления #430) для A3955 (dualWithPeers): общий каталог #423 и SessionHandle, 46 возможностей (13/32/1); shared-поверхности подтверждают 43/46 (shared-поверхности не подтверждают: dualConnectionsDevices, immersiveExperience, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeImmersiveExperience, writeTouchTone, writeLowBatteryPrompt, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode, writeSurroundSound, writeTouchLock, writeAutoPowerOff, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (immersiveExperience); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::notificationAndWidgetKeepTheActionAsUnknownChoices"
+          ]
         },
         {
           "operation": "read-settings-widget",
@@ -8321,14 +8766,14 @@
           "availability": "Виджет читает снимок settingsByCategory для выбранных settingIds модели A3955; widgetSettings отбрасывает HIDDEN/DISABLED (clientSettingsPresentation в demo-снимке: Hidden: нет; Disabled: limitHighVolumeDbLimit, limitHighVolumeRefreshRate); TwsStatus=Disconnected: presetEqualizerProfile, customEqualizerProfile, volumeAdjustments → Unavailable(RequiresBothEarbuds); остальные 43 — Available (всего 46 возможностей модели); различает Available/ReadOnly/Unavailable с причиной; Recovering/Lost → состояние восстановления/потери.",
           "values": "widgetSettings(A3955): редактирует (27): Select (7): ambientSoundMode [NoiseCanceling|Transparency|Normal]; transparencyMode [FullyTransparent|VocalMode]; noiseCancelingMode [Manual|Adaptive|MultiScene]; multiSceneNoiseCanceling [Transport|Outdoor|Indoor]; limitHighVolumeRefreshRate [RealTime|10s|1m]; immersiveExperience [Disabled|GamingMode|MovieMode]; autoPowerOff [disabled|10m|20m|30m|60m]; Toggle (9): ancPersonalizedToEarCanal, windNoiseSuppression, normalModeInCycle, transparencyModeInCycle, noiseCancelingModeInCycle, limitHighVolume, dualConnections, touchTone, lowBatteryPrompt; PresetEqualizerProfileSelect (1): presetEqualizerProfile [8 полос, -60..60, 22 пресетов]; ModifiableSelect (1): customEqualizerProfile; OptionalSelect (8): leftSinglePress, rightSinglePress, leftDoublePress, rightDoublePress, leftTriplePress, rightTriplePress, leftLongPress, rightLongPress [VolumeUp|VolumeDown|PreviousSong|NextSong|AmbientSoundMode|VoiceAssistant|PlayPause]; Action (1): resetButtonsToDefault; только читает (19): Information (13): adaptiveNoiseCanceling, windNoiseDetected, exportCustomEqualizerProfilesOutput, twsStatus, hostDevice, isChargingLeft, isChargingRight, batteryLevelLeft, batteryLevelRight, caseBatteryLevel, serialNumber, firmwareVersionLeft, firmwareVersionRight; I32Range (2): manualNoiseCanceling [1..5, шаг 1]; limitHighVolumeDbLimit [75..100, шаг 5]; Equalizer (1): volumeAdjustments [8 полос 100–12800 Гц, -120..134, fractionDigits=1]; ImportString (1): importCustomEqualizerProfiles; MultiSelect (1): exportCustomEqualizerProfiles; MultiSelectWithRemove (1): dualConnectionsDevices. Возможности вне выбранных settingIds не показываются; widgetSettings отбрасывает HIDDEN/DISABLED.",
           "newPath": "Целевой путь (виджета #430) для A3955 (dualWithPeers): общий каталог #423 и SessionHandle, 46 возможностей (13/32/1); shared-поверхности подтверждают 43/46 (shared-поверхности не подтверждают: dualConnectionsDevices, immersiveExperience, serialNumber); coreCoverage: 20 операций: identify, readState, writeAmbientSoundMode, writeAmbientSoundModeCycle, writeEqualizer, writeImmersiveExperience, writeTouchTone, writeLowBatteryPrompt, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, writeNoiseCancelingSubmode, writeSurroundSound, writeTouchLock, writeAutoPowerOff, resetButtons. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence).",
-          "status": "gap",
+          "status": "verified",
           "capabilityExceptions": {
             "serialNumber": "AEXC-001"
           },
-          "gap": {
-            "ticket": "#431",
-            "reason": "Владелец 2026-12-16 отклонил Android-исключение для группы (immersiveExperience); строка остаётся gap до отдельного решения владельца или независимого подтверждения/реализации. SerialNumber/caseSerialNumber покрыты capability-level исключением AEXC-001 (OD-001), остальные capabilities строки подтверждены тестами."
-          }
+          "evidence": [
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::notificationAndWidgetKeepTheActionAsUnknownChoices"
+          ]
         }
       ],
       "capabilityGaps": [
@@ -8346,11 +8791,16 @@
         },
         {
           "capability": "immersiveExperience",
-          "status": "gap",
+          "status": "resolved",
           "ticket": "#431",
-          "reason": "Не подтверждено на Android-границе: владелец 2026-12-16 не утвердил Android-исключение для группы и постановил оставить gap. Требуется отдельное решение владельца или независимое подтверждение/реализация capability immersiveExperience; synthetic-ответ или legacy default не являются независимым доказательством.",
+          "reason": "Подтверждено виртуальной приёмкой #470 (A3955) по решению владельца 17.12.2026: ACK-only 12 81, Accepted/Unconfirmed, фактическое значение остаётся неизвестным. Доказательства — в evidence.",
           "sharedExceptions": [
             "EXC-004"
+          ],
+          "evidence": [
+            "test:android/src/modular/parity_a3955_tests.rs::android_action_rows_offer_a3955_immersive_without_a_selected_value",
+            "test:android/src/modular/parity_a3955_tests.rs::three_choices_send_independent_12_81_bodies_and_ack_as_accepted",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces"
           ]
         },
         {

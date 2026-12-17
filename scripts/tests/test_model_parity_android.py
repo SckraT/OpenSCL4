@@ -1316,6 +1316,154 @@ class CurrentProgressTest(unittest.TestCase):
         self.assertTrue(any("lacks test/run evidence" in error for error in errors), errors)
 
 
+class FinalA61StateTest(unittest.TestCase):
+    """The integrated A6.1 matrix is 194/194 verified and the strict gate is green."""
+
+    def test_final_matrix_is_194_verified_with_zero_gaps(self):
+        gate = load_gate()
+        baseline = load_baseline()
+        self.assertEqual([], progress_errors(gate, baseline))
+        report = gate.report()
+        self.assertEqual(40, report["models"])
+        self.assertEqual(194, report["rows"])
+        self.assertEqual(160, report["modelRows"])
+        self.assertEqual(34, report["applicationRows"])
+        self.assertEqual(1131, report["capabilities"])
+        self.assertEqual(
+            {"verified": 194, "gap": 0, "exception": 0, "unknown": 0},
+            report["byStatus"],
+        )
+        self.assertEqual(82, report["capabilityGaps"])
+        self.assertEqual(82, report["resolvedCapabilityGaps"])
+        self.assertEqual(0, report["openCapabilityGaps"])
+        self.assertEqual(0, report["blockingA0"])
+        self.assertEqual(0, report["blockingA6"])
+        self.assertEqual([], report["gaps"])
+        self.assertEqual(123, report["capabilityExceptions"])
+        self.assertEqual({"AEXC-001": 123}, report["capabilityExceptionsUsed"])
+        self.assertEqual({}, report["exceptionsUsed"])
+        self.assertEqual(["OD-001"], list(gate.data["ownerDecisions"]))
+        # The immutable baseline still records the starting 167/27/19 (46 blocking).
+        self.assertEqual(167, baseline["counts"]["byStatus"]["verified"])
+        self.assertEqual(27, baseline["counts"]["byStatus"]["gap"])
+        self.assertEqual(19, baseline["counts"]["capabilityGaps"]["gap"])
+        self.assertEqual(46, baseline["counts"]["blockingA6"])
+
+    def test_a0_and_strict_gates_are_green_on_the_final_matrix(self):
+        for arguments, marker in (
+            (("--check",), "green in A0 mode"),
+            (("--check", "--strict"), "green in A6 strict mode"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPT), *arguments],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertIn(marker, result.stdout)
+
+    def test_final_surface_snapshot_has_the_new_state_backed_rows(self):
+        snapshot = json.loads(
+            (
+                ROOT
+                / "android/app/src/test/resources/android-parity-snapshots.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(40, len(snapshot["models"]))
+        self.assertEqual(
+            1079,
+            sum(len(model["catalog"]) for model in snapshot["models"].values()),
+        )
+        a3951 = {
+            entry["settingId"] for entry in snapshot["models"]["A3951"]["catalog"]
+        }
+        self.assertTrue(
+            {"noiseCancelingMode", "transparencyMode", "customNoiseCanceling"}
+            <= a3951
+        )
+        a3955 = next(
+            entry
+            for entry in snapshot["models"]["A3955"]["catalog"]
+            if entry["settingId"] == "immersiveExperience"
+        )
+        self.assertEqual("action", a3955["kind"])
+        self.assertEqual("actionSelect", a3955["setting"]["type"])
+        self.assertNotIn("value", a3955["setting"])
+
+    def test_final_fixture_registry_has_all_59_records(self):
+        registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
+        ids = [record["id"] for record in registry["fixtures"]]
+        self.assertEqual(59, len(ids))
+        self.assertEqual(59, len(set(ids)))
+        counts = {}
+        for record in registry["fixtures"]:
+            counts[record["model"]] = counts.get(record["model"], 0) + 1
+        self.assertEqual(
+            {
+                "A3028": 4,
+                "A3029": 3,
+                "A3909": 8,
+                "A3931": 18,
+                "A3935": 18,
+                "A3951": 4,
+                "A3955": 4,
+            },
+            counts,
+        )
+
+    def test_final_copy_rejects_a_removed_row_or_unconfirmed_evidence(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        model = _model(gate.data, "A3951")
+        model["rows"].remove(_row(model, "write-settings", "device-settings-write"))
+        errors = progress_errors(gate, load_baseline())
+        self.assertTrue(
+            any("missing required model operation" in error for error in errors), errors
+        )
+
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3951"), "read-settings", "device-settings-read")
+        row["evidence"] = []
+        errors = progress_errors(gate, load_baseline())
+        self.assertTrue(any("verified needs evidence" in error for error in errors), errors)
+
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3955"), "write-settings", "device-settings-write")
+        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        errors = progress_errors(gate, load_baseline())
+        self.assertTrue(
+            any("verified needs test: or run: evidence" in error for error in errors),
+            errors,
+        )
+
+    def test_final_copy_rejects_a_false_test_reference(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3951"), "read-settings", "device-settings-read")
+        row["evidence"] = [
+            "test:android/src/modular/parity_a3951_tests.rs::missingFinalA61Test"
+        ]
+        errors = progress_errors(gate, load_baseline())
+        self.assertTrue(any("test evidence" in error for error in errors), errors)
+
+    def test_final_copy_rejects_an_undeclared_exception_masking_a_row(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3951"), "write-settings", "device-settings-write")
+        row["status"] = "exception"
+        row["exception"] = "AEXC-099"
+        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        errors = progress_errors(gate, load_baseline())
+        self.assertTrue(
+            any("AEXC-099" in error or "exception" in error for error in errors), errors
+        )
+
+
 class FixtureContractTest(unittest.TestCase):
     """The shared fixture format for virtual acceptance (#465)."""
 

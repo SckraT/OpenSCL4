@@ -637,3 +637,193 @@ Prettier и `py_compile` — PASS; Rust-код не менялся (предыд
 cargo-тесты остаются зелёными, CI проверяет на новом SHA). RED новых тестов
 до реализации и GREEN после — в логах вне репозитория. CI на новом SHA — в
 PR/Checks #472.
+
+## A6.1 (#471): сведение #465–#470 и финальная матрица 194/194
+
+### База, ветки, PR и карта интеграции
+
+- Worktree `D:\OpenSCL4-wt\android-471-integration`, ветка
+  `codex/android-471-a61-integration`, база — CONTRACT_SHA
+  `f88cc080e1807a891b0cffd1379e66639417b695` (ветка #465, содержит #464
+  `a99bef6b27600aa73ad2cc84cb3f943760656cf9`). Draft PR ветки #471 направлен в
+  `codex/android-431-parity` (его удалённая вершина на момент интеграции —
+  `a99bef6b27600aa73ad2cc84cb3f943760656cf9`).
+- **#471 уже включает #465**: PR #472 не мержится и не применяется повторно;
+  его коммиты (`182555dbf`, `4501cc4d4`, `2e3a8387a`, `020bd216f`, `f88cc080e`)
+  уже в базе интеграции. Модельные PR #473 (#466), #477 (#467), #475 (#468),
+  #474 (#469), #476 (#470) остаются draft; их проверенные вершины влиты
+  merge-коммитами (обычные, без force; первый родитель — предыдущая вершина
+  интеграции, второй — вершина тикета):
+
+| Тикет | Вершина тикета                             | Merge-коммит                               | Родители                                                                                |
+| ----- | ------------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| #466  | `048efce322f9753332e9a739062a6c99e378caea` | `e48e8b0e19bd2415a928d186464f38bc98dcce5b` | `f88cc080e1807a891b0cffd1379e66639417b695` + `048efce322f9753332e9a739062a6c99e378caea` |
+| #467  | `8e8aca1e0338a56a9201740b3003a420e0ff0f5f` | `9edd2eb01a9d0473f43e0a75bdee9b115428b6a2` | `e48e8b0e19bd2415a928d186464f38bc98dcce5b` + `8e8aca1e0338a56a9201740b3003a420e0ff0f5f` |
+| #468  | `fb8cd898f329bd97e301b02fe92c693ce17daeb0` | `994e26b6471222c5a58ba6422e6132e92a192427` | `9edd2eb01a9d0473f43e0a75bdee9b115428b6a2` + `fb8cd898f329bd97e301b02fe92c693ce17daeb0` |
+| #469  | `8f611756c34bbccf35e342c474efddc60cc12c90` | `086ebb136a61fb1bfed163421845b6e7b96538e9` | `994e26b6471222c5a58ba6422e6132e92a192427` + `8f611756c34bbccf35e342c474efddc60cc12c90` |
+| #470  | `a653d74a1bb7ee0ae8b73d4571f065bac4ef07a5` | `e6279990c24f26b967b8b477415059906357a879` | `086ebb136a61fb1bfed163421845b6e7b96538e9` + `a653d74a1bb7ee0ae8b73d4571f065bac4ef07a5` |
+
+Перед слиянием проверена ancestry всех пяти вершин от `f88cc080e…` и
+совпадение с SHA, принятыми обоими ревью.
+
+### Конфликты и решения
+
+- `android/src/modular/mod.rs` — оставлены все пять `mod parity_*` под
+  `#[cfg(test)]` (плюс общий `parity_contract`). При механическом сведении
+  атрибут `#[cfg(test)]` перед `parity_contract` был потерян; `cargo check
+--locked --workspace --all-targets` это поймал (`tempfile` в не-тестовой
+  сборке), исправлено: `#[cfg(test)] mod parity_contract;`. Повторный
+  `cargo check` — exit 0.
+- `docs/model-parity-android-fixtures.json` — append-only объединение записей:
+  **59** = 7 (#466) + 8 (#467) + 36 (#468) + 4 (#469) + 4 (#470); id
+  уникальны, 21 `legacy_reference` + 38 `reconstruction`.
+- `android/src/modular/parity_tests.rs` — обе записи
+  `SHARED_CATALOG_ADDITIONS` (`A3951`: `customNoiseCanceling`,
+  `noiseCancelingMode`, `transparencyMode`; `A3955`: `immersiveExperience`);
+  `baseline_expected_absent` больше не содержит A3951/A3955 и сведён к **73**
+  записям (40 serial + 1 caseSerial + 17 peer + 15 оставшихся gap-возможностей),
+  `open_entries` — к **15**; ожидания по моделям: A3951 — 1, A3955 — 2,
+  A3931/A3935 — по 7, A3028/A3029 — по 2, A3909 — 2.
+- `android/app/src/test/resources/android-parity-snapshots.json` —
+  пересобран штатным генератором (`A6_WRITE_SURFACE_FIXTURE=1` в
+  `all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture`):
+  40 моделей, **1079** записей каталога против 1075 на контракте (+3 A3951,
+  +1 A3955). Тест зелёный.
+- Общие Kotlin-тесты сведены без потери сторон: в
+  `ClosedModeSystemSurfacesRobolectricTest.kt` сохранены A3909- и
+  A3931/A3935-тесты и добавлен A3955-тест, импорт `toWidgetState` из #470;
+  в `ModularDeviceSettingsScreenUiTest.kt` — A3909 и A3955; в
+  `android/app/build.gradle.kts` — оба Robolectric-фильтра
+  (`ModularA3028A3029RobolectricTest`, `ModularA3951SubmodesRobolectricTest`).
+- `lib/src/client/catalog.rs`, `catalog/helpers.rs`, `quick_presets.rs` и
+  Kotlin `Setting::ActionSelect`/`ModularSettingsWriter`/`SettingWidget`/
+  `SoundSettingEditor`/`ModularDeviceNotification` сведены автоматически;
+  обе стороны проверены сборкой и тестами.
+
+### Handoff и итоговая матрица
+
+Все пять исходных handoff-файлов (#466–#470) прошли `validate_handoff` с
+нулём ошибок. К `docs/model-parity-android.json` применены ровно один раз
+**27 строк** (`gap → verified`) и **19 capabilityGaps** (`gap → resolved`) с
+`test:`-доказательствами из handoff: #466 — 8 строк + 2 cap; #467 — 3 read +
+1 cap (write A3909 уже был verified); #468 — 8 строк + 12 cap; #469 — 4
+строки + 3 cap; #470 — 4 строки + 1 cap. Baseline-карта
+[`model-parity-android-baseline.json`](../model-parity-android-baseline.json)
+не переписывалась.
+
+| Показатель                      |                     Baseline (#465) |                    Итог #471 |
+| ------------------------------- | ----------------------------------: | ---------------------------: |
+| Модельные коды                  |                                  40 |                           40 |
+| Строки                          | 194 = 160 модельных + 34 прикладные |               194 = 160 + 34 |
+| `verified`                      |                                 167 |                      **194** |
+| `gap` / `exception` / `unknown` |                          27 / 0 / 0 |                **0 / 0 / 0** |
+| `capabilityGaps`                |           82 = 63 resolved + 19 gap | **82 = 82 resolved + 0 gap** |
+| capability-level `AEXC-001`     |                                 123 |                          123 |
+| `ownerDecisions`                |                              OD-001 |                       OD-001 |
+| `blockingA0` / `blockingA6`     |                              0 / 46 |                    **0 / 0** |
+| `--check` / `--check --strict`  |                               0 / 1 |                    **0 / 0** |
+| Desktop/CLI surfaces            |                           3403/3403 |      3403/3403 (не менялись) |
+
+Вклад по тикетам/моделям (строки, возможности, фикстуры, основные тесты):
+
+| Тикет | Модели       | Строки |                                                                                                          CapabilityGaps |     Фикстуры | Доказательства                                                                                                                                                                                                                                                                                                                                           |
+| ----- | ------------ | -----: | ----------------------------------------------------------------------------------------------------------------------: | -----------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #466  | A3028, A3029 |  4 + 4 |                                                                                                  1 + 1 (`autoPowerOff`) |    4 + 3 = 7 | `android/src/modular/parity_a3028_a3029_tests.rs`, `ModularA3028A3029AutoPowerOffTest.kt`, `ModularA3028A3029RobolectricTest.kt`; 67-байтный masked legacy-пример A3028 (`01 86` → свежий `01 01`), реконструкция A3029, отрицательные 60/70-байтные варианты, invalid/old/lost confirmation                                                             |
+| #467  | A3909        | 3 read |                                                                                                  1 (`batteryLevelLeft`) |            8 | `parity_a3909_tests.rs`, `ModularA3909BatteryTest.kt`, `core/crates/session/tests/a3909_battery.rs`, Robolectric-поверхности; исходный disconnected capture (левый `0xFF` → отсутствие), реконструкции both/right-only/left-only/absent, переходы both→one→both без stale/0 %; write-строка уже verified                                                 |
+| #468  | A3931, A3935 |  4 + 4 | 6 + 6 (`leftSinglePress`, `rightSinglePress`, `leftDoublePress`, `rightDoublePress`, `leftLongPress`, `rightLongPress`) | 18 + 18 = 36 | `parity_a3931_a3935_tests.rs`, `A3931A3935GesturesEndToEndTest.kt`, `core/crates/session/tests/a3931_family.rs`; disabled reference + enabled/mixed реконструкции, `04 81 → 04 83`, TWS-половина, потерянное подтверждение                                                                                                                               |
+| #469  | A3951        |      4 |                                                    3 (`noiseCancelingMode`, `transparencyMode`, `customNoiseCanceling`) |            4 | `parity_a3951_tests.rs`, `ModularA3951SubmodesTest.kt`, `ModularA3951SubmodesRobolectricTest.kt`, `core/crates/models/tests/a3951_submodes.rs`, `core/crates/session/tests/a3951_submodes.rs`, CLI-тесты; `06 81` по свежему снимку, ANC Transport/Outdoor/Indoor/Custom 0–10, FullyTransparent/VocalMode, `0xFF`, сохранение EQ/соседей, свежий `01 01` |
+| #470  | A3955        |      4 |                                                                                               1 (`immersiveExperience`) |            4 | `parity_a3955_tests.rs`, `ModularA3955ImmersiveTest.kt`, `core/crates/session/tests/a3947_a3955.rs`, `ModularSettingsWriterTest.kt`; `Setting::ActionSelect`, `12 81` тела 0/1/2, ACK→`Accepted`, потеря ACK→`Unconfirmed`, без `Applied`/`AlreadyInState`, неизвестное текущее значение на Compose/уведомлении/виджете                                  |
+
+`EXC-011` (Desktop/CLI exception для трёх A3951 sub-mode) после #469
+технически устарел: сессионная команда выбора появилась, общий каталог
+публикует эти настройки и в CLI/desktop-pilot (обновлённые CLI-тесты #469
+это подтверждают). Матрицы Desktop/CLI и `docs/model-parity-surfaces.json` в
+#471 не менялись, Desktop-приёмка не объявляется; снятие `EXC-011` остаётся
+решением владельца Desktop/CLI. Android-гейт на это не опирается.
+
+### Регрессии F1–F3 и S2–S4
+
+- **F1 (#422 cold presence)** —
+  `DeviceServiceConnectionsTest.coldPresenceWaitsForServiceOwnershipAndClosesExactlyOnce`
+  (плюс связанные тесты #422) сохранён и входит в
+  `:app:testX86_64DebugUnitTest`: cold presence ждёт ownership службы и
+  закрывает попытку ровно один раз.
+- **F2 (#430 surface disconnect)** —
+  `ClosedModeSystemSurfacesRobolectricTest.surfaceDisconnectReachesTheRuntimeReceiverOfABoundService`
+  сохранён в сведённом Robolectric-тесте: Disconnect из surface/уведомления
+  доходит до runtime receiver привязанной службы.
+- **F3 (#426 notification slots)** —
+  `OpenSCQ30RootViewModelTest.deletingStoredPresetClearsNotificationSlotsOfBothModelSpellings`
+  и `aFailedNotificationSlotCleanupIsReportedInsteadOfSwallowed`: после
+  удаления пресета `modularPilotSurfacePresenter.refresh()` вызывается ровно
+  один раз (и при ошибке очистки тоже).
+- **S2–S4** (Codex-находки PR #464) сохранены в базе и прогнаны:
+  S2 — `a3954_parity.rs::an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls`
+  и `catalog_tests.rs::a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls`;
+  S3 — `parity_tests.rs::a3954_four_byte_golden_detects_every_neighbour_and_expected_body_mutation`
+  и `a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible`;
+  S4 — `TestEvidenceReferenceTest` (Python) и строгий `test:`-резолвер.
+
+### Проверки на итоговом SHA
+
+Команды выполняются из корня worktree; результаты ниже — на вершине
+интеграции (SHA — в PR/Checks #471).
+
+| Команда                                                                                                                                                                                                                                                                                    | Результат                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                                                                                                                                                                                                  | PASS                                                            |
+| `cargo check --locked --workspace --all-targets`                                                                                                                                                                                                                                           | PASS (после исправления `#[cfg(test)]` у `parity_contract`)     |
+| `cargo clippy --locked --all-targets -p openscq30-lib -p openscq30-desktop -p openscq30-android -p openscq30-cli -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock -p openscl4-models -p openscl4-session -p openscl4-profiles -p openscl4-diagnostics -- -D warnings` | PASS                                                            |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock -p openscl4-profiles -p openscq30-android -p openscq30-lib -p openscq30-cli -p openscq30-desktop`                                                                                                   | PASS: 2902 passed, 0 failed, 2 ignored (115 test binaries)      |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                                                                                                                                                                                              | PASS: 1/1 (503 кадра)                                           |
+| `python -B -m unittest discover -s scripts/tests`                                                                                                                                                                                                                                          | PASS: 283 теста (включая 7 новых `FinalA61StateTest`)           |
+| `python -B scripts/model_parity_android.py --check`                                                                                                                                                                                                                                        | PASS A0: 0 blocking                                             |
+| `python -B scripts/model_parity_android.py --check --strict`                                                                                                                                                                                                                               | PASS: `green in A6 strict mode`                                 |
+| `python -B scripts/model_parity_surfaces.py --check`                                                                                                                                                                                                                                       | PASS; 3403/3403 (100 %)                                         |
+| Gradle `:buildSrc:test`, `:app:generate-uniffi-bindings-debug-x86_64`, `:app:testX86_64DebugUnitTest`                                                                                                                                                                                      | PASS: buildSrc 4, app 657 (0 failed, 0 skipped), 16 Robolectric |
+| ktlint 1.8.0 / Prettier 3.9.10                                                                                                                                                                                                                                                             | PASS                                                            |
+| AVD Pixel_8_Pro x86_64 API 37, `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`                                                                                                                                                   | см. раздел «Gradle/AVD» ниже                                    |
+| GitHub CI на итоговом SHA                                                                                                                                                                                                                                                                  | см. PR/Checks #471                                              |
+
+Отрицательные проверки на копиях текущей матрицы остаются зелёными и падают
+на испорченных копиях: `FinalA61StateTest` (пропуск строки, пустое/только
+`source:` evidence, ложная `test:`-ссылка, неподтверждённая exception-маска),
+`CurrentProgressTest`, `InvalidDocumentTest`, `TestEvidenceReferenceTest`,
+`FixtureContractTest`, `HandoffContractTest`, а также `DriverTest` с
+`--root`-копиями (exit 2 на структурных ошибках, exit 1 на открытых
+capabilityGaps).
+
+### Gradle, UniFFI, JVM/Robolectric и AVD
+
+- JDK 25 (Android Studio JBR), Gradle 9.8.1.
+  `./gradlew :buildSrc:test :app:generate-uniffi-bindings-debug-x86_64
+:app:testX86_64DebugUnitTest` — BUILD SUCCESSFUL (15m08s). `:buildSrc:test` —
+  4 теста; `testX86_64DebugUnitTest` — **657** тестов, 0 failed/errors/skipped,
+  из них **16 Robolectric** (`ClosedModeSystemSurfacesRobolectricTest` 12,
+  `ModularA3028A3029RobolectricTest` 1, `ModularA3951SubmodesRobolectricTest` 1,
+  `MigratedRoomQuickPresetSlotTest` 2). JVM-тесты идут через сгенерированные
+  Kotlin-привязки: `ModularA3028A3029AutoPowerOffTest` 2,
+  `ModularA3909BatteryTest` 3, `A3931A3935GesturesEndToEndTest` 3,
+  `ModularA3951SubmodesTest` 3, `ModularA3955ImmersiveTest` 4,
+  `ModularSettingsWriterTest` 17. Сгенерированные UniFFI-биндинги
+  `x86_64Debug` содержат `Setting.ActionSelect` (`actionSelect`).
+- ktlint 1.8.0 на 16 изменённых `.kt/.kts` — PASS; Prettier 3.9.10 на
+  `docs/model-parity-android.md` и `docs/evidence/431-android-parity.md` — PASS.
+  `:app:assembleX86_64Debug` — BUILD SUCCESSFUL (1m29s).
+- AVD: **Pixel_8_Pro, x86_64, API 37 (Android 17)**, один эмулятор. Первый
+  полный прогон `:app:connectedX86_64DebugAndroidTest
+-Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000` — 74
+  теста, 3 падения в новых instrumentation-тестах #468/#470: они ожидали все
+  шесть gesture-строк на одной вкладке Controls и категорию `miscellaneous` в
+  All settings, тогда как штатный экран показывает одну сторону на вкладке
+  (left/right chip) и группирует `immersiveExperience` в `SoundEffects`
+  («Sound and effects»). Ожидания тестов исправлены без ослабления проверок:
+  обе стороны проверяются через chip, A3955 идёт через группу SoundEffects;
+  функциональность не менялась. Повторный полный прогон — **74/74 PASS**
+  (BUILD SUCCESSFUL 25m14s; 0 failures/errors/skipped; `ModularDeviceSettingsScreenUiTest`
+  26, `ModularSystemSurfacesInstrumentedTest` 8, `SettingTest` 11,
+  `SoundNavigationTest` 6, `NotificationTest` 3, `ModularDeviceScreenLifecycleTest`
+  3, `ModularProfilesAndPresetsUiTest` 6, остальные — DeviceArt/DeviceList/
+  ErrorHandling/SettingTest/migrations; см. лог `connected-full-final.log` вне
+  репозитория). После прогона `adb emu kill`, `adb devices` — пусто,
+  emulator-процесс завершился.

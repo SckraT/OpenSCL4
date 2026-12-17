@@ -967,3 +967,78 @@ harness проверяют пропуск без объявления, появ�
   пропуск строки/возможности, неверную/обманную ссылку, необоснованное
   исключение и отсутствие доказательства. Знаменатель Desktop/CLI проверяется
   отдельным `model_parity_surfaces.py --check` и остаётся 3403/3403.
+
+## Итог A6.1 после #471: сведение #465–#470
+
+База интеграции — `CONTRACT_SHA f88cc080e1807a891b0cffd1379e66639417b695`
+(ветка `codex/android-465-a61-contract`, содержит #464
+`a99bef6b27600aa73ad2cc84cb3f943760656cf9`). Ветка
+`codex/android-471-a61-integration` собирает пять проверенных вершин обычными
+merge-коммитами без force; история сохранена:
+
+| Тикет | Проверенная вершина                        | Merge-коммит                               | PR   |
+| ----- | ------------------------------------------ | ------------------------------------------ | ---- |
+| #466  | `048efce322f9753332e9a739062a6c99e378caea` | `e48e8b0e19bd2415a928d186464f38bc98dcce5b` | #473 |
+| #467  | `8e8aca1e0338a56a9201740b3003a420e0ff0f5f` | `9edd2eb01a9d0473f43e0a75bdee9b115428b6a2` | #477 |
+| #468  | `fb8cd898f329bd97e301b02fe92c693ce17daeb0` | `994e26b6471222c5a58ba6422e6132e92a192427` | #475 |
+| #469  | `8f611756c34bbccf35e342c474efddc60cc12c90` | `086ebb136a61fb1bfed163421845b6e7b96538e9` | #474 |
+| #470  | `a653d74a1bb7ee0ae8b73d4571f065bac4ef07a5` | `e6279990c24f26b967b8b477415059906357a879` | #476 |
+
+#471 уже включает #465, поэтому PR #472 повторно не применяется; модельные PR
+остаются draft. Конфликты разрешены по смыслу: `android/src/modular/mod.rs` —
+все пять `mod parity_*`; реестр фикстур — объединение append-only записей
+(59 = 7 + 8 + 36 + 4 + 4); `parity_tests.rs` — обе записи
+`SHARED_CATALOG_ADDITIONS` (A3951 и A3955), `baseline_expected_absent` сведён к
+73 записям (40 serial + 1 caseSerial + 17 peer + 15 оставшихся gap-возможностей),
+`open_entries` — к 15, а A3951/A3955 больше не входят в таблицу отсутствий;
+Robolectric/UI-тесты и фильтры `build.gradle.kts` сохраняют обе стороны
+(#467/#468/#469/#470), импорт `toWidgetState` из #470.
+`android-parity-snapshots.json` пересобран штатным генератором
+`A6_WRITE_SURFACE_FIXTURE=1`: 40 моделей, 1079 записей каталога против 1075 на
+контракте (+3 A3951 и +1 A3955), тест
+`all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture`
+зелёный.
+
+`validate_handoff` принял все пять handoff-файлов #466–#470 без ошибок; ровно
+один раз применены 27 строк (`gap → verified`) и 19 capabilityGaps
+(`gap → resolved`) с `test:`-доказательствами. Baseline-карта
+[`model-parity-android-baseline.json`](model-parity-android-baseline.json) не
+переписывалась.
+
+| Показатель                      |           Baseline (#465) |                    Итог #471 |
+| ------------------------------- | ------------------------: | ---------------------------: |
+| Модельные коды                  |                        40 |                           40 |
+| Строки                          |            194 (160 + 34) |               194 (160 + 34) |
+| `verified`                      |                       167 |                      **194** |
+| `gap` / `exception` / `unknown` |                27 / 0 / 0 |                **0 / 0 / 0** |
+| `capabilityGaps`                | 82 = 63 resolved + 19 gap | **82 = 82 resolved + 0 gap** |
+| capability-level `AEXC-001`     |                       123 |                          123 |
+| `ownerDecisions`                |                    OD-001 |                       OD-001 |
+| `blockingA0` / `blockingA6`     |                    0 / 46 |                    **0 / 0** |
+| `--check` / `--check --strict`  |                     0 / 1 |                    **0 / 0** |
+| Desktop/CLI surfaces            |                 3403/3403 |      3403/3403 (не менялись) |
+
+Новых row-level исключений и owner decisions нет; `AEXC-001` (privacy, `OD-001`)
+остаётся единственным исключением. Реестр фикстур
+[`model-parity-android-fixtures.json`](model-parity-android-fixtures.json) — 59
+записей (21 `legacy_reference`, 38 `reconstruction`): A3028 4, A3029 3,
+A3909 8, A3931 18, A3935 18, A3951 4, A3955 4.
+
+| Тикет | Модели       | Строки |                                                       CapabilityGaps |     Фикстуры | Доказательства                                                                                                                                                                                                                                                                      |
+| ----- | ------------ | -----: | -------------------------------------------------------------------: | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #466  | A3028, A3029 |  4 + 4 |                                               1 + 1 (`autoPowerOff`) |    4 + 3 = 7 | `parity_a3028_a3029_tests.rs`, `ModularA3028A3029AutoPowerOffTest.kt`, `ModularA3028A3029RobolectricTest.kt`; 67-байтный masked legacy-пример A3028, реконструкция A3029, отрицательные 60/70-байтные варианты, `01 86` и свежий `01 01`                                            |
+| #467  | A3909        | 3 read |                                               1 (`batteryLevelLeft`) |            8 | `parity_a3909_tests.rs`, `ModularA3909BatteryTest.kt`, `a3909_battery.rs`, Robolectric-поверхности; исходный disconnected capture с левым `0xFF`, реконструкции обоих/только правого/только левого/отсутствия, переходы без устаревших значений; write-строка уже была verified     |
+| #468  | A3931, A3935 |  4 + 4 |                                                        6 + 6 (жесты) | 18 + 18 = 36 | `parity_a3931_a3935_tests.rs`, `A3931A3935GesturesEndToEndTest.kt`, `a3931_family.rs`; исходный disabled snapshot, enabled/mixed реконструкции, `04 81 → 04 83`, TWS-половина, потерянное подтверждение                                                                             |
+| #469  | A3951        |      4 | 3 (`noiseCancelingMode`, `transparencyMode`, `customNoiseCanceling`) |            4 | `parity_a3951_tests.rs`, `ModularA3951SubmodesTest.kt`, `ModularA3951SubmodesRobolectricTest.kt`, `a3951_submodes.rs` (models/session), CLI-тесты; `06 81` по свежему снимку, ANC Transport/Outdoor/Indoor/Custom 0–10, FullyTransparent/VocalMode, `0xFF`, сохранение EQ и соседей |
+| #470  | A3955        |      4 |                                            1 (`immersiveExperience`) |            4 | `parity_a3955_tests.rs`, `ModularA3955ImmersiveTest.kt`, `a3947_a3955.rs`, `ModularSettingsWriterTest.kt`; `Setting::ActionSelect`, `12 81` тела 0/1/2, ACK→`Accepted`, потеря ACK→`Unconfirmed`, неизвестное текущее значение на всех поверхностях                                 |
+
+`EXC-011` (Desktop/CLI exception для трёх A3951 sub-mode) после #469 технически
+устарел: общая сессионная команда появилась, а общий каталог публикует эти три
+настройки и в CLI/desktop-pilot (это видно по обновлённым CLI-тестам #469).
+Матрицы Desktop/CLI и `docs/model-parity-surfaces.json` в #471 не менялись,
+Desktop-приёмка не объявляется; вопрос о снятии `EXC-011` остаётся владельцу
+Desktop/CLI. Android-гейт на это не опирается.
+
+Подробный отчёт A6.1 (base/head, конфликты, тесты, CI, AVD/ABI/API, ограничения,
+регрессии S2–S4, #276) — в
+[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).

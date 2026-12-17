@@ -1069,9 +1069,24 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
         composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
             .performScrollTo().performClick()
-        waitFor(hasTestTag("sound_setting_rightLongPress"))
-        for (id in allGestures.keys) {
+        waitFor(hasTestTag("sound_setting_leftDoublePress"))
+        for (id in listOf("leftDoublePress", "leftLongPress", "leftSinglePress")) {
             composeRule.onNodeWithTag("sound_setting_$id").assertExists()
+        }
+        for (id in listOf("rightDoublePress", "rightLongPress", "rightSinglePress")) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
+        }
+        // The controls page shows one earbud side at a time; the right chip
+        // exposes the three right-side gestures without inventing hidden rows.
+        composeRule.onNode(
+            hasText(getString(R.string.sound_device_right_earbud)) and hasClickAction(),
+        ).performClick()
+        waitFor(hasTestTag("sound_setting_rightLongPress"))
+        for (id in listOf("rightDoublePress", "rightLongPress", "rightSinglePress")) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertExists()
+        }
+        for (id in listOf("leftDoublePress", "leftLongPress", "leftSinglePress")) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
         }
         composeRule.onNodeWithTag("sound_setting_rightLongPress").performScrollTo().performClick()
         waitFor(hasText("Play/pause") and isSelectable())
@@ -1094,10 +1109,24 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNode(hasText(getString(R.string.sound_overview_controls)) and hasClickAction())
             .performScrollTo().performClick()
         waitFor(hasTestTag("sound_setting_leftDoublePress"))
-        for (id in mixedGestures.keys) {
+        for (id in listOf("leftDoublePress", "leftSinglePress")) {
             composeRule.onNodeWithTag("sound_setting_$id").assertExists()
         }
-        for (id in listOf("leftLongPress", "rightLongPress", "rightSinglePress")) {
+        for (id in listOf("leftLongPress", "rightDoublePress", "rightLongPress", "rightSinglePress")) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
+        }
+        composeRule.onNode(
+            hasText(getString(R.string.sound_device_right_earbud)) and hasClickAction(),
+        ).performClick()
+        waitFor(hasTestTag("sound_setting_rightDoublePress"))
+        composeRule.onNodeWithTag("sound_setting_rightDoublePress").assertExists()
+        for (id in listOf(
+            "leftDoublePress",
+            "leftLongPress",
+            "leftSinglePress",
+            "rightLongPress",
+            "rightSinglePress",
+        )) {
             composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
         }
     }
@@ -1409,8 +1438,8 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
         composeRule.onNodeWithText(getString(R.string.sound_overview_all_settings))
             .performScrollTo().performClick()
-        waitFor(hasText(translateCategoryId("miscellaneous")) and hasClickAction())
-        composeRule.onNode(hasText(translateCategoryId("miscellaneous")) and hasClickAction())
+        waitFor(hasText(getString(R.string.sound_overview_effects)) and hasClickAction())
+        composeRule.onNode(hasText(getString(R.string.sound_overview_effects)) and hasClickAction())
             .performClick()
         waitFor(hasTestTag("sound_setting_immersiveExperience"))
         val unknown = getString(R.string.modular_action_current_unknown)
