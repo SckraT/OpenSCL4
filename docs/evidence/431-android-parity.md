@@ -366,9 +366,9 @@ Desktop/CLI-исключения и не переводит ни одну стр
 
 ### Контракт #465 и baseline
 
-- Draft PR #465: ветка `codex/android-465-a61-contract`, база
+- Draft PR #472 (тикет #465): ветка `codex/android-465-a61-contract`, база
   `codex/android-431-parity` (`a99bef6b27600aa73ad2cc84cb3f943760656cf9`);
-  итоговый SHA и CI — в PR/Checks #465. Матрица, `ownerDecisions`, исключения,
+  итоговый SHA и CI — в PR/Checks #472. Матрица, `ownerDecisions`, исключения,
   `blockingA6`, знаменатель Desktop/CLI (`3403/3403`) и strict-гейт не
   ослаблены.
 - **Baseline-карта**: [`docs/model-parity-android-baseline.json`](../model-parity-android-baseline.json)
@@ -476,7 +476,7 @@ Desktop/CLI-исключения и не переводит ни одну стр
 TDD-лог: RED Rust helper (не хватало `SnapshotVariant`/`validate_catalog_absence`)
 и RED Python contract/baseline-тестов (отсутствовали baseline/contract-модуль)
 сохранены в логах прогона вне репозитория (RED/GREEN-логи); GREEN-логи —
-там же. CI на точном контрактном SHA — в Checks PR #465; аппаратная приёмка
+там же. CI на точном контрактном SHA — в Checks PR #472; аппаратная приёмка
 #276 не запускалась и не заявляется. Ограничения: baseline-карта исторична и
 не заменяет закрытие 19 capabilityGaps / 27 строк в #466–#471; синтетические
 виртуальные фикстуры не являются аппаратным замером; Android-эмулятор/Compose
