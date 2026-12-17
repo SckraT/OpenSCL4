@@ -1,11 +1,13 @@
 //! The window's one error banner, the command it belongs to and the retry that repeats it.
 //!
 //! The banner is shared by the sound-mode scale and the equalizer page, so it must not mix their results: every
-//! submission gets a [`CommandToken`] with its own id, the connection generation it was admitted for and the typed
-//! request it will repeat. A result only touches the banner of its own token or of an earlier command of the same
-//! area, and a result of a connection generation the window no longer shows is ignored, so a late completion after
-//! a reconnect cannot replace a current banner or make Retry repeat another request. Retry repeats the exact command
-//! the shown banner belongs to, and only while that command's generation is still the shown one.
+//! submission gets a [`CommandToken`] with its own id, the open attempt epoch and connection generation it was
+//! admitted for, and the typed request it will repeat. A result only touches the banner of its own token or of an
+//! earlier command of the same area, and a result of another attempt epoch or connection generation is ignored,
+//! so a late completion after a device switch or reconnect cannot replace a current banner or make Retry repeat
+//! another request. A newer success of an area also remembers its id, so an older failure arriving afterwards
+//! cannot bring that area's banner and Retry back. Retry repeats the exact command the shown banner belongs to,
+//! and only while that command's epoch and generation are still the shown ones.
 //!
 //! The banner also names *how* a change failed, because the wording differs: a request refused before any frame
 //! (admission, availability or a full queue) leaves the device's previous value in place, while a write that may
@@ -75,6 +77,18 @@ enum RetryArea {
     Profile,
 }
 
+impl RetryArea {
+    fn slot(self) -> usize {
+        match self {
+            Self::Mode => 0,
+            Self::Equalizer => 1,
+            Self::Settings => 2,
+            Self::Presets => 3,
+            Self::Profile => 4,
+        }
+    }
+}
+
 /// Why the change the banner names did not take effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FailureTone {
@@ -85,11 +99,12 @@ pub(super) enum FailureTone {
     Unconfirmed,
 }
 
-/// The identity of one typed request: its banner/retry id, the connection generation that admitted it and what
-/// Retry re-submits.
+/// The identity of one typed request: its banner/retry id, the attempt epoch and connection generation that
+/// admitted it, and what Retry re-submits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CommandToken {
     id: u64,
+    epoch: u64,
     generation: u64,
     action: RetryAction,
 }
@@ -117,9 +132,14 @@ struct Shown {
 #[derive(Debug, Default)]
 struct BannerState {
     next_id: u64,
+    /// The open attempt epoch the window currently shows; a result of another attempt is stale.
+    epoch: u64,
     /// The connection generation the window currently shows; a result of another generation is stale.
     generation: u64,
     shown: Option<Shown>,
+    /// The newest successful token id per area of this attempt/generation, so an older late failure cannot
+    /// return the banner a newer success already resolved.
+    latest_success: [Option<u64>; 5],
 }
 
 impl BannerState {
@@ -130,11 +150,24 @@ impl BannerState {
     fn submit(&mut self, generation: u64, action: RetryAction) -> CommandToken {
         let token = CommandToken {
             id: self.next_id,
+            epoch: self.epoch,
             generation,
             action,
         };
         self.next_id += 1;
         token
+    }
+
+    /// Starts a new open attempt: every token of the previous attempt is stale.
+    ///
+    /// Returns whether a shown banner was dropped. Success watermarks of the previous attempt are forgotten.
+    fn set_epoch(&mut self, epoch: u64) -> bool {
+        if epoch == self.epoch {
+            return false;
+        }
+        self.epoch = epoch;
+        self.latest_success = [None; 5];
+        self.shown.take().is_some()
     }
 
     /// Takes the connection generation of a new session snapshot and drops a banner it no longer describes.
@@ -146,6 +179,7 @@ impl BannerState {
             return false;
         }
         self.generation = generation;
+        self.latest_success = [None; 5];
         if self
             .shown
             .as_ref()
@@ -166,7 +200,10 @@ impl BannerState {
     /// A stale generation is ignored. An older request does not replace the banner of a newer one that already
     /// failed, so a late completion cannot take the user's Retry back to an already superseded command.
     fn fail(&mut self, token: CommandToken, tone: FailureTone) -> bool {
-        if token.generation != self.generation {
+        if token.epoch != self.epoch || token.generation != self.generation {
+            return false;
+        }
+        if self.latest_success[token.action.area().slot()].is_some_and(|id| id >= token.id) {
             return false;
         }
         if self
@@ -190,9 +227,12 @@ impl BannerState {
     /// Only the same request (a retry keeps its identity) or an earlier one of the same area is resolved; another
     /// area's banner, and the newer failure of a command this success cannot confirm, stay.
     fn succeed(&mut self, token: CommandToken) -> bool {
-        if token.generation != self.generation {
+        if token.epoch != self.epoch || token.generation != self.generation {
             return false;
         }
+        let slot = token.action.area().slot();
+        self.latest_success[slot] =
+            Some(self.latest_success[slot].map_or(token.id, |id| id.max(token.id)));
         if self.shown.as_ref().is_some_and(|shown| {
             shown.token.action.area() == token.action.area() && shown.token.id <= token.id
         }) {
@@ -224,7 +264,9 @@ impl BannerState {
     /// The command the shown banner's Retry repeats, while the window still shows its generation.
     fn retry(&self, generation: u64) -> Option<CommandToken> {
         let shown = self.shown.as_ref()?;
-        (shown.token.generation == generation && generation == self.generation)
+        (shown.token.epoch == self.epoch
+            && shown.token.generation == generation
+            && generation == self.generation)
             .then(|| shown.token.clone())
     }
 
@@ -232,6 +274,9 @@ impl BannerState {
     ///
     /// A stale retry resolves its own failure without disturbing a newer command's banner or another area.
     fn dismiss_token(&mut self, token: &CommandToken) -> bool {
+        if token.epoch != self.epoch || token.generation != self.generation {
+            return false;
+        }
         if self
             .shown
             .as_ref()
@@ -266,6 +311,14 @@ impl BannerBinding {
 
     pub(super) fn submit(&self, generation: u64, action: RetryAction) -> CommandToken {
         self.lock().submit(generation, action)
+    }
+
+    /// Starts a new open attempt: every token and shown banner of the previous attempt becomes stale.
+    pub(super) fn set_epoch(&self, window: &AppWindow, epoch: u64) {
+        let mut state = self.lock();
+        if state.set_epoch(epoch) {
+            publish(window, &state);
+        }
     }
 
     /// Applies the generation of a session snapshot and hides a banner it no longer describes.
@@ -643,5 +696,91 @@ mod tests {
             FailureTone::Unconfirmed,
         );
         assert_eq!(Some(next), state.retry(2));
+    }
+
+    /// S1-02: a newer success of an area remembers its place, so a late failure of an older request cannot
+    /// bring that area's banner and Retry back.
+    #[test]
+    fn a_stale_failure_after_a_newer_success_does_not_return() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let older = state.submit(1, mode(3));
+        let newer = state.submit(1, mode(9));
+        let _ = state.succeed(newer);
+        assert!(
+            !state.fail(older.clone(), FailureTone::Refused),
+            "an older failure after a newer success of the same area must not show the banner again"
+        );
+        assert_eq!(None, state.retry(1));
+
+        // A failure newer than an earlier success is still shown normally.
+        let old_success = state.submit(1, mode(2));
+        let _ = state.succeed(old_success);
+        let new_failure = state.submit(1, mode(7));
+        assert!(state.fail(new_failure.clone(), FailureTone::Unconfirmed));
+        assert_eq!(Some(new_failure), state.retry(1));
+        assert!(state.dismiss());
+
+        // Another area's success is not this area's watermark.
+        let old_equalizer = state.submit(1, equalizer(30));
+        let newer_mode = state.submit(1, mode(4));
+        let _ = state.succeed(newer_mode);
+        assert!(state.fail(old_equalizer.clone(), FailureTone::Refused));
+        assert_eq!(Some(old_equalizer), state.retry(1));
+    }
+
+    #[test]
+    fn an_old_epoch_token_cannot_show_clear_or_be_retried_after_an_attempt_switch() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let old = state.submit(1, mode(3));
+        assert!(state.fail(old.clone(), FailureTone::Refused));
+        assert!(state.retry(1).is_some());
+
+        // A new attempt epoch drops the shown banner and every token of the previous attempt.
+        assert!(state.set_epoch(1));
+        assert_eq!(None, state.retry(1));
+        assert!(!state.fail(old.clone(), FailureTone::Unconfirmed));
+        assert_eq!(None, state.retry(1));
+        let new = state.submit(1, mode(9));
+        assert!(state.fail(new.clone(), FailureTone::Unconfirmed));
+        assert_eq!(Some(new.clone()), state.retry(1));
+
+        // A stale completion cannot clear the new attempt's banner, dismiss it or become a watermark.
+        assert!(!state.succeed(old.clone()));
+        assert_eq!(Some(new.clone()), state.retry(1));
+        assert_eq!(
+            None,
+            state.latest_success[RetryArea::Mode.slot()],
+            "a stale epoch success must not update the watermark"
+        );
+        assert!(!state.dismiss_token(&old));
+        assert!(state.dismiss_token(&new));
+        assert_eq!(None, state.retry(1));
+        let fresh = state.submit(1, mode(4));
+        assert!(
+            state.fail(fresh.clone(), FailureTone::Refused),
+            "a success of the previous epoch is not a watermark for the new attempt"
+        );
+        assert_eq!(Some(fresh), state.retry(1));
+    }
+
+    #[test]
+    fn a_stale_generation_success_does_not_update_the_watermark_or_clear_a_current_banner() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let old_success = state.submit(1, mode(2));
+        let _ = state.succeed(old_success);
+        state.apply_generation(2);
+        let stale = state.submit(1, mode(3));
+        let current = state.submit(2, mode(4));
+        assert!(state.fail(current.clone(), FailureTone::Refused));
+        assert!(!state.succeed(stale));
+        assert_eq!(
+            None,
+            state.latest_success[RetryArea::Mode.slot()],
+            "a stale generation success must not update the watermark"
+        );
+        assert_eq!(Some(current), state.retry(2));
     }
 }

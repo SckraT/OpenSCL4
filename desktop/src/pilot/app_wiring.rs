@@ -7838,7 +7838,12 @@ mod tests {
             &window,
             &events,
             "the recovering view after the dropped confirmation",
-            |_| tray_panel_view().connection == TrayPanelConnection::Recovering,
+            |_| {
+                let view = tray_panel_view();
+                view.connection == TrayPanelConnection::Recovering
+                    && view.pending_mode.is_none()
+                    && view.notice == TrayPanelNotice::ModeUnconfirmed
+            },
         );
         let recovering = tray_panel_view();
         assert_eq!(None, recovering.pending_mode);
@@ -14453,6 +14458,102 @@ mod tests {
             "the shown retry keeps its admitted request"
         );
         assert_ne!(changed.revision, admitted.revision);
+        super::stop();
+    }
+
+    /// S1-01: after a switch to another record of the same model (a new attempt whose session generation is
+    /// again one) a token submitted for the previous attempt must not show its banner, become retryable, clear
+    /// the new attempt's banner or send its old mode command to the new device.
+    #[test]
+    fn a_stale_completion_after_a_same_model_device_switch_cannot_show_or_retry_the_old_attempts_banner()
+     {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let old_tokens = backend_value(|backend| {
+            let generation = backend.generation;
+            vec![
+                backend
+                    .banner
+                    .submit(generation, RetryAction::Mode(SoundModeSetting::NORMAL)),
+                backend.banner.submit(
+                    generation,
+                    RetryAction::ModeSelection(crate::pilot::app_modes::ModeRequest::SoundMode(
+                        SoundModeSetting::NORMAL,
+                    )),
+                ),
+            ]
+        });
+
+        // Another saved record of the same model starts a fresh attempt; its session generation is again one.
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the second same-model record", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected && card(window, 1).current
+        });
+        assert_eq!(2, opener.opens());
+        let generation = backend_value(|backend| backend.generation);
+        assert_eq!(
+            1, generation,
+            "a fresh session of the same model uses generation one again"
+        );
+
+        // Old attempt completions arrive after the switch: neither may show a banner or become retryable.
+        for token in &old_tokens {
+            with_backend(|backend| {
+                backend
+                    .banner
+                    .fail(&window, token.clone(), banner::FailureTone::Unconfirmed);
+            });
+            assert_eq!(
+                "",
+                window.global::<AppState>().get_error_message().key.as_str(),
+                "a stale attempt completion must not show a banner on the new device"
+            );
+            assert!(
+                backend_value(|backend| backend.banner.retry(generation)).is_none(),
+                "a stale attempt completion must not be retryable on the new device"
+            );
+        }
+
+        // The new attempt's own failure is shown and retryable; the old attempt's success cannot clear it.
+        let new_token = backend_value(|backend| {
+            backend
+                .banner
+                .submit(generation, RetryAction::Mode(SoundModeSetting::NORMAL))
+        });
+        with_backend(|backend| {
+            backend
+                .banner
+                .fail(&window, new_token.clone(), banner::FailureTone::Refused);
+        });
+        assert_eq!(
+            Some(new_token.clone()),
+            backend_value(|backend| backend.banner.retry(generation))
+        );
+        with_backend(|backend| {
+            backend.banner.succeed(&window, old_tokens[0].clone());
+        });
+        assert_eq!(
+            Some(new_token),
+            backend_value(|backend| backend.banner.retry(generation)),
+            "an old attempt's success does not clear the new attempt's banner"
+        );
+        with_backend(|backend| backend.banner.dismiss(&window));
+
+        // Retry with no shown token is not the old tray command: no mode frame reaches the new device.
+        let frames_before = ledger.mode_frames().len();
+        window.global::<Actions>().invoke_retry();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            frames_before,
+            ledger.mode_frames().len(),
+            "Retry after the switch sends no old mode command to the new device"
+        );
         super::stop();
     }
 

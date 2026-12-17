@@ -957,6 +957,9 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
+        // A new attempt epoch invalidates every token of the previous target: its late completion can no
+        // longer show a banner or make Retry repeat the previous device's command on this one.
+        self.banner.set_epoch(&window, self.epoch);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
         self.settings.detach();
