@@ -422,8 +422,11 @@ impl Setting {
     }
 
     /// Actions are commands that are run when set rather than state that can be read back.
+    ///
+    /// Both the one-shot [`Setting::Action`] and the choice-carrying [`Setting::ActionSelect`] are actions: neither
+    /// has a readable current value, so neither is a preset field or a read-back.
     pub fn is_action(&self) -> bool {
-        matches!(self, Self::Action)
+        matches!(self, Self::Action | Self::ActionSelect { .. })
     }
 
     pub fn mode(&self) -> SettingMode {
@@ -507,4 +510,30 @@ pub fn localize_value(setting: Option<&Setting>, value: &Value) -> String {
 pub struct Error {
     pub setting_id: SettingId,
     pub source: Box<dyn std::error::Error + Send + Sync>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Select;
+
+    #[test]
+    fn action_select_is_an_action_and_an_import_string_is_not() {
+        let action_select = Setting::ActionSelect {
+            setting: Select {
+                options: vec!["Disabled".into(), "GamingMode".into()],
+                localized_options: vec!["Disabled".into(), "Gaming mode".into()],
+            },
+        };
+        assert!(action_select.is_action());
+        assert!(matches!(action_select.mode(), SettingMode::WriteOnly));
+        assert!(!action_select.mode().is_readable());
+
+        let send_packet = Setting::ImportString {
+            confirmation_message: None,
+        };
+        assert!(!send_packet.is_action());
+        assert!(matches!(send_packet.mode(), SettingMode::WriteOnly));
+        assert!(!send_packet.mode().is_readable());
+    }
 }

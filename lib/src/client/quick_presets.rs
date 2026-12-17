@@ -22,14 +22,15 @@ pub const EQUALIZER_PRESET_FIELD_IDS: [&str; 3] = [
 
 /// Whether a catalog setting is captured as a stored quick-preset field.
 ///
-/// Only writable, readable settings that store state are captured; actions,
-/// informational rows and the local profile import/export operations are not.
+/// Only writable settings that are not actions are captured; actions (including
+/// the ACK-only `ActionSelect`), informational rows and the local profile
+/// import/export operations are not. Write-only import strings such as the
+/// development `SendPacket` remain capturable, as they were before.
 pub fn captures_preset_field(setting_id: SettingId, setting: &Setting) -> bool {
     !matches!(
         setting_id,
         SettingId::ImportCustomEqualizerProfiles | SettingId::ExportCustomEqualizerProfiles
     ) && setting.mode().is_writable()
-        && setting.mode().is_readable()
         && !setting.is_action()
 }
 
@@ -208,6 +209,15 @@ mod tests {
             SettingId::ResetButtonsToDefault,
             &Setting::Action
         ));
+        assert!(
+            captures_preset_field(
+                SettingId::SendPacket,
+                &Setting::ImportString {
+                    confirmation_message: None,
+                }
+            ),
+            "a write-only non-action setting such as SendPacket stays captured in a quick preset"
+        );
         assert!(
             !captures_preset_field(
                 SettingId::ImmersiveExperience,

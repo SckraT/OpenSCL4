@@ -60,8 +60,8 @@ jobs:
           python3 scripts/model_parity_android.py --check --strict
 
       - name: Run Python script tests (including the A6 mutation tests)
-        # The A6 strict gate above is expected to block on owner-rejected gaps;
-        # run the negative/reference tests and the native suites anyway.
+        # Keep the negative/reference tests and the native suites running even
+        # if the strict gate fails; the gate itself is a mandatory passing step.
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s scripts/tests -v
 

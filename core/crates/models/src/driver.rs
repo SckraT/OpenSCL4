@@ -814,7 +814,8 @@ impl ModelDriver {
     /// four-byte ambient block.
     ///
     /// The build order is the legacy `AvailableSoundModes` table, not the wire
-    /// order: `Transport` (0), `Indoor` (2) and `Outdoor` (1).
+    /// order: `Transport` (0), `Indoor` (2) and `Outdoor` (1); the A3951 adds
+    /// `Custom` (3) after them.
     pub const fn ambient_noise_canceling_modes(self) -> &'static [AmbientNoiseCancelingMode] {
         match self {
             Self::A3027 | Self::A3030 => a3027::AMBIENT_NOISE_CANCELING_MODES,

@@ -18,8 +18,10 @@ use crate::{
 impl ModelDriver {
     /// Whether the legacy driver offers the given noise-canceling sub-mode.
     ///
-    /// The parser accepts the fourth wire value (`Custom`) as a state value, but
-    /// none of the models in this family registers it as a selectable setting.
+    /// The A3951 registers the fourth wire value (`Custom`) as a selectable
+    /// sub-mode; the other models offer only the legacy table. The parser can
+    /// decode any known wire value, so callers use this predicate to decide
+    /// whether the sub-mode is available instead of trusting the raw value.
     pub fn supports_ambient_noise_canceling_mode(self, mode: AmbientNoiseCancelingMode) -> bool {
         self.ambient_noise_canceling_modes().contains(&mode)
     }
@@ -27,10 +29,10 @@ impl ModelDriver {
     /// The transparency sub-modes the legacy driver registers for the shared
     /// four-byte ambient block.
     ///
-    /// Only the A3931/A3935 and A3933/A3939 drivers register transparency
-    /// sub-modes; the A3027, A3028, A3030 and A3031 drivers keep the legacy
-    /// `transparency_modes` table empty, so a transparency selection is a typed
-    /// refusal for them.
+    /// The A3931/A3935 and A3933/A3939 drivers register transparency sub-modes,
+    /// and the A3951 registers `FullyTransparent`/`VocalMode`; the A3027,
+    /// A3028, A3030 and A3031 drivers keep the legacy `transparency_modes`
+    /// table empty, so a transparency selection is a typed refusal for them.
     pub const fn ambient_transparency_modes(self) -> &'static [TransparencyMode] {
         match self {
             Self::A3931 | Self::A3935 => a3931::AMBIENT_TRANSPARENCY_MODES,

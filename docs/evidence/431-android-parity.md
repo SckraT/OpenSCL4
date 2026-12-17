@@ -778,7 +778,7 @@ PR/Checks #472.
 | `cargo fmt --all --check`                                                                                                                                                                                                                                                                  | PASS                                                            |
 | `cargo check --locked --workspace --all-targets`                                                                                                                                                                                                                                           | PASS (после исправления `#[cfg(test)]` у `parity_contract`)     |
 | `cargo clippy --locked --all-targets -p openscq30-lib -p openscq30-desktop -p openscq30-android -p openscq30-cli -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock -p openscl4-models -p openscl4-session -p openscl4-profiles -p openscl4-diagnostics -- -D warnings` | PASS                                                            |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock -p openscl4-profiles -p openscq30-android -p openscq30-lib -p openscq30-cli -p openscq30-desktop`                                                                                                   | PASS: 2902 passed, 0 failed, 2 ignored (115 test binaries)      |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock -p openscl4-profiles -p openscq30-android -p openscq30-lib -p openscq30-cli -p openscq30-desktop`                                                                                                   | PASS: 2903 passed, 0 failed, 2 ignored (115 test binaries)      |
 | `cargo test --locked -p openscl4-protocol --test conformance`                                                                                                                                                                                                                              | PASS: 1/1 (503 кадра)                                           |
 | `python -B -m unittest discover -s scripts/tests`                                                                                                                                                                                                                                          | PASS: 283 теста (включая 7 новых `FinalA61StateTest`)           |
 | `python -B scripts/model_parity_android.py --check`                                                                                                                                                                                                                                        | PASS A0: 0 blocking                                             |
@@ -786,7 +786,7 @@ PR/Checks #472.
 | `python -B scripts/model_parity_surfaces.py --check`                                                                                                                                                                                                                                       | PASS; 3403/3403 (100 %)                                         |
 | Gradle `:buildSrc:test`, `:app:generate-uniffi-bindings-debug-x86_64`, `:app:testX86_64DebugUnitTest`                                                                                                                                                                                      | PASS: buildSrc 4, app 657 (0 failed, 0 skipped), 16 Robolectric |
 | ktlint 1.8.0 / Prettier 3.9.10                                                                                                                                                                                                                                                             | PASS                                                            |
-| AVD Pixel_8_Pro x86_64 API 37, `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`                                                                                                                                                   | см. раздел «Gradle/AVD» ниже                                    |
+| AVD Pixel_8_Pro x86_64 API 37, `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`                                                                                                                                                   | PASS: 77/77 (после P3; см. ниже)                                |
 | GitHub CI на итоговом SHA                                                                                                                                                                                                                                                                  | см. PR/Checks #478                                              |
 
 Отрицательные проверки на копиях текущей матрицы остаются зелёными и падают
@@ -831,3 +831,54 @@ capabilityGaps).
   ErrorHandling/SettingTest/migrations; см. лог `connected-full-final.log` вне
   репозитория). После прогона `adb emu kill`, `adb devices` — пусто,
   emulator-процесс завершился.
+
+### P3-замечания независимых ревью PR #478 (закрыты)
+
+Оба независимых ревью PR #478 (head `a9033783b1`) — **merge, P1/P2 нет**.
+P3-замечания закрыты в новом коммите ветки (новый head — в PR/Checks #478):
+
+1. **P3 standards — SendPacket / is_action.** `Setting::is_action()` теперь
+   возвращает true и для `ActionSelect` (write-only ACK-only выбор без
+   читаемого значения); из `captures_preset_field` убран лишний
+   `mode().is_readable()`. Прежняя семантика восстановлена: write-only
+   non-action настройки снова захватываются (`SettingId::SendPacket`,
+   `Setting::ImportString`), а `ActionSelect` — нет. Регрессии:
+   `lib/src/client/quick_presets.rs::tests::capturing_skips_actions_information_and_local_profile_operations`
+   (SendPacket captured, ActionSelect not captured) и
+   `lib/src/api/settings.rs::tests::action_select_is_an_action_and_an_import_string_is_not`.
+   Прогнаны `openscq30-lib` (quick_presets/api), CLI, desktop, android;
+   Desktop/CLI матрицы не менялись.
+2. **P3 docs/comments.** Обновлены doc-комментарии
+   `core/crates/models/src/driver_features.rs` (A3951 регистрирует `Custom`
+   и `FullyTransparent`/`VocalMode`), `core/crates/models/src/driver.rs`
+   (порядок sub-mode) и комментарий `.github/workflows/test-android.yml`
+   (strict-гейт теперь обязательный зелёный шаг; `if: !cancelled()` оставлен
+   для negative-тестов и не ослабляет гейт).
+3. **P3 spec — Compose availability.** Добавлены инструментальные
+   Compose-тесты штатного экрана (`ModularDeviceSettingsScreenUiTest`):
+    - `a3028AutoPowerOffRowFollowsConfirmedCatalogAvailabilityInCompose`,
+    - `a3029AutoPowerOffRowFollowsConfirmedCatalogAvailabilityInCompose`,
+    - `a3951SubmodeRowsAndOptionsFollowTheAmbientModeInCompose`.
+      A3028/A3029: 67B Available → All settings → Power → `autoPowerOff` с
+      `60 minutes`; 60B absent → строка и Power-ссылка исчезают. A3951:
+      NoiseCanceling ambient → `noiseCancelingMode` (Transport/Indoor/Outdoor/
+      Custom) + `customNoiseCanceling`, `transparencyMode` скрыт; Transparency →
+      `transparencyMode` (Fully Transparent/Vocal Mode), noise-строки скрыты;
+      Normal → все три скрыты; UI-записи `Outdoor` и `FullyTransparent`
+      проверены. Полный AVD-прогон после P3: **77/77 PASS** (0 failed/errors/
+      skipped; `ModularDeviceSettingsScreenUiTest` 29), Pixel_8_Pro, x86_64,
+      API 37 (Android 17); `adb emu kill`, `adb devices` пуст.
+4. **EXC-011 / double-apply.** EXC-011 (Desktop/CLI A3951 submodes) остаётся
+   технически устаревшим после #469; Desktop/CLI матрицы и surfaces не
+   менялись, решение за владельцем Desktop/CLI. #471 по-прежнему содержит
+   #465 и #466–#470 — #472 и модельные PR повторно не применять.
+
+**Проверки после P3 (новый head — в PR/Checks #478):** `cargo fmt --all --check`
+PASS; `cargo check --locked --workspace --all-targets` PASS; strict clippy по
+затронутым пакетам PASS; `cargo test --locked ...` — **2903 passed, 0 failed,
+2 ignored**; conformance 1/1 (503); `python -B -m unittest discover -s
+scripts/tests` — 283 OK; `--check`, `--check --strict` exit 0;
+`model_parity_surfaces.py --check` — 3403/3403; Gradle `:buildSrc:test`,
+UniFFI bindgen, `:app:testX86_64DebugUnitTest` (657, 16 Robolectric),
+`:app:assembleX86_64Debug` — PASS; ktlint/Prettier — PASS; полный AVD —
+**77/77 PASS**; CI на новом SHA — 7/7 (см. PR/Checks #478).

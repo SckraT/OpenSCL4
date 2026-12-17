@@ -1149,6 +1149,208 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
     }
 
+    @Test
+    fun a3028AutoPowerOffRowFollowsConfirmedCatalogAvailabilityInCompose() {
+        assertAutoPowerOffComposeAvailability("A3028")
+    }
+
+    @Test
+    fun a3029AutoPowerOffRowFollowsConfirmedCatalogAvailabilityInCompose() {
+        assertAutoPowerOffComposeAvailability("A3029")
+    }
+
+    private fun assertAutoPowerOffComposeAvailability(code: String) {
+        var current by mutableStateOf(readyState(a3028FamilySnapshot(code, includeAutoPowerOff = true)))
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+
+        val allSettings = getString(R.string.sound_overview_all_settings)
+        val power = getString(R.string.sound_overview_power)
+        waitFor(hasText(allSettings) and hasClickAction())
+        composeRule.onNode(hasText(allSettings) and hasClickAction()).performScrollTo().performClick()
+        waitFor(hasText(power) and hasClickAction())
+        composeRule.onNode(hasText(power) and hasClickAction()).performScrollTo().performClick()
+        waitFor(hasTestTag("sound_setting_autoPowerOff"))
+        composeRule.onNodeWithTag("sound_setting_autoPowerOff").assertExists()
+        composeRule.onNodeWithText("60 minutes").assertExists()
+
+        // The 60-byte confirmed state omits autoPowerOff: the row and its Power shortcut disappear.
+        composeRule.runOnIdle {
+            current = readyState(a3028FamilySnapshot(code, includeAutoPowerOff = false))
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            composeRule.onAllNodes(hasTestTag("sound_setting_autoPowerOff")).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("sound_setting_autoPowerOff").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            composeRule.onAllNodes(hasText(power) and hasClickAction()).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNode(hasText(power) and hasClickAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun a3951SubmodeRowsAndOptionsFollowTheAmbientModeInCompose() {
+        var current by mutableStateOf(readyState(a3951SubmodeSnapshot("NoiseCanceling")))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values ->
+                        written += values
+                        current = current.copy(
+                            view = current.view.copy(
+                                revision = current.view.revision + 1,
+                                connection = ModularPilotConnection.Ready(
+                                    applyValues(requireReadySnapshot(current), values),
+                                ),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performClick()
+        waitFor(hasTestTag("sound_setting_noiseCancelingMode"))
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertExists()
+        composeRule.onNodeWithTag("sound_setting_customNoiseCanceling").assertExists()
+        composeRule.onNodeWithTag("sound_setting_transparencyMode").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").performScrollTo().performClick()
+        waitFor(hasText("Custom") and isSelectable())
+        for (label in listOf("Transport", "Indoor", "Outdoor", "Custom")) {
+            composeRule.onNode(hasText(label) and isSelectable()).assertExists()
+        }
+        composeRule.onNode(hasText("Outdoor") and isSelectable()).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf(listOf("noiseCancelingMode" to Value.StringValue("Outdoor"))),
+            written,
+        )
+        composeRule.waitUntil(uiTimeoutMillis()) { subModeValue(current) == "Outdoor" }
+
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(a3951SubmodeSnapshot("Transparency")),
+                ),
+            )
+        }
+        waitFor(hasTestTag("sound_setting_transparencyMode"))
+        composeRule.onNodeWithTag("sound_setting_transparencyMode").assertExists()
+        composeRule.onNodeWithTag("sound_setting_noiseCancelingMode").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_setting_customNoiseCanceling").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("sound_setting_transparencyMode").performScrollTo().performClick()
+        waitFor(hasText("Vocal Mode") and isSelectable())
+        composeRule.onNode(hasText("Vocal Mode") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("Fully Transparent") and isSelectable()).assertExists()
+        composeRule.onNode(hasText("Fully Transparent") and isSelectable()).performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size == 2 }
+        assertEquals(
+            listOf("transparencyMode" to Value.StringValue("FullyTransparent")),
+            written.last(),
+        )
+
+        // Normal keeps every sub-mode row hidden: the shared mode rule owns the visibility.
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(a3951SubmodeSnapshot("Normal")),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            listOf("noiseCancelingMode", "customNoiseCanceling", "transparencyMode").all { id ->
+                composeRule.onAllNodes(hasTestTag("sound_setting_$id")).fetchSemanticsNodes().isEmpty()
+            }
+        }
+        composeRule.onNodeWithText(getString(R.string.sound_device_modes_headline)).assertExists()
+        for (id in listOf("noiseCancelingMode", "customNoiseCanceling", "transparencyMode")) {
+            composeRule.onNodeWithTag("sound_setting_$id").assertDoesNotExist()
+        }
+    }
+
+    private fun a3028FamilySnapshot(model: String, includeAutoPowerOff: Boolean): ModularPilotSnapshot = snapshot(
+        model = model,
+        firmware = "04.33",
+        battery = ModularPilotBattery(device = null, left = 90, right = 90, case = null),
+        catalog = buildList {
+            add(info("batteryLevel", "deviceInformation", "90%"))
+            add(
+                select(
+                    "ambientSoundMode",
+                    "soundModes",
+                    listOf("Normal", "Transparency", "NoiseCanceling"),
+                    listOf("Normal", "Transparency", "Noise canceling"),
+                    "Normal",
+                ),
+            )
+            if (includeAutoPowerOff) {
+                add(
+                    select(
+                        "autoPowerOff",
+                        "miscellaneous",
+                        listOf("disabled", "30m", "60m", "90m", "120m"),
+                        listOf("Disabled", "30 minutes", "60 minutes", "90 minutes", "120 minutes"),
+                        "60m",
+                    ),
+                )
+            }
+        },
+    )
+
+    private fun a3951SubmodeSnapshot(ambientSoundMode: String): ModularPilotSnapshot = snapshot(
+        model = "A3951",
+        firmware = "01.80",
+        battery = ModularPilotBattery(device = null, left = 100, right = 40, case = null),
+        catalog = listOf(
+            select(
+                "ambientSoundMode",
+                "soundModes",
+                listOf("Normal", "Transparency", "NoiseCanceling"),
+                listOf("Normal", "Transparency", "Noise canceling"),
+                ambientSoundMode,
+            ),
+            select(
+                "noiseCancelingMode",
+                "soundModes",
+                listOf("Transport", "Indoor", "Outdoor", "Custom"),
+                listOf("Transport", "Indoor", "Outdoor", "Custom"),
+                "Custom",
+            ),
+            range("customNoiseCanceling", "soundModes", 0, 10, 1, 10),
+            select(
+                "transparencyMode",
+                "soundModes",
+                listOf("FullyTransparent", "VocalMode"),
+                listOf("Fully Transparent", "Vocal Mode"),
+                "VocalMode",
+            ),
+            toggle("touchTone", "miscellaneous", false),
+        ),
+    )
+
     private fun a3931FamilySnapshot(model: String, gestures: Map<String, String>): ModularPilotSnapshot {
         val options = listOf(
             "VolumeUp",
