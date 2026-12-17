@@ -812,10 +812,22 @@ A3955 в базе — четыре gap-строки (чтения и запис�
 - `expected` — `availability` (`Available|ReadOnly|Unavailable|Absent`, для
   не-`Available` обязательна причина), `read` (`present|absent|unknown|not_applicable`;
   значение только при `present`), `write` (`available|refused|not_applicable`,
-  `command`, `outboundBody`, `outcome: Applied|Accepted|Unconfirmed|RejectedBeforeFrame|Unavailable|NotApplicable`,
-  `stateAfter`; для `Applied` обязательны полное тело и `stateAfter`, для отказа
-  до отправки тело обязательно `null`/пусто) и непустой `basis` ожидаемых
-  байт/результата.
+  `command`, `outboundBody`, `outcome: Applied|AlreadyInState|Accepted|Unconfirmed|RejectedBeforeFrame|Unavailable|NotApplicable`,
+  `stateAfter`) и непустой `basis` ожидаемых байт/результата. Правила
+  согласованности: `Unavailable` требует `read` `absent`/`not_applicable` и
+  `write` `refused`/`not_applicable` с `Unavailable`/`RejectedBeforeFrame`/
+  `NotApplicable` и без тела; `Absent` — `read` `absent`/`not_applicable` и
+  `write: not_applicable`/`NotApplicable`; `ReadOnly` — `read: present` и
+  `write` не `available` (только `not_applicable` или явный отказ до кадра).
+  Для `Available` control нужен `read: present`, для `information` запись
+  `not_applicable` и `read: present`, для `action` чтение `not_applicable`.
+  **ACK-only** (`Accepted`/`Unconfirmed`, `read: unknown`, без `stateAfter`)
+  разрешён только для A3955 `immersiveExperience`; все остальные доступные
+  записи требуют `Applied`/`AlreadyInState` с полным телом, командой и
+  непустым `stateAfter` (подтверждение чтением или независимым измеренным
+  ответом) либо явного `refused` без тела. `stateAfter` допустим только для
+  `Applied`/`AlreadyInState`; для отказа до отправки тело обязательно
+  `null`/пусто.
 - `evidenceBoundary` — явная граница: что фикстура доказывает и чего не
   доказывает. Для не-`hardware_capture` обязательно явно указано, что это не
   аппаратный захват; синтетика не выдаётся за замер. `test` — реальный
@@ -823,15 +835,20 @@ A3955 в базе — четыре gap-строки (чтения и запис�
   `android/`, `lib/`, `core/` или `transports/`, не из `scripts/`/`docs/`), который использует запись.
 
 `basis` обеих частей проверяется по фактическим файлам и якорям: допустимы
-`source:` только из legacy `lib/src/devices/`, `doc:` из `docs/` или
-`core/data/README.md`, `fixture:` из `core/data/` или `docs/`, и
-`matrix:docs/model-parity-1.2.json#…`. Ссылки на `transports/mock/`,
-`lib/src/client/`, `core/crates/`, `android/` и `scripts/` отклоняются: mock и
-код под тестом не могут быть единственным oracle. Записи не содержат
-MAC-литералов, серийников и локальных абсолютных путей. В #465 реестр
-поставляется пустым (формат и валидатор проверены отрицательными тестами);
-#466–#470 добавляют в него свои записи, не меняя чужие и не регистрируя
-capability как verified в общей матрице.
+`source:` только из legacy `lib/src/devices/`, `doc:` только из allowlist
+независимых protocol/legacy-документов (`core/data/README.md`,
+`docs/device-development.md`, `docs/history/upstream.md`), `fixture:` только из
+`core/data/` или `docs/model-parity-android-legacy-demo.json`, и
+`matrix:docs/model-parity-1.2.json#…`. Документы, изменяемые или создаваемые
+этим же PR (`docs/model-parity-android.md`, `docs/evidence/*` и т.п.), моки
+`transports/mock/`, код под тестом (`lib/src/client/`, `core/crates/`,
+`android/`, `scripts/`) отклоняются: тикет не может сам стать oracle. Записи
+не содержат MAC-литералов, serial-подобных литералов (16 символов upper alnum)
+и локальных абсолютных путей; fixture для `serialNumber`/`caseSerialNumber`
+запрещён — они остаются под приватностью AEXC-001. В #465 реестр поставляется
+пустым (формат и валидатор проверены отрицательными тестами); #466–#470
+добавляют в него свои записи, не меняя чужие и не регистрируя capability как
+verified в общей матрице.
 
 ### Общий путь проверки и границы файлов
 
@@ -895,15 +912,17 @@ harness проверяют пропуск без объявления, появ�
   прикладывает к PR/тикету JSON вида
   `{"ticket":"#466","contractSha":"<40 hex>","models":[{"code":"A3028","rows":[{"operation":"…","callSite":"…","status":"verified","evidence":["test:…::…"]}],"capabilityGaps":[{"capability":"autoPowerOff","status":"resolved","evidence":["test:…::…"]}]}],"fixtures":["<id>"]}`.
   Валидатор — `validate_handoff` в `scripts/model_parity_android_contract.py`:
-  ключ строки обязан существовать, переход только `gap → verified` /
-  `capabilityGap gap → resolved`, доказательства только `test:`/`run:` с
-  существующими символами тестов Android/lib/core/transports (не `scripts` и
-  не `docs`), id фикстур объявлены в реестре, `ticket` — #466–#470, `contractSha`
-  — 40 hex. Интегратор #471 применяет изменения по ключам, пересчитывает
-  матрицу/счётчики, прогоняет baseline- и progress-тесты (которые остаются
-  зелёными при закрытии пробелов), обновляет отчёт и фиксирует новые
-  доказательства в `docs/evidence/431-android-parity.md`. Повторное применение
-  уже включённых строк запрещено (идемпотентность по ключу и evidence).
+  ключ строки обязан существовать, целевая строка обязана быть сейчас `gap`
+  (переход только `gap → verified`), целевой capabilityGap — `gap` (переход
+  только `gap → resolved`); дубли модели, строки или capabilityGap в одном
+  handoff и повторное применение уже `verified`/`resolved` цели отклоняются.
+  Доказательства только `test:`/`run:` с существующими символами тестов
+  Android/lib/core/transports (не `scripts` и не `docs`), id фикстур объявлены
+  в реестре, `ticket` — только #466–#470 (тикет матрицы вроде #431 не
+  принимается), `contractSha` — 40 hex. Интегратор #471 применяет изменения по
+  ключам, пересчитывает матрицу/счётчики, прогоняет baseline- и progress-тесты
+  (которые остаются зелёными при закрытии пробелов), обновляет отчёт и фиксирует
+  новые доказательства в `docs/evidence/431-android-parity.md`.
 
 ### Тесты baseline и прогресса
 

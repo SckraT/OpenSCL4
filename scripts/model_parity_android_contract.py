@@ -9,9 +9,15 @@ real modular session/bridge:
 * a fixture record names its model, capability, exact state variant, byte
   provenance, expected availability/read/write result and evidence boundary;
 * expected bytes/results and the fixture origin point at reviewed oracles
-  outside the code under test (legacy OpenSCL4/OpenSCQ30 sources, committed
-  protocol references and documentation), never only at a mutable mock or at
-  the implementation being exercised;
+  outside the code under test and outside documents owned by the same ticket:
+  only legacy `lib/src/devices/` sources, an allowlist of independent protocol
+  references under `core/data/` and legacy history/protocol docs, never a
+  mutable mock, implementation code or arbitrary `docs/` file;
+* ACK-only outcomes (`Accepted`/`Unconfirmed`) and unknown read semantics are
+  allowed only for A3955 `immersiveExperience`; every other capability must
+  confirm its write with `Applied`/`AlreadyInState` and a `stateAfter`, or an
+  explicit refused-before-frame result; availability, read and write states
+  must agree, and serial numbers/MACs/local paths are not published in fixtures;
 * a handoff payload carries exact matrix row and capabilityGap changes plus
   `test:path::symbol` evidence for the integrator, without letting a model
   ticket edit shared counters or the matrix.
@@ -47,6 +53,7 @@ READ_STATES = ("present", "absent", "unknown", "not_applicable")
 WRITE_STATES = ("available", "refused", "not_applicable")
 WRITE_OUTCOMES = (
     "Applied",
+    "AlreadyInState",
     "Accepted",
     "Unconfirmed",
     "RejectedBeforeFrame",
@@ -55,9 +62,21 @@ WRITE_OUTCOMES = (
 )
 BASIS_KINDS = ("source", "doc", "fixture", "matrix")
 MAC_LITERAL = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
-PRIVATE_PATH = re.compile(r"(?i)(?:\b[a-z]:\\|/users/|/home/|\\\\users\\)")
+PRIVATE_PATH = re.compile(r"(?i)(?:\b[a-z]:\\|/users/|/home/|\\\\users\\\\)")
+SERIAL_LITERAL = re.compile(r"\b(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{16}\b")
 TEST_TARGET_PREFIX = ("android/", "lib/", "core/", "transports/")
 HANDOFF_TICKETS = ("#466", "#467", "#468", "#469", "#470")
+ACK_ONLY_MODEL = "A3955"
+ACK_ONLY_CAPABILITY = "immersiveExperience"
+PRIVACY_EXCLUDED_CAPABILITIES = ("serialNumber", "caseSerialNumber")
+ORACLE_DOC_PATHS = (
+    "core/data/README.md",
+    "docs/device-development.md",
+    "docs/history/upstream.md",
+)
+ORACLE_FIXTURE_PATHS = (
+    "docs/model-parity-android-legacy-demo.json",
+)
 
 _ANDROID_MODULE = None
 
@@ -101,6 +120,10 @@ def _check_no_private_literals(errors: list[str], record: dict) -> None:
         errors.append("fixture contains a MAC-like literal; mask identifiers")
     if PRIVATE_PATH.search(text):
         errors.append("fixture contains a local absolute path; keep paths repository-relative")
+    if SERIAL_LITERAL.search(text):
+        errors.append(
+            "fixture contains a serial-like literal; identifiers must be masked or replaced"
+        )
 
 
 def _check_oracle_reference(
@@ -119,13 +142,17 @@ def _check_oracle_reference(
                 "outside the code under test and mutable mocks"
             )
     elif kind == "doc":
-        if not (path_text.startswith("docs/") or path_text == "core/data/README.md"):
-            return f"{label} {reference!r} must point at docs/ or core/data/README.md"
+        if path_text not in ORACLE_DOC_PATHS:
+            return (
+                f"{label} {reference!r} must point at an allowlisted independent "
+                f"oracle doc {list(ORACLE_DOC_PATHS)}; ticket-owned docs are not an oracle"
+            )
     elif kind == "fixture":
-        if not (path_text.startswith("core/data/") or path_text.startswith("docs/")):
+        if not path_text.startswith("core/data/") and path_text not in ORACLE_FIXTURE_PATHS:
             return (
                 f"{label} {reference!r} must point at a committed reference under "
-                "core/data/ or docs/, not a mutable mock or test helper"
+                "core/data/ or the allowlisted legacy-demo snapshot; ticket-owned "
+                "docs, mocks and test helpers are not an oracle"
             )
     elif kind == "matrix":
         if path_text != "docs/model-parity-1.2.json":
@@ -241,7 +268,16 @@ def _validate_provenance(errors: list[str], provenance, root: Path, gate) -> Non
         _require_string(errors, capture, "provenance.captureReference")
 
 
-def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
+def _validate_expected(
+    errors: list[str],
+    expected,
+    root: Path,
+    gate,
+    model_code: str | None = None,
+    capability: str | None = None,
+    group: str | None = None,
+) -> None:
+    ack_only = model_code == ACK_ONLY_MODEL and capability == ACK_ONLY_CAPABILITY
     if not isinstance(expected, dict):
         errors.append("expected must be an object")
         return
@@ -249,6 +285,8 @@ def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
     unexpected = sorted(set(expected) - allowed)
     if unexpected:
         errors.append(f"expected has unexpected field(s) {unexpected}")
+
+    availability_state = None
     availability = expected.get("availability")
     if not isinstance(availability, dict):
         errors.append("expected.availability must be an object")
@@ -261,6 +299,8 @@ def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
             errors.append(
                 f"expected.availability.state must be one of {list(AVAILABILITY_STATES)}"
             )
+        else:
+            availability_state = state
         reason = availability.get("reason")
         if state != "Available" and not (
             isinstance(reason, str) and reason.strip()
@@ -271,6 +311,7 @@ def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
         if "reason" in availability and not isinstance(reason, str):
             errors.append("expected.availability.reason must be a string")
 
+    read_state = None
     read = expected.get("read")
     if not isinstance(read, dict):
         errors.append("expected.read must be an object (state not_applicable when unused)")
@@ -281,15 +322,29 @@ def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
         state = read.get("state")
         if state not in READ_STATES:
             errors.append(f"expected.read.state must be one of {list(READ_STATES)}")
+        else:
+            read_state = state
         if state == "present" and "value" not in read:
             errors.append("expected.read.value is required when read.state is present")
         if state in ("absent", "unknown", "not_applicable") and "value" in read:
             errors.append(
                 f"expected.read.value must not be present when read.state is {state}"
             )
+        if state == "unknown" and not ack_only:
+            errors.append(
+                "expected.read.state 'unknown' is only allowed for ACK-only "
+                "A3955/immersiveExperience; other capabilities confirm a value or absence"
+            )
+        if ack_only and state is not None and state != "unknown":
+            errors.append(
+                "A3955/immersiveExperience reads must report state 'unknown' "
+                "(its actual value is unknown)"
+            )
         if "detail" in read:
             _require_string(errors, read.get("detail"), "expected.read.detail")
 
+    write_state = None
+    write_outcome = None
     write = expected.get("write")
     if not isinstance(write, dict):
         errors.append("expected.write must be an object (state not_applicable when unused)")
@@ -303,11 +358,15 @@ def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
         state = write.get("state")
         if state not in WRITE_STATES:
             errors.append(f"expected.write.state must be one of {list(WRITE_STATES)}")
+        else:
+            write_state = state
         outcome = write.get("outcome")
         if outcome not in WRITE_OUTCOMES:
             errors.append(
                 f"expected.write.outcome must be one of {list(WRITE_OUTCOMES)}"
             )
+        else:
+            write_outcome = outcome
         body = write.get("outboundBody")
         if body is not None and (
             not isinstance(body, list)
@@ -345,26 +404,120 @@ def _validate_expected(errors: list[str], expected, root: Path, gate) -> None:
                     "expected.write.outboundBody must be null/empty for a refusal before a frame"
                 )
         elif state == "available":
-            if outcome not in ("Applied", "Accepted", "Unconfirmed"):
-                errors.append(
-                    "an available write outcome must be Applied, Accepted or Unconfirmed"
-                )
             if not body:
                 errors.append(
                     "expected.write.outboundBody is required for an available write"
                 )
             if command is None:
                 errors.append("expected.write.command is required for an available write")
-            if outcome == "Applied" and not write.get("stateAfter"):
+            if ack_only:
+                if outcome not in ("Accepted", "Unconfirmed"):
+                    errors.append(
+                        "ACK-only A3955/immersiveExperience writes must use Accepted or "
+                        "Unconfirmed; Applied/AlreadyInState cannot be claimed"
+                    )
+                if "stateAfter" in write:
+                    errors.append(
+                        "ACK-only A3955/immersiveExperience write must not claim a stateAfter value"
+                    )
+            else:
+                if outcome in ("Accepted", "Unconfirmed"):
+                    errors.append(
+                        "ACK-only Accepted/Unconfirmed outcomes are restricted to "
+                        "A3955/immersiveExperience; other writes require Applied or "
+                        "AlreadyInState with stateAfter, or an explicit refusal before a frame"
+                    )
+                elif outcome not in ("Applied", "AlreadyInState"):
+                    errors.append(
+                        "an available non-ACK write must confirm with Applied or AlreadyInState"
+                    )
+                if not write.get("stateAfter"):
+                    errors.append(
+                        "expected.write.stateAfter is required when the write is confirmed"
+                    )
+                if read_state in ("absent", "unknown") or (
+                    read_state == "not_applicable" and group != "actions"
+                ):
+                    errors.append(
+                        "a confirmed read-back write requires expected.read.state 'present'"
+                    )
+        if "stateAfter" in write:
+            state_after = write.get("stateAfter")
+            if (
+                not isinstance(state_after, (dict, str))
+                or (isinstance(state_after, dict) and not state_after)
+                or (isinstance(state_after, str) and not state_after.strip())
+            ):
                 errors.append(
-                    "expected.write.stateAfter is required when the write is Applied"
+                    "expected.write.stateAfter must be a non-empty object or string"
                 )
-        if "stateAfter" in write and not isinstance(
-            write.get("stateAfter"), (dict, str)
-        ):
-            errors.append("expected.write.stateAfter must be an object or string")
+            if outcome not in ("Applied", "AlreadyInState"):
+                errors.append(
+                    "expected.write.stateAfter is only valid for Applied/AlreadyInState read-back outcomes"
+                )
         if "detail" in write:
             _require_string(errors, write.get("detail"), "expected.write.detail")
+
+    if availability_state is not None and read_state is not None and write_state is not None:
+        if availability_state == "Unavailable":
+            if read_state not in ("absent", "not_applicable"):
+                errors.append(
+                    "availability Unavailable requires read.state absent or not_applicable"
+                )
+            if write_state == "available":
+                errors.append(
+                    "availability Unavailable cannot have write.state available"
+                )
+            if write_outcome not in ("Unavailable", "RejectedBeforeFrame", "NotApplicable"):
+                errors.append(
+                    "availability Unavailable requires a refused/not_applicable write outcome"
+                )
+        elif availability_state == "Absent":
+            if read_state not in ("absent", "not_applicable"):
+                errors.append(
+                    "availability Absent requires read.state absent or not_applicable"
+                )
+            if write_state != "not_applicable" or write_outcome != "NotApplicable":
+                errors.append(
+                    "availability Absent requires write.state not_applicable with NotApplicable"
+                )
+        elif availability_state == "ReadOnly":
+            if read_state != "present":
+                errors.append("availability ReadOnly requires read.state present")
+            if write_state == "available":
+                errors.append(
+                    "availability ReadOnly cannot have write.state available "
+                    "(use not_applicable or an explicit refusal before a frame)"
+                )
+        elif availability_state == "Available":
+            if group == "information":
+                if write_state != "not_applicable":
+                    errors.append(
+                        "an Available information capability must have write.state not_applicable"
+                    )
+                if read_state != "present":
+                    errors.append(
+                        "an Available information capability requires read.state present"
+                    )
+            elif group == "actions":
+                if read_state != "not_applicable":
+                    errors.append(
+                        "an Available action capability has no readable value; read.state must be not_applicable"
+                    )
+                if write_state == "not_applicable":
+                    errors.append(
+                        "an Available action capability cannot have write.state not_applicable"
+                    )
+            else:
+                if not ack_only and read_state != "present":
+                    errors.append(
+                        "an Available control requires read.state present "
+                        "(only A3955/immersiveExperience may declare unknown)"
+                    )
+                if write_state == "not_applicable":
+                    errors.append(
+                        "an Available control with no write must use ReadOnly or a refused write"
+                    )
 
     basis = expected.get("basis")
     if not isinstance(basis, list) or not basis:
@@ -399,20 +552,40 @@ def validate_fixture_record(record, root: Path = ROOT) -> list[str]:
         errors.append("fixture id must match [A-Za-z0-9][A-Za-z0-9._-]+")
     model_code = record.get("model")
     registry = _registry_models(root)
-    registry_model = registry.get(model_code)
+    registry_model = registry.get(model_code) if isinstance(model_code, str) else None
     if registry_model is None:
         errors.append(f"fixture model {model_code!r} is not in docs/model-parity-1.2.json")
     capability = record.get("capability")
+    capability_group = None
     if not isinstance(capability, str) or not capability.strip():
         errors.append("fixture capability is required")
-    elif registry_model is not None and capability not in _model_capabilities(registry_model):
+    elif registry_model is not None:
+        if capability not in _model_capabilities(registry_model):
+            errors.append(
+                f"fixture capability {capability!r} is not in {model_code}'s demoSettings"
+            )
+        else:
+            for group_name, ids in registry_model.get("demoSettings", {}).items():
+                if capability in ids:
+                    capability_group = group_name
+                    break
+    if isinstance(capability, str) and capability in PRIVACY_EXCLUDED_CAPABILITIES:
         errors.append(
-            f"fixture capability {capability!r} is not in {model_code}'s demoSettings"
+            f"fixture capability {capability!r} is a privacy exception capability "
+            "and cannot be a virtual-acceptance target"
         )
     gate = _android(root)
     _validate_state(errors, record.get("state"))
     _validate_provenance(errors, record.get("provenance"), root, gate)
-    _validate_expected(errors, record.get("expected"), root, gate)
+    _validate_expected(
+        errors,
+        record.get("expected"),
+        root,
+        gate,
+        model_code if isinstance(model_code, str) else None,
+        capability if isinstance(capability, str) else None,
+        capability_group,
+    )
     boundary = record.get("evidenceBoundary")
     _require_string(errors, boundary, "evidenceBoundary")
     kind = record.get("provenance", {}).get("kind") if isinstance(
@@ -500,6 +673,8 @@ def _fixture_ids(root: Path) -> set[str]:
         registry = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return set()
+    if not isinstance(registry, dict):
+        return set()
     fixtures = registry.get("fixtures", [])
     if not isinstance(fixtures, list):
         return set()
@@ -511,7 +686,13 @@ def _fixture_ids(root: Path) -> set[str]:
 
 
 def validate_handoff(payload, root: Path = ROOT) -> list[str]:
-    """Validate one ticket's structured matrix/fixture handoff to #471."""
+    """Validate one ticket's structured matrix/fixture handoff to #471.
+
+    Only model tickets #466–#470 are accepted. A target must currently be
+    `gap` and a handoff may move each row/capabilityGap exactly once; duplicate
+    models, rows, capability gaps or re-application of an already closed target
+    are rejected.
+    """
     root = Path(root)
     errors: list[str] = []
     if not isinstance(payload, dict):
@@ -526,8 +707,11 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
     ticket = payload.get("ticket")
     if not isinstance(ticket, str) or not _ANDROID_MODULE.TICKET.match(ticket):
         errors.append("handoff ticket must be #NNN")
-    elif ticket not in data.get("tickets", {}) and ticket not in HANDOFF_TICKETS:
-        errors.append(f"handoff ticket {ticket} is not declared in matrix tickets")
+    elif ticket not in HANDOFF_TICKETS:
+        errors.append(
+            f"handoff ticket {ticket} is not one of the model handoff tickets "
+            f"{list(HANDOFF_TICKETS)}"
+        )
     contract_sha = payload.get("contractSha")
     if not isinstance(contract_sha, str) or not _ANDROID_MODULE.COMMIT_SHA.match(contract_sha):
         errors.append("handoff contractSha must be a 40-char lowercase commit SHA")
@@ -536,6 +720,7 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
     if not isinstance(models_payload, list) or not models_payload:
         errors.append("handoff models must be a non-empty list")
         models_payload = []
+    seen_models: set[str] = set()
     for index, model_payload in enumerate(models_payload):
         label = f"models[{index}]"
         if not isinstance(model_payload, dict):
@@ -547,7 +732,14 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
         if unexpected:
             errors.append(f"{label} has unexpected field(s) {unexpected}")
         code = model_payload.get("code")
+        if not isinstance(code, str) or not code.strip():
+            errors.append(f"{label}: code must be a non-empty string")
+            continue
         label = f"{label} ({code})"
+        if code in seen_models:
+            errors.append(f"{label}: duplicate model code in handoff")
+            continue
+        seen_models.add(code)
         model = models_by_code.get(code)
         if model is None:
             errors.append(f"{label}: unknown model code")
@@ -560,8 +752,13 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
         if not isinstance(rows_payload, list):
             errors.append(f"{label}: rows must be a list")
             rows_payload = []
-        if not rows_payload and not model_payload.get("capabilityGaps"):
+        gaps_payload = model_payload.get("capabilityGaps", [])
+        if not isinstance(gaps_payload, list):
+            errors.append(f"{label}: capabilityGaps must be a list")
+            gaps_payload = []
+        if not rows_payload and not gaps_payload:
             errors.append(f"{label}: handoff names no row or capabilityGap change")
+        seen_rows: set[tuple[str, str]] = set()
         for row_index, row_payload in enumerate(rows_payload):
             row_label = f"{label}.rows[{row_index}]"
             if not isinstance(row_payload, dict):
@@ -573,19 +770,31 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
             )
             if unexpected:
                 errors.append(f"{row_label}: unexpected field(s) {unexpected}")
-            key = (row_payload.get("operation"), row_payload.get("callSite"))
+            operation = row_payload.get("operation")
+            call_site = row_payload.get("callSite")
+            if not isinstance(operation, str) or not operation.strip() or not isinstance(
+                call_site, str
+            ) or not call_site.strip():
+                errors.append(f"{row_label}: operation and callSite must be non-empty strings")
+                continue
+            key = (operation, call_site)
+            if key in seen_rows:
+                errors.append(f"{label}/{operation}/{call_site}: duplicate row in handoff")
+                continue
+            seen_rows.add(key)
             current = current_rows.get(key)
             if current is None:
                 errors.append(
                     f"{row_label}: no matrix row for operation/callSite {key!r}"
                 )
                 continue
-            row_label = f"{code}/{key[0]}/{key[1]}"
+            row_label = f"{code}/{operation}/{call_site}"
             if row_payload.get("status") != "verified":
                 errors.append(f"{row_label}: handoff may only close a row to verified")
-            if current.get("status") not in ("gap", "verified"):
+            if current.get("status") != "gap":
                 errors.append(
-                    f"{row_label}: current status {current.get('status')!r} is not gap/verified"
+                    f"{row_label}: target row is already {current.get('status')!r}; "
+                    "handoff may only move gap -> verified (re-application rejected)"
                 )
             evidence = row_payload.get("evidence")
             if not isinstance(evidence, list) or not evidence or not all(
@@ -616,10 +825,7 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
         current_gaps = {
             entry.get("capability"): entry for entry in model.get("capabilityGaps", [])
         }
-        gaps_payload = model_payload.get("capabilityGaps", [])
-        if not isinstance(gaps_payload, list):
-            errors.append(f"{label}: capabilityGaps must be a list")
-            gaps_payload = []
+        seen_gaps: set[str] = set()
         for gap_index, gap_payload in enumerate(gaps_payload):
             gap_label = f"{label}.capabilityGaps[{gap_index}]"
             if not isinstance(gap_payload, dict):
@@ -631,6 +837,15 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
             if unexpected:
                 errors.append(f"{gap_label}: unexpected field(s) {unexpected}")
             capability = gap_payload.get("capability")
+            if not isinstance(capability, str) or not capability.strip():
+                errors.append(f"{gap_label}: capability must be a non-empty string")
+                continue
+            if capability in seen_gaps:
+                errors.append(
+                    f"{label}/{capability}: duplicate capabilityGap in handoff"
+                )
+                continue
+            seen_gaps.add(capability)
             current = current_gaps.get(capability)
             if current is None:
                 errors.append(
@@ -640,9 +855,11 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
             gap_label = f"{code}/{capability} capabilityGap"
             if gap_payload.get("status") != "resolved":
                 errors.append(f"{gap_label}: handoff may only resolve a capabilityGap")
-            if current.get("status") not in ("gap", "resolved"):
+            if current.get("status") != "gap":
                 errors.append(
-                    f"{gap_label}: current status {current.get('status')!r} is not gap/resolved"
+                    f"{gap_label}: target capabilityGap is already "
+                    f"{current.get('status')!r}; handoff may only move gap -> resolved "
+                    "(re-application rejected)"
                 )
             evidence = gap_payload.get("evidence")
             if not isinstance(evidence, list) or not evidence or not all(

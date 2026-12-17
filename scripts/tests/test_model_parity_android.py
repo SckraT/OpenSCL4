@@ -85,6 +85,54 @@ def load_contract():
     return module
 
 
+def make_copy_root(directory, mutate=None):
+    root = Path(directory)
+    for name in ("lib", "android", "core"):
+        target = root / name
+        try:
+            os.symlink(ROOT / name, target, target_is_directory=True)
+        except OSError:
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(target), str(ROOT / name)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+    docs = root / "docs"
+    docs.mkdir()
+    for name in (
+        "model-parity-android.json",
+        "model-parity-1.2.json",
+        "model-parity-surfaces.json",
+        "model-parity-android-exceptions.md",
+        "model-parity-android.md",
+        "model-parity-android-fixtures.json",
+    ):
+        shutil.copyfile(ROOT / "docs" / name, docs / name)
+    if mutate is not None:
+        data_path = docs / "model-parity-android.json"
+        data = json.loads(data_path.read_text(encoding="utf-8"))
+        mutate(data)
+        data_path.write_text(json.dumps(data), encoding="utf-8")
+    return root
+
+
+def reopen_a3028_gaps(data):
+    model = next(m for m in data["models"] if m["code"] == "A3028")
+    for row in model["rows"]:
+        if row["operation"] in ("read-settings", "write-settings"):
+            row["status"] = "gap"
+            row.pop("evidence", None)
+            row["gap"] = {"ticket": "#431", "reason": "synthetic gap for handoff test"}
+    entry = next(e for e in model["capabilityGaps"] if e["capability"] == "autoPowerOff")
+    entry["status"] = "gap"
+    entry.pop("evidence", None)
+
+
+EXPECTED_BASE_SHA = "a99bef6b27600aa73ad2cc84cb3f943760656cf9"
+EXPECTED_MATRIX_REVISION = "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192"
+MISSING = object()
+
 SEVEN_MODEL_BLOCKERS = {
     "A3028": (4, 1),
     "A3029": (4, 1),
@@ -105,11 +153,15 @@ def baseline_errors(baseline, gate):
         errors.append("baseline schemaVersion must be 1")
     if baseline.get("contractIssue") != "#465":
         errors.append("baseline contractIssue must be #465")
-    for field in ("baseSha", "matrixRevision"):
-        if not isinstance(baseline.get(field), str) or not re.fullmatch(
-            r"[0-9a-f]{40}", baseline[field]
-        ):
+    for field, expected in (
+        ("baseSha", EXPECTED_BASE_SHA),
+        ("matrixRevision", EXPECTED_MATRIX_REVISION),
+    ):
+        value = baseline.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
             errors.append(f"baseline {field} must be a 40-char commit SHA")
+        elif value != expected:
+            errors.append(f"baseline {field} must be {expected}, got {value!r}")
     expected_counts = {
         "models": 40,
         "modelRows": 160,
@@ -149,6 +201,9 @@ def baseline_errors(baseline, gate):
         registry_model = registry_by_code.get(code)
         if registry_model is None:
             continue
+        if not isinstance(model, dict):
+            errors.append(f"{code}: baseline model must be an object")
+            continue
         if model.get("legacyDriver") != registry_model.get("legacyDriver"):
             errors.append(f"{code}: baseline legacyDriver diverges from the registry")
         expected_caps = {
@@ -157,9 +212,11 @@ def baseline_errors(baseline, gate):
             for capability in ids
         }
         capabilities = model.get("capabilities")
-        if not isinstance(capabilities, dict) or set(capabilities) != expected_caps:
+        if not isinstance(capabilities, dict):
+            errors.append(f"{code}: baseline capability map must be an object")
+            capabilities = {}
+        elif set(capabilities) != expected_caps:
             errors.append(f"{code}: baseline capability map differs from the registry")
-            capabilities = capabilities if isinstance(capabilities, dict) else {}
         rows = model.get("rows")
         if not isinstance(rows, dict):
             errors.append(f"{code}: baseline rows must be an object")
@@ -171,11 +228,14 @@ def baseline_errors(baseline, gate):
         if set(rows) != expected_keys:
             errors.append(f"{code}: baseline row keys differ from the four operations")
         for row_key, row in rows.items():
+            if not isinstance(row, dict):
+                errors.append(f"{code}/{row_key}: baseline row must be an object")
+                continue
             operation, _, call_site = row_key.partition("/")
             status = row.get("status")
             if row.get("operation") != operation or row.get("callSite") != call_site:
                 errors.append(f"{code}/{row_key}: baseline row key fields disagree")
-            if status not in status_counts:
+            if not isinstance(status, str) or status not in status_counts:
                 errors.append(f"{code}/{row_key}: invalid baseline status {status!r}")
                 continue
             status_counts[status] += 1
@@ -183,7 +243,7 @@ def baseline_errors(baseline, gate):
             if not isinstance(evidence, list) or not all(
                 isinstance(item, str) for item in evidence
             ):
-                errors.append(f"{code}/{row_key}: baseline evidence must be a list")
+                errors.append(f"{code}/{row_key}: baseline evidence must be a list of strings")
                 evidence = []
             if status == "verified":
                 if not evidence or not any(
@@ -201,9 +261,13 @@ def baseline_errors(baseline, gate):
                 if not isinstance(gap, dict) or gap.get("ticket") != "#431" or not (
                     isinstance(gap.get("reason"), str) and gap["reason"].strip()
                 ):
-                    errors.append(f"{code}/{row_key}: gap baseline row needs #431 and a reason")
+                    errors.append(
+                        f"{code}/{row_key}: gap baseline row needs #431 and a reason"
+                    )
                 if evidence:
-                    errors.append(f"{code}/{row_key}: gap baseline row must not claim evidence")
+                    errors.append(
+                        f"{code}/{row_key}: gap baseline row must not claim evidence"
+                    )
                 gap_rows_by_model[code] = gap_rows_by_model.get(code, 0) + 1
             expected_exceptions = {}
             if operation != "write-settings":
@@ -216,7 +280,14 @@ def baseline_errors(baseline, gate):
                     f"{code}/{row_key}: baseline capabilityExceptions must be "
                     f"{expected_exceptions}, got {actual_exceptions!r}"
                 )
+            if not isinstance(actual_exceptions, dict):
+                actual_exceptions = {}
             for exception_id in actual_exceptions.values():
+                if not isinstance(exception_id, str):
+                    errors.append(
+                        f"{code}/{row_key}: baseline capabilityException id must be a string"
+                    )
+                    continue
                 capability_exception_records += 1
                 capability_exception_used[exception_id] = (
                     capability_exception_used.get(exception_id, 0) + 1
@@ -236,7 +307,12 @@ def baseline_errors(baseline, gate):
                 for operation, call_site in android.MODEL_OPERATION_CALLSITES.items()
                 if operation != "write-settings" or group in ("controls", "actions")
             }
-            if set(capabilities.get(capability, [])) != expected_row_keys:
+            capability_rows = capabilities.get(capability)
+            if (
+                not isinstance(capability_rows, list)
+                or not all(isinstance(item, str) for item in capability_rows)
+                or set(capability_rows) != expected_row_keys
+            ):
                 errors.append(
                     f"{code}/{capability}: baseline capability row map must be "
                     f"{sorted(expected_row_keys)}"
@@ -248,9 +324,23 @@ def baseline_errors(baseline, gate):
         for capability, entry in capability_gaps.items():
             total_capability_gaps += 1
             if capability not in expected_caps:
-                errors.append(f"{code}/{capability}: baseline capability gap is not in the registry")
+                errors.append(
+                    f"{code}/{capability}: baseline capability gap is not in the registry"
+                )
+            if not isinstance(entry, dict):
+                errors.append(
+                    f"{code}/{capability}: baseline capabilityGap must be an object"
+                )
+                continue
             status = entry.get("status")
             evidence = entry.get("evidence", [])
+            if not isinstance(evidence, list) or not all(
+                isinstance(item, str) for item in evidence
+            ):
+                errors.append(
+                    f"{code}/{capability}: baseline gap evidence must be a list of strings"
+                )
+                evidence = []
             if status == "resolved":
                 resolved_capability_gaps += 1
                 if not evidence or not any(
@@ -270,13 +360,17 @@ def baseline_errors(baseline, gate):
                     )
                 open_caps_by_model[code] = open_caps_by_model.get(code, 0) + 1
             else:
-                errors.append(f"{code}/{capability}: invalid baseline gap status {status!r}")
+                errors.append(
+                    f"{code}/{capability}: invalid baseline gap status {status!r}"
+                )
             if entry.get("ticket") != "#431":
                 errors.append(f"{code}/{capability}: baseline gap ticket must be #431")
     if isinstance(application, dict):
         status_counts["verified"] += len(application)
     if status_counts != expected_counts["byStatus"]:
-        errors.append(f"baseline status counts {status_counts} != {expected_counts['byStatus']}")
+        errors.append(
+            f"baseline status counts {status_counts} != {expected_counts['byStatus']}"
+        )
     if capability_exception_records != 123 or capability_exception_used != {"AEXC-001": 123}:
         errors.append(
             f"baseline capability exceptions {capability_exception_records} "
@@ -313,6 +407,9 @@ def baseline_errors(baseline, gate):
         if set(application) != expected_app_keys:
             errors.append("baseline application keys differ from APPLICATION_ROWS")
         for key, row in application.items():
+            if not isinstance(row, dict):
+                errors.append(f"baseline application/{key}: row must be an object")
+                continue
             operation, _, call_site = key.partition("/")
             status = row.get("status")
             if (
@@ -322,12 +419,20 @@ def baseline_errors(baseline, gate):
             ):
                 errors.append(f"baseline application/{key}: malformed baseline row")
             evidence = row.get("evidence", [])
-            if not evidence or not any(
-                isinstance(item, str) and item.startswith(("test:", "run:"))
-                for item in evidence
+            if not isinstance(evidence, list) or not all(
+                isinstance(item, str) for item in evidence
             ):
-                errors.append(f"baseline application/{key}: missing test/run evidence")
-            for reference in evidence if isinstance(evidence, list) else []:
+                errors.append(
+                    f"baseline application/{key}: evidence must be a list of strings"
+                )
+                evidence = []
+            if not evidence or not any(
+                item.startswith(("test:", "run:")) for item in evidence
+            ):
+                errors.append(
+                    f"baseline application/{key}: missing test/run evidence"
+                )
+            for reference in evidence:
                 error = gate._resolve_reference(reference)
                 if error:
                     errors.append(f"baseline application/{key}: {error}")
@@ -1040,6 +1145,64 @@ class BaselineSnapshotTest(unittest.TestCase):
                 errors = baseline_errors(copy_data, self.gate)
                 self.assertNotEqual([], errors)
 
+    def test_baseline_provenance_shas_and_driver_are_exact(self):
+        for field, replacement in (
+            ("baseSha", "b" * 40),
+            ("matrixRevision", "c" * 40),
+        ):
+            with self.subTest(field=field):
+                copy_data = copy.deepcopy(self.baseline)
+                copy_data[field] = replacement
+                errors = baseline_errors(copy_data, self.gate)
+                self.assertTrue(
+                    any(field in error for error in errors),
+                    f"{field}: {errors}",
+                )
+        copy_data = copy.deepcopy(self.baseline)
+        copy_data["models"]["A3028"]["legacyDriver"] = "bogus.rs"
+        self.assertTrue(
+            any("legacyDriver" in error for error in baseline_errors(copy_data, self.gate))
+        )
+
+    def test_baseline_structural_type_errors_are_reported_without_traceback(self):
+        def replace_model(data):
+            data["models"]["A3028"] = []
+
+        def replace_rows(data):
+            data["models"]["A3028"]["rows"] = []
+
+        def replace_row_status(data):
+            data["models"]["A3004"]["rows"]["read-settings/device-settings-read"]["status"] = []
+
+        def replace_row_evidence(data):
+            data["models"]["A3004"]["rows"]["read-settings/device-settings-read"]["evidence"] = [[]]
+
+        def replace_capability_rows(data):
+            data["models"]["A3028"]["capabilities"]["autoPowerOff"] = ["x", []]
+
+        def replace_capability_gap(data):
+            data["models"]["A3028"]["capabilityGaps"]["autoPowerOff"] = []
+
+        def replace_application_row(data):
+            key = next(iter(data["application"]))
+            data["application"][key] = []
+
+        for mutate in (
+            replace_model,
+            replace_rows,
+            replace_row_status,
+            replace_row_evidence,
+            replace_capability_rows,
+            replace_capability_gap,
+            replace_application_row,
+        ):
+            with self.subTest(mutation=mutate.__name__):
+                copy_data = copy.deepcopy(self.baseline)
+                mutate(copy_data)
+                errors = baseline_errors(copy_data, self.gate)
+                self.assertIsInstance(errors, list)
+                self.assertNotEqual([], errors)
+
 
 class CurrentProgressTest(unittest.TestCase):
     """Live progress checks never freeze the matrix at its 167/27 baseline."""
@@ -1215,6 +1378,270 @@ class FixtureContractTest(unittest.TestCase):
             ),
         }
 
+    def valid_ack_fixture(self):
+        record = self.valid_fixture()
+        record.update({
+            "id": "a3955.immersiveExperience.ack-only",
+            "model": "A3955",
+            "capability": "immersiveExperience",
+            "state": {
+                "variant": "165-byte measured state; immersive value is not readable",
+                "lengthBytes": 165,
+                "firmware": "01.61",
+                "tws": "connected",
+                "flags": {"immersiveExperienceReadable": False},
+                "unknownOrAbsent": ["immersiveExperience actual value is unknown"],
+            },
+            "provenance": {
+                "kind": "legacy_reference",
+                "legacySource": {
+                    "path": "lib/src/devices/soundcore/a3955/packets/outbound.rs",
+                    "symbol": "set_immersive_experience",
+                    "revision": "1791f1518581271f95247272c05903b50df616b0",
+                    "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs",
+                },
+                "origin": "Legacy OpenSCL4 builder for the existing 12 81 command; no readable field exists.",
+                "masking": "No identifiers are present in the six-byte write command.",
+                "basis": [
+                    "doc:core/data/README.md::A3947 and A3955 state reference",
+                    "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience",
+                ],
+            },
+            "expected": {
+                "availability": {"state": "Available"},
+                "read": {"state": "unknown"},
+                "write": {
+                    "state": "available",
+                    "command": "12 81",
+                    "outboundBody": [0],
+                    "outcome": "Accepted",
+                },
+                "basis": [
+                    "doc:core/data/README.md::A3947 and A3955 state reference",
+                    "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience",
+                ],
+            },
+            "evidenceBoundary": (
+                "Legacy-derived command fixture; the state does not report the immersive "
+                "value, so this is not a hardware capture and cannot confirm a current mode."
+            ),
+            "test": (
+                "test:android/src/modular/parity_tests.rs::"
+                "all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture"
+            ),
+        })
+        return record
+
+    def test_ack_only_acceptance_is_scoped_to_a3955_immersive_experience(self):
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(self.valid_ack_fixture(), ROOT)
+        )
+        confirmed = copy.deepcopy(self.valid_ack_fixture())
+        confirmed["expected"]["write"]["outcome"] = "Unconfirmed"
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(confirmed, ROOT)
+        )
+        # Read-back requirement: a non-A3955 capability cannot use ACK-only outcomes.
+        for outcome in ("Accepted", "Unconfirmed"):
+            with self.subTest(model="A3028", outcome=outcome):
+                record = copy.deepcopy(self.valid_fixture())
+                record["expected"]["write"]["outcome"] = outcome
+                record["expected"]["write"].pop("stateAfter", None)
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertTrue(
+                    any("ACK-only" in error or "A3955" in error for error in errors),
+                    errors,
+                )
+        # Even with a fabricated stateAfter, ACK-only is forbidden for A3028.
+        fabricated = copy.deepcopy(self.valid_fixture())
+        fabricated["expected"]["write"]["outcome"] = "Accepted"
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(fabricated, ROOT)
+        )
+        # A3955 immersiveExperience may not claim an Applied/confirmed value.
+        applied = copy.deepcopy(self.valid_ack_fixture())
+        applied["expected"]["write"]["outcome"] = "Applied"
+        applied["expected"]["write"]["stateAfter"] = {"immersiveExperience": "GamingMode"}
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(applied, ROOT)
+        )
+        # ACK-only carries no confirmed stateAfter and reads unknown, not present.
+        with_state = copy.deepcopy(self.valid_ack_fixture())
+        with_state["expected"]["write"]["stateAfter"] = {"immersiveExperience": "MovieMode"}
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(with_state, ROOT)
+        )
+        present = copy.deepcopy(self.valid_ack_fixture())
+        present["expected"]["read"] = {"state": "present", "value": "GamingMode"}
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(present, ROOT)
+        )
+        # AlreadyInState is a read-back outcome and requires stateAfter.
+        already = copy.deepcopy(self.valid_fixture())
+        already["expected"]["write"]["outcome"] = "AlreadyInState"
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(already, ROOT)
+        )
+        already_missing = copy.deepcopy(already)
+        already_missing["expected"]["write"].pop("stateAfter", None)
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(already_missing, ROOT)
+        )
+
+    def test_availability_read_write_consistency_is_enforced(self):
+        def variant(**changes):
+            record = copy.deepcopy(self.valid_fixture())
+            for path, value in changes.items():
+                target = record["expected"]
+                for part in path.split("__")[:-1]:
+                    target = target[part]
+                key = path.split("__")[-1]
+                if value is MISSING:
+                    target.pop(key, None)
+                else:
+                    target[key] = value
+            return record
+
+        unavailable_inconsistent = variant(
+            availability={"state": "Unavailable", "reason": "RequiresBothEarbuds"}
+        )
+        errors = self.contract.validate_fixture_record(unavailable_inconsistent, ROOT)
+        self.assertNotEqual([], errors)
+        self.assertTrue(any("availability" in error for error in errors), errors)
+        unavailable_consistent = variant(
+            availability={"state": "Unavailable", "reason": "RequiresBothEarbuds"},
+            read={"state": "absent"},
+            write={"state": "not_applicable", "outcome": "NotApplicable"},
+        )
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(unavailable_consistent, ROOT)
+        )
+        unavailable_absent_with_write = variant(
+            availability={"state": "Unavailable", "reason": "RequiresBothEarbuds"},
+            read={"state": "absent"},
+        )
+        self.assertNotEqual(
+            [],
+            self.contract.validate_fixture_record(unavailable_absent_with_write, ROOT),
+        )
+        readonly_applied = variant(
+            availability={"state": "ReadOnly", "reason": "RequiresBothEarbuds"}
+        )
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(readonly_applied, ROOT)
+        )
+        readonly_consistent = variant(
+            availability={"state": "ReadOnly", "reason": "RequiresBothEarbuds"},
+            read={"state": "present", "value": "disabled"},
+            write={"state": "not_applicable", "outcome": "NotApplicable"},
+        )
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(readonly_consistent, ROOT)
+        )
+        readonly_refused = variant(
+            availability={"state": "ReadOnly", "reason": "RequiresBothEarbuds"},
+            read={"state": "present", "value": "disabled"},
+            write={"state": "refused", "outcome": "RejectedBeforeFrame"},
+        )
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(readonly_refused, ROOT)
+        )
+        readonly_absent = variant(
+            availability={"state": "ReadOnly", "reason": "RequiresBothEarbuds"},
+            read={"state": "absent"},
+            write={"state": "not_applicable", "outcome": "NotApplicable"},
+        )
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(readonly_absent, ROOT)
+        )
+        absent_present = variant(availability={"state": "Absent", "reason": "no field"})
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(absent_present, ROOT)
+        )
+        unknown_non_ack = variant(read={"state": "unknown"})
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(unknown_non_ack, ROOT)
+        )
+        refused_with_state = variant(
+            availability={"state": "ReadOnly", "reason": "RequiresBothEarbuds"},
+            read={"state": "present", "value": "disabled"},
+            write={
+                "state": "refused",
+                "outcome": "RejectedBeforeFrame",
+                "stateAfter": {"autoPowerOff": "disabled"},
+            },
+        )
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(refused_with_state, ROOT)
+        )
+        available_refused = variant(
+            write={
+                "state": "refused",
+                "outcome": "RejectedBeforeFrame",
+                "command": "01 86",
+            }
+        )
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(available_refused, ROOT)
+        )
+
+    def test_privacy_literals_and_serial_capabilities_are_rejected(self):
+        for name, mutate, expected in (
+            (
+                "MAC literal",
+                lambda r: r.__setitem__("notes", "probe 02:00:00:00:00:01"),
+                "MAC",
+            ),
+            (
+                "local absolute path",
+                lambda r: r.__setitem__("notes", "source D:\\private\\capture.bin"),
+                "local absolute path",
+            ),
+            (
+                "serial-like literal",
+                lambda r: r.__setitem__("notes", "capture 3955TEST00000000"),
+                "serial",
+            ),
+            (
+                "serial capability",
+                lambda r: r.__setitem__("capability", "serialNumber"),
+                "privacy exception",
+            ),
+        ):
+            with self.subTest(case=name):
+                record = copy.deepcopy(self.valid_fixture())
+                mutate(record)
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertNotEqual([], errors, name)
+                self.assertTrue(
+                    any(expected.lower() in error.lower() for error in errors),
+                    errors,
+                )
+
+    def test_structural_wrong_types_return_errors_not_type_errors(self):
+        for path, value in (
+            ("model", []),
+            ("capability", []),
+            ("id", []),
+            ("provenance", []),
+            ("expected", []),
+            ("state", []),
+        ):
+            with self.subTest(path=path):
+                record = copy.deepcopy(self.valid_fixture())
+                record[path] = value
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertIsInstance(errors, list)
+                self.assertNotEqual([], errors)
+        for registry in (
+            {"schemaVersion": 1, "fixtures": "not-a-list"},
+            {"schemaVersion": 1, "fixtures": [{"id": ["x"], "model": [], "capability": []}]},
+        ):
+            with self.subTest(registry=registry):
+                errors = self.contract.validate_fixture_registry_data(registry, ROOT)
+                self.assertIsInstance(errors, list)
+                self.assertNotEqual([], errors)
+
     def test_committed_fixture_registry_and_format_are_valid(self):
         self.assertEqual([], self.contract.validate_fixture_registry(ROOT))
         registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
@@ -1261,6 +1688,10 @@ class FixtureContractTest(unittest.TestCase):
             "source:core/crates/session/src/lib.rs::SessionHandle",
             "source:android/src/modular/parity_tests.rs::all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture",
             "doc:docs/does-not-exist.md::missing",
+            "doc:docs/model-parity-android.md::контракт",
+            "doc:docs/evidence/431-android-parity.md::Решение владельца",
+            "fixture:docs/model-parity-android.md::# Android",
+            "fixture:docs/evidence/431-android-parity.md::#431",
             "test:scripts/tests/test_model_parity_android.py::ValidDocumentTest.test_document_is_structurally_valid",
         ):
             with self.subTest(reference=reference):
@@ -1307,6 +1738,9 @@ class HandoffContractTest(unittest.TestCase):
 
     def setUp(self):
         self.contract = load_contract()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = make_copy_root(self._tmp.name, mutate=reopen_a3028_gaps)
 
     def valid_handoff(self):
         test = (
@@ -1345,30 +1779,123 @@ class HandoffContractTest(unittest.TestCase):
             "fixtures": [],
         }
 
-    def test_valid_handoff_is_accepted(self):
+    def test_valid_handoff_is_accepted_for_a_gap_target(self):
         self.assertEqual(
-            [], self.contract.validate_handoff(self.valid_handoff(), ROOT)
+            [], self.contract.validate_handoff(self.valid_handoff(), self.root)
         )
 
     def test_handoff_mutations_are_rejected(self):
+        test = self.valid_handoff()["models"][0]["rows"][0]["evidence"][0]
         mutations = [
             ("wrong ticket", lambda p: p.__setitem__("ticket", "#999")),
+            ("matrix ticket is not a model handoff ticket", lambda p: p.__setitem__("ticket", "#431")),
             ("bad contract sha", lambda p: p.__setitem__("contractSha", "short")),
             ("unknown model", lambda p: p["models"][0].__setitem__("code", "ZZZZZ")),
             ("unknown row", lambda p: p["models"][0]["rows"][0].__setitem__("operation", "write-settings")),
+            ("wrong call site", lambda p: p["models"][0]["rows"][0].__setitem__("callSite", "notification")),
             ("deceptive test", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["test:docs/development.md::Android"])),
             ("source-only evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["source:lib/src/api/device.rs::set_setting_values"])),
             ("empty evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", [])),
             ("bad cap evidence", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("evidence", ["test:scripts/tests/test_model_parity_android.py::ValidDocumentTest.test_document_is_structurally_valid"])),
             ("unknown capability gap", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("capability", "notACapability")),
             ("unknown fixture", lambda p: p.__setitem__("fixtures", ["missing.fixture"])),
+            ("duplicate model", lambda p: p["models"].append(copy.deepcopy(p["models"][0]))),
+            ("duplicate row", lambda p: p["models"][0]["rows"].append(copy.deepcopy(p["models"][0]["rows"][0]))),
+            ("duplicate capabilityGap", lambda p: p["models"][0]["capabilityGaps"].append(copy.deepcopy(p["models"][0]["capabilityGaps"][0]))),
+            ("wrong row transition status", lambda p: p["models"][0]["rows"][0].__setitem__("status", "gap")),
+            ("wrong capabilityGap transition status", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("status", "gap")),
+            ("model code is a list", lambda p: p["models"][0].__setitem__("code", [])),
+            ("row operation is a list", lambda p: p["models"][0]["rows"][0].__setitem__("operation", [])),
+            ("row call site is a dict", lambda p: p["models"][0]["rows"][0].__setitem__("callSite", {})),
+            ("capability is a list", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("capability", [])),
+            ("models is a dict", lambda p: p.__setitem__("models", {})),
+            ("contractSha is a list", lambda p: p.__setitem__("contractSha", [])),
+            ("evidence contains a list", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", [[test]])),
         ]
         for name, mutate in mutations:
             with self.subTest(mutation=name):
                 payload = copy.deepcopy(self.valid_handoff())
                 mutate(payload)
-                errors = self.contract.validate_handoff(payload, ROOT)
+                try:
+                    errors = self.contract.validate_handoff(payload, self.root)
+                except (TypeError, KeyError, AttributeError) as error:
+                    self.fail(f"{name} raised {type(error).__name__}: {error}")
+                self.assertIsInstance(errors, list)
                 self.assertNotEqual([], errors, name)
+
+    def test_reapplying_already_closed_or_resolved_targets_is_rejected(self):
+        # A3004's read row is already verified and its serialNumber gap resolved
+        # in the baseline, so a handoff carrying it is a duplicate application.
+        test = self.valid_handoff()["models"][0]["rows"][0]["evidence"][0]
+        payload = {
+            "ticket": "#467",
+            "contractSha": "a" * 40,
+            "models": [
+                {
+                    "code": "A3004",
+                    "rows": [
+                        {
+                            "operation": "read-settings",
+                            "callSite": "device-settings-read",
+                            "status": "verified",
+                            "evidence": [test],
+                        }
+                    ],
+                    "capabilityGaps": [
+                        {
+                            "capability": "serialNumber",
+                            "status": "resolved",
+                            "evidence": [test],
+                        }
+                    ],
+                }
+            ],
+            "fixtures": [],
+        }
+        errors = self.contract.validate_handoff(payload, self.root)
+        self.assertTrue(
+            any(
+                "already" in error
+                and "read-settings" in error
+                and "re-application rejected" in error
+                for error in errors
+            ),
+            errors,
+        )
+        self.assertTrue(
+            any(
+                "already" in error
+                and "serialNumber" in error
+                and "re-application rejected" in error
+                for error in errors
+            ),
+            errors,
+        )
+
+    def test_handoff_structural_top_level_types_are_errors(self):
+        for payload in (
+            [],
+            {"ticket": [], "contractSha": [], "models": [], "fixtures": []},
+            {
+                "ticket": "#466",
+                "contractSha": "a" * 40,
+                "models": [
+                    {
+                        "code": [],
+                        "rows": [{"operation": [], "callSite": [], "status": "verified", "evidence": []}],
+                        "capabilityGaps": [{"capability": [], "status": "resolved", "evidence": []}],
+                    }
+                ],
+                "fixtures": [],
+            },
+        ):
+            with self.subTest(payload=str(payload)[:60]):
+                try:
+                    errors = self.contract.validate_handoff(payload, self.root)
+                except (TypeError, KeyError, AttributeError) as error:
+                    self.fail(f"validate_handoff raised {type(error).__name__}: {error}")
+                self.assertIsInstance(errors, list)
+                self.assertNotEqual([], errors)
 
 
 class InvalidDocumentTest(unittest.TestCase):

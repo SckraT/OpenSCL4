@@ -403,12 +403,28 @@ Desktop/CLI-исключения и не переводит ни одну стр
   `captureReference`), `expected` (`availability`, `read`, `write` с
   `outboundBody`/`outcome`/`stateAfter`, `basis`), `evidenceBoundary` и
   `test:путь::символ`. Реконструкция обязана быть помечена `reconstruction`;
-  не-hardware фикстура обязана явно отрицать аппаратный захват. `basis`
-  разрешается только через legacy `lib/src/devices/`, `docs/`/`core/data/`,
-  `docs/model-parity-1.2.json` и закоммиченные reference-файлы; ссылки на
-  `transports/mock/`, `lib/src/client/`, `core/crates/`, `android/`,
-  `scripts/` и `docs` как тест отклоняются. MAC/серийники/локальные пути
-  запрещены. Все правила покрыты отрицательными тестами на копиях записи.
+  не-hardware фикстура обязана явно отрицать аппаратный захват. `outcome`
+  поддерживает `Applied`/`AlreadyInState` (read-back), `Accepted`/`Unconfirmed`
+  только для A3955 `immersiveExperience` (ACK-only, `read: unknown`, без
+  `stateAfter`), `RejectedBeforeFrame`/`Unavailable` для отказа до кадра и
+  `NotApplicable`. Согласованность состояний: `Unavailable` требует
+  `read: absent|not_applicable` и `write: refused|not_applicable` без тела;
+  `Absent` — `read: absent|not_applicable` и `write: not_applicable`;
+  `ReadOnly` — `read: present` и `write` не `available`; для `Available`
+  control нужен `read: present`, для `information` — `write: not_applicable`,
+  для `action` — `read: not_applicable`; `stateAfter` допустим только для
+  `Applied`/`AlreadyInState`. `basis` разрешается только через legacy
+  `lib/src/devices/`, allowlist независимых protocol/legacy-документов
+  (`core/data/README.md`, `docs/device-development.md`,
+  `docs/history/upstream.md`), `core/data/`/`docs/model-parity-android-legacy-demo.json`
+  как fixture и `matrix:docs/model-parity-1.2.json#…`; произвольные
+  `docs/*`/`docs/evidence/*`, изменяемые этим PR, `transports/mock/`,
+  `lib/src/client/`, `core/crates/`, `android/`, `scripts/` и `docs` как тест
+  отклоняются. Записи не содержат MAC-литералов, 16-символьных
+  serial-подобных литералов и локальных абсолютных путей; fixture для
+  `serialNumber`/`caseSerialNumber` запрещён (приватность AEXC-001). Все
+  правила покрыты отрицательными тестами на копиях записи, включая
+  структурно неверные типы без traceback.
 - **Общий harness**: [`android/src/modular/parity_contract.rs`](../../android/src/modular/parity_contract.rs)
   вынесен из `parity_tests.rs` и переиспользуется #466–#470:
   `open_case_with`/`open_recording` (виртуальный `TransportProvider` →
@@ -439,11 +455,13 @@ Desktop/CLI-исключения и не переводит ни одну стр
   меняет только интегратор #471. Передача строк —
   `validate_handoff`-JSON (`ticket`, `contractSha`, `models[].rows` с
   operation/callSite/status `verified` + `test:…`, `models[].capabilityGaps`
-  со status `resolved` + `test:…`, `fixtures`); переходы только
-  `gap→verified`/`gap→resolved`, ссылки — реальные исполняемые тесты
-  Android/lib/core/transports. Интегратор применяет по ключам, пересчитывает
-  матрицу/счётчики и пересобирает сгенерированный
-  `android-parity-snapshots.json`; повторное применение исключено по ключу.
+  со status `resolved` + `test:…`, `fixtures`); целевые строки и
+  capabilityGaps обязаны быть сейчас `gap`, переходы только `gap→verified` и
+  `gap→resolved`, дубли модели/строки/capabilityGap и повторное применение уже
+  `verified`/`resolved` цели отклоняются, `ticket` — только #466–#470; ссылки
+  — реальные исполняемые тесты Android/lib/core/transports. Интегратор
+  применяет по ключам, пересчитывает матрицу/счётчики и пересобирает
+  сгенерированный `android-parity-snapshots.json`.
 - **Тесты baseline/progress**: `BaselineSnapshotTest` в
   [`scripts/tests/test_model_parity_android.py`](../../scripts/tests/test_model_parity_android.py)
   проверяет неизменяемую baseline-карту и её точные 40/194/167/27/46,
@@ -461,17 +479,17 @@ Desktop/CLI-исключения и не переводит ни одну стр
 
 Команды выполняются из корня worktree:
 
-| Команда                                                                                                       | Результат                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                               | PASS; в `openscq30-android` 176 тестов, включая 7 новых helper-тестов и baseline-тест; `openscl4-profiles` 7 |
-| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                       | PASS (планово; полный лог в PR/CI)                                                                           |
-| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                                     | PASS                                                                                                         |
-| `cargo fmt --all --check`                                                                                     | PASS                                                                                                         |
-| `python -B -m unittest discover -s scripts/tests`                                                             | PASS: 258 тестов (включая новые baseline/progress/fixture/handoff и негативные мутации на копиях)            |
-| `python -B scripts/model_parity_android.py --check`                                                           | PASS A0; `46 blocking item(s) remain for A6: 27 row gap(s), 19 open capabilityGap(s)`                        |
-| `python -B scripts/model_parity_android.py --check --strict`                                                  | EXPECTED FAIL exit 1; `46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))`          |
-| `python -B scripts/model_parity_surfaces.py --check`                                                          | PASS; Desktop/CLI 3403/3403 без изменений                                                                    |
-| `python -B -m py_compile scripts/model_parity_android_contract.py scripts/tests/test_model_parity_android.py` | PASS                                                                                                         |
+| Команда                                                                                                       | Результат                                                                                                |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                               | PASS: `openscq30-android` 176 (включая 7 helper-тестов и baseline-тест), `openscl4-profiles` 7, 0 failed |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                       | PASS (планово; полный лог в PR/CI)                                                                       |
+| `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                                     | PASS                                                                                                     |
+| `cargo fmt --all --check`                                                                                     | PASS                                                                                                     |
+| `python -B -m unittest discover -s scripts/tests`                                                             | PASS: 266 тестов (включая negative-мутации после ревью)                                                  |
+| `python -B scripts/model_parity_android.py --check`                                                           | PASS A0; `46 blocking item(s) remain for A6: 27 row gap(s), 19 open capabilityGap(s)`                    |
+| `python -B scripts/model_parity_android.py --check --strict`                                                  | EXPECTED FAIL exit 1; `46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))`      |
+| `python -B scripts/model_parity_surfaces.py --check`                                                          | PASS; Desktop/CLI 3403/3403 без изменений                                                                |
+| `python -B -m py_compile scripts/model_parity_android_contract.py scripts/tests/test_model_parity_android.py` | PASS                                                                                                     |
 
 TDD-лог: RED Rust helper (не хватало `SnapshotVariant`/`validate_catalog_absence`)
 и RED Python contract/baseline-тестов (отсутствовали baseline/contract-модуль)
@@ -481,3 +499,82 @@ TDD-лог: RED Rust helper (не хватало `SnapshotVariant`/`validate_cat
 не заменяет закрытие 19 capabilityGaps / 27 строк в #466–#471; синтетические
 виртуальные фикстуры не являются аппаратным замером; Android-эмулятор/Compose
 в #465 не пересобирались, так как Kotlin/UI и UniFFI-сигнатуры не менялись.
+
+### Исправления после независимого ревью PR #472 (P1/P2/P3)
+
+Независимые ревью PR #472 (HEAD `2e3a8387a`) вернули P1/P2/P3; все замечания
+исправлены в новом коммите ветки (итоговый SHA — в PR/Checks #472). Числа
+матрицы не менялись: 40 кодов, 194 строки, **167 verified, 27 gap, 0 row
+exception, 0 unknown, 82 capabilityGaps = 63 resolved + 19 gap, 123 записи
+AEXC-001, `blockingA0=0`, `blockingA6=46`**. `--check` A0 зелёный,
+`--check --strict` по-прежнему exit 1 ровно с 46 блокерами; Desktop/CLI
+3403/3403; приватность #138/AEXC-001/OD-001 и исторический отказ 16.12.2026
+сохранены.
+
+1. **P1 — ACK-only только A3955/`immersiveExperience`.** В
+   `validate_fixture_record`/`_validate_expected` `Accepted`/`Unconfirmed`,
+   `read: unknown` и отсутствие `stateAfter` разрешены исключительно паре
+   A3955/`immersiveExperience` (она обязана читать `unknown` и не заявлять
+   `stateAfter`/`Applied`). Для всех остальных доступных записей требуются
+   `Applied` или `AlreadyInState` с непустым `stateAfter` (подтверждение
+   чтением/независимым измеренным ответом), полным телом/командой, либо явный
+   `refused` с `RejectedBeforeFrame`/`Unavailable` без тела. Negative-тесты:
+   A3028/`autoPowerOff` с `Accepted`/`Unconfirmed` отклоняется даже с
+   выдуманным `stateAfter`; A3955 с `Applied`/`stateAfter`/`read: present`
+   отклоняется; положительные `Accepted`, `Unconfirmed` (A3955) и
+   `Applied`/`AlreadyInState` (read-back) проходят.
+2. **P2 — согласованность availability/read/write.** Добавлены явные правила:
+   `Unavailable` → `read: absent|not_applicable`, `write: refused|not_applicable`,
+   исход `Unavailable`/`RejectedBeforeFrame`/`NotApplicable`, без тела;
+   `Absent` → `read: absent|not_applicable`, `write: not_applicable` +
+   `NotApplicable`; `ReadOnly` → `read: present`, запись только
+   `not_applicable`/явный отказ без кадра (не `available`); `Available` →
+   control `read: present`, information `write: not_applicable` +
+   `read: present`, action `read: not_applicable`; `stateAfter` допустим
+   только для `Applied`/`AlreadyInState`. Negative-тесты покрывают
+   `Unavailable + read.present + write Applied`, `ReadOnly + write Applied`,
+   `ReadOnly + read.absent`, `Absent + read.present`, `unknown` вне ACK-only,
+   `stateAfter` при отказе; положительные согласованные комбинации проходят.
+3. **P2 — oracle вне документов тикета.** В `basis` (provenance и expected)
+   `doc:` теперь только allowlist независимых protocol/legacy-документов
+   (`core/data/README.md`, `docs/device-development.md`,
+   `docs/history/upstream.md`), `fixture:` — только `core/data/` или
+   `docs/model-parity-android-legacy-demo.json`. Изменяемые этим PR
+   `docs/model-parity-android.md`, `docs/evidence/*`, произвольные `docs/*`,
+   mock, код под тестом и `scripts/` отклоняются; правила описаны в docs и
+   покрыты negative-тестами. Существующие `doc:core/data/README.md` и
+   `fixture:core/data/…` остаются допустимыми.
+4. **P2 — структурные TypeError устранены.** `validate_fixture_record`
+   (model/capability/…), `validate_fixture_registry_data`,
+   `validate_handoff` (code/operation/callSite/capability/…), baseline
+   validator в `test_model_parity_android.py` проверяют типы до словарных
+   ключей/множеств и возвращают списки ошибок; negative-тесты с `model: []`,
+   `code: []`, `capability: []`, list/dict в полях, `models: []/{}` и
+   повреждёнными baseline-узлами не дают traceback/TypeError.
+5. **P2 — handoff: только одно применение.** `validate_handoff` требует, чтобы
+   целевая строка была сейчас `gap` (переход `gap→verified`), а
+   capabilityGap — `gap` (переход `gap→resolved`); уже `verified`/`resolved`
+   цель, дубли модели/строки/capabilityGap и неверные статусы отклоняются.
+   Положительный handoff проверяется на синтетической копии матрицы с
+   открытыми gap (остаётся зелёным после #471); negative-тесты покрывают
+   повторное применение, дубли и ошибки переходов.
+6. **P3.** `ticket` handoff ограничен только `#466–#470` (тикет матрицы #431
+   отклоняется); baseline-тест требует точные `baseSha`
+   `a99bef6b27600aa73ad2cc84cb3f943760656cf9` и `matrixRevision`
+   `6ffbed9c3f25a13d8ee49e5377dcf43092dd2192`, а также мутации
+   `legacyDriver`/происхождения. Приватность усилена: `_check_no_private_literals`
+   отклоняет MAC-литералы, локальные абсолютные пути и 16-символьные
+   serial-подобные литералы; fixture для `serialNumber`/`caseSerialNumber`
+   запрещён; negative-тесты MAC/путь/SN и serial-capability добавлены.
+
+**Повторные проверки после исправлений (локально):** `cargo fmt --all --check` —
+PASS; `cargo clippy --locked -p openscq30-android -p openscl4-profiles
+--all-targets -- -D warnings` — PASS; `cargo test --locked -p openscq30-android
+-p openscl4-profiles` — PASS: 176 + 7, 0 failed; `python -B -m unittest
+discover -s scripts/tests` — PASS: **266** тестов; модульный
+`test_model_parity_android` — PASS: **135** тестов; `--check` A0 — PASS (46
+blocking remain); `--check --strict` — EXPECTED exit 1 (27 row + 19 open
+capabilityGap = 46); `model_parity_surfaces.py --check` — PASS 3403/3403;
+`py_compile` и Prettier — PASS. RED review-fix тестов до реализации и GREEN
+после — в логах вне репозитория. CI на новом SHA и итоговый SHA — в
+PR/Checks #472; аппаратная #276 не запускалась.
