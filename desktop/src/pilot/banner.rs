@@ -31,8 +31,8 @@ pub(super) enum RetryAction {
     /// A device-settings page command: a gesture, LDAC, a charging-case toggle, the case prompt language,
     /// multipoint, a reset or a remembered source.
     Setting(super::app_settings::SettingRequest),
-    /// Apply a saved quick preset again.
-    Preset(String),
+    /// Apply a saved quick preset again, at the record revision and connection the failed attempt admitted.
+    Preset(super::app_library::PresetRequest),
     /// Apply a saved equalizer profile again.
     Profile(String),
 }
@@ -98,6 +98,11 @@ impl CommandToken {
     /// The request this token repeats.
     pub(super) fn action(&self) -> RetryAction {
         self.action.clone()
+    }
+
+    /// The connection generation this command was admitted for.
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
     }
 }
 
@@ -222,6 +227,22 @@ impl BannerState {
         (shown.token.generation == generation && generation == self.generation)
             .then(|| shown.token.clone())
     }
+
+    /// Clears the shown banner only when it still belongs to the exact command `token` identifies.
+    ///
+    /// A stale retry resolves its own failure without disturbing a newer command's banner or another area.
+    fn dismiss_token(&mut self, token: &CommandToken) -> bool {
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.token == *token)
+        {
+            self.shown = None;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// The window's banner, shared by the actions that submit typed requests.
@@ -294,6 +315,14 @@ impl BannerBinding {
     /// The command Retry repeats, or `None` when the shown banner is already resolved or from another generation.
     pub(super) fn retry(&self, generation: u64) -> Option<CommandToken> {
         self.lock().retry(generation)
+    }
+
+    /// Drops the shown banner when it still belongs to `token`; another or a newer banner stays.
+    pub(super) fn dismiss_token(&self, window: &AppWindow, token: &CommandToken) {
+        let mut state = self.lock();
+        if state.dismiss_token(token) {
+            publish(window, &state);
+        }
     }
 }
 
@@ -554,5 +583,65 @@ mod tests {
         );
         assert_eq!(Some(mode_selection), state.retry(1));
         assert_eq!(RetryArea::Equalizer, preset.action.area());
+    }
+
+    fn saved_preset_request(name: &str, revision: u64) -> RetryAction {
+        RetryAction::Preset(super::super::app_library::PresetRequest {
+            model: openscl4_models::ModelDriver::A3954,
+            name: name.to_owned(),
+            revision,
+            generation: 1,
+            epoch: 0,
+        })
+    }
+
+    /// A saved-preset retry is its own area and carries the record's revision; a stale token only dismisses its
+    /// own shown failure, never a newer command's banner, and a new generation clears it.
+    #[test]
+    fn a_saved_preset_retry_is_bound_to_its_record_and_generation() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let old = failed(
+            &mut state,
+            saved_preset_request("Работа", 1),
+            FailureTone::Refused,
+        );
+        assert_eq!(RetryArea::Presets, old.action.area());
+        assert_eq!(crate::messages::SUBJECT_QUICK_PRESET, old.action.subject());
+        let newer = failed(
+            &mut state,
+            saved_preset_request("Работа", 2),
+            FailureTone::Unconfirmed,
+        );
+        assert_ne!(old, newer, "a changed record revision is a different retry");
+        assert!(
+            !state.dismiss_token(&old),
+            "the stale token does not dismiss the newer banner"
+        );
+        assert_eq!(
+            Some(newer.clone()),
+            state.retry(1),
+            "the newer record's retry stays shown"
+        );
+        assert!(state.dismiss_token(&newer));
+        assert_eq!(None, state.retry(1));
+
+        let failed_preset = failed(
+            &mut state,
+            saved_preset_request("Работа", 2),
+            FailureTone::Refused,
+        );
+        assert!(state.apply_generation(2));
+        assert_eq!(None, state.retry(2));
+        assert!(
+            !state.dismiss_token(&failed_preset),
+            "a new generation already dropped the old banner"
+        );
+        let next = failed(
+            &mut state,
+            saved_preset_request("Работа", 2),
+            FailureTone::Unconfirmed,
+        );
+        assert_eq!(Some(next), state.retry(2));
     }
 }

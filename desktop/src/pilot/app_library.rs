@@ -48,11 +48,27 @@ use super::{
     profiles::{self, Current},
 };
 
+/// The saved quick preset record a command was admitted for: its model, name, the revision of the stored
+/// record and the attempt/connection generation that admitted it.
+///
+/// The banner's Retry repeats this payload instead of the bare name, so a record edited, overwritten, deleted,
+/// recreated or reloaded after the failed attempt, and a device switch or reconnect, cannot turn the stale
+/// Retry into an application of different content. The fields are record identity and bookkeeping; the name is
+/// user data, never a device identifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PresetRequest {
+    pub(super) model: ModelDriver,
+    pub(super) name: String,
+    pub(super) revision: u64,
+    pub(super) generation: u64,
+    pub(super) epoch: u64,
+}
+
 /// A library command the banner's Retry repeats. It names a saved entry, which is user data, not a device
 /// identifier.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LibraryRequest {
-    Preset(String),
+    Preset(PresetRequest),
     Profile(String),
 }
 
@@ -326,11 +342,7 @@ impl LibraryBinding {
                 let name = preset.key.name.clone();
                 let matches = self.library.preset_matches(model, &name, current);
                 let state = self.preset_state(&name, matches);
-                let revision = self
-                    .preset_revisions
-                    .get(&(preset.key.model.clone(), preset.key.name.clone()))
-                    .copied()
-                    .unwrap_or(0);
+                let revision = self.preset_revision(model, &name);
                 // The effective-field rule: only fields the modular apply path actually writes count. An action-only
                 // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
                 // `preset_summary` effective fields do for the release window), so the tray offers no write for it.
@@ -347,6 +359,28 @@ impl LibraryBinding {
                 }
             })
             .collect()
+    }
+
+    /// The revision of the saved preset `(model, name)` on this library binding: 0 until its record changes.
+    fn preset_revision(&self, model: ModelDriver, name: &str) -> u64 {
+        self.preset_revisions
+            .get(&(
+                super::profiles::key_model(model).to_owned(),
+                name.to_owned(),
+            ))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// The request for the saved preset `name` of `model` as this binding holds it now.
+    fn preset_request(&self, model: ModelDriver, name: &str) -> PresetRequest {
+        PresetRequest {
+            model,
+            name: name.to_owned(),
+            revision: self.preset_revision(model, name),
+            generation: self.generation,
+            epoch: self.epoch,
+        }
     }
 
     /// Marks a saved preset as changed: its old revision no longer describes the record, and the last-applied
@@ -559,7 +593,11 @@ impl LibraryBinding {
 
     /// Applies a saved quick preset through the session. Returns whether the session accepted the command.
     pub(super) fn apply_preset(&mut self, window: &AppWindow, name: &str) -> bool {
-        self.apply(window, LibraryRequest::Preset(name.to_owned()), None)
+        let Some(model) = self.model else {
+            return false;
+        };
+        let request = self.preset_request(model, name);
+        self.apply(window, LibraryRequest::Preset(request), None)
     }
 
     /// Applies a saved equalizer profile through the session.
@@ -592,12 +630,36 @@ impl LibraryBinding {
         let Some(handle) = self.session.handle() else {
             return false;
         };
+        if let Some(token) = &retry
+            && token.generation() != self.generation
+        {
+            // A retry of a superseded connection generation never reaches the session; its stale banner (if
+            // it is somehow still shown) is dismissed instead.
+            self.banner.dismiss_token(window, token);
+            return false;
+        }
         let (area, name, values, skipped) = match &request {
-            LibraryRequest::Preset(name) => {
-                let Some((values, skipped)) = self.library.preset_apply(model, name) else {
+            LibraryRequest::Preset(preset) => {
+                // Re-check the record and its attempt/generation immediately before sending: the saved
+                // record may have changed since the failed attempt and the banner's Retry must not apply
+                // content the user never selected for retry.
+                if preset.model != model
+                    || preset.epoch != self.epoch
+                    || preset.generation != self.generation
+                    || preset.revision != self.preset_revision(model, &preset.name)
+                {
+                    if let Some(token) = &retry {
+                        self.banner.dismiss_token(window, token);
+                    }
+                    return false;
+                }
+                let Some((values, skipped)) = self.library.preset_apply(model, &preset.name) else {
+                    if let Some(token) = &retry {
+                        self.banner.dismiss_token(window, token);
+                    }
                     return false;
                 };
-                (Area::Presets, name.clone(), values, skipped)
+                (Area::Presets, preset.name.clone(), values, skipped)
             }
             LibraryRequest::Profile(name) => {
                 let Some(values) = self.library.profile_values(model, name) else {
@@ -609,19 +671,14 @@ impl LibraryBinding {
         // The tray panel shows the same application the page does: a preset application, whoever started it, is
         // pending until its typed end, and its result is the one the tray view names.
         let tracked_preset = (area == Area::Presets).then(|| name.clone());
-        let tracked_revision = (area == Area::Presets).then(|| {
-            self.preset_revisions
-                .get(&(super::profiles::key_model(model).to_owned(), name.clone()))
-                .copied()
-                .unwrap_or(0)
-        });
+        let tracked_revision = (area == Area::Presets).then(|| self.preset_revision(model, &name));
         let generation = self.generation;
         let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
             self.banner.submit(
                 generation,
                 match &request {
-                    LibraryRequest::Preset(name) => RetryAction::Preset(name.clone()),
+                    LibraryRequest::Preset(preset) => RetryAction::Preset(preset.clone()),
                     LibraryRequest::Profile(name) => RetryAction::Profile(name.clone()),
                 },
             )
@@ -739,12 +796,7 @@ impl LibraryBinding {
                     // confirmed the old content, so it is not the applied mark of a different record now using the
                     // same name.
                     let unchanged = self.model.is_some_and(|model| {
-                        Some(
-                            self.preset_revisions
-                                .get(&(super::profiles::key_model(model).to_owned(), name.clone()))
-                                .copied()
-                                .unwrap_or(0),
-                        ) == requested_revision
+                        Some(self.preset_revision(model, &name)) == requested_revision
                     });
                     if unchanged {
                         self.last_applied = Some(name.clone());

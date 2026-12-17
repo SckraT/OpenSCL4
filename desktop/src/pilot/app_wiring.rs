@@ -13587,4 +13587,879 @@ mod tests {
         assert_eq!(1, opener.opens(), "both writes stayed in the one session");
         super::stop();
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // F4: a saved quick preset's Retry repeats the exact record revision and connection generation
+    // it was admitted for. A record edited, replaced, deleted or recreated under the same name after
+    // a failed application is never applied by the stale Retry; an unchanged record stays retryable.
+    // ---------------------------------------------------------------------------------------------
+
+    /// A recording virtual Liberty 4 Pro whose first sound-mode write is acknowledged but reports a
+    /// mismatching mode, so the first preset application fails quickly while the link stays up; later writes
+    /// on the same connection apply normally.
+    struct PresetFaultProvider {
+        ledger: Arc<RecordingLedger>,
+        initial: SoundModeSetting,
+        reported: SoundModeSetting,
+    }
+
+    #[async_trait]
+    impl TransportProvider for PresetFaultProvider {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let inner =
+                VirtualSoundcoreDevice::with_first_sound_mode_mismatch(self.initial, self.reported);
+            let link = inner.connect(target).await?;
+            Ok(Box::new(RecordingLink {
+                inner: link,
+                ledger: Arc::clone(&self.ledger),
+            }))
+        }
+    }
+
+    struct PresetFaultOpener {
+        ledger: Arc<RecordingLedger>,
+        initial: SoundModeSetting,
+        reported: SoundModeSetting,
+    }
+
+    impl PresetFaultOpener {
+        fn new(initial: SoundModeSetting, reported: SoundModeSetting) -> Self {
+            Self {
+                ledger: Arc::default(),
+                initial,
+                reported,
+            }
+        }
+
+        fn ledger(&self) -> Arc<RecordingLedger> {
+            Arc::clone(&self.ledger)
+        }
+
+        fn opens(&self) -> usize {
+            self.ledger.opens.load(SeqCst)
+        }
+    }
+
+    impl SessionOpener for PresetFaultOpener {
+        fn open(&self, _entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.ledger.opens.fetch_add(1, SeqCst);
+            let provider = PresetFaultProvider {
+                ledger: Arc::clone(&self.ledger),
+                initial: self.initial,
+                reported: self.reported,
+            };
+            Box::pin(async move {
+                Ok(SessionRunner::start_with_policy(
+                    provider,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                ))
+            })
+        }
+    }
+
+    /// A library whose single saved preset applies only the ambient sound mode: the other fields are stored
+    /// disabled, so a preset application sends exactly one sound-mode frame.
+    fn mode_only_preset_library(directory: &std::path::Path) -> super::super::profiles::Store {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset, QuickPresetField,
+        };
+        let path = directory.join("preset-fault-profiles.json");
+        ProfileStore::new(path.clone())
+            .replace(&ProfileSnapshot {
+                quick_presets: vec![QuickPreset {
+                    key: ProfileKey {
+                        model: "A3954".to_owned(),
+                        name: PRESET.to_owned(),
+                    },
+                    fields: vec![
+                        QuickPresetField {
+                            setting_id: "ambientSoundMode".to_owned(),
+                            value: PresetValue::String("Normal".to_owned()),
+                            is_enabled: true,
+                        },
+                        QuickPresetField {
+                            setting_id: "manualNoiseCanceling".to_owned(),
+                            value: PresetValue::I32(3),
+                            is_enabled: false,
+                        },
+                        QuickPresetField {
+                            setting_id: "volumeAdjustments".to_owned(),
+                            value: PresetValue::I16Vec(PRESET_GAINS.to_vec()),
+                            is_enabled: false,
+                        },
+                    ],
+                }],
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test profile store writes");
+        super::super::profiles::Store::open(ProfileStore::new(path))
+    }
+
+    fn fault_window(
+        catalog: Catalog,
+    ) -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+        Arc<PresetFaultOpener>,
+        Arc<RecordingLedger>,
+    ) {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let library = mode_only_preset_library(directory.path());
+        let window = seeded_headless_window();
+        let opener = Arc::new(PresetFaultOpener::new(
+            SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 10,
+            },
+            SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            },
+        ));
+        let ledger = opener.ledger();
+        let events = start_for_test_with_catalog(
+            &window,
+            opener.clone(),
+            catalog,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        (directory, window, events, opener, ledger)
+    }
+
+    fn standard_fault_window() -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+        Arc<PresetFaultOpener>,
+        Arc<RecordingLedger>,
+    ) {
+        fault_window(test_catalog())
+    }
+
+    /// Runs one tray application of the prepared preset, which fails at its first sound-mode field through
+    /// the virtual mismatch.
+    fn fail_prepared_preset(
+        window: &AppWindow,
+        events: &std::sync::mpsc::Receiver<Event>,
+        ledger: &RecordingLedger,
+    ) {
+        let mode_writes_before = ledger.mode_frames().len();
+        assert!(
+            tray_apply_preset(PRESET),
+            "the tray admitted the prepared preset"
+        );
+        wait(
+            window,
+            events,
+            "the failed preset application and its error banner",
+            |window| {
+                let panel = tray_panel_view();
+                panel.pending_preset.is_none()
+                    && panel.notice == TrayPanelNotice::PartialPreset
+                    && window.global::<AppState>().get_scale_position() == 8
+                    && !window
+                        .global::<AppState>()
+                        .get_error_message()
+                        .key
+                        .is_empty()
+            },
+        );
+        assert_eq!(
+            mode_writes_before + 1,
+            ledger.mode_frames().len(),
+            "the failed application sent exactly one sound-mode write frame"
+        );
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+            window.global::<AppState>().get_error_message().key.as_str(),
+            "the banner names the unconfirmed write of the stopped preset"
+        );
+        assert!(
+            preset_marks(window).iter().all(|(_, status)| *status != 2),
+            "a failed preset carries no applied mark"
+        );
+    }
+
+    /// The stored preset's mark as the tray view and the Presets page publish it; both must agree.
+    fn assert_preset_mark(window: &AppWindow, expected: Option<TrayPresetState>) {
+        let tray = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET);
+        let page = preset_marks(window)
+            .into_iter()
+            .find(|(name, _)| name == PRESET)
+            .map(|(_, status)| status);
+        match expected {
+            Some(state) => {
+                let tray_state = tray
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("the tray lists {PRESET}"))
+                    .state;
+                assert_eq!(state, tray_state, "the tray preset state");
+                let page_status = match state {
+                    TrayPresetState::NotApplied => 0,
+                    TrayPresetState::MatchesCurrent => 1,
+                    TrayPresetState::AppliedLast => 2,
+                };
+                assert_eq!(
+                    Some(page_status),
+                    page,
+                    "the Presets page shows the same mark as the tray"
+                );
+            }
+            None => {
+                assert!(tray.is_none(), "the deleted preset is not in the tray");
+                assert!(page.is_none(), "the deleted preset is not on the page");
+            }
+        }
+    }
+
+    /// The token of the preset failure currently shown in the main window's banner.
+    fn banner_preset_token() -> crate::pilot::banner::CommandToken {
+        BACKEND.with(|cell| {
+            let backend = cell.borrow();
+            let backend = backend.as_ref().expect("the pilot backend runs");
+            let token = backend
+                .banner
+                .retry(backend.generation)
+                .expect("the failed preset banner offers Retry");
+            assert!(
+                matches!(token.action(), RetryAction::Preset(_)),
+                "the banner retries the failed preset"
+            );
+            token
+        })
+    }
+
+    /// Forces a captured Retry action through the library binding even after its banner left the window, to
+    /// prove the library itself rejects a stale action before any frame is sent.
+    fn force_preset_retry(window: &AppWindow, token: &crate::pilot::banner::CommandToken) {
+        with_backend(|backend| {
+            let RetryAction::Preset(request) = token.action() else {
+                panic!("the token retries a preset");
+            };
+            backend.library.retry(
+                window,
+                crate::pilot::app_library::LibraryRequest::Preset(request),
+                token.clone(),
+            );
+        });
+    }
+
+    /// Presses the main window's Retry and asserts a stale request sends no frame and dismisses its banner.
+    fn press_stale_retry(window: &AppWindow, ledger: &RecordingLedger, frames_before: usize) {
+        window.global::<Actions>().invoke_retry();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            frames_before,
+            ledger.frames().len(),
+            "the stale Retry sent no frame"
+        );
+        assert!(
+            window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty(),
+            "the stale Retry dismissed the old preset banner"
+        );
+        assert!(
+            tray_panel_view().pending_preset.is_none(),
+            "the stale Retry started no command"
+        );
+    }
+
+    fn assert_preset_retry_applied(
+        window: &AppWindow,
+        events: &std::sync::mpsc::Receiver<Event>,
+        ledger: &RecordingLedger,
+    ) {
+        let mode_writes_before = ledger.mode_frames().len();
+        window.global::<Actions>().invoke_retry();
+        wait(window, events, "the confirmed preset retry", |window| {
+            let panel = tray_panel_view();
+            panel.pending_preset.is_none()
+                && panel.notice == TrayPanelNotice::None
+                && panel.presets.iter().any(|preset| {
+                    preset.name == PRESET && preset.state == TrayPresetState::AppliedLast
+                })
+                && window
+                    .global::<AppState>()
+                    .get_error_message()
+                    .key
+                    .is_empty()
+        });
+        assert_eq!(
+            mode_writes_before + 1,
+            ledger.mode_frames().len(),
+            "the retry sent exactly one sound-mode write frame"
+        );
+        assert_preset_mark(window, Some(TrayPresetState::AppliedLast));
+        assert_pending_none(window);
+    }
+
+    fn assert_pending_none(window: &AppWindow) {
+        let app = window.global::<AppState>();
+        assert!(
+            !app.get_preset_partial(),
+            "a confirmed application leaves no partial flag"
+        );
+        assert!(
+            app.get_preset_confirmed().is_empty(),
+            "a confirmed application leaves no partial field names"
+        );
+        assert!(
+            tray_panel_view().pending_preset.is_none(),
+            "no preset stays pending"
+        );
+    }
+
+    /// 1. Error -> Retry unchanged: the same record revision is still current, so Retry applies it with one frame.
+    #[test]
+    fn a_preset_retry_after_a_failure_applies_the_unchanged_record_with_one_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let token = banner_preset_token();
+        assert_eq!(token, banner_preset_token());
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+
+        assert_preset_retry_applied(&window, &events, &ledger);
+        assert_eq!(1, opener.opens(), "the retry reused the open session");
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "one failed mode frame and one retried mode frame"
+        );
+        let current = tray_panel_view();
+        let preset = current
+            .presets
+            .iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the unchanged preset is listed");
+        assert!(preset.enabled, "the unchanged preset stays applicable");
+        super::stop();
+    }
+
+    /// Error then overwrite: the stale Retry applies neither the old nor the new record content and sends no
+    /// frame.
+    #[test]
+    fn a_preset_retry_after_overwriting_the_record_sends_no_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        window
+            .global::<Actions>()
+            .invoke_preset_create(PRESET.into(), true);
+        assert!(
+            preset_card_status(&window, PRESET).is_some(),
+            "the overwritten record is still listed"
+        );
+        let overwritten = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the overwritten record is listed in the tray");
+        assert_ne!(
+            0, overwritten.revision,
+            "overwriting bumps the record revision"
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert_eq!(1, opener.opens(), "the stale retry opened no session");
+        super::stop();
+    }
+
+    /// 3. Error -> the record is deleted -> Retry sends no frame and its stale banner is dismissed.
+    #[test]
+    fn a_preset_retry_after_deleting_the_record_sends_no_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        window
+            .global::<Actions>()
+            .invoke_preset_delete(PRESET.into());
+        assert_preset_mark(&window, None);
+
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, None);
+        assert_eq!(1, opener.opens(), "the stale retry opened no session");
+        super::stop();
+    }
+
+    /// 4. Error -> the record is deleted and recreated under the same name -> Retry sends no frame.
+    #[test]
+    fn a_preset_retry_after_recreating_the_record_sends_no_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        window
+            .global::<Actions>()
+            .invoke_preset_delete(PRESET.into());
+        assert_preset_mark(&window, None);
+        window
+            .global::<Actions>()
+            .invoke_preset_create(PRESET.into(), false);
+        let recreated = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the recreated record is listed");
+        assert_ne!(0, recreated.revision, "recreating bumps the revision");
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert_eq!(1, opener.opens(), "the stale retry opened no session");
+        super::stop();
+    }
+
+    /// 5a. Error -> another stored field is enabled -> Retry sends no frame.
+    #[test]
+    fn a_preset_retry_after_toggling_a_field_sends_no_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        window.global::<Actions>().invoke_preset_toggle(
+            PRESET.into(),
+            "manualNoiseCanceling".into(),
+            true,
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        let toggled = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the edited record is listed");
+        assert_ne!(0, toggled.revision, "toggling a field bumps the revision");
+
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(1, opener.opens(), "the stale retry opened no session");
+        super::stop();
+    }
+
+    /// 5b. Error -> the record is reloaded from the confirmed settings -> Retry sends no frame.
+    #[test]
+    fn a_preset_retry_after_reloading_the_record_sends_no_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        window.global::<Actions>().invoke_preset_load(PRESET.into());
+        let reloaded = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the reloaded record is listed");
+        assert_ne!(0, reloaded.revision, "reloading bumps the revision");
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(1, opener.opens(), "the stale retry opened no session");
+        super::stop();
+    }
+
+    /// 6. Error -> another preset is changed -> the unchanged record stays retryable and sends one frame.
+    #[test]
+    fn changing_another_preset_keeps_the_unchanged_records_retry_working() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        window
+            .global::<Actions>()
+            .invoke_preset_create("Другой".into(), false);
+        let before = tray_panel_view();
+        let revision_before = before
+            .presets
+            .iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the prepared preset is listed")
+            .revision;
+        fail_prepared_preset(&window, &events, &ledger);
+        window.global::<Actions>().invoke_preset_toggle(
+            "Другой".into(),
+            "volumeAdjustments".into(),
+            false,
+        );
+        let after_change = tray_panel_view();
+        assert_eq!(
+            revision_before,
+            after_change
+                .presets
+                .iter()
+                .find(|preset| preset.name == PRESET)
+                .expect("the unchanged preset is still listed")
+                .revision,
+            "changing another record leaves this record's revision alone"
+        );
+        assert_ne!(
+            before
+                .presets
+                .iter()
+                .find(|preset| preset.name == "Другой")
+                .expect("the other preset is listed")
+                .revision,
+            after_change
+                .presets
+                .iter()
+                .find(|preset| preset.name == "Другой")
+                .expect("the other preset is still listed")
+                .revision,
+            "the other record's revision moved"
+        );
+        assert_eq!(
+            before
+                .presets
+                .iter()
+                .find(|preset| preset.name == PRESET)
+                .map(|preset| preset.revision),
+            after_change
+                .presets
+                .iter()
+                .find(|preset| preset.name == PRESET)
+                .map(|preset| preset.revision)
+        );
+
+        assert_preset_retry_applied(&window, &events, &ledger);
+        assert!(
+            preset_marks(&window)
+                .iter()
+                .any(|(name, _)| name == "Другой"),
+            "the other preset stayed saved"
+        );
+        assert_eq!(1, opener.opens(), "the retry reused the open session");
+        super::stop();
+    }
+
+    /// Error then switching to another device of the same model, whose library exposes the same preset name
+    /// and an equal revision 0: the old Retry token sends no frame.
+    #[test]
+    fn a_preset_retry_after_switching_devices_sends_no_frame() {
+        let catalog = catalog_with(vec![
+            saved_entry(ModelDriver::A3954, "Первый", 1),
+            saved_entry(ModelDriver::A3954, "Второй", 2),
+        ]);
+        let (_directory, window, events, opener, ledger) = fault_window(catalog);
+        fail_prepared_preset(&window, &events, &ledger);
+        let stale_token = banner_preset_token();
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(
+            &window,
+            &events,
+            "the second Liberty 4 Pro record",
+            |window| {
+                card(window, 1).current
+                    && window.global::<AppState>().get_connection() == ConnectionView::Connected
+            },
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "switching devices opened the second session"
+        );
+        assert!(
+            window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty(),
+            "the device switch dismissed the previous device's banner"
+        );
+        assert!(
+            BACKEND.with(|cell| {
+                let backend = cell.borrow();
+                let backend = backend.as_ref().expect("the pilot backend runs");
+                backend.banner.retry(backend.generation).is_none()
+            }),
+            "the old generation's Retry action is gone"
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+
+        let frames_before = ledger.frames().len();
+        force_preset_retry(&window, &stale_token);
+        std::thread::sleep(Duration::from_millis(120));
+        assert_eq!(
+            frames_before,
+            ledger.frames().len(),
+            "the stale Retry of the previous device sent no frame"
+        );
+        assert!(
+            tray_panel_view().pending_preset.is_none(),
+            "the stale Retry started no command on the new device"
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(2, opener.opens(), "the stale Retry opened no session");
+        super::stop();
+    }
+
+    /// Error then a reconnect with a new connection generation: the old Retry token cannot send a frame even
+    /// if it is forced into the library.
+    #[test]
+    fn a_preset_retry_after_a_generation_change_sends_no_frame() {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let stale_token = banner_preset_token();
+        let generation_before = tray_generation();
+        let frames_before_reconnect = ledger.frames().len();
+        let links_before = ledger.links_opened();
+
+        // A later sound-mode write loses its link after reaching the device; the internal reconnect
+        // synchronizes a new connection generation on the same attempt and the same saved library.
+        ledger.drop_after_next_mode_write.store(true, SeqCst);
+        assert!(
+            choose_tray_mode("Normal"),
+            "the tray admitted the mode write"
+        );
+        wait(
+            &window,
+            &events,
+            "the recovering view after the dropped link",
+            |_| tray_panel_view().connection == TrayPanelConnection::Recovering,
+        );
+        wait(
+            &window,
+            &events,
+            "the resynchronized connection after reconnect",
+            |window| {
+                tray_panel_view().connection == TrayPanelConnection::Ready
+                    && window.global::<AppState>().get_connection() == ConnectionView::Connected
+            },
+        );
+        let generation_after = tray_generation();
+        assert!(
+            generation_after > generation_before,
+            "the reconnect moved the session to a new generation"
+        );
+        assert!(
+            ledger.links_opened() > links_before,
+            "the session opened a fresh link on the same attempt"
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the internal reconnect opened no second session"
+        );
+        assert!(
+            window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty(),
+            "the new generation dismissed the earlier generation's banner"
+        );
+        assert!(
+            BACKEND.with(|cell| {
+                let backend = cell.borrow();
+                let backend = backend.as_ref().expect("the pilot backend runs");
+                backend.banner.retry(backend.generation).is_none()
+            }),
+            "Retry of the old connection generation is unavailable"
+        );
+        assert!(
+            ledger.frames().len() > frames_before_reconnect,
+            "the reconnect and resynchronization exchanged frames"
+        );
+        assert!(
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET)
+        );
+
+        let frames_before = ledger.frames().len();
+        force_preset_retry(&window, &stale_token);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(
+            frames_before,
+            ledger.frames().len(),
+            "the stale Retry of the previous generation sent no frame"
+        );
+        assert!(
+            tray_panel_view().pending_preset.is_none(),
+            "the stale Retry started no command in the new generation"
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(1, opener.opens(), "the stale Retry opened no session");
+        super::stop();
+    }
+
+    /// 9a. The record changes while its previous application is in flight and that application succeeds: the
+    /// new record matches the confirmed settings without being the applied mark, on the page and in the tray.
+    #[test]
+    fn modifying_a_preset_during_a_successful_application_does_not_mark_the_new_record_applied() {
+        let opener = Arc::new(RecordingOpener::new());
+        let (_directory, window, events) = migrated_window_with(
+            silent_transfer(),
+            Arc::clone(&opener) as Arc<dyn SessionOpener>,
+        );
+        let ledger = opener.ledger();
+        let actions = window.global::<Actions>();
+        actions.invoke_apply_preset(PRESET.into());
+        // The record is edited before the queued completion event is applied to the library.
+        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        wait(
+            &window,
+            &events,
+            "the completed application of the changed record",
+            |window| {
+                let panel = tray_panel_view();
+                panel.pending_preset.is_none()
+                    && !panel.busy()
+                    && preset_marks(window)
+                        .iter()
+                        .any(|(name, status)| name == PRESET && *status == 1)
+            },
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "the new record is not the applied record"
+        );
+        assert!(
+            window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty(),
+            "the confirmed application leaves no error banner"
+        );
+        assert!(
+            !ledger.frames().is_empty(),
+            "the application wrote to the device"
+        );
+        let frames = ledger.frames().len();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            frames,
+            ledger.frames().len(),
+            "the confirmed application is not repeated"
+        );
+        assert_eq!(1, opener.opens(), "the application reused one session");
+        super::stop();
+    }
+
+    /// 9b. The record changes while its previous application is in flight and that application fails: the
+    /// failure is reported, the new record gets no applied mark and its stale Retry sends no frame.
+    #[test]
+    fn modifying_a_preset_during_a_failed_application_reports_the_failure_without_marking_the_new_record()
+     {
+        let (_directory, window, events, opener, ledger) = standard_fault_window();
+        let mode_writes_before = ledger.mode_frames().len();
+        assert!(tray_apply_preset(PRESET));
+        // The record is edited while the accepted application is still waiting for its typed result.
+        window.global::<Actions>().invoke_preset_toggle(
+            PRESET.into(),
+            "manualNoiseCanceling".into(),
+            true,
+        );
+        wait(
+            &window,
+            &events,
+            "the failed application after the record changed",
+            |window| {
+                let panel = tray_panel_view();
+                panel.pending_preset.is_none()
+                    && panel.notice == TrayPanelNotice::PartialPreset
+                    && !window
+                        .global::<AppState>()
+                        .get_error_message()
+                        .key
+                        .is_empty()
+            },
+        );
+        assert_eq!(
+            mode_writes_before + 1,
+            ledger.mode_frames().len(),
+            "the old application sent its one sound-mode write frame"
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "the new record is not marked applied by the old content's failure"
+        );
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+            window.global::<AppState>().get_error_message().key.as_str()
+        );
+        let changed = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the edited record is listed");
+        assert_ne!(0, changed.revision);
+
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(1, opener.opens(), "the stale retry opened no session");
+        super::stop();
+    }
+
+    /// The failed preset banner's Retry carries the same model, record revision and connection identity as
+    /// the TrayPanelPreset entry both surfaces publish; changing the record moves the tray revision while the
+    /// already admitted token keeps its old revision.
+    #[test]
+    fn a_failed_preset_banner_and_the_tray_view_share_one_record_revision() {
+        let (_directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let listed = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the failed preset is still listed");
+        let token = banner_preset_token();
+        let RetryAction::Preset(request) = token.action() else {
+            panic!("the banner token retries the failed preset");
+        };
+        assert_eq!(ModelDriver::A3954, request.model);
+        assert_eq!(PRESET, request.name.as_str());
+        assert_eq!(listed.revision, request.revision);
+        assert_eq!(tray_generation(), request.generation);
+        assert_eq!(current_epoch(), request.epoch);
+
+        window
+            .global::<Actions>()
+            .invoke_preset_create(PRESET.into(), true);
+        let changed = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the overwritten preset is listed");
+        assert_ne!(listed.revision, changed.revision);
+        let RetryAction::Preset(admitted) = banner_preset_token().action() else {
+            panic!("the shown banner still retries the admitted preset");
+        };
+        assert_eq!(
+            request, admitted,
+            "the shown retry keeps its admitted request"
+        );
+        assert_ne!(changed.revision, admitted.revision);
+        super::stop();
+    }
+
+    fn preset_card_status(window: &AppWindow, name: &str) -> Option<i32> {
+        preset_marks(window)
+            .into_iter()
+            .find(|(card, _)| card == name)
+            .map(|(_, status)| status)
+    }
 }
