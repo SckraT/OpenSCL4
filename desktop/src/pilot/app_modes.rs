@@ -2061,6 +2061,33 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_without_the_pending_mode_marks_the_tray_selection_unconfirmed() {
+        use crate::app::tray::TrayPanelStamp;
+
+        let mut modes = ModesState::default();
+        modes.apply_view(&ready(a3954_state()));
+        assert!(modes.mode_offered("Normal"));
+        modes.tray_pending = Some(TrayPendingMode {
+            key: "Normal".into(),
+            request: TrayPanelRequest {
+                action: TrayPanelAction::ChooseMode("Normal".into()),
+                stamp: TrayPanelStamp::new(1, 1),
+                preset_revision: 0,
+            },
+            generation: 1,
+        });
+
+        // The same connection generation now reports a model/state without sound modes (the A3949 offers none):
+        // the pending key is no longer offered, so the confirmation is lost and Retry remembers the key.
+        let mut without_modes = ready(a3949_state());
+        without_modes.revision = 2;
+        modes.apply_view(&without_modes);
+        assert!(modes.tray_pending.is_none());
+        assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
+        assert_eq!(Some("Normal"), modes.tray_retry.as_deref());
+    }
+
+    #[test]
     fn the_strength_memory_is_reset_by_a_new_connection_generation() {
         use openscl4_protocol::FrameDecoder;
 

@@ -106,11 +106,16 @@ pub enum Event {
     },
     /// The command did nothing; what the device has is unchanged.
     CommandFailed {
+        /// The monotonic submission ID of this exact command, so a late result is not matched to another
+        /// identical command queued by a different surface.
+        command_id: u64,
         command: Command,
         failure: Failure,
     },
     /// The write was sent, but the device did not confirm every requested setting.
     SettingsNotApplied {
+        /// The monotonic submission ID of the command whose write produced these outcomes.
+        command_id: u64,
         command: Command,
         outcomes: Vec<SettingWriteOutcome>,
     },
@@ -132,7 +137,10 @@ pub enum Event {
 }
 
 enum Message {
-    Command(Command),
+    Command {
+        command_id: u64,
+        command: Command,
+    },
     Connected {
         generation: u64,
         device: Device,
@@ -151,6 +159,7 @@ enum Message {
 
 pub struct Controller {
     messages: mpsc::UnboundedSender<Message>,
+    next_command_id: std::sync::atomic::AtomicU64,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -200,13 +209,32 @@ impl Controller {
             target: "openscq30_desktop::lifecycle",
             "release session opened"
         );
-        Ok(Self { messages, runtime })
+        Ok(Self {
+            messages,
+            next_command_id: std::sync::atomic::AtomicU64::new(0),
+            runtime,
+        })
     }
 
-    pub fn send(&self, command: Command) {
-        if self.messages.send(Message::Command(command)).is_err() {
+    /// Submits a command and returns its monotonic submission ID. The ID is reported on a failed command or a
+    /// write whose settings were not applied, so a caller can match the result to its own submission even when two
+    /// surfaces queued commands with identical contents.
+    pub fn send(&self, command: Command) -> u64 {
+        let command_id = self
+            .next_command_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .wrapping_add(1);
+        if self
+            .messages
+            .send(Message::Command {
+                command_id,
+                command,
+            })
+            .is_err()
+        {
             tracing::error!("the controller has stopped");
         }
+        command_id
     }
 
     /// Disconnects and stops, waiting a little at most. Dropping the runtime instead would wait for every blocking
@@ -253,7 +281,10 @@ impl Actor {
         self.refresh_paired().await;
         while let Some(message) = inbox.recv().await {
             match message {
-                Message::Command(command) => self.handle(command).await,
+                Message::Command {
+                    command_id,
+                    command,
+                } => self.handle(command_id, command).await,
                 Message::Shutdown(done) => {
                     if let Some((_, task)) = self.connecting.take() {
                         task.abort();
@@ -306,7 +337,7 @@ impl Actor {
         }
     }
 
-    async fn handle(&mut self, command: Command) {
+    async fn handle(&mut self, command_id: u64, command: Command) {
         match command.clone() {
             Command::ListDevices { model, demo } => {
                 let result = if demo {
@@ -322,7 +353,7 @@ impl Actor {
             }
             Command::Pair(paired_device) => {
                 if let Err(err) = self.session.pair(paired_device).await {
-                    self.failed(command, &err);
+                    self.failed(command_id, command, &err);
                 }
                 self.refresh_paired().await;
             }
@@ -336,7 +367,7 @@ impl Actor {
                     (self.emit)(Event::Disconnected(mac_address));
                 }
                 if let Err(err) = self.session.unpair(mac_address).await {
-                    self.failed(command, &err);
+                    self.failed(command_id, command, &err);
                 }
                 self.refresh_paired().await;
             }
@@ -363,12 +394,13 @@ impl Actor {
                         let outcomes = not_applied(outcomes);
                         if !outcomes.is_empty() {
                             (self.emit)(Event::SettingsNotApplied {
+                                command_id,
                                 command: command.clone(),
                                 outcomes,
                             });
                         }
                     }
-                    Err(err) => self.failed(command, &err),
+                    Err(err) => self.failed(command_id, command, &err),
                 }
             }
             Command::SavePreset(name) => {
@@ -379,7 +411,7 @@ impl Actor {
                             activation.forget(&name);
                         }
                     }
-                    Err(err) => self.failed(command, &err),
+                    Err(err) => self.failed(command_id, command, &err),
                 }
                 self.refresh_presets(&device).await;
             }
@@ -394,7 +426,7 @@ impl Actor {
                     .toggle_field(device.as_ref(), name.clone(), setting_id, enabled)
                     .await
                 {
-                    self.failed(command, &err);
+                    self.failed(command_id, command, &err);
                 } else if let Some(activation) = &self.preset_activation {
                     activation.forget(&name);
                 }
@@ -435,7 +467,7 @@ impl Actor {
                             may_have_written,
                         });
                     }
-                    Err(failure) => self.failed(command, &failure.error),
+                    Err(failure) => self.failed(command_id, command, &failure.error),
                 }
             }
             Command::DeletePreset(name) => {
@@ -446,7 +478,7 @@ impl Actor {
                             activation.forget(&name);
                         }
                     }
-                    Err(err) => self.failed(command, &err),
+                    Err(err) => self.failed(command_id, command, &err),
                 }
                 self.refresh_presets(&device).await;
             }
@@ -455,6 +487,7 @@ impl Actor {
                 for (name, values) in profiles {
                     if let Err(err) = legacy::migrate_profile(device.as_ref(), name, values).await {
                         (self.emit)(Event::CommandFailed {
+                            command_id,
                             command: command.clone(),
                             failure: Failure::Other(format!("{err:#}")),
                         });
@@ -607,12 +640,16 @@ impl Actor {
         }
     }
 
-    fn failed(&self, command: Command, err: &(dyn std::error::Error + 'static)) {
+    fn failed(&self, command_id: u64, command: Command, err: &(dyn std::error::Error + 'static)) {
         tracing::warn!("{command:?} failed: {}", describe(err));
         let failure = err
             .downcast_ref::<device::Error>()
             .map_or_else(|| Failure::Other(describe(err)), failure);
-        (self.emit)(Event::CommandFailed { command, failure });
+        (self.emit)(Event::CommandFailed {
+            command_id,
+            command,
+            failure,
+        });
     }
 }
 
@@ -749,7 +786,9 @@ mod tests {
                     Event::Connected(snapshot) | Event::Changed(snapshot) if matches(&snapshot) => {
                         break snapshot;
                     }
-                    Event::CommandFailed { command, failure } => panic!("{command:?}: {failure:?}"),
+                    Event::CommandFailed {
+                        command, failure, ..
+                    } => panic!("{command:?}: {failure:?}"),
                     _ => (),
                 }
             }
@@ -897,7 +936,9 @@ mod tests {
                     Event::SettingsNotApplied { outcomes, .. } => {
                         panic!("the demo device did not apply {outcomes:?}")
                     }
-                    Event::CommandFailed { command, failure } => panic!("{command:?}: {failure:?}"),
+                    Event::CommandFailed {
+                        command, failure, ..
+                    } => panic!("{command:?}: {failure:?}"),
                     _ => (),
                 }
             }
@@ -1142,7 +1183,9 @@ mod tests {
             preset_list: Vec::new(),
             preset_activation: Some(QuickPresetActivation::new(device_trait)),
         };
-        actor.handle(Command::ActivatePreset("Work".into())).await;
+        actor
+            .handle(0, Command::ActivatePreset("Work".into()))
+            .await;
         drop(actor);
         let writes = device.writes.load(Ordering::SeqCst);
         (events.try_iter().collect(), writes)

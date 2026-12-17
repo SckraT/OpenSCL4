@@ -229,9 +229,12 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   change was sent, but the device did not confirm it. Its current value is unknown.” for a timeout, a disconnected
   outcome, a lost confirmation or a snapshot that no longer offers the requested mode. Notice 1 stays the generic
   command/preset failure and notice 2 the partial preset. Neither notice changes the confirmed mode or sends a repeat;
-  Retry is only the explicit action. A result is matched to the request that caused it: another command's snapshot or
-  failure, and a late answer of an older target or connection generation, cannot settle or replace the current
-  pending selection. A snapshot reporting another offered mode is not a result for the pending write.
+  Retry is only the explicit action. A result is matched to the exact submission that caused it — the legacy
+  controller's monotonic submission ID distinguishes value-identical writes queued from two surfaces, and the panel
+  checks its request/generation stamp: another command's snapshot or failure, and a late answer of an older target
+  or connection generation, cannot settle or replace the current pending selection. A snapshot reporting another
+  offered mode is not a result for the pending write; a same-generation snapshot that no longer offers the mode
+  clears pending as unconfirmed with its Retry key.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability
