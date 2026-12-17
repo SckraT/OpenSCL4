@@ -247,8 +247,8 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability
   cause; `not-confirmed` says only “The device did not confirm the change to “{}”.” (a refusal may come without any
   write); `interrupted` (the pre-write stop) says “The preset stopped before the change to “{}” was sent.”; only
-  `interrupted-may-have-written` says “The change to “{}” was sent, but the device did not confirm it. Its current
-  value is unknown.” None of these claims that the device kept its previous value.
+  `interrupted-may-have-written` says “The change to “{}” may have been sent, but the device did not confirm it. Its
+  current value is unknown.” None of these claims that the device kept its previous value.
   When `preset-unconfirmed` is empty the reason is still drawn as a field-less note: W6 reports an incomplete preset
   without a named field when every reported outcome was Applied but the link was lost before the command completed.
   The field-less `not-confirmed` uses “The device did not confirm the remaining settings.”; field-less

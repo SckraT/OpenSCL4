@@ -749,7 +749,7 @@ export component TrayPanel inherits Rectangle {
                 }
                 // NotConfirmed covers a read-back mismatch or a refusal, so it says only that the change was not
                 // confirmed. Interrupted (may_have_written false) stopped before the change was sent. Only
-                // interrupted-may-have-written may say the change was sent and leaves the current value unknown.
+                // interrupted-may-have-written may say the change may have been sent and leaves the value unknown.
                 // Unavailable (no write sent) keeps its specific availability cause.
                 if root.preset-stop == TrayPanelPresetStop.not-confirmed: Note {
                     warm: true;
@@ -761,7 +761,7 @@ export component TrayPanel inherits Rectangle {
                 }
                 if root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
                     warm: true;
-                    text: @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", root.preset-unconfirmed);
+                    text: @tr("The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown.", root.preset-unconfirmed);
                 }
             }
             if root.preset-skipped > 0: Note {

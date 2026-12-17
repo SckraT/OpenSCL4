@@ -241,8 +241,11 @@ msgstr "הגדרות Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "לא ניתן לשנות את „{}”. המכשיר שמר על הערך הקודם."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "השינוי ב־״{}״ נשלח, אך ההתקן לא אישר אותו. הערך הנוכחי אינו ידוע."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "השינוי ב־״{}״ לא אושר. הערך הנוכחי אינו ידוע."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "ייתכן שהשינוי ב־״{}״ נשלח, אך ההתקן לא אישר אותו. הערך הנוכחי אינו ידוע."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "השינוי נשלח, אך ההתקן לא אישר אותו. מוצגת העקומה המאושרת האחרונה."

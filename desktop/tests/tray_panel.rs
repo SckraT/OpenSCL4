@@ -1879,8 +1879,8 @@ mod tests {
         assert!(
             !texts
                 .iter()
-                .any(|text| text.contains("was sent") || text.contains("current value is unknown")),
-            "NotConfirmed may be a refusal without a write: it must not claim the change was sent: {texts:?}"
+                .any(|text| text.contains(" sent") || text.contains("current value is unknown")),
+            "NotConfirmed may be a refusal without a write: it must not claim the change was sent or may have been sent: {texts:?}"
         );
 
         panel.set_preset_stop(TrayPanelPresetStop::Interrupted);
@@ -1896,7 +1896,8 @@ mod tests {
             !texts
                 .iter()
                 .any(|text| text.contains("kept its previous value")
-                    || text.contains("current value is unknown")),
+                    || text.contains("current value is unknown")
+                    || text.contains("may have been sent")),
             "a pre-write interruption must not claim the old value stayed or is unknown: {texts:?}"
         );
 
@@ -1905,7 +1906,7 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "The change to “LDAC” was sent, but the device did not confirm it. Its current value is unknown."
+                text == "The change to “LDAC” may have been sent, but the device did not confirm it. Its current value is unknown."
             }),
             "{texts:?}"
         );

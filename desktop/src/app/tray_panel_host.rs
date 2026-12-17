@@ -1199,9 +1199,9 @@ mod tests {
                     may_have_written: true,
                 },
                 format!(
-                    "The change to “{label}” was sent, but the device did not confirm it. Its current value is unknown."
+                    "The change to “{label}” may have been sent, but the device did not confirm it. Its current value is unknown."
                 ),
-                "only a possibly written interruption may say the change was sent and the value is unknown",
+                "only a possibly written interruption may say the change may have been sent and the value is unknown",
             ),
         ];
         for (reason, expected, message) in cases {
@@ -1226,7 +1226,7 @@ mod tests {
                 }
             ) {
                 assert!(
-                    !texts.iter().any(|text| text.contains("was sent, but")
+                    !texts.iter().any(|text| text.contains("may have been sent")
                         || text.contains("current value is unknown")),
                     "{message}: {texts:?}"
                 );
@@ -1264,10 +1264,8 @@ mod tests {
             "the equalizer pre-write stop must use the stopped-before-sending sentence: {texts:?}"
         );
         assert!(
-            !texts
-                .iter()
-                .any(|text| text.contains("was sent, but")
-                    || text.contains("current value is unknown")),
+            !texts.iter().any(|text| text.contains("may have been sent")
+                || text.contains("current value is unknown")),
             "a stop before the equalizer write must not claim it was sent or leave the value unknown: {texts:?}"
         );
     }
