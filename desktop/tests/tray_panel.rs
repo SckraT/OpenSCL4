@@ -1340,12 +1340,25 @@ mod tests {
         let panel = &harness.panel;
         ready(&harness);
 
-        let failed = "The command could not be applied. Try again.";
+        // The generic notice is also a preset's only notice when its first write ended as an unconfirmed
+        // result: say only that the command did not complete, never that nothing was applied.
+        let failed = "The command did not complete. Try again.";
         let partial =
             "The preset was not applied in full: the device did not confirm every setting.";
+        // Refused is only RejectedBeforeWrite, QueueTimeout or a synchronous DispatchError, so this wording
+        // is guaranteed by the session: no frame was sent and the device's previous value is untouched.
         let rejected = "The change was rejected. The device kept its previous value.";
-        let unconfirmed =
-            "The change was sent, but the device did not confirm it. Its current value is unknown.";
+        // Unconfirmed also covers Disconnected and session errors that may arrive before transmission: the
+        // wording names only the missing confirmation and makes no claim that the change was sent.
+        let unconfirmed = "The device did not confirm the change. Its current value is unknown.";
+        assert!(
+            !unconfirmed.contains("sent"),
+            "the unconfirmed notice must not claim a frame was sent"
+        );
+        assert!(
+            !failed.contains("applied"),
+            "the generic notice must not claim that nothing was applied"
+        );
 
         panel.set_notice(1);
         harness.settle();
@@ -1653,7 +1666,7 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "Изменение отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
+                text == "Устройство не подтвердило изменение. Текущее значение неизвестно."
             }),
             "the unconfirmed notice is worded in Russian: {texts:?}"
         );
@@ -1938,7 +1951,7 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|text| text == "The command could not be applied. Try again.")
+                .any(|text| text == "The command did not complete. Try again.")
         );
         assert!(texts.iter().any(|text| text == "Settings not applied: 2."));
         assert!(

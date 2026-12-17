@@ -96,9 +96,9 @@ global TrayPanelText {
             return @tr("The change was rejected. The device kept its previous value.");
         }
         if notice == 4 {
-            return @tr("The change was sent, but the device did not confirm it. Its current value is unknown.");
+            return @tr("The device did not confirm the change. Its current value is unknown.");
         }
-        return @tr("The command could not be applied. Try again.");
+        return @tr("The command did not complete. Try again.");
     }
 }
 

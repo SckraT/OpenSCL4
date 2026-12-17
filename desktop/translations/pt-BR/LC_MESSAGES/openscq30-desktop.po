@@ -1492,14 +1492,14 @@ msgstr "Desconhecido"
 msgid "Waiting for confirmation"
 msgstr "Aguardando confirmação"
 
-msgid "The command could not be applied. Try again."
-msgstr "Não foi possível aplicar o comando. Tente novamente."
+msgid "The command did not complete. Try again."
+msgstr "O comando não foi concluído. Tente novamente."
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "A alteração foi recusada. O dispositivo manteve o valor anterior."
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "A alteração foi enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "O dispositivo não confirmou a alteração. O valor atual é desconhecido."
 
 msgid "Could not change “{}”. {}."
 msgstr "Não foi possível alterar “{}”. {}."

@@ -1489,14 +1489,14 @@ msgstr "Tidak diketahui"
 msgid "Waiting for confirmation"
 msgstr "Menunggu konfirmasi"
 
-msgid "The command could not be applied. Try again."
-msgstr "Perintah tidak dapat diterapkan. Coba lagi."
+msgid "The command did not complete. Try again."
+msgstr "Perintah tidak selesai. Coba lagi."
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "Perubahan ditolak. Perangkat tetap memakai nilai sebelumnya."
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Perubahan telah dikirim, tetapi perangkat tidak mengonfirmasinya. Nilai saat ini tidak diketahui."
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Perangkat tidak mengonfirmasi perubahan. Nilai saat ini tidak diketahui."
 
 msgid "Could not change “{}”. {}."
 msgstr "Tidak dapat mengubah “{}”. {}."

@@ -1504,14 +1504,14 @@ msgstr "غير معروف"
 msgid "Waiting for confirmation"
 msgstr "في انتظار التأكيد"
 
-msgid "The command could not be applied. Try again."
-msgstr "تعذر تنفيذ الأمر. حاول مرة أخرى."
+msgid "The command did not complete. Try again."
+msgstr "لم يكتمل تنفيذ الأمر. حاول مرة أخرى."
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "تم رفض التغيير. الجهاز فضل على القيمة القديمة."
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "تم إرسال التغيير، لكن الجهاز لم يؤكده. القيمة الحالية غير معروفة."
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "لم يؤكد الجهاز التغيير. القيمة الحالية غير معروفة."
 
 msgid "Could not change “{}”. {}."
 msgstr "مقدرناش نغيّر „{}“. {}."

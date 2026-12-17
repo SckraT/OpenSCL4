@@ -1492,14 +1492,14 @@ msgstr "Bilinmiyor"
 msgid "Waiting for confirmation"
 msgstr "Onay bekleniyor"
 
-msgid "The command could not be applied. Try again."
-msgstr "Komut uygulanamadı. Yeniden deneyin."
+msgid "The command did not complete. Try again."
+msgstr "Komut tamamlanamadı. Yeniden deneyin."
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "Değişiklik reddedildi. Cihaz önceki değerini korudu."
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Değişiklik gönderildi, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Cihaz değişikliği doğrulamadı. Geçerli değer bilinmiyor."
 
 msgid "Could not change “{}”. {}."
 msgstr "“{}” değiştirilemedi. {}."

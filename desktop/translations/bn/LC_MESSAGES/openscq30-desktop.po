@@ -1492,14 +1492,14 @@ msgstr "অজানা"
 msgid "Waiting for confirmation"
 msgstr "নিশ্চিতকরণের অপেক্ষায়"
 
-msgid "The command could not be applied. Try again."
-msgstr "কমান্ড প্রয়োগ করা যায়নি। আবার চেষ্টা করুন।"
+msgid "The command did not complete. Try again."
+msgstr "কমান্ডটি সম্পন্ন হয়নি। আবার চেষ্টা করুন।"
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "পরিবর্তনটি প্রত্যাখ্যান করা হয়েছে। ডিভাইস আগের মান রেখেছে।"
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "পরিবর্তনটি পাঠানো হয়েছে, কিন্তু ডিভাইসটি তা নিশ্চিত করেনি। এর বর্তমান মান অজানা।"
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "ডিভাইসটি পরিবর্তনটি নিশ্চিত করেনি। এর বর্তমান মান অজানা।"
 
 msgid "Could not change “{}”. {}."
 msgstr "“{}” বদলানো যায়নি। {}।"

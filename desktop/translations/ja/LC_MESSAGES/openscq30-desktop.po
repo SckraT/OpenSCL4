@@ -1489,14 +1489,14 @@ msgstr "不明"
 msgid "Waiting for confirmation"
 msgstr "確認を待っています"
 
-msgid "The command could not be applied. Try again."
-msgstr "コマンドを適用できませんでした。もう一度お試しください。"
+msgid "The command did not complete. Try again."
+msgstr "コマンドは完了しませんでした。もう一度お試しください。"
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "変更は拒否されました。デバイスは以前の値のままです。"
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "変更は送信されましたが、デバイスは確認していません。現在の値は不明です。"
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "デバイスは変更を確認していません。現在の値は不明です。"
 
 msgid "Could not change “{}”. {}."
 msgstr "「{}」を変更できませんでした。{}。"

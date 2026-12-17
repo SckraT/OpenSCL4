@@ -177,13 +177,16 @@ component tests for that detail are in `desktop/tests/tray_panel.rs`; the host m
   ink on a confirmed primary tile, that the panel actually draws.
 
 Its static sources — W3's five (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
-command could not be applied. Try again.”), the sound-mode notice sources for a refusal before a frame and an
-unconfirmed change (“The change was rejected. The device kept its previous value.” and “The change was sent, but the
-device did not confirm it. Its current value is unknown.”) and W7's preset-detail lines (the availability, neutral
+command did not complete. Try again.”), the sound-mode notice sources for a refusal before a frame and an
+unconfirmed change (“The change was rejected. The device kept its previous value.” and “The device did not confirm
+the change. Its current value is unknown.”) and W7's preset-detail lines (the availability, neutral
 not-confirmed, stopped-before-send and unconfirmed-after-send sentences, the fieldless NotConfirmed/Interrupted
 reasons and the confirmed/skipped notes) — are translated in every language document like the window's text. Notice
 values 3 and 4 are these sound-mode outcomes; 1 remains the generic command failure and 2 the partial preset. The
-panel's screenshots are `docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
+unconfirmed wording deliberately names only the missing confirmation: `tone_of_outcome` also returns it for
+`Disconnected` and session errors that can arrive before a frame is sent, while the refusal wording is used only
+for `RejectedBeforeWrite`, `QueueTimeout` and a synchronous `DispatchError`. The panel's screenshots are
+`docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
 
 ## 6. Verify
 
