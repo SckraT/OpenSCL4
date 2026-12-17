@@ -188,7 +188,9 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   `Theme.font-metric` (20 px at 100 %, weight 600) value and a 3 px progress bar (2 px radius, track 86 % transparent,
   filled by `on-primary-container`). They sit in a `FlexboxLayout` below the identity row: one, two or three compact
   92×68 logical px tiles share a row and wrap to the next row when a longer translation does not fit, without widening
-  the 376 px panel. Whole-device is captioned “Battery”, sides “Left”/“Right”, the case “Case”. A known 0 % draws an
+  the 376 px panel. Each tile is pinned to `max(68 px × scale, content.preferred-height)` (not `min-height`) so the
+  card's spare height cannot stretch the Flexbox row into tall empty tiles. Whole-device is captioned “Battery”,
+  sides “Left”/“Right”, the case “Case”. A known 0 % draws an
   empty bar and reads “0 %”; `known: false` reads “Unknown” and has no fill. Every tile is role `text` with the full
   “<caption>: <value>” label (for example “Left: 97 %”, “Battery: 0 %”, “Right: Unknown”). A hidden or empty
   battery block leaves no row or gap. With no model name the card's title is the connection word.
