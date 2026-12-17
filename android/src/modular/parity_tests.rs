@@ -412,7 +412,14 @@ fn open_case(code: &str) -> OpenCase {
 
 /// Opens a service over `provider` with the same recording the model cases use.
 fn open_case_with(provider: impl TransportProvider + 'static, target: ConnectTarget) -> OpenCase {
-    let frames = SentFrames::default();
+    open_recording(provider, target, SentFrames::default())
+}
+
+fn open_recording(
+    provider: impl TransportProvider + 'static,
+    target: ConnectTarget,
+    frames: SentFrames,
+) -> OpenCase {
     let service = ModularSessionService::new();
     let directory = tempfile::tempdir().expect("a temporary profile directory");
     service.set_profile_store(directory.path().join("profiles.json").display().to_string());
@@ -1525,7 +1532,36 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
     //   airplane manual    [00 08 00 01]
     //   airplane automatic [00 08 01 01]
     // The wind detection bit (2) is not a write byte; the state read-back keeps it.
-    let open = open_a3954_with_controls([0x00, 0x08, 0x01, 0x03]);
+    // Replay the captured 01 01 independently of the mutable responder.
+    // Pre-reads repeat the last reply. Only the write count advances the
+    // script, never the bytes produced by the encoder being tested.
+    const REPLIES: [[u8; 4]; 5] = [
+        [0x00, 0x08, 0x01, 0x03],
+        [0x00, 0x08, 0x01, 0x02],
+        [0x00, 0x08, 0x01, 0x03],
+        [0x00, 0x08, 0x00, 0x03],
+        [0x00, 0x08, 0x01, 0x03],
+    ];
+    let frames = SentFrames::default();
+    let recorded = frames.clone();
+    let open = open_recording(
+        RewriteProvider {
+            inner: VirtualSoundcoreDevice::with_a3954_sound_mode_controls(REPLIES[0]),
+            rewrite: Arc::new(move |bytes| {
+                if bytes.get(5..7) == Some(&[0x01, 0x01]) {
+                    bytes.copy_from_slice(include_bytes!(
+                        "../../../core/data/a3954-pilot-state.bin"
+                    ));
+                    let reply = REPLIES[recorded.with_command(SOUND_MODE_WRITE).len()];
+                    for (offset, value) in reply.into_iter().enumerate() {
+                        rewrite_state_body_byte(bytes, 125 + offset, value);
+                    }
+                }
+            }),
+        },
+        target_for("A3954"),
+        frames,
+    );
     let first = open.ready.clone();
     assert_a3954_sound_controls(
         snapshot_of(&first),
@@ -1679,48 +1715,55 @@ fn a3954_four_byte_golden_detects_every_neighbour_and_expected_body_mutation() {
     // airplane write must retain mode, position and wind suppression.
     let initial = [0x00u8, 0x08, 0x01, 0x03];
     let golden_wind = [0x00u8, 0x08, 0x01, 0x00];
-    let golden_airplane = [0x00u8, 0x08, 0x00, 0x01];
-
-    // Mutating a wind-write neighbour (mode, position or airplane byte) changes
-    // the captured four-byte body away from the golden wind body.
-    for (index, replacement) in [(0usize, 0x02u8), (1, 0x09), (2, 0x00)] {
-        let mut mutated = initial;
-        mutated[index] = replacement;
-        let open = open_a3954_with_controls(mutated);
-        let _ = write_setting(
-            &open.service,
-            &open.ready,
+    // Normal requires position 6. Changing mode alone at position 8 would
+    // cause a pre-write refusal and an empty frame list.
+    for (controls, setting, value, expected) in [
+        (
+            [2, 6, 1, 3],
             "windNoiseSuppression",
-            &bool_json(false),
-        );
-        let bodies = open.frames.bodies(SOUND_MODE_WRITE);
-        assert_ne!(
-            bodies,
-            vec![golden_wind.to_vec()],
-            "mutating wind-write neighbour byte {index} from {:#04x} to {replacement:#04x} must move the body away from {golden_wind:02x?}",
-            initial[index]
-        );
-        let _ = open.service.close_session();
-    }
-
-    // Mutating an airplane-write neighbour (mode, position or wind byte)
-    // changes the captured four-byte body away from the golden airplane body.
-    for (index, replacement) in [(0usize, 0x02u8), (1, 0x09), (3, 0x02)] {
-        let mut mutated = initial;
-        mutated[index] = replacement;
-        let open = open_a3954_with_controls(mutated);
-        let _ = write_setting(
-            &open.service,
-            &open.ready,
+            bool_json(false),
+            [2, 6, 1, 0],
+        ),
+        (
+            [0, 9, 1, 3],
+            "windNoiseSuppression",
+            bool_json(false),
+            [0, 9, 1, 0],
+        ),
+        (
+            [0, 8, 0, 3],
+            "windNoiseSuppression",
+            bool_json(false),
+            [0, 8, 0, 0],
+        ),
+        (
+            [2, 6, 1, 3],
             "airplaneMode",
-            &string_json("ManualUpdate"),
+            string_json("ManualUpdate"),
+            [2, 6, 0, 1],
+        ),
+        (
+            [0, 9, 1, 3],
+            "airplaneMode",
+            string_json("ManualUpdate"),
+            [0, 9, 0, 1],
+        ),
+        (
+            [0, 8, 1, 2],
+            "airplaneMode",
+            string_json("ManualUpdate"),
+            [0, 8, 0, 0],
+        ),
+    ] {
+        let open = open_a3954_with_controls(controls);
+        let result = write_setting(&open.service, &open.ready, setting, &value);
+        assert!(
+            matches!(result, ModularWriteResult::Applied { .. }),
+            "{setting} {controls:?}: {result:?}"
         );
-        let bodies = open.frames.bodies(SOUND_MODE_WRITE);
-        assert_ne!(
-            bodies,
-            vec![golden_airplane.to_vec()],
-            "mutating airplane-write neighbour byte {index} from {:#04x} to {replacement:#04x} must move the body away from {golden_airplane:02x?}",
-            initial[index]
+        assert_eq!(
+            open.frames.bodies(SOUND_MODE_WRITE),
+            vec![expected.to_vec()]
         );
         let _ = open.service.close_session();
     }

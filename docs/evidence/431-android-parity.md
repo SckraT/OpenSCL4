@@ -206,7 +206,8 @@ OD-001 (#138).
     - Отказ до кадра отдельно:
       `an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame`
       — `RejectedBeforeWrite(InvalidSoundModeWrite)` и ноль кадров.
-    - UniFFI-регрессия (реальные binding-вызовы):
+    - Регрессия Rust-моста через прямой вызов `ModularSessionService::write_setting`.
+      Этот тест не вызывает сгенерированные Kotlin-биндинги.
       `android/src/modular/catalog_tests.rs::a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls`
       — `Failed { failure: Unconfirmed }`, зафиксированный кадр, сохранение
       last-confirmed и повторный `Applied`; отдельно
@@ -221,9 +222,11 @@ OD-001 (#138).
    (wind restore), `[00 08 00 01]` (airplane write), `[00 08 01 01]`
    (airplane restore). Новый
    `a3954_four_byte_golden_detects_every_neighbour_and_expected_body_mutation`
-   подменяет каждый соседний байт исходного состояния и каждый байт ожидаемого
-   тела и требует, чтобы golden перестал совпадать; проверяются
-   `windNoiseDetected` и все четыре контрола после каждой записи.
+   проверяет допустимые варианты соседних полей. Для Normal используется
+   позиция 6. Каждый вариант требует `Applied` и ровно один кадр с ожидаемыми
+   четырьмя байтами. Для цикла записи и возврата ответы `01 01` воспроизводятся
+   из `a3954-pilot-state.bin` с фиксированной последовательностью состояний
+   независимо от содержимого исходящей команды.
 3. **S4 — `test:`-ссылки: только реальные определения тестов.**
    `scripts/model_parity_android.py` получил `_resolve_test` и разборщики
    Rust/Kotlin/Python: исходник подходящего языка и тестовой зоны; точное имя
