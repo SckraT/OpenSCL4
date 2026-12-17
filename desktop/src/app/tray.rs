@@ -461,6 +461,12 @@ impl App {
     /// no data until the new target's own snapshot arrives, even when both devices share the model code. A lost link
     /// keeps the last confirmed snapshot as stale (`Disconnected`, all writes closed).
     pub(crate) fn tray_panel_view(&self) -> TrayPanelView {
+        self.tray_panel_view_with_airplane_mode(self.config.settings.tray_items.airplane_mode)
+    }
+
+    /// Builds the view without applying the optional Airplane Mode tray policy, so an already admitted pending
+    /// request can still be settled by its stamp and original key after the option hides its tile.
+    fn tray_panel_view_with_airplane_mode(&self, airplane_mode_visible: bool) -> TrayPanelView {
         let stamp = TrayPanelStamp::new(self.tray_epoch, 0);
         let Some(target) = self
             .current
@@ -541,10 +547,7 @@ impl App {
                 mode_owns_notice = true;
             }
         }
-        super::tray_panel::apply_airplane_mode_visibility(
-            &mut view,
-            self.config.settings.tray_items.airplane_mode,
-        );
+        super::tray_panel::apply_airplane_mode_visibility(&mut view, airplane_mode_visible);
         let retry_offered = self.tray_mode_retry.as_deref().is_some_and(|key| {
             view.modes
                 .iter()
@@ -575,8 +578,10 @@ impl App {
             // An action of a previous target or connection generation: reject it without touching the current view.
             return false;
         }
-        if view.busy() {
-            // A selection is already waiting for its confirmation; a second click changes nothing.
+        if self.tray_mode_pending.is_some() || view.busy() {
+            // A selection is already waiting for its confirmation; a second click changes nothing. The pending
+            // guard also covers a pending AirplaneMode tile hidden by the tray policy: its pending_mode keeps the
+            // view busy, and no new request may overwrite the one whose confirmation is still due.
             return false;
         }
         // A new admitted selection supersedes the failed one; Retry repeats only the last failed tray selection.
@@ -653,7 +658,12 @@ impl App {
         if let Some(pending) = self.tray_mode_pending.take() {
             // The pending request is still the one the shown view admitted: a stamp change means it belonged to
             // another target or connection generation and its result cannot touch this view.
-            let still_admitted = self.tray_panel_view().still_admits(&pending.request);
+            // The pending request was admitted before this snapshot under the current target/attempt stamp and
+            // original key. Do not apply the optional Airplane Mode tray policy to this confirmation check: a fresh
+            // confirmed snapshot for a pending AirplaneMode stays a success even when its tile is now hidden.
+            let still_admitted = self
+                .tray_panel_view_with_airplane_mode(true)
+                .still_admits(&pending.request);
             let offered = options.iter().any(|key| key == &pending.key);
             if still_admitted && current.as_deref() == Some(pending.key.as_str()) {
                 // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.

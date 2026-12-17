@@ -195,9 +195,11 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
 - The optional **Airplane Mode** tray switch (Settings → Desktop and quick access, `trayItems.airplaneMode`,
   default on) is applied to the W7 tray view for the panel and the native menu in both launch paths. Turning it off
   removes the `AirplaneMode` mode key from the panel and menu, remaps the confirmed `mode-index` by key (to `-1` when
-  the confirmed mode was the hidden one), clears a pending hidden mode and refuses a stale hidden-key request before
-  admission. Other modes keep their keys, enabled flags and relative order, and the main Sound mode page is not
-  changed.
+  the confirmed mode was the hidden one) and refuses a stale hidden-key request before admission. A pending hidden
+  mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its already accepted
+  command settles; a successful snapshot for that original key clears the pending without a failure notice even
+  while its tile is hidden, and the confirmed index is then `-1`. Other modes keep their keys, enabled flags and
+  relative order, and the main Sound mode page is not changed.
 - Modes and presets draw only the entries passed, at most three equal columns per row (a `FlexboxLayout` whose
   children have an explicit width and whose preset label has a definite width so its wrapped height is measured).
   Further entries wrap to another row; a long label wraps inside its cell instead of clipping or pushing the action.

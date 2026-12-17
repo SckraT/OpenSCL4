@@ -144,7 +144,9 @@ rounded edge and its focus ring. A transparent overlay `Rectangle` after the `Sc
 `Theme.line` outline in both themes. The device card draws its batteries as compact `TrayBatteryTile`s in a
 `FlexboxLayout` (the main window's `BatteryTile` surface, metric value and 3 px progress bar); the optional tray
 Airplane Mode switch is applied by W7's shared `apply_airplane_mode_visibility` view helper to the panel and menu of
-both launch paths. A focused control, including the shared Button's outward 3 px ring, is scrolled into view by the
+both launch paths. A pending hidden AirplaneMode stays in `pending-mode` and busy until its accepted command settles
+by its original stamp/key; legacy retries do not confuse a successful confirmation with a failure. A focused
+control, including the shared Button's outward 3 px ring, is scrolled into view by the
 shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area
 itself.
 

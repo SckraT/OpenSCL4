@@ -4672,6 +4672,115 @@ mod tests {
             });
         });
     }
+
+    /// If the tray Airplane Mode option is turned off while that mode is pending, the accepted command must still
+    /// settle normally: the hidden pending stays busy, a second choice is refused, and a fresh AirplaneMode snapshot
+    /// clears the pending without a false failure notice.
+    #[test]
+    fn a_hidden_pending_airplane_mode_stays_busy_and_confirms_without_a_false_failure() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice, TrayPanelRequest};
+
+        with_headless_window_at(|_window, _events, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.config.settings.tray_items.airplane_mode = true;
+                app.tray_hosted_override = Some(true);
+                let mut settings = tray_settings(None);
+                settings.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("Normal"),
+                );
+                let snapshot = tray_snapshot(mac, model, settings);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+                let ready = app.tray_panel_view();
+                assert_eq!(Some(3), ready.mode_index);
+                let request = ready
+                    .admit(TrayPanelAction::ChooseMode("AirplaneMode".to_owned()))
+                    .expect("the ready view admits Airplane Mode while its tray option is on");
+                let sent = app.sent_commands.len();
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(sent + 1, app.sent_commands.len());
+                assert_eq!(
+                    Some("AirplaneMode".to_owned()),
+                    app.tray_panel_view().pending_mode
+                );
+
+                // Hide the tile with the option off while the command is still awaiting confirmation.
+                app.config.settings.tray_items.airplane_mode = false;
+                app.render();
+                let hidden = app.tray_panel_view();
+                assert_eq!(
+                    Some("AirplaneMode".to_owned()),
+                    hidden.pending_mode,
+                    "the accepted pending key is kept while its tile is policy-hidden"
+                );
+                assert!(hidden.busy(), "the hidden pending keeps the view busy");
+                assert_eq!(Some(2), hidden.mode_index, "Normal shifted by key");
+                assert!(
+                    hidden
+                        .admit(TrayPanelAction::ChooseMode("Normal".to_owned()))
+                        .is_none(),
+                    "no other mode can be admitted while the hidden pending awaits its result"
+                );
+                let sent = app.sent_commands.len();
+                let blocked = TrayPanelRequest {
+                    action: TrayPanelAction::ChooseMode("Normal".to_owned()),
+                    stamp: hidden.stamp,
+                };
+                assert!(
+                    !app.tray_choose_mode(blocked),
+                    "the pending guard refuses a second mode choice independently of view busy"
+                );
+                assert_eq!(sent, app.sent_commands.len(), "no second command is sent");
+                assert_eq!(
+                    Some("AirplaneMode".to_owned()),
+                    app.tray_panel_view().pending_mode
+                );
+                assert_eq!(TrayPanelNotice::None, app.tray_panel_view().notice);
+
+                // The fresh confirmed snapshot reports AirplaneMode: success even though its option is still off.
+                let mut confirmed = (*snapshot).clone();
+                let mut changed = tray_settings(None);
+                changed.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("AirplaneMode"),
+                );
+                confirmed.settings = changed;
+                app.on_event(Event::Changed(Box::new(confirmed)));
+                app.render();
+                let settled = app.tray_panel_view();
+                assert_eq!(None, settled.pending_mode);
+                assert_eq!(
+                    TrayPanelNotice::None,
+                    settled.notice,
+                    "a successful confirmation of a hidden AirplaneMode must not become CommandFailed"
+                );
+                assert_eq!(
+                    None, settled.mode_index,
+                    "the confirmed hidden mode has no visible selected index"
+                );
+                assert!(!settled.modes.iter().any(|mode| mode.key == "AirplaneMode"));
+                assert_eq!(sent, app.sent_commands.len());
+
+                // Turning the option back on shows AirplaneMode as the confirmed selection with no stale notice.
+                app.config.settings.tray_items.airplane_mode = true;
+                app.render();
+                let returned = app.tray_panel_view();
+                assert_eq!(Some(0), returned.mode_index);
+                assert_eq!("AirplaneMode", returned.modes[0].key);
+                assert_eq!(TrayPanelNotice::None, returned.notice);
+                assert!(!returned.busy());
+            });
+        });
+    }
 }
 
 /// How the window tells failures apart; the phrase for each cause lives in the catalog.

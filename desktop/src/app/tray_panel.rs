@@ -503,13 +503,11 @@ pub const TRAY_AIRPLANE_MODE_KEY: &str = "AirplaneMode";
 /// With `visible == true` the view is unchanged. With `visible == false` only the `AirplaneMode` mode is removed:
 /// every other mode keeps its order, key and enabled flag. The confirmed mode index is resolved again by its key,
 /// so indices after the removed tile shift; it becomes `None` when the confirmed mode itself was the hidden one (or
-/// no confirmed mode existed). A pending hidden mode is cleared so a stale click cannot address it.
+/// no confirmed mode existed). A pending hidden mode stays in `pending_mode`: the tile is no longer drawn, but
+/// `busy()` remains true and every other action stays disabled until the accepted command's result arrives.
 pub fn apply_airplane_mode_visibility(view: &mut TrayPanelView, visible: bool) {
     if visible {
         return;
-    }
-    if view.pending_mode.as_deref() == Some(TRAY_AIRPLANE_MODE_KEY) {
-        view.pending_mode = None;
     }
     let selected_key = view
         .mode_index
@@ -1599,14 +1597,25 @@ mod tests {
             normal_selected.mode_index,
             "the selected Normal shifts into the removed tile's slot"
         );
-        assert_eq!(None, normal_selected.pending_mode);
+        assert_eq!(
+            Some(TRAY_AIRPLANE_MODE_KEY.to_owned()),
+            normal_selected.pending_mode,
+            "a pending hidden mode is kept until its accepted command settles"
+        );
+        assert!(normal_selected.busy());
         assert!(
             !normal_selected.accepts(&TrayPanelAction::ChooseMode(
                 TRAY_AIRPLANE_MODE_KEY.to_owned()
             )),
             "a hidden AirplaneMode key is refused before admission"
         );
-        assert!(normal_selected.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())));
+        assert!(
+            !normal_selected.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())),
+            "the visible tiles stay disabled while the hidden pending choice waits"
+        );
+        let mut settled = normal_selected.clone();
+        settled.pending_mode = None;
+        assert!(settled.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())));
 
         let mut hidden_selected = view_with_airplane_mode(0, Some("Normal"));
         apply_airplane_mode_visibility(&mut hidden_selected, false);
