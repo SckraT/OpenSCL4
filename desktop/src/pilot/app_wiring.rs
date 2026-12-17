@@ -6997,6 +6997,18 @@ mod tests {
             self.arm_next_mode_reply.store(true, SeqCst);
             release
         }
+
+        /// Holds the next inbound reply of the idle session, so a test can observe the pending state
+        /// deterministically before releasing the device's answer.
+        fn hold_next_reply(&self) -> tokio::sync::oneshot::Sender<()> {
+            let (release, held) = tokio::sync::oneshot::channel();
+            *self
+                .mode_reply_gate
+                .lock()
+                .expect("the reply gate is not poisoned") = Some(held);
+            self.gate_next_mode_reply.store(true, SeqCst);
+            release
+        }
     }
 
     /// The opener of the frame-recording tests: the same virtual responders, behind a link that records every
@@ -12653,9 +12665,10 @@ mod tests {
     #[test]
     fn the_pilot_native_menu_actions_use_fresh_views_and_live_visibility() {
         let window = seeded_headless_window();
-        let opener = Arc::new(VirtualTestOpener::new());
+        let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
         use crate::app::tray::TrayStatus;
         with_backend(|backend| {
             backend.preferences.tray_mut().apply(TrayStatus {
@@ -12687,11 +12700,22 @@ mod tests {
         // The old menu's index 0 resolves through the published key snapshot to Transparency; a fresh-list lookup
         // would pick the first mode (Normal) instead.
         with_backend(|backend| backend.tray_menu_modes = vec!["Transparency".to_owned()]);
+        let release = ledger.hold_next_mode_reply();
         with_backend(|backend| backend.tray_menu_choose_mode(0));
+        let pending = tray_panel_view();
+        assert_eq!(
+            Some("Transparency".to_owned()),
+            pending.pending_mode,
+            "the old menu position resolved to the stable key and W5 admitted it"
+        );
+        assert!(pending.busy());
         assert!(
             backend_value(|backend| backend.tray_menu_modes.is_empty()),
             "a pending mode hides the menu modes"
         );
+        release
+            .send(())
+            .expect("the held menu mode reply is released for the confirmation");
         wait(&window, &events, "the menu mode is confirmed", |_| {
             let view = tray_panel_view();
             view.pending_mode.is_none()
@@ -12699,6 +12723,7 @@ mod tests {
                     .mode_index
                     .and_then(|index| view.modes.get(index))
                     .is_some_and(|mode| mode.key == "Transparency")
+                && !backend_value(|backend| backend.tray_menu_modes.is_empty())
         });
         assert!(
             !backend_value(|backend| backend.tray_menu_modes.is_empty()),
@@ -12802,9 +12827,10 @@ mod tests {
     #[test]
     fn the_pilot_native_menu_follows_preset_changes_and_its_busy_state() {
         let window = seeded_headless_window();
-        let opener = Arc::new(VirtualTestOpener::new());
+        let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
         let actions = window.global::<Actions>();
         use crate::app::tray::TrayStatus;
         with_backend(|backend| {
@@ -12821,6 +12847,12 @@ mod tests {
                 .presets
                 .iter()
                 .any(|preset| preset.name == "Work")
+                && backend_value(|backend| {
+                    backend
+                        .tray_menu_presets
+                        .iter()
+                        .any(|(name, enabled, applied)| name == "Work" && *enabled && !*applied)
+                })
         });
         assert!(backend_value(|backend| backend
             .tray_menu_presets
@@ -12829,17 +12861,29 @@ mod tests {
                 && *enabled
                 && !*applied)));
 
+        let release = ledger.hold_next_reply();
         with_backend(|backend| backend.tray_menu_apply_preset("Work"));
         let pending = tray_panel_view();
         assert_eq!(Some("Work".to_owned()), pending.pending_preset);
+        assert!(pending.busy());
         assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
         assert!(backend_value(|backend| backend
             .tray_menu_presets
             .iter()
             .all(|(_, enabled, _)| !*enabled)));
         assert!(backend_value(|backend| backend.tray_menu_modes.is_empty()));
+        release
+            .send(())
+            .expect("the held preset reply is released for its confirmation");
         wait(&window, &events, "the menu preset settles", |_| {
             tray_panel_view().pending_preset.is_none()
+                && !backend_value(|backend| backend.tray_menu_modes.is_empty())
+                && backend_value(|backend| {
+                    backend
+                        .tray_menu_presets
+                        .iter()
+                        .any(|(name, enabled, applied)| name == "Work" && *enabled && *applied)
+                })
         });
         assert!(!backend_value(|backend| backend.tray_menu_modes.is_empty()));
         assert!(backend_value(|backend| backend
@@ -12860,6 +12904,17 @@ mod tests {
                     .mode_index
                     .and_then(|index| view.modes.get(index))
                     .is_some_and(|mode| mode.key == "Normal")
+                && view
+                    .presets
+                    .iter()
+                    .find(|preset| preset.name == "Work")
+                    .is_some_and(|preset| preset.state == TrayPresetState::NotApplied)
+                && backend_value(|backend| {
+                    backend
+                        .tray_menu_presets
+                        .iter()
+                        .any(|(name, enabled, applied)| name == "Work" && *enabled && !*applied)
+                })
         });
         let changed = tray_panel_view();
         assert_eq!(
@@ -12906,6 +12961,12 @@ mod tests {
                     .presets
                     .iter()
                     .all(|preset| preset.name != "Work")
+                    && backend_value(|backend| {
+                        backend
+                            .tray_menu_presets
+                            .iter()
+                            .all(|(name, _, _)| name != "Work")
+                    })
             },
         );
         assert!(backend_value(|backend| backend
