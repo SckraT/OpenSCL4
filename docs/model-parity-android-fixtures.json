@@ -1,5 +1,410 @@
 {
   "schemaVersion": 1,
   "description": "Virtual-acceptance fixtures for Android A6.1 (#465). Each model ticket #466-#470 appends records together with the implementing test; see docs/model-parity-android.md.",
-  "fixtures": []
+  "fixtures": [
+    {
+      "id": "a3028.autoPowerOff.67b-issue141-masked",
+      "model": "A3028",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "67-byte GitHub issue 141 example with masked serial and the seven-byte ExtraFields block",
+        "lengthBytes": 67,
+        "firmware": "04.33",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": true,
+          "unknown1": 0,
+          "touchControl": false,
+          "dualConnections": true,
+          "autoPowerOffEnabled": true,
+          "autoPowerOffDurationIndex": 1,
+          "ambientPromptTone": true,
+          "batteryAlertPromptTone": true
+        },
+        "unknownOrAbsent": [
+          "unknown1 byte is not interpreted",
+          "no TWS status field is reported by this state"
+        ]
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "A3028StateUpdatePacket",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "The GitHub issue 141 example carried by the legacy parser test; the 16-byte serial was replaced with a synthetic model-prefixed value and the checksum recomputed. No other body byte changed.",
+        "masking": "Serial replaced with a synthetic model-prefixed value; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::it_parses_packet_from_github_issue_141",
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "60m"
+        },
+        "write": {
+          "state": "available",
+          "command": "01 86",
+          "outboundBody": [
+            1,
+            3
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "autoPowerOff": "120m"
+          }
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs::SetAutoPowerOff",
+          "source:lib/src/devices/soundcore/common/modules/auto_power_off.rs::AutoPowerOffDuration",
+          "source:lib/src/devices/soundcore/common/structures/auto_power_off.rs::AutoPowerOff"
+        ]
+      },
+      "evidenceBoundary": "Masked legacy-derived virtual-acceptance fixture; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented layout and the shared read/write result through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_documented_issue_141_example_confirms_auto_power_off_and_preserves_neighbours"
+    },
+    {
+      "id": "a3029.autoPowerOff.67b-reconstructed-extra-fields",
+      "model": "A3029",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "67-byte A3029 reference body plus the documented seven-byte ExtraFields block (reconstruction)",
+        "lengthBytes": 67,
+        "firmware": "02.30",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": true,
+          "autoPowerOffEnabled": true,
+          "autoPowerOffDurationIndex": 1,
+          "touchControl": false,
+          "dualConnections": true
+        },
+        "unknownOrAbsent": [
+          "no physical A3029 capture exists; the ExtraFields block is appended from the legacy layout",
+          "no TWS status field is reported by this state"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "ExtraFields",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "Reconstructed from the A3029 60-byte reference body (synthetic serial, firmware 02.30) in core/data/a3028-a3029-mode-reference.json with the documented seven-byte ExtraFields block 00 00 01 01 01 01 01 appended from the GitHub issue 141 example; the checksum was recomputed.",
+        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision",
+          "source:lib/src/devices/soundcore/a3028.rs::builder.auto_power_off",
+          "source:lib/src/devices/device_model.rs::SoundcoreA3029"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "60m"
+        },
+        "write": {
+          "state": "available",
+          "command": "01 86",
+          "outboundBody": [
+            1,
+            3
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "autoPowerOff": "120m"
+          }
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs::SetAutoPowerOff",
+          "source:lib/src/devices/soundcore/common/modules/auto_power_off.rs::AutoPowerOffDuration",
+          "source:lib/src/devices/soundcore/common/structures/auto_power_off.rs::AutoPowerOff",
+          "source:lib/src/devices/soundcore/a3028.rs::builder.auto_power_off",
+          "source:lib/src/devices/device_model.rs::SoundcoreA3029"
+        ]
+      },
+      "evidenceBoundary": "Masked legacy-derived virtual-acceptance fixture; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented layout and the shared read/write result through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3029_reconstructed_extra_fields_confirm_auto_power_off_and_preserve_neighbours",
+      "notes": "The A3028 issue 141 example is not an A3029 capture; this variant reconstructs the shared documented layout on the A3029 reference body. Legacy device_model.rs maps SoundcoreA3029 to the shared a3028 driver, which registers auto_power_off with half_hour_increments()."
+    },
+    {
+      "id": "a3028.autoPowerOff.60b-without-extra-fields",
+      "model": "A3028",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "60-byte A3028 reference state without ExtraFields",
+        "lengthBytes": 60,
+        "firmware": "02.30",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": false
+        },
+        "unknownOrAbsent": [
+          "autoPowerOff is absent because the ExtraFields block is not present"
+        ]
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "A3028StateUpdatePacket",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "The 60-byte reference body of the legacy A3028 driver test example carried by core/data/a3028-a3029-mode-reference.json, with the synthetic model-prefixed serial and recomputed checksum. It carries no ExtraFields block.",
+        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::opt(ExtraFields::take)",
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "The 60-byte state has no ExtraFields block; autoPowerOff is absent, not disabled."
+        },
+        "read": {
+          "state": "absent"
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame"
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::opt(ExtraFields::take)"
+        ]
+      },
+      "evidenceBoundary": "Negative virtual-acceptance variant derived from the documented legacy layout; not a hardware capture. It proves autoPowerOff stays absent and no 01 86 frame is sent; it is not an RFCOMM measurement.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame"
+    },
+    {
+      "id": "a3029.autoPowerOff.60b-without-extra-fields",
+      "model": "A3029",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "60-byte A3029 reference state without ExtraFields",
+        "lengthBytes": 60,
+        "firmware": "02.30",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": false
+        },
+        "unknownOrAbsent": [
+          "autoPowerOff is absent because the ExtraFields block is not present"
+        ]
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "A3028StateUpdatePacket",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "The 60-byte reference body of the legacy A3028 driver test example carried by core/data/a3028-a3029-mode-reference.json, with the synthetic model-prefixed serial and recomputed checksum. It carries no ExtraFields block.",
+        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::opt(ExtraFields::take)",
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "The 60-byte state has no ExtraFields block; autoPowerOff is absent, not disabled."
+        },
+        "read": {
+          "state": "absent"
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame"
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::opt(ExtraFields::take)"
+        ]
+      },
+      "evidenceBoundary": "Negative virtual-acceptance variant derived from the documented legacy layout; not a hardware capture. It proves autoPowerOff stays absent and no 01 86 frame is sent; it is not an RFCOMM measurement.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_60_byte_states_omit_auto_power_off_and_refuse_before_a_frame"
+    },
+    {
+      "id": "a3028.autoPowerOff.70b-flathub-issue34-tail",
+      "model": "A3028",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "70-byte flathub issue 34 example with a ten-byte tail that is not the ExtraFields block",
+        "lengthBytes": 70,
+        "firmware": "05.19",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": false,
+          "tenByteTailIsNotExtraFields": true
+        },
+        "unknownOrAbsent": [
+          "autoPowerOff is absent: the ten-byte tail is not the documented seven-byte ExtraFields block"
+        ]
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "A3028StateUpdatePacket",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "The flathub issue 34 example carried by the legacy parser test; the 16-byte serial was replaced with a synthetic model-prefixed value and the checksum recomputed; the ten-byte tail is unchanged.",
+        "masking": "Serial replaced with a synthetic model-prefixed value; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::it_parses_packet_from_flathub_issue_34",
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "The 70-byte state has a ten-byte tail that is not the documented seven-byte ExtraFields block; autoPowerOff is absent, not disabled."
+        },
+        "read": {
+          "state": "absent"
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame"
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::it_parses_packet_from_flathub_issue_34"
+        ]
+      },
+      "evidenceBoundary": "Negative virtual-acceptance variant derived from the documented legacy layout; not a hardware capture. It proves autoPowerOff stays absent and no 01 86 frame is sent; it is not an RFCOMM measurement.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_70_byte_flathub_tail_is_not_guessed_as_auto_power_off"
+    },
+    {
+      "id": "a3028.autoPowerOff.67b-invalid-flag",
+      "model": "A3028",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "67-byte issue 141 body with autoPowerOff enable flag 0x02 (unrecognized)",
+        "lengthBytes": 67,
+        "firmware": "04.33",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": true,
+          "autoPowerOffEnableFlag": 2
+        },
+        "unknownOrAbsent": [
+          "autoPowerOff is not a confirmed value when the enable flag is not 0 or 1"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "ExtraFields",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "Derived from the masked GitHub issue 141 example with body byte 63 (the autoPowerOff enable flag) set to 0x02 to exercise the negative branch; checksum recomputed.",
+        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
+          "doc:core/data/README.md::A3028 and A3029 state reference"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "The autoPowerOff enable flag is not 0 or 1, so no confirmed value is reported."
+        },
+        "read": {
+          "state": "absent"
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame"
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields"
+        ]
+      },
+      "evidenceBoundary": "Negative virtual-acceptance variant derived from the documented legacy layout; not a hardware capture. It proves autoPowerOff stays absent and no 01 86 frame is sent; it is not an RFCOMM measurement.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame"
+    },
+    {
+      "id": "a3029.autoPowerOff.67b-invalid-duration",
+      "model": "A3029",
+      "capability": "autoPowerOff",
+      "state": {
+        "variant": "67-byte A3029 reconstruction with autoPowerOff duration index 0x04 (outside the four-entry table)",
+        "lengthBytes": 67,
+        "firmware": "02.30",
+        "tws": "not_reported",
+        "flags": {
+          "extraFieldsPresent": true,
+          "autoPowerOffDurationIndex": 4
+        },
+        "unknownOrAbsent": [
+          "autoPowerOff is not a confirmed value when the duration index is above 3"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+          "symbol": "ExtraFields",
+          "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
+        },
+        "origin": "Derived from the reconstructed A3029 67-byte state with body byte 64 (the autoPowerOff duration index) set to 0x04 to exercise the negative branch; checksum recomputed.",
+        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "basis": [
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
+          "doc:core/data/README.md::A3028 and A3029 state reference"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "The autoPowerOff duration index is outside the four-entry half-hour table, so no confirmed value is reported."
+        },
+        "read": {
+          "state": "absent"
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame"
+        },
+        "basis": [
+          "doc:core/data/README.md::A3028 and A3029 state reference",
+          "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields"
+        ]
+      },
+      "evidenceBoundary": "Negative virtual-acceptance variant derived from the documented legacy layout; not a hardware capture. It proves autoPowerOff stays absent and no 01 86 frame is sent; it is not an RFCOMM measurement.",
+      "test": "test:android/src/modular/parity_a3028_a3029_tests.rs::a3028_and_a3029_invalid_auto_power_off_fields_are_unavailable_and_refuse_before_a_frame"
+    }
+  ]
 }
