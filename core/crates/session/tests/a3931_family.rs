@@ -779,6 +779,136 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    /// Both public codes register the same six legacy entries, so enabling any
+    /// disabled gesture is the same two-frame `04 81` -> `04 83` sequence and a
+    /// fresh read-back confirms the changed entry while every neighbour keeps
+    /// its disabled flag.
+    #[tokio::test(start_paused = true)]
+    async fn both_public_codes_enable_every_disabled_gesture_with_the_two_frame_sequence() {
+        // Literal protocol frames of the legacy `[side, button id, value]`
+        // structs: action 4 (AmbientSoundMode) and enabled flag 1.
+        let cases = [
+            (
+                Button::Left,
+                Gesture::Double,
+                24,
+                25,
+                "08 EE 00 00 00 04 81 0D 00 00 00 04 8C",
+                "08 EE 00 00 00 04 83 0D 00 00 00 01 8B",
+            ),
+            (
+                Button::Left,
+                Gesture::Long,
+                26,
+                27,
+                "08 EE 00 00 00 04 81 0D 00 00 01 04 8D",
+                "08 EE 00 00 00 04 83 0D 00 00 01 01 8C",
+            ),
+            (
+                Button::Right,
+                Gesture::Double,
+                28,
+                29,
+                "08 EE 00 00 00 04 81 0D 00 01 00 04 8D",
+                "08 EE 00 00 00 04 83 0D 00 01 00 01 8C",
+            ),
+            (
+                Button::Right,
+                Gesture::Long,
+                30,
+                31,
+                "08 EE 00 00 00 04 81 0D 00 01 01 04 8E",
+                "08 EE 00 00 00 04 83 0D 00 01 01 01 8D",
+            ),
+            (
+                Button::Left,
+                Gesture::Single,
+                32,
+                33,
+                "08 EE 00 00 00 04 81 0D 00 00 02 04 8E",
+                "08 EE 00 00 00 04 83 0D 00 00 02 01 8D",
+            ),
+            (
+                Button::Right,
+                Gesture::Single,
+                34,
+                35,
+                "08 EE 00 00 00 04 81 0D 00 01 02 04 8F",
+                "08 EE 00 00 00 04 83 0D 00 01 02 01 8E",
+            ),
+        ];
+        let all_disabled = [
+            (Button::Left, Gesture::Double),
+            (Button::Left, Gesture::Long),
+            (Button::Right, Gesture::Double),
+            (Button::Right, Gesture::Long),
+            (Button::Left, Gesture::Single),
+            (Button::Right, Gesture::Single),
+        ];
+        for identity in [A3931_IDENTITY, A3935_IDENTITY] {
+            for (button, gesture, enabled_offset, action_offset, action_frame, enabled_frame) in
+                cases
+            {
+                let initial = body_with_buttons(STATE_BODY, DISABLED_BUTTONS);
+                let mut applied = initial.clone();
+                applied[enabled_offset] = 1;
+                applied[action_offset] = 4;
+                let device = FixedDevice::new(
+                    Some(identity.to_vec()),
+                    vec![initial.clone(), initial, applied],
+                )
+                .acknowledge(BUTTON_CONFIGURATION_COMMAND)
+                .acknowledge(BUTTON_ENABLED_COMMAND);
+                let recording = Recording::new(device);
+                let frames = recording.frames();
+                let handle = SessionRunner::start(recording, target());
+                ready(&handle).await;
+
+                let CommandOutcome::Applied(state) = wait(
+                    handle
+                        .dispatch(SessionCommand::SetButtonAction {
+                            button,
+                            gesture,
+                            action: Some(4),
+                        })
+                        .expect("the confirmed snapshot admits the write"),
+                )
+                .await
+                .expect("both frames and the read-back confirm the write") else {
+                    panic!("a button write is confirmed by a read-back")
+                };
+                let buttons = state.buttons.expect("the state carries the button block");
+                for (other_button, other_gesture) in all_disabled {
+                    let status = buttons
+                        .status(other_button, other_gesture)
+                        .expect("six-entry button block");
+                    if (other_button, other_gesture) == (button, gesture) {
+                        assert_eq!(status.enabled(), Some(true));
+                        assert_eq!(status.action(true), 4);
+                    } else {
+                        assert_eq!(
+                            status.enabled(),
+                            Some(false),
+                            "the neighbouring {other_button:?}/{other_gesture:?} stays disabled"
+                        );
+                    }
+                }
+                assert_eq!(
+                    frames.lock().expect("request trace").clone(),
+                    vec![
+                        golden(READ_IDENTITY).to_vec(),
+                        golden(READ_STATE).to_vec(),
+                        golden(READ_STATE).to_vec(),
+                        golden(action_frame).to_vec(),
+                        golden(enabled_frame).to_vec(),
+                        golden(READ_STATE).to_vec(),
+                    ]
+                );
+                handle.close().await.expect("close virtual link");
+            }
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn an_unconfirmed_action_frame_stops_before_the_enabled_frame() {
         let initial = body_with_buttons(STATE_BODY, DISABLED_BUTTONS);

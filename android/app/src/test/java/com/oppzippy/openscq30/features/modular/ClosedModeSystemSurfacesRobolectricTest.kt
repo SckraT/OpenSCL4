@@ -29,6 +29,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.theme.ThemeType
 import com.oppzippy.openscq30.widget.WidgetSetting
@@ -272,6 +273,120 @@ class ClosedModeSystemSurfacesRobolectricTest {
                     (row.setting as Setting.InformationSetting).value == "0%"
             },
         )
+    }
+
+    @Test
+    fun a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem() {
+        val revision = ModularPilotSurfaceRevision(13L, ModularSessionToken(5L), 9L)
+        val ids = listOf(
+            "leftDoublePress",
+            "leftLongPress",
+            "rightDoublePress",
+            "rightLongPress",
+            "leftSinglePress",
+            "rightSinglePress",
+        )
+        val initialValues = listOf(
+            "VolumeDown",
+            "PreviousSong",
+            "NextSong",
+            "AmbientSoundMode",
+            "VoiceAssistant",
+            "PreviousSong",
+        )
+        val options = listOf(
+            "VolumeUp",
+            "VolumeDown",
+            "PreviousSong",
+            "NextSong",
+            "AmbientSoundMode",
+            "VoiceAssistant",
+            "PlayPause",
+        )
+        val states = listOf(
+            "enabled" to listOf(1, 1, 1, 1, 1, 1),
+            "mixed" to listOf(1, 0, 1, 0, 1, 0),
+            "disabled" to listOf(0, 0, 0, 0, 0, 0),
+        )
+        for (model in listOf("A3931", "A3935")) {
+            for ((variant, flags) in states) {
+                val catalog = buildList {
+                    add(
+                        ModularPilotCatalogEntry(
+                            settingId = "twsStatus",
+                            category = "miscellaneous",
+                            kind = ModularPilotSettingKind.INFORMATION,
+                            setting = Setting.InformationSetting("Connected", "Connected"),
+                            availability = ModularPilotAvailability.Available,
+                        ),
+                    )
+                    for (index in ids.indices) {
+                        if (flags[index] == 1) {
+                            add(
+                                ModularPilotCatalogEntry(
+                                    settingId = ids[index],
+                                    category = "buttonConfiguration",
+                                    kind = ModularPilotSettingKind.CONTROL,
+                                    setting = Setting.OptionalSelectSetting(
+                                        Select(options, options),
+                                        initialValues[index],
+                                    ),
+                                    availability = ModularPilotAvailability.Available,
+                                ),
+                            )
+                        }
+                    }
+                }
+                val surface = ModularPilotSurface.Ready(
+                    deviceLabel = model,
+                    firmware = "00.00",
+                    mode = null,
+                    equalizerGains = null,
+                    ldac = null,
+                    ldacAvailability = null,
+                    writable = true,
+                    revision = 9L,
+                    catalog = catalog,
+                )
+                val notification = ModularDeviceNotification.build(
+                    context,
+                    surface,
+                    revision,
+                    ModularDeviceNotification.Content(featuredSettingIds = ids),
+                )
+                assertNotNull("$model/$variant builds a device notification", notification)
+                val text = notification!!.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                for (index in ids.indices) {
+                    val label = translateSettingId(ids[index])
+                    if (flags[index] == 1) {
+                        assertTrue(
+                            "$model/$variant notification renders enabled ${ids[index]} ($label), got: $text",
+                            text.contains(label),
+                        )
+                    } else {
+                        assertFalse(
+                            "$model/$variant notification omits hidden ${ids[index]} ($label), got: $text",
+                            text.contains(label),
+                        )
+                    }
+                }
+                val widgetRows = modularWidgetRows(ids, surface)
+                val expectedIds = ids.filterIndexed { index, _ -> flags[index] == 1 }
+                val widgetIds = widgetRows.map { row ->
+                    when (row) {
+                        is WidgetSetting.Information -> row.settingId
+                        is WidgetSetting.Editable -> row.settingId
+                        is WidgetSetting.ReadOnly -> row.settingId
+                        is WidgetSetting.Blocked -> row.settingId
+                    }
+                }
+                assertEquals("$model/$variant widget rows", expectedIds, widgetIds)
+                assertTrue(
+                    "$model/$variant widget rows stay editable controls",
+                    widgetRows.all { it is WidgetSetting.Editable },
+                )
+            }
+        }
     }
 
     @Test
