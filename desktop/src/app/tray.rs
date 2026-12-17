@@ -633,8 +633,18 @@ impl App {
             key: key.clone(),
             request: request.clone(),
             command: command.clone(),
+            command_id: 0,
         });
-        self.send(command);
+        let command_id = self.send(command);
+        if command_id == 0 {
+            // `send` refused the write before any frame (the link closed between admission and dispatch).
+            self.tray_mode_pending = None;
+            self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
+            return false;
+        }
+        if let Some(pending) = self.tray_mode_pending.as_mut() {
+            pending.command_id = command_id;
+        }
         true
     }
 
@@ -666,19 +676,22 @@ impl App {
             // The pending request was admitted before this snapshot under the current target/attempt stamp and
             // original key. Do not apply the optional Airplane Mode tray policy to this confirmation check: a fresh
             // confirmed snapshot for a pending AirplaneMode stays a success even when its tile is now hidden.
-            let still_admitted = self
-                .tray_panel_view_with_airplane_mode(true)
-                .still_admits(&pending.request);
+            let view = self.tray_panel_view_with_airplane_mode(true);
+            let same_generation = view.stamp == pending.request.stamp;
+            // `still_admits` also checks that the action is offered, so it is true here only for the same
+            // target/generation that still offers the requested enabled mode.
+            let still_admitted = view.still_admits(&pending.request);
             let offered = options.iter().any(|key| key == &pending.key);
-            if still_admitted && current.as_deref() == Some(pending.key.as_str()) {
+            if same_generation && still_admitted && current.as_deref() == Some(pending.key.as_str())
+            {
                 // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.
                 self.set_tray_mode_notice(TrayPanelNotice::None);
                 self.tray_mode_retry = None;
-            } else if !still_admitted {
+            } else if !same_generation {
                 // The view that admitted the selection is no longer the current target or connection generation.
                 // Its late snapshot cannot describe the new view: drop the old pending without touching the new
                 // target's notice or retry.
-            } else if !offered {
+            } else if !still_admitted || !offered {
                 // The confirmed list no longer offers the requested key, so the selection cannot be confirmed. The
                 // device may or may not have received the write: its current value is unknown.
                 self.set_tray_mode_notice(TrayPanelNotice::ModeUnconfirmed);
