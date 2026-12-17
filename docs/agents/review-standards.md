@@ -6,6 +6,7 @@ Sources for the **Standards** axis of `code-review`. Read the cited file before 
 
 - `AGENTS.md` (imported by `CLAUDE.md`) — current project boundaries and which client is the release target.
 - `docs/development.md`, `docs/build-release.md`, `docs/device-development.md`, `docs/android-interface.md`.
+- [Architecture](../architecture/overview.md), [testing standards](testing-standards.md) and [agent workflow](agent-workflow.md) for the applicable route, evidence and handoff.
 - `docs/adr/` — accepted decisions; cite the ADR number when a change contradicts one.
 - `GLOSSARY.md` — domain vocabulary (Russian); use its terms in findings.
 - `Cargo.toml` `[workspace.lints.clippy]`, `rust-toolchain.toml`, `.editorconfig`, `justfile`.
@@ -26,15 +27,23 @@ A finding must name something the tools cannot decide. Run the gate first; "form
 
 **Device state.** The device is the source of truth. Release clients read through `OpenSCQ30Device`, subscribe with `watch_for_changes`, and write with `set_setting_values` (`docs/development.md`). A cached copy that can drift from the device is a finding. "Preset applied successfully" and "current settings match the preset" are different states. The applied mark clears on disconnect (`GLOSSARY.md`).
 
+**Modular ownership.** Trace the requested entry point. Keep wire formats and admission in the models and session, async effects in the runner, client rules in shared Rust and platform lifecycle in the client. A modular surface reuses its owner's session. A second connection, legacy fallback or simulated device after a real connection fails violates that boundary. [Architecture](../architecture/overview.md)
+
+**Request identity.** Associate terminal outcomes with the operation and current connection. A matching value or opcode alone cannot identify a request. Handle skipped `watch` revisions and either ordering of result and snapshot. Preserve newer confirmed data and release pending state for the correct request. Revalidate target and saved record at execution and retry. A same-name replacement cannot inherit an old application mark or queued write. [Concurrency and retries](testing-standards.md#session-writes)
+
 **Session ordering.** In the modular core, resolve conflicts between quick presets and pending live EQ by order of acceptance within the session, including calls through cloned handles. A valid preset with EQ supersedes earlier unsent live EQ. A preset without EQ keeps the pending curve. Live EQ accepted after a preset waits until the preset finishes, including confirmation of its fields. [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212)
 
 **Session confirmation.** Report a write to a readable setting as applied once fresh device state from the current connection matches the request. When a preset stops after confirming a field, return the independently confirmed snapshot and the typed cause. Keep the last confirmed snapshot available after link loss. A new connection accepts writes after fresh synchronization. Retrying an interrupted write takes a new user action. [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212)
+
+**Receipt and interruption.** An attributable ACK for an action with no readable result means `Accepted`. Keep the actual value unknown. Do not infer success from a cache or let an old empty ACK confirm a new write. Distinguish pre-send refusal, possible transmission without confirmation and disconnection using the operation's contract. A new connection cannot inherit a prior generation's ambiguous ACK. Check both the typed result and the user-facing message. [Late ACK regression](testing-standards.md#late-ack-regression)
 
 **Session write admission.** Enable writes once the session identifies a driver and receives a fresh response in that driver's measured state layout. Require the measured layout for the read before a write and for read-back. Distinguish an explicit unknown or conflicting identity from an unavailable identity. An unavailable identity permits discovery from measured state for models with evidence for that path. An unknown model or incompatible initial state leaves the session read-only with safe reads, sanitized diagnostics and typed rejection before transmission. Ignore unrelated frames during an active command, preserving the confirmed state and reply deadline until a matching response or timeout. [Parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776)
 
 **Write validation.** In the modular core, validate model capabilities and the wire range of every requested EQ gain before writing any field of a quick preset. Reject unsupported live EQ and out-of-range gains at submission. Use typed errors and preserve the current settings on these validation failures.
 
 **Model write evidence.** Verify the outbound command and the outcome separately. Confirm the outcome with device read-back or an independent measured response. Record the fixture's source revision or capture reference, known model and firmware, and how device and peer identifiers were masked. In the virtual transport, apply the write's documented effects and preserve unrelated settings. [Parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776) · [Capture provenance](../../core/data/README.md)
+
+**Evidence boundaries.** Verify body length independently of framing. Distinguish reconstruction, capture replay and physical acceptance. Require an actual generated Kotlin call through the bridge for an end-to-end Android claim. A scripted success proves only the caller's handling of that result. Keep negative cases and parity denominators, cite the decision for each exception and test failure injection independently of the happy path. [Testing standards](testing-standards.md)
 
 **Native boundary.** Setting values cross UniFFI as JSON; native types and Kotlin wrappers move together, and exported API changes require regenerated bindings (`docs/development.md`). Demo devices replay `OutboundPacket`, so a setting without an outbound implementation is incomplete.
 
