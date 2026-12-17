@@ -29,6 +29,7 @@ pub fn captures_preset_field(setting_id: SettingId, setting: &Setting) -> bool {
         setting_id,
         SettingId::ImportCustomEqualizerProfiles | SettingId::ExportCustomEqualizerProfiles
     ) && setting.mode().is_writable()
+        && setting.mode().is_readable()
         && !setting.is_action()
 }
 
@@ -207,6 +208,22 @@ mod tests {
             SettingId::ResetButtonsToDefault,
             &Setting::Action
         ));
+        assert!(
+            !captures_preset_field(
+                SettingId::ImmersiveExperience,
+                &Setting::ActionSelect {
+                    setting: Select {
+                        options: vec!["Disabled".into(), "GamingMode".into(), "MovieMode".into()],
+                        localized_options: vec![
+                            "Disabled".into(),
+                            "Gaming mode".into(),
+                            "Movie mode".into(),
+                        ],
+                    },
+                }
+            ),
+            "an ACK-only action has no readable state and is not captured as a preset field"
+        );
         assert!(!captures_preset_field(
             SettingId::FirmwareVersion,
             &Setting::Information {

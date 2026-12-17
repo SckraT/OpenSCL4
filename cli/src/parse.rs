@@ -34,6 +34,9 @@ pub fn setting_value(setting: &Setting, unparsed: Option<String>) -> anyhow::Res
         Setting::Information { .. } => parse_information(),
         Setting::ImportString { .. } => parse_import_string(unparsed.ok_or(required_err)?),
         Setting::Action => Ok(Value::Bool(true)),
+        Setting::ActionSelect { .. } => {
+            bail!("action selects have no readable value in the CLI catalog")
+        }
         Setting::TimeOfDay { .. } => parse_time(&unparsed.ok_or(required_err)?),
     }
 }

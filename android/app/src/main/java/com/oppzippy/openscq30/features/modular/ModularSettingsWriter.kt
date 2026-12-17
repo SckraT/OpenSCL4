@@ -65,16 +65,19 @@ internal class ModularSettingsWriter(
     private var batchActive = false
     private var seenSession = false
     private var lastToken: ModularSessionToken? = null
+    private var lastReady = false
 
     init {
         scope.launch {
             sessionState.collect { state ->
                 synchronized(lock) {
-                    if (!seenSession || state.sessionToken != lastToken) {
+                    val ready = state.view.connection is ModularPilotConnection.Ready
+                    if (!seenSession || state.sessionToken != lastToken || (lastReady && !ready)) {
                         seenSession = true
                         lastToken = state.sessionToken
                         resetLocked()
                     }
+                    lastReady = ready
                 }
             }
         }

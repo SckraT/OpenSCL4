@@ -8,7 +8,7 @@ use std::str::FromStr;
 use i18n_embed::unic_langid::LanguageIdentifier;
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_protocol::FrameDecoder;
-use openscq30_lib::client::catalog::{Readout, setting as catalog_setting};
+use openscq30_lib::client::catalog::{self, Readout, setting as catalog_setting};
 use openscq30_lib::settings::{Setting, SettingId};
 
 fn measured_state(model: ModelDriver, bytes: &[u8]) -> DeviceState {
@@ -39,6 +39,16 @@ fn a3954_state() -> DeviceState {
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../core/data/a3954-pilot-state.bin"
+        )),
+    )
+}
+
+fn a3955_state() -> DeviceState {
+    measured_state(
+        ModelDriver::A3955,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3955-pilot-state.bin"
         )),
     )
 }
@@ -124,6 +134,34 @@ mod tests {
         assert_eq!(
             refresh_rate.localized_options,
             ["При каждом измерении", "Каждые 10 секунд", "Каждую минуту"]
+        );
+    }
+
+    #[test]
+    fn russian_locale_localizes_the_ack_only_action_choices() {
+        openscq30_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
+        let rows = catalog::action_rows(&a3955_state());
+        let setting = rows
+            .into_iter()
+            .find_map(|(_, setting_id, setting)| {
+                (setting_id == SettingId::ImmersiveExperience).then_some(setting)
+            })
+            .expect("the A3955 publishes its write-only immersive action");
+        let Setting::ActionSelect { setting } = setting else {
+            panic!("the immersive action is an ActionSelect");
+        };
+        assert_eq!(
+            setting
+                .options
+                .iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<_>>(),
+            ["Disabled", "GamingMode", "MovieMode"]
+        );
+        assert_eq!(
+            setting.localized_options,
+            ["Выключено", "Игровой режим", "Режим кино"],
+            "the shared Fluent catalog localizes the action choices without a Kotlin table"
         );
     }
 }

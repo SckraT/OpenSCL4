@@ -987,6 +987,8 @@ private fun settingValueText(context: Context, setting: Setting): String = when 
         if (setting.value) R.string.sound_overview_on else R.string.sound_overview_off,
     )
 
+    is Setting.ActionSelectSetting -> context.getString(R.string.modular_action_current_unknown)
+
     else -> translateValue(setting, setting.toValue())
 }
 
@@ -1005,6 +1007,8 @@ private fun ShowSetting(
                 onClick = setValue(settingId, true.toValue()),
             )
         }
+
+        is Setting.ActionSelectSetting -> ActionSelect(settingId, setting.setting, setValue)
 
         is Setting.EqualizerSetting -> {
             val divisor = BigDecimal.ONE.scaleByPowerOfTen(setting.setting.fractionDigits.toInt())
@@ -1118,6 +1122,27 @@ private fun ShowSetting(
                 val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
                 Text(setting.getLocalTime().format(formatter), style = defaultTextStyle())
             }
+        }
+    }
+}
+
+/**
+ * Renders an ACK-only action as an explicit set of choice buttons and never as a selected value.
+ */
+@Composable
+private fun ActionSelect(settingId: String, setting: Select, setValue: (String, Value) -> Action) {
+    Column(GlanceModifier.fillMaxWidth()) {
+        Text(translateSettingId(settingId), style = defaultTextStyle())
+        Text(
+            LocalContext.current.getString(R.string.modular_action_current_unknown),
+            style = defaultTextStyle(),
+        )
+        setting.options.zip(setting.localizedOptions).forEach { (option, localizedOption) ->
+            Button(
+                text = localizedOption,
+                onClick = setValue(settingId, option.toValue()),
+                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp),
+            )
         }
     }
 }

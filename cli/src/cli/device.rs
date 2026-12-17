@@ -274,6 +274,7 @@ enum JsonSetting {
     Information,
     ImportString,
     Action,
+    ActionSelect { setting: settings::Select },
     TimeOfDay { hours: i32, minutes: i32 },
 }
 
@@ -299,6 +300,7 @@ impl From<settings::Setting> for JsonSetting {
             settings::Setting::Information { .. } => Self::Information,
             settings::Setting::ImportString { .. } => Self::ImportString,
             settings::Setting::Action => Self::Action,
+            settings::Setting::ActionSelect { setting } => Self::ActionSelect { setting },
             settings::Setting::TimeOfDay {
                 minutes_after_midnight,
             } => Self::TimeOfDay {

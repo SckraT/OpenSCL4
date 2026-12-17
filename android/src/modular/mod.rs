@@ -17,6 +17,8 @@ mod catalog;
 #[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
+mod parity_a3955_tests;
+#[cfg(test)]
 mod parity_contract;
 #[cfg(test)]
 mod parity_tests;

@@ -280,6 +280,25 @@ pub(super) fn select_with_labels(
     }
 }
 
+/// A write-only action whose choices are offered without any selected value.
+///
+/// The display labels are localized through the shared Fluent catalog, while
+/// the option codes remain the stable protocol vocabulary the command maps.
+pub(super) fn action_select(options: &[&'static str], labels: &[&'static str]) -> Setting {
+    Setting::ActionSelect {
+        setting: Select {
+            options: options
+                .iter()
+                .map(|option| Cow::Borrowed(*option))
+                .collect(),
+            localized_options: labels
+                .iter()
+                .map(|label| localized_option_label(label))
+                .collect(),
+        },
+    }
+}
+
 /// The displayed English value of a stable option code: what a page shows instead of the code.
 ///
 /// A code that a page already shows as its own word needs no entry and is returned unchanged. The window's
