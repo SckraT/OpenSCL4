@@ -17300,6 +17300,65 @@
         },
         {
           "availability": "available",
+          "category": "soundModes",
+          "kind": "control",
+          "setting": {
+            "setting": {
+              "localizedOptions": [
+                "Transport",
+                "Indoor",
+                "Outdoor",
+                "Custom"
+              ],
+              "options": [
+                "Transport",
+                "Indoor",
+                "Outdoor",
+                "Custom"
+              ]
+            },
+            "type": "select",
+            "value": "Transport"
+          },
+          "settingId": "noiseCancelingMode"
+        },
+        {
+          "availability": "available",
+          "category": "soundModes",
+          "kind": "control",
+          "setting": {
+            "setting": {
+              "end": 10,
+              "start": 0,
+              "step": 1
+            },
+            "type": "i32Range",
+            "value": 0
+          },
+          "settingId": "customNoiseCanceling"
+        },
+        {
+          "availability": "available",
+          "category": "soundModes",
+          "kind": "control",
+          "setting": {
+            "setting": {
+              "localizedOptions": [
+                "Fully Transparent",
+                "Vocal Mode"
+              ],
+              "options": [
+                "FullyTransparent",
+                "VocalMode"
+              ]
+            },
+            "type": "select",
+            "value": "VocalMode"
+          },
+          "settingId": "transparencyMode"
+        },
+        {
+          "availability": "available",
           "category": "equalizer",
           "kind": "control",
           "setting": {

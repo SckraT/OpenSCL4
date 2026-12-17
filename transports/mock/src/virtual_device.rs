@@ -3307,13 +3307,41 @@ impl DeviceResponder {
                 state[A3933_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
-            ModelDriver::A3930 | ModelDriver::A3951 => {
+            ModelDriver::A3930 => {
                 let [mode @ 0..=2, _nc, _transparency, _custom] = body else {
                     return false;
                 };
-                if matches!(self.model, ModelDriver::A3930) && *mode == 0 {
+                if *mode == 0 {
                     // The A3930 driver does not offer the noise-canceling mode.
                     return false;
+                }
+                state[SOUND_MODES].copy_from_slice(body);
+                true
+            }
+            ModelDriver::A3951 => {
+                let [
+                    mode @ 0..=2,
+                    noise_canceling @ 0..=3,
+                    _transparency @ 0..=1,
+                    custom,
+                ] = body
+                else {
+                    return false;
+                };
+                if *custom > 10 && *custom != u8::MAX {
+                    return false;
+                }
+                // The legacy `SoundModesStateModifier` documents that changing
+                // the noise-canceling sub-mode while Normal or Transparency
+                // applies it without restoring the ambient id. The virtual
+                // device acknowledges such a frame but keeps the reported
+                // block, so only the legacy ordered workaround reaches the
+                // requested state. Transparency and custom changes keep the
+                // reported ambient mode and apply directly.
+                if *mode != SoundMode::NoiseCanceling.wire()
+                    && *noise_canceling != state[SOUND_MODES.start + 1]
+                {
+                    return true;
                 }
                 state[SOUND_MODES].copy_from_slice(body);
                 true

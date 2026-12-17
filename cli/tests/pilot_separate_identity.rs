@@ -53,6 +53,8 @@ mod tests {
                 "firmware": {"left": "01.80", "right": "01.80"},
                 "battery": {"leftPercent": 100, "rightPercent": 40},
                 "soundMode": "Normal",
+                "noiseCancelingSubmode": "Transport",
+                "transparencySubmode": "VocalMode",
                 "ldac": true,
                 "wearingDetection": true,
             })
@@ -63,8 +65,10 @@ mod tests {
     fn pilot_cycles_the_a3951_settings_and_restores_them() {
         // The A3951 cycle covers the two flags the legacy registration writes
         // besides the button action: touch tone and wearing detection, plus the
-        // LDAC flag confirmed by the dedicated `01 7F` read. The irreversible
-        // reset is not part of the settings cycle.
+        // LDAC flag confirmed by the dedicated `01 7F` read. Its registered
+        // noise-canceling and transparency sub-modes are now selectable through
+        // the shared session commands, so the cycle also changes and restores
+        // them. The irreversible reset is not part of the settings cycle.
         let snapshot = pilot("A3951", &["--cycle-settings"]);
         assert_eq!(
             snapshot["settingsCycle"],
@@ -80,6 +84,14 @@ mod tests {
                 "ldac": {
                     "changed": {"result": "Applied", "ldac": false},
                     "restored": {"result": "Applied", "ldac": true},
+                },
+                "noiseCancelingSubmode": {
+                    "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                    "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
+                },
+                "transparencySubmode": {
+                    "changed": {"result": "Applied", "transparencySubmode": "FullyTransparent"},
+                    "restored": {"result": "Applied", "transparencySubmode": "VocalMode"},
                 },
                 "buttonAction": {
                     "changed": {

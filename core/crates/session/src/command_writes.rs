@@ -193,6 +193,7 @@ impl WriteTarget {
             | Self::AmbientMode(_)
             | Self::ManagedSoundMode(_)
             | Self::AmbientNoiseCancelingMode(_)
+            | Self::AmbientCustomNoiseCanceling(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
             | Self::CaseFeatures(_)
@@ -405,6 +406,19 @@ impl WriteTarget {
                             .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?,
                         block,
                     });
+                bodies
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
+            }
+            Self::AmbientCustomNoiseCanceling(level) => {
+                let current_block = state
+                    .ambient_sound_mode_block()
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                let bodies = state.ambient_custom_noise_canceling_write_steps(level)?;
+                let block = bodies.last().copied().unwrap_or(current_block);
+                resolved.expected_ambient_transparency =
+                    Some(AmbientTransparencyExpectation { block });
                 bodies
                     .into_iter()
                     .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
@@ -834,6 +848,9 @@ impl WriteTarget {
                 .is_some_and(|expected| state.managed_sound_mode_matches(expected)),
             Self::AmbientNoiseCancelingMode(_) => expected
                 .ambient_noise_canceling
+                .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
+            Self::AmbientCustomNoiseCanceling(_) => expected
+                .ambient_transparency
                 .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected

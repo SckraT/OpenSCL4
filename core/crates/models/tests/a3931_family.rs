@@ -236,18 +236,9 @@ mod tests {
             a3027.ambient_transparency_write_steps(TransparencyMode::FullyTransparent),
             Err(ModelError::InvalidTransparencyModeWrite)
         );
-        // The A3951 driver registers the sub-modes, but the new session records
-        // its echo-only carve-out: the selection stays a typed refusal.
-        assert!(
-            !ModelDriver::A3951
-                .capabilities()
-                .ambient_noise_canceling_mode_write
-        );
-        assert!(
-            !ModelDriver::A3951
-                .capabilities()
-                .ambient_transparency_mode_write
-        );
+        // The A3951 driver has its own selecting commands and is covered by
+        // `a3951_submodes`; this family test stays scoped to the shared
+        // four-byte models that never registered transparency sub-modes.
     }
 
     #[test]

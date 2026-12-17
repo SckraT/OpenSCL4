@@ -353,6 +353,7 @@ const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::AmbientSoundMode,
     SettingId::AirplaneMode,
     SettingId::NoiseCancelingMode,
+    SettingId::CustomNoiseCanceling,
     SettingId::AdaptiveNoiseCanceling,
     SettingId::TransparencyMode,
     SettingId::ManualNoiseCanceling,
@@ -580,6 +581,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             }
             let options = modes.iter().map(|mode| mode.code()).collect::<Vec<_>>();
             select(&options, state.ambient_noise_canceling_mode()?.code())
+        }
+        Id::CustomNoiseCanceling => {
+            let level = state.ambient_custom_noise_canceling()?;
+            i32_range(0, 10, 1, i32::from(level))
         }
         Id::AdaptiveNoiseCanceling => {
             if let Some(level) = state.managed_adaptive_noise_canceling_level() {
@@ -1091,6 +1096,9 @@ pub fn command(
                 )?)
             }
         }
+        Id::CustomNoiseCanceling => SessionCommand::SetAmbientCustomNoiseCanceling(
+            u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?,
+        ),
         Id::MultiSceneNoiseCanceling => {
             if state
                 .managed_sound_mode_value(ManagedSoundModeField::MultiSceneNoiseCanceling)

@@ -94,6 +94,7 @@ pub fn ambient_noise_canceling_mode_label(mode: AmbientNoiseCancelingMode) -> St
         AmbientNoiseCancelingMode::Transport => LegacyNoiseCancelingMode::Transport,
         AmbientNoiseCancelingMode::Outdoor => LegacyNoiseCancelingMode::Outdoor,
         AmbientNoiseCancelingMode::Indoor => LegacyNoiseCancelingMode::Indoor,
+        AmbientNoiseCancelingMode::Custom => LegacyNoiseCancelingMode::Custom,
     };
     legacy.translate()
 }

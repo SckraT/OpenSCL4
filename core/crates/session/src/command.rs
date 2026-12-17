@@ -140,6 +140,8 @@ pub enum WriteTarget {
     ManagedSoundMode(ManagedSoundModeWrite),
     /// A noise-canceling sub-mode change of the shared four-byte ambient block.
     AmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
+    /// The A3951 custom noise-canceling level (`0..=10`).
+    AmbientCustomNoiseCanceling(u8),
     /// A gaming-mode flag change.
     GamingMode(bool),
     /// An auto power off value change.
@@ -849,6 +851,17 @@ pub enum CommandError {
         ambient: SoundMode,
         /// The ambient mode reported by the device.
         observed_ambient: Option<SoundMode>,
+    },
+    /// The read-back did not match the requested A3951 custom noise-canceling
+    /// level. `observed` is `None` for the `0xFF` absence marker.
+    #[error(
+        "custom noise-canceling level did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    AmbientCustomNoiseCancelingMismatch {
+        /// The custom level requested by the command.
+        requested: u8,
+        /// The level reported by the device, or none for absence.
+        observed: Option<u8>,
     },
     /// The read-back did not match the requested extended sub-mode value.
     #[error(

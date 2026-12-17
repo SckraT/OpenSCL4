@@ -734,6 +734,7 @@ pub(super) fn parse_ambient_noise_canceling_mode(
         AmbientNoiseCancelingMode::Transport,
         AmbientNoiseCancelingMode::Outdoor,
         AmbientNoiseCancelingMode::Indoor,
+        AmbientNoiseCancelingMode::Custom,
     ]
     .into_iter()
     .find(|mode| mode.code().eq_ignore_ascii_case(code))

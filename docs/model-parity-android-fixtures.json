@@ -3509,6 +3509,290 @@
       "evidenceBoundary": "Virtual acceptance only: the state bytes come from the committed legacy faker reference or an explicitly marked reconstruction of them, and the expected frame bytes are test-owned literal protocol facts. This is not a hardware capture and not a physical measurement; it proves the virtual session and bridge contract for this state variant only.",
       "test": "test:android/src/modular/parity_a3931_a3935_tests.rs::a3931_a3935_mixed_reconstruction_hides_only_disabled_gestures",
       "notes": "Reconstruction marker: a mixed enabled-flag pattern on the legacy reference state. Only the enabled gestures are published; the disabled rows stay absent and their writes are refused before a frame."
+    },
+    {
+      "id": "a3951.noise-canceling-mode.outdoor-reconstruction",
+      "model": "A3951",
+      "capability": "noiseCancelingMode",
+      "state": {
+        "variant": "derived 84-byte A3951 state: NoiseCanceling ambient, Transport noise-canceling submode, VocalMode transparency, custom level 0",
+        "lengthBytes": 84,
+        "firmware": "01.80",
+        "tws": "connected",
+        "flags": {
+          "ambientSoundMode": "NoiseCanceling",
+          "noiseCancelingMode": "Transport",
+          "transparencyMode": "VocalMode",
+          "customNoiseCanceling": 0
+        },
+        "unknownOrAbsent": [
+          "No physical A3951 capture exists; the state body is derived from the legacy parser layout",
+          "The 84-byte variant has no optional hear-id preset or new-battery fields"
+        ],
+        "bytesReference": "core/data/a3951-state.bin"
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+          "symbol": "SoundModesStateModifier",
+          "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs"
+        },
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: a NoiseCanceling state changes the noise-canceling submode in one 06 81 body that echoes transparency and custom bytes.",
+        "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3951.rs::AvailableSoundModes",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "Transport"
+        },
+        "write": {
+          "state": "available",
+          "command": "06 81",
+          "outboundBody": [
+            0,
+            1,
+            1,
+            0
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "ambientSoundMode": "NoiseCanceling",
+            "noiseCancelingMode": "Outdoor",
+            "transparencyMode": "VocalMode",
+            "customNoiseCanceling": 0
+          }
+        },
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3951.rs::AvailableSoundModes",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed virtual fixture from the legacy state modifier and A3951 registration; it is not a hardware capture. The three-frame workaround from a Normal or Transparency state is covered by the implementing tests, not by this one-frame variant.",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+      "notes": "The state variant patches sound-mode body offsets 77-80 of the derived fixture; the outbound bytes are the legacy final body from NoiseCanceling to Outdoor."
+    },
+    {
+      "id": "a3951.transparency-mode.fully-transparent-reconstruction",
+      "model": "A3951",
+      "capability": "transparencyMode",
+      "state": {
+        "variant": "derived 84-byte A3951 state: Transparency ambient, Transport noise-canceling submode, VocalMode transparency, custom level 0",
+        "lengthBytes": 84,
+        "firmware": "01.80",
+        "tws": "connected",
+        "flags": {
+          "ambientSoundMode": "Transparency",
+          "noiseCancelingMode": "Transport",
+          "transparencyMode": "VocalMode",
+          "customNoiseCanceling": 0
+        },
+        "unknownOrAbsent": [
+          "No physical A3951 capture exists; the state body is derived from the legacy parser layout",
+          "The 84-byte variant has no optional hear-id preset or new-battery fields"
+        ],
+        "bytesReference": "core/data/a3951-state.bin"
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+          "symbol": "SoundModesStateModifier",
+          "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs"
+        },
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: changing transparency keeps the reported ambient, noise-canceling and custom bytes in one 06 81 body.",
+        "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3951.rs::AvailableSoundModes",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "VocalMode"
+        },
+        "write": {
+          "state": "available",
+          "command": "06 81",
+          "outboundBody": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "ambientSoundMode": "Transparency",
+            "noiseCancelingMode": "Transport",
+            "transparencyMode": "FullyTransparent",
+            "customNoiseCanceling": 0
+          }
+        },
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3951.rs::AvailableSoundModes",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed virtual fixture from the legacy state modifier and A3951 registration; it is not a hardware capture and does not claim a physical post-write reply.",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+      "notes": "The state variant patches sound-mode body offsets 77-80 of the derived fixture."
+    },
+    {
+      "id": "a3951.custom-noise-canceling.level-ten-reconstruction",
+      "model": "A3951",
+      "capability": "customNoiseCanceling",
+      "state": {
+        "variant": "derived 84-byte A3951 state: NoiseCanceling ambient, Custom noise-canceling submode, VocalMode transparency, custom level 0",
+        "lengthBytes": 84,
+        "firmware": "01.80",
+        "tws": "connected",
+        "flags": {
+          "ambientSoundMode": "NoiseCanceling",
+          "noiseCancelingMode": "Custom",
+          "transparencyMode": "VocalMode",
+          "customNoiseCanceling": 0
+        },
+        "unknownOrAbsent": [
+          "No physical A3951 capture exists; the state body is derived from the legacy parser layout",
+          "The 0xFF absence marker is not present in this level-zero variant"
+        ],
+        "bytesReference": "core/data/a3951-state.bin"
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3951.rs",
+          "symbol": "AvailableSoundModes",
+          "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/a3951.rs"
+        },
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: the 0..10 custom value is the fourth byte of the same 06 81 body and is echoed with the unchanged ambient, noise-canceling and transparency fields.",
+        "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3951.rs::AvailableSoundModes",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": 0
+        },
+        "write": {
+          "state": "available",
+          "command": "06 81",
+          "outboundBody": [
+            0,
+            3,
+            1,
+            10
+          ],
+          "outcome": "Applied",
+          "stateAfter": {
+            "ambientSoundMode": "NoiseCanceling",
+            "noiseCancelingMode": "Custom",
+            "transparencyMode": "VocalMode",
+            "customNoiseCanceling": 10
+          }
+        },
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3951.rs::AvailableSoundModes",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed virtual fixture from the legacy state modifier and A3951 registration; it is not a hardware capture and does not claim a physical post-write reply.",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+      "notes": "A real level of zero is the numeric value 0; the separate absent-marker fixture keeps 0xFF distinct."
+    },
+    {
+      "id": "a3951.custom-noise-canceling.absent-ff",
+      "model": "A3951",
+      "capability": "customNoiseCanceling",
+      "state": {
+        "variant": "derived 84-byte A3951 state: NoiseCanceling ambient, Custom noise-canceling submode, VocalMode transparency, custom level byte 0xFF",
+        "lengthBytes": 84,
+        "firmware": "01.80",
+        "tws": "connected",
+        "flags": {
+          "ambientSoundMode": "NoiseCanceling",
+          "noiseCancelingMode": "Custom",
+          "transparencyMode": "VocalMode",
+          "customNoiseCanceling": "0xFF absent"
+        },
+        "unknownOrAbsent": [
+          "customNoiseCanceling is the 0xFF absence marker, not a numeric zero level",
+          "No physical A3951 capture exists; the state body is derived from the legacy parser layout"
+        ],
+        "bytesReference": "core/data/a3951-state.bin"
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/structures/sound_modes.rs",
+          "symbol": "CustomNoiseCanceling",
+          "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/common/structures/sound_modes.rs"
+        },
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy CustomNoiseCanceling special case that preserves 0xFF; unrelated sound-mode writes echo that byte instead of substituting a numeric level.",
+        "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/common/structures/sound_modes.rs::CustomNoiseCanceling",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "the state carries the 0xFF absence marker instead of a reported custom level"
+        },
+        "read": {
+          "state": "absent"
+        },
+        "write": {
+          "state": "refused",
+          "outcome": "RejectedBeforeFrame",
+          "detail": "the shared catalog omits the absent level row, so this write is refused before any frame"
+        },
+        "basis": [
+          "doc:core/data/README.md::## Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/common/structures/sound_modes.rs::CustomNoiseCanceling",
+          "source:lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs::SoundModesStateModifier",
+          "fixture:docs/model-parity-android-legacy-demo.json::models"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed virtual fixture from the legacy 0xFF special case; it is not a hardware capture. It proves the absent marker does not become numeric zero and that neighboring writes preserve it.",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
+      "notes": "The session API can still set a 0..10 level through its typed command; the catalog/bridge path refuses this absent state before a frame."
     }
   ]
 }

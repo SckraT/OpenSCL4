@@ -1,8 +1,8 @@
 //! The `DeviceState` sound-mode and ANC methods.
 
 use crate::{
-    A3959SoundModeSetting, A3959SoundModes, AmbientNoiseCancelingMode, DeviceState,
-    ExtendedSoundModeSetting, ExtendedSubmodeControls, ManagedSoundModeField,
+    A3951SoundModes, A3959SoundModeSetting, A3959SoundModes, AmbientNoiseCancelingMode,
+    DeviceState, ExtendedSoundModeSetting, ExtendedSubmodeControls, ManagedSoundModeField,
     ManagedSoundModeWrite, ModelDriver, ModelError, SoundMode, SoundModeControls, SoundModeSetting,
     SoundModeWrite, TransparencyMode, a3004, a3028, a3035, a3040, a3062, a3947, a3951, a3953,
     a3955, a3957, a3959, clamp_custom_noise_canceling, d1202, dual, separate_identity,
@@ -130,24 +130,34 @@ impl DeviceState {
     /// The ported write paths echo this block or one field of it; a state that
     /// does not carry the shared block reports nothing.
     pub fn ambient_sound_mode_block(self) -> Option<[u8; 4]> {
-        let SoundModeControls::Ambient(controls) = self.sound_mode_controls? else {
-            return None;
-        };
-        let mode = self.sound_mode?;
-        Some([mode.wire(), controls[0], controls[1], controls[2]])
+        match self.sound_mode_controls? {
+            SoundModeControls::Ambient(controls) => {
+                let mode = self.sound_mode?;
+                Some([mode.wire(), controls[0], controls[1], controls[2]])
+            }
+            SoundModeControls::SeparateIdentity(block) if self.model == ModelDriver::A3951 => {
+                Some(block)
+            }
+            _ => None,
+        }
     }
 
-    /// The reported noise-canceling sub-mode of the shared four-byte ambient
-    /// block, when the byte is one the legacy mode table offers.
+    /// The reported noise-canceling sub-mode of the four-byte ambient block,
+    /// when the model registers the decoded value.
     ///
     /// The legacy parser accepts the fourth wire value (`Custom`) as a state
-    /// value, but none of these models registers it as a selectable setting, so
-    /// it stays unknown and never admits or confirms a write.
+    /// value. Only the A3951 registration exposes it as selectable; for the
+    /// shared four-byte family it stays unknown and never confirms a write.
     pub fn ambient_noise_canceling_mode(self) -> Option<AmbientNoiseCancelingMode> {
-        let SoundModeControls::Ambient([noise_canceling, _, _]) = self.sound_mode_controls? else {
-            return None;
+        let noise_canceling = match self.sound_mode_controls? {
+            SoundModeControls::Ambient([noise_canceling, _, _]) => noise_canceling,
+            SoundModeControls::SeparateIdentity([_, noise_canceling, _, _]) => noise_canceling,
+            _ => return None,
         };
-        AmbientNoiseCancelingMode::decode(noise_canceling)
+        let mode = AmbientNoiseCancelingMode::decode(noise_canceling)?;
+        self.model
+            .supports_ambient_noise_canceling_mode(mode)
+            .then_some(mode)
     }
 
     /// Builds the ordered `06 81` bodies for a noise-canceling sub-mode change.
@@ -165,13 +175,21 @@ impl DeviceState {
         if !self.model.supports_ambient_noise_canceling_mode(target) {
             return Err(ModelError::InvalidNoiseCancelingModeWrite);
         }
-        let Some(SoundModeControls::Ambient(controls)) = self.sound_mode_controls else {
-            return Err(ModelError::InvalidNoiseCancelingModeWrite);
-        };
-        let ambient = self
-            .sound_mode
-            .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
-        a3028::ambient_noise_canceling_write_steps(ambient, controls, target)
+        match self.sound_mode_controls {
+            Some(SoundModeControls::Ambient(controls)) => {
+                let ambient = self
+                    .sound_mode
+                    .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
+                a3028::ambient_noise_canceling_write_steps(ambient, controls, target)
+            }
+            Some(SoundModeControls::SeparateIdentity(block))
+                if self.model == ModelDriver::A3951
+                    && self.sound_mode.is_some_and(|mode| mode.wire() == block[0]) =>
+            {
+                a3951::noise_canceling_write_steps(block, target)
+            }
+            _ => Err(ModelError::InvalidNoiseCancelingModeWrite),
+        }
     }
 
     /// The reported transparency sub-mode of the shared four-byte ambient block,
@@ -182,10 +200,15 @@ impl DeviceState {
     /// states outside the decoder stay unknown instead of defaulting to a known
     /// value.
     pub fn ambient_transparency_mode(self) -> Option<TransparencyMode> {
-        let SoundModeControls::Ambient([_, transparency, _]) = self.sound_mode_controls? else {
-            return None;
+        let transparency = match self.sound_mode_controls? {
+            SoundModeControls::Ambient([_, transparency, _]) => transparency,
+            SoundModeControls::SeparateIdentity([_, _, transparency, _]) => transparency,
+            _ => return None,
         };
-        TransparencyMode::decode(transparency)
+        let mode = TransparencyMode::decode(transparency)?;
+        self.model
+            .supports_ambient_transparency_mode(mode)
+            .then_some(mode)
     }
 
     /// Builds the single `06 81` body for a transparency sub-mode change.
@@ -204,26 +227,73 @@ impl DeviceState {
         if !self.model.supports_ambient_transparency_mode(target) {
             return Err(ModelError::InvalidTransparencyModeWrite);
         }
-        let Some(SoundModeControls::Ambient([noise_canceling, transparency, custom])) =
-            self.sound_mode_controls
-        else {
-            return Err(ModelError::InvalidTransparencyModeWrite);
+        match self.sound_mode_controls {
+            Some(SoundModeControls::SeparateIdentity(block))
+                if self.model == ModelDriver::A3951
+                    && self.sound_mode.is_some_and(|mode| mode.wire() == block[0]) =>
+            {
+                a3951::transparency_write_steps(block, target)
+            }
+            Some(SoundModeControls::Ambient([noise_canceling, transparency, custom])) => {
+                let ambient = self
+                    .sound_mode
+                    .ok_or(ModelError::InvalidTransparencyModeWrite)?;
+                if ambient == SoundMode::AirplaneMode || noise_canceling > 3 || transparency > 1 {
+                    return Err(ModelError::InvalidTransparencyModeWrite);
+                }
+                if transparency == target.wire() {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![[
+                    ambient.wire(),
+                    noise_canceling,
+                    target.wire(),
+                    clamp_custom_noise_canceling(custom),
+                ]])
+            }
+            _ => Err(ModelError::InvalidTransparencyModeWrite),
+        }
+    }
+
+    /// The typed A3951 sound-mode fields, including a real zero custom level
+    /// and the distinct `0xFF` absence marker.
+    pub fn a3951_sound_modes(self) -> Option<A3951SoundModes> {
+        if self.model != ModelDriver::A3951 {
+            return None;
+        }
+        let Some(SoundModeControls::SeparateIdentity(block)) = self.sound_mode_controls else {
+            return None;
         };
-        let ambient = self
-            .sound_mode
-            .ok_or(ModelError::InvalidTransparencyModeWrite)?;
-        if ambient == SoundMode::AirplaneMode || noise_canceling > 3 || transparency > 1 {
-            return Err(ModelError::InvalidTransparencyModeWrite);
+        a3951::typed_sound_modes(self.sound_mode?, block)
+    }
+
+    /// The reported A3951 custom noise-canceling level.
+    ///
+    /// `None` means either not reported or the `0xFF` absent marker;
+    /// `Some(0)` is the real zero level.
+    pub fn ambient_custom_noise_canceling(self) -> Option<u8> {
+        self.a3951_sound_modes()?.custom_noise_canceling
+    }
+
+    /// Builds the single `06 81` body for an A3951 custom level change.
+    pub fn ambient_custom_noise_canceling_write_steps(
+        self,
+        level: u8,
+    ) -> Result<Vec<[u8; 4]>, ModelError> {
+        if !self.model.capabilities().ambient_noise_canceling_mode_write
+            || !self
+                .model
+                .supports_ambient_noise_canceling_mode(AmbientNoiseCancelingMode::Custom)
+        {
+            return Err(ModelError::InvalidSoundModeWrite);
         }
-        if transparency == target.wire() {
-            return Ok(Vec::new());
+        let Some(SoundModeControls::SeparateIdentity(block)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        if self.sound_mode.is_none_or(|mode| mode.wire() != block[0]) {
+            return Err(ModelError::InvalidSoundModeWrite);
         }
-        Ok(vec![[
-            ambient.wire(),
-            noise_canceling,
-            target.wire(),
-            clamp_custom_noise_canceling(custom),
-        ]])
+        a3951::custom_noise_canceling_write_steps(block, level)
     }
 
     /// The value a confirmed state reports for one managed sound-mode field.
