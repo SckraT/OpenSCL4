@@ -11,8 +11,9 @@ is not modified by this branch.
 ## Revisions and build
 
 - Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The final base is
-  `d7c5fd32982eaa9d0592726476a335e955a04ada` (`fix(tray): address round-9 S1 and S1/S2 review findings (#445)`),
-  on top of `ee39cd99afa69c9b21a9eb8a9ef7f901b3022e70` (`fix(tray): close S1, F5 and F4 review findings (#445)`),
+  `927a03d07e4e9abd1cca081f24f9f21071661704` (`fix(tray): keep battery tiles at the compact 68 px footprint (#445)`),
+  on top of `d7c5fd32982eaa9d0592726476a335e955a04ada` (`fix(tray): address round-9 S1 and S1/S2 review findings (#445)`),
+  `ee39cd99afa69c9b21a9eb8a9ef7f901b3022e70` (`fix(tray): close S1, F5 and F4 review findings (#445)`),
   `0aa0e07c469b5db862572f85091a3ec1518a28b6` (hidden pending AirplaneMode settlement),
   `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (UI polish and optional Airplane Mode),
   `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split), `e3daf9ff93da795fe47f7701460b82afe43bc427`
@@ -22,7 +23,7 @@ is not modified by this branch.
   `airplaneMode` tray setting (`TrayItems` index 4, `AppState.tray-airplane-mode`, Settings CheckRow between Sound
   mode and Quick presets) applied to the panel and native menu of both launch paths. `0aa0e07c4` (+158/−18 in six
   files) keeps an `AirplaneMode` selection whose tile is hidden by the tray option in `pending-mode`/busy until its
-  accepted command settles by its original stamp/key, without a false `CommandFailed`. The final W7 commit
+  accepted command settles by its original stamp/key, without a false `CommandFailed`. The W7 commit
   `ee39cd99a` (29 files, +1391/−129) closes the S1/F5/F4 review findings: a mode selection is correlated with its
   own command/request so a foreign snapshot/failure or late older-generation result cannot settle or overwrite the
   pending mode (legacy tray path and pilot `finish_tray_write`, controller); `TrayPanelNotice` gains the additive
@@ -34,33 +35,41 @@ is not modified by this branch.
   applied mark and admitted preset requests to the saved record, clear legacy/pilot `last_applied` on
   save/toggle/delete and reject stale apply requests (`lib/src/api/quick_presets.rs`, tests/docs). The W7 debug seams
   and env protocols are unchanged from `e3daf9ff9`/`a675adc93`; W8 scripts did not add separate UIA checks for the
-  new notice values, which the happy-path scenarios do not show. The final W7 commit `d7c5fd329` (5 files, +458/−60)
+  new notice values, which the happy-path scenarios do not show. The W7 commit `d7c5fd329` (5 files, +458/−60)
   is the round-9 S1/S2 fix: it separates the legacy pending selection's same target/generation check from whether the
   mode is still offered, so a same-generation snapshot that removes or disables the pending mode clears it as
   `ModeUnconfirmed` with its Retry key instead of silently dropping it; it adds monotonic controller submission IDs
   echoed on `CommandFailed`/`SettingsNotApplied` and matches the legacy tray pending against its exact submission ID,
   so an earlier value-identical `SetSettings` from the main window cannot settle the tray's write; and it adds
   legacy, controller-ID and pilot symmetry regressions (`desktop/src/app/{mod,tray}.rs`, `desktop/src/controller.rs`,
-  `desktop/src/pilot/app_modes.rs`, `desktop/ui/UI_KIT.md`; no UI strings/`.po`/env/script/screenshot change).
+  `desktop/src/pilot/app_modes.rs`, `desktop/ui/UI_KIT.md`; no UI strings/`.po`/env/script/screenshot change). The
+  final W7 commit `927a03d07` (4 files, +22/−4) pins `TrayBatteryTile` to
+  `height: max(68px * Theme.content-scale, content.preferred-height)` instead of `min-height: 68px * scale`, so the
+  Flexbox row's spare height can no longer stretch a battery tile (it was 105 logical px in the harness and ~142 px
+  in the real window); tests now require the tile to stay within 68.75 px at 100 % and 85.75 px at 125 % (measured
+  68/85), with UI_KIT/GUIDE text updated. No other UI/settings/strings change.
 - Acceptance branch: `codex/tray-446-acceptance`. It carries the earlier W8 acceptance, the review fixes (`P4`/`P5`),
   the W7-seam acceptance, the polish/Airplane Mode acceptance and the earlier W7 merges (`0aa0e07c4` merge
-  `3ae7e9d3a`, `ee39cd99a` merge `6f0f32d13`; the W8 test/GUIDE commit is `e76e03297`). The final W7 `d7c5fd329`
-  was merged into it (merge `16a04592a8b65b535a4d77bce8bc2416eb1480a4`, no conflicts). The evidence/report commit on
-  top changes only `docs/`; the PR body records the final HEAD and CI statuses.
-- Build of the final exe (from the worktree root, at `16a04592a`): `CARGO_TARGET_DIR` set to an isolated target
+  `3ae7e9d3a`, `ee39cd99a` merge `6f0f32d13`; the W8 test/GUIDE commit is `e76e03297`). W7 `d7c5fd329` was merged
+  as `16a04592a8b65b535a4d77bce8bc2416eb1480a4`, and the final W7 `927a03d07` as
+  `bf48f6c93d5b546eb947d49f6cfd561400b9b95d` (no conflicts). The evidence/report commit on top changes only `docs/`;
+  the PR body records the final HEAD and CI statuses.
+- Build of the final exe (from the worktree root, at `bf48f6c93`): `CARGO_TARGET_DIR` set to an isolated target
   directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
-  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 182 s (09:36:48 → 09:39:50 local; cargo
-  `Finished dev profile ... in 3m 01s`).
-- Final binary (`d7c5fd329` tree): `openscl4.exe`, **121,914,368 bytes**, SHA-256
-  `423AF5C689890867ACC17FE661FEAFEEE108DBCF11CF2B0B5A8B4B5EBA861CF5` (debug build, 2026-12-17 09:39:48 local,
+  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 242 s (11:02:42 → 11:06:44 local; cargo
+  `Finished dev profile ... in 4m 02s`).
+- Final binary (`927a03d07` tree): `openscl4.exe`, **121,912,832 bytes**, SHA-256
+  `F9ED116DAE598E53E8116C9EDB54638B5B335A05C43990B89713E98BB366EB3E` (debug build, 2026-12-17 11:06:41 local,
   2.14.0 windows x86_64). All eight tray/transition runs below were repeated on this final exe; the four UIA
-  regressions below were run on the preceding `ee39cd99a` merge (`6f0f32d13`) exe `92082A93…`, because the
-  `d7c5fd329` delta is Rust pending/notice/controller logic + tests + UI_KIT only, with no UI strings/`.po`/env/
-  script/screenshot change (see "Final-W7 delta verification").
-- Binary used for the 8+4 runs before the final W7 merge: `openscl4.exe`, 121,913,344 bytes, SHA-256
-  `92082A938D9E71EDA32F01D9E70C4DA796E1F44B245331F4F99B0B57FBC99F88` (debug build, 2026-12-17 08:26:45 local,
-  2.14.0 windows x86_64), built from the `6f0f32d13` tree in 253 s (08:22:35 → 08:26:47 local; cargo `Finished dev
-profile ... in 4m 12s`).
+  regressions below were run on the `ee39cd99a` merge (`6f0f32d13`) exe `92082A93…` and were not repeated after
+  the `d7c5fd329`→`927a03d07` delta, which changes only the battery-tile height (Slint), tests and docs and does not
+  touch the Settings/main surfaces those regressions open or the tray panel they skip (see "Final-W7 delta
+  verification").
+- Binary used for the four UIA regressions (and for the earlier 8 tray runs at `d7c5fd329`): `openscl4.exe`,
+  121,913,344 bytes, SHA-256 `92082A938D9E71EDA32F01D9E70C4DA796E1F44B245331F4F99B0B57FBC99F88` (debug build,
+  2026-12-17 08:26:45 local), built from the `6f0f32d13` tree in 253 s (08:22:35 → 08:26:47 local). An intermediate
+  `d7c5fd329` exe (121,914,368 bytes, SHA-256 `423AF5C6…`, 09:39:48) ran the 8 tray runs before the `927a03d07`
+  merge.
 - Host: Windows 11 Pro 10.0.26300, interactive desktop, one 2560×1440 display at 125 % (120 DPI), taskbar 60 px,
   work area 2560×1380. Application content scale 100 % for all tray runs. No physical Bluetooth device was used.
 - Device seams (all documented W7 debug-only seams; a release build ignores them): `OPENSCQ30_DEMO=A3954` for the
@@ -134,11 +143,11 @@ profile ... in 4m 12s`).
 
 ## Commands and results
 
-All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the final 423AF5C6… binary above),
-`-EvidenceSet 446` and the corresponding output directory `.local/tray-446/r10/final/<name>`. All exited 0 with
+All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the final F9ED116D… binary above),
+`-EvidenceSet 446` and the corresponding output directory `.local/tray-446/r11/final/<name>`. All exited 0 with
 **0 FAIL**.
 
-| Run name (`-OutDir .local/tray-446/r10/final/<name>`) | Command scope                                                                                        | Result               |
+| Run name (`-OutDir .local/tray-446/r11/final/<name>`) | Command scope                                                                                        | Result               |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
 | `release-en-light`                                    | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
 | `release-ru-dark`                                     | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
@@ -153,17 +162,19 @@ Total for the eight runs: **574 PASS / 0 FAIL**. The A3954 runs grew from 78/79 
 Airplane Mode default/hidden/restored checks; the other four scenarios keep their previous check counts and all pass
 on the new panel visuals.
 
-Observed panel sizes on first real click after the W7 polish (battery tiles, control radius, outline and footer
-padding):
+Observed panel sizes on first real click on the final `927a03d07` exe after the compact `TrayBatteryTile` height fix
+and the W7 polish (battery tiles, control radius, outline and footer padding):
 
 | Model / path           | First-click panel physical size      | Logical size | Batteries                            | Sound modes                                                                              | Presets  |
 | ---------------------- | ------------------------------------ | ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- | -------- |
-| release A3954          | 470×781 at (1759,584)-(2229,1365)    | 376×625      | Left 0 %, Right 0 %, Case 10 %       | Noise Canceling (selected), Transparency, Normal, Airplane Mode                          | Tray 446 |
-| pilot A3954            | 470×696 at (1759,669)-(2229,1365)    | 376×557      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency                                         | Tray 446 |
-| pilot A3062            | 470×508 at (1759,857)-(2229,1365)    | 376×406      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)                                  | none     |
-| pilot A3949 two-earbud | 470×373 at (1759,992)-(2229,1365)    | 376×298      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                                                     | none     |
-| pilot A3949 one-earbud | 470×373 at (1759,992)-(2229,1365)    | 376×298      | Left 100 %, Right Unknown            | no Sound mode section / no ANC entry                                                     | none     |
-| pilot A3954 fault      | 470×600 physical (fault screenshots) | 376×480      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency (no preset created in this focused run) | none     |
+| release A3954          | 470×771 at (1759,594)-(2229,1365)    | 376×617      | Left 0 %, Right 0 %, Case 10 %       | Noise Canceling (selected), Transparency, Normal, Airplane Mode                          | Tray 446 |
+| pilot A3954            | 470×686 at (1759,679)-(2229,1365)    | 376×549      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency                                         | Tray 446 |
+| pilot A3062            | 470×503 at (1759,862)-(2229,1365)    | 376×402      | Battery 30 % (single device battery) | Noise Canceling, Transparency, Normal (Normal selected)                                  | none     |
+| pilot A3949 two-earbud | 470×368 at (1759,997)-(2229,1365)    | 376×294      | Left 100 %, Right 80 %               | no Sound mode section / no ANC entry                                                     | none     |
+| pilot A3949 one-earbud | 470×368 at (1759,997)-(2229,1365)    | 376×294      | Left 100 %, Right Unknown            | no Sound mode section / no ANC entry                                                     | none     |
+| pilot A3954 fault      | 470×590 physical (fault screenshots) | 376×472      | Left 96 %, Right 98 %, Case 100 %    | Normal, Noise Canceling (selected), Transparency (no preset created in this focused run) | none     |
+
+The `TrayBatteryTile` text bounds on the final exe are 85 physical px high (68 logical) for the three-tile rows (release/pilot A3954; before `927a03d07` they were 177 physical px = 141.6 logical). The measured panel heights are 10/10/5/5/10 physical px lower than before that fix; the device card's UIA group is still 307 physical px high (was 317) with about 97 physical px below the tile row, so the estimated 37 logical px panel shrinkage was not observed (see "Final-W7 delta verification"). `fits=True` and all height checks still pass; the scripts have no hard-coded panel-height expectation (they check the 376 logical px width and content fit).
 
 ### Common tray contract still verified
 
@@ -179,10 +190,11 @@ panel screenshots (`shell tooltip popups ...: 0`; all panel-open PNGs inspected 
 weakening; the polished 12 px control radius, 1 px `Theme.line` outline, 16 px footer padding and outline-aware
 screenshots are visible in the regenerated PNGs.
 
-### W7 visual polish, optional Airplane Mode tray setting and pending/notice fixes (`38d626fd9`, `0aa0e07c4`, `ee39cd99a`)
+### W7 visual polish, optional Airplane Mode tray setting and pending/notice fixes (`38d626fd9`, `0aa0e07c4`, `ee39cd99a`, `927a03d07`)
 
 All four A3954 runs (release/pilot × EN light/RU dark) were rerun on the final exe after the W7 polish, the new
-setting, the `0aa0e07c4` hidden-pending settlement fix and the `ee39cd99a` S1/F5/F4 fixes. `settings-tray-choices.png`
+setting, the `0aa0e07c4` hidden-pending settlement fix, the `ee39cd99a` S1/F5/F4 fixes and the `927a03d07` compact
+battery-tile height fix. `settings-tray-choices.png`
 records the release/pilot Settings page with the new `Airplane Mode` (EN) /
 `Режим полёта` (RU) CheckRow checked by default; the Settings phase also checks LDAC is absent and the Battery,
 Sound mode and Quick presets rows exist. Then each A3954 run:
@@ -194,8 +206,8 @@ Sound mode and Quick presets rows exist. Then each A3954 run:
 Airplane Mode tile`, `... native menu offers the optional Airplane Mode entry`); with the setting Off the panel
   and menu now have exactly Noise Canceling, Transparency and Normal, keep selected Normal (`toggle=On`, matching the
   confirmed Overview slider 6), keep Noise Canceling/Transparency Off, keep the battery tiles, Open/Quit, Tray 446
-  preset and Sound mode submenu, and contain no `Airplane Mode`. The hidden-airplane release panel is `470×696` at
-  `(1759,669)-(2229,1365)` (it shrinks by one tile row from `470×781`); `panel-airplane-hidden.png`,
+  preset and Sound mode submenu, and contain no `Airplane Mode`. The hidden-airplane release panel is `470×686` at
+  `(1759,679)-(2229,1365)` (it shrinks by one tile row from `470×771`); `panel-airplane-hidden.png`,
   `menu-airplane-hidden.png`;
 - **pilot A3954** has its confirmed three modes (Normal, Noise Canceling, Transparency) by design of the pilot
   responder/scale (it offers no Airplane Mode tile before or after); the option still saves `airplaneMode = false`
@@ -203,7 +215,7 @@ Airplane Mode tile`, `... native menu offers the optional Airplane Mode entry`);
   pilot path of the shared setting, not as an Airplane tile in the pilot;
 - enables the CheckRow again, confirms the On state and `airplaneMode = true` saved, reopens panel and menu. In
   release A3954 the `Airplane Mode` tile/entry is back alongside Noise Canceling, Transparency and Normal
-  (`panel-airplane-restored.png`, `menu-airplane-restored.png`; panel `470×781` at `(1759,584)-(2229,1365)`), still
+  (`panel-airplane-restored.png`, `menu-airplane-restored.png`; panel `470×771` at `(1759,594)-(2229,1365)`), still
   with confirmed Normal selected; pilot A3954 again keeps its three modes exactly as offered. The existing
   disabled-section phase then turns Battery/Sound mode/Quick presets off and checks the sections vanish; no tree
   check was loosened, and all 92/92 release and 90/90 pilot checks passed in EN and RU.
@@ -309,12 +321,12 @@ now includes the Airplane Mode CheckRow with its default On and the saved `airpl
 runs verify the scrolled Settings page carries the Airplane Mode tray choice beside battery, sound mode and quick
 presets. Previous baseline logs (pilot 894/894, release 331/766 on `cf9d853`) are superseded by these runs. All four
 used `-ExePath <ee39 exe above> -EvidenceSet 446` and output dirs
-`.local/tray-446/r9/final/uia-{pilot,release}-{en,ru}`. They were not rerun again on `d7c5fd329`; the final delta
-has no UI string/`.po`/env/script/screenshot change (see "Final-W7 delta verification").
+`.local/tray-446/r9/final/uia-{pilot,release}-{en,ru}`. They were not rerun again on `d7c5fd329` or `927a03d07`;
+both deltas have no UI string/`.po`/env/script/screenshot change (see "Final-W7 delta verification").
 
-### Final-W7 delta verification (`d7c5fd329` after `ee39cd99a`)
+### Final-W7 delta verification (`ee39cd99a` → `d7c5fd329` → `927a03d07`)
 
-After the four UIA regressions finished on the `ee39cd99a` merge, W7 added its final review-fix commit
+After the four UIA regressions finished on the `ee39cd99a` merge, W7 added its review-fix commit
 `d7c5fd32982eaa9d0592726476a335e955a04ada` (5 files, +458/−60): legacy pending is now cleared as `ModeUnconfirmed`
 with its Retry key when a same-generation snapshot removes or disables the pending mode, and the legacy tray
 pending is matched by a monotonic controller submission ID echoed on `CommandFailed`/`SettingsNotApplied`, so an
@@ -327,22 +339,37 @@ no UI strings/`.po`/env/script/evidence-format change. W7 CI is green on `d7c5fd
 `16a04592a8b65b535a4d77bce8bc2416eb1480a4` without conflicts and rebuilt the debug exe from that tree:
 `openscl4.exe`, **121,914,368 bytes**, SHA-256
 `423AF5C689890867ACC17FE661FEAFEEE108DBCF11CF2B0B5A8B4B5EBA861CF5`, mtime 09:39:48; build exit 0 (182 s). **All
-eight tray/transition runs were repeated on this final exe** — 574 PASS / 0 FAIL again (92, 92, 90, 90, 64, 58, 61, 27) — and their logs/screenshots were copied over the ee39 ones. The four UIA regressions were **not** rerun on the
-final exe; they remain the `ee39cd99a` runs (895/895/337/772 PASS, 0 FAIL) on `92082A93…`. No UI/string/`.po`/env/
-script change separates the two exes.
+eight tray/transition runs were repeated on that exe** — 574 PASS / 0 FAIL again (92, 92, 90, 90, 64, 58, 61, 27) —
+and their logs/screenshots were copied over the ee39 ones. The four UIA regressions were **not** rerun on it; they
+remain the `ee39cd99a` runs (895/895/337/772 PASS, 0 FAIL) on `92082A93…`. No UI/string/`.po`/env/script change
+separates those exes.
+
+The final W7 commit `927a03d07e4e9abd1cca081f24f9f21071661704` (4 files, +22/−4: `desktop/ui/tray_panel.slint`,
+`desktop/tests/tray_panel.rs`, `desktop/ui/{GUIDE,UI_KIT}.md`) replaces the battery tile's `min-height: 68px * scale`
+with `height: max(68px * scale, content.preferred-height)` and adds height-bound tests (≤68.75 px at 100 %,
+≤85.75 px at 125 %; measured 68/85). W7 CI is green on it: lint 50006045848, test 50006045888, test android
+50006045984, test windows 50006045831. The W8 branch merged it as
+`bf48f6c93d5b546eb947d49f6cfd561400b9b95d` and rebuilt the debug exe: `openscl4.exe`, **121,912,832 bytes**,
+SHA-256 `F9ED116DAE598E53E8116C9EDB54638B5B335A05C43990B89713E98BB366EB3E`, mtime 11:06:41, build exit 0 (242 s).
+**All eight tray/transition runs were repeated again on this final exe**: 574 PASS / 0 FAIL (92, 92, 90, 90, 64,
+58, 61, 27), with the tile text bounds measured at 85 physical px = 68 logical (was 177 = 141.6 logical in the
+three-battery rows). The panel heights changed by only 5–10 physical px (470×771, 470×686, 470×503, 470×368,
+470×590) rather than the estimated ~37 logical px; the device card's UIA group is still 307 physical px high (was 317) with ~97 physical px below the tile row, as shown in the table above. The four UIA regressions were not rerun
+on this exe; they remain the `ee39cd99a` runs (895/895/337/772 PASS, 0 FAIL) on `92082A93…`, and the delta touches
+only the tile height, tests and docs (the UIA regressions never open the tray panel).
 
 ### Local gates
 
-- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (182 s; 121,914,368 bytes, SHA-256
-  423AF5C6…), from the merged tree at `16a04592a` with `CARGO_TARGET_DIR` outside the worktree,
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (242 s; 121,912,832 bytes, SHA-256
+  F9ED116D…), from the merged tree at `bf48f6c93` with `CARGO_TARGET_DIR` outside the worktree,
   `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`.
-- `cargo fmt --all --check` — exit 0 on `16a04592a`.
-- W7's own CI on the final base `d7c5fd329` is green for lint (49988629422), test (49988630031), test android
-  (49988629373) and test windows (49988629386), so the W7 Rust/UI tests, clippy and fmt gates passed there; they were
-  not rerun locally on the merged tree. (The local Rust gate on `a675adc93` was 1065 passed / 0 failed / 2 ignored;
-  W8 changes no Rust code.) The `test windows` job log for `d7c5fd329` has 119 `test result: ok` groups:
-  **2884 passed, 0 failed, 2 ignored** across the workflow's packages.
-- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (110.5 s; `test_tray_panel_check.py` 18
+- `cargo fmt --all --check` — exit 0 on `bf48f6c93`.
+- W7's own CI on the final base `927a03d07` is green for lint (50006045848), test (50006045888), test android
+  (50006045984) and test windows (50006045831), so the W7 Rust/UI tests (including the new battery-tile height
+  bounds), clippy and fmt gates passed there; they were not rerun locally on the merged tree. (The local Rust gate
+  on `a675adc93` was 1065 passed / 0 failed / 2 ignored; W8 changes no Rust code.) The preceding `d7c5fd329` CI is
+  green too: lint 49988629422, test 49988630031, test android 49988629373, test windows 49988629386.
+- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (104.6 s; `test_tray_panel_check.py` 18
   tests, `test_uia_delete_confirmation.py` 15 tests).
 - `python -B scripts/model_parity_surfaces.py --check` — `model parity surface gate: green`.
 - `git diff --check` — exit 0.
@@ -354,9 +381,11 @@ script change separates the two exes.
 
 ### CI
 
-- W7's final base `d7c5fd329` CI is green: lint 49988629422, test 49988630031, test android 49988629373, test windows 49988629386. The preceding `ee39cd99a` is green too: lint 49981720073, test 49981720097, test android
-  49981720211, test windows 49981720071.
-- The final W8 revision (merge `16a04592a8b65b535a4d77bce8bc2416eb1480a4` plus this evidence/report commit) is pushed
+- W7's final base `927a03d07` CI is green: lint 50006045848, test 50006045888, test android 50006045984, test
+  windows 50006045831. The preceding `d7c5fd329` is green too: lint 49988629422, test 49988630031, test android
+  49988629373, test windows 49988629386; `ee39cd99a`: lint 49981720073, test 49981720097, test android 49981720211,
+  test windows 49981720071.
+- The final W8 revision (merge `bf48f6c93d5b546eb947d49f6cfd561400b9b95d` plus this evidence/report commit) is pushed
   to PR #463; its CI run URLs/statuses are recorded in the PR body and PR checks after the push. The Linux CI `test`
   workflow with `dbus-run-session` is the only available Linux execution; it is not a live Linux shell observation.
 - Earlier revisions of PR #463 were green too: `f76db2270` — lint 49825282246, test 49825282217, test windows
@@ -415,8 +444,8 @@ script change separates the two exes.
 6. **One transient tray-run attempt was discarded and rerun.** On the `0aa0e07c4` merge (`3ae7e9d3a`) the first
    `release-en-light` attempt ended 79 PASS / 8 FAIL: after the real click on the Noise Canceling tile the panel was
    no longer reported visible/foreground and the dependent preset/Open checks failed; the process stayed alive.
-   The immediately repeated run and all other runs at that base passed (574/0), as did the full sets at `ee39cd99a`
-   and the final `d7c5fd329` exe. The failed attempt is not counted as PASS; no code changed between it and the
+   The immediately repeated run and all other runs at that base passed (574/0), as did the full sets at `ee39cd99a`,
+   `d7c5fd329` and the final `927a03d07` exe. The failed attempt is not counted as PASS; no code changed between it and the
    passing repeat, and no causal attribution is made (the pending change touches the shared mode path but does not
    hide the panel).
 
@@ -445,10 +474,10 @@ script change separates the two exes.
   host; the scenario reads real HMENU items via the documented Win32 menu API, clicks top-level Open/Quit with real
   mouse coordinates and screenshots. Submenu items themselves were not clicked via the native menu (routing covered
   headlessly); the fault scenario exercises the panel rather than a native menu action during recovery.
-- **The four UIA regressions were not rerun on the final `d7c5fd329` exe.** They were rerun on the preceding
-  `ee39cd99a` merge exe; the final W7 delta touches no UI strings/`.po`/env/script/screenshots (Rust pending/notice/
-  controller logic + tests + UI_KIT only), and W7 CI covers it. The eight tray/transition runs were repeated on the
-  final exe.
+- **The four UIA regressions were not rerun on the final `927a03d07` exe.** They were rerun on the `ee39cd99a`
+  merge exe; the `d7c5fd329` and `927a03d07` deltas touch no UI strings/`.po`/env/script/screenshots (`d7c5fd329`:
+  Rust pending/notice/controller logic + tests + UI_KIT; `927a03d07`: battery-tile height + tests + GUIDE/UI_KIT),
+  and W7 CI covers both. The eight tray/transition runs were repeated on the final exe.
 
 ## Evidence files
 
