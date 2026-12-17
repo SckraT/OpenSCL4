@@ -13,17 +13,21 @@
 
 ## Файлы
 
-| Файл                                                                                                          | Роль                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.                                          |
-| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений: capability-scoped AEXC-001 для serialNumber/caseSerialNumber (OD-001, #138). |
-| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                                                         |
-| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                                                           |
-| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.                                               |
-| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.                                                |
-| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция.                                         |
-| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.                                             |
-| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.                                                   |
+| Файл                                                                                                          | Роль                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| [`model-parity-android.json`](model-parity-android.json)                                                      | Матрица Android: 40 моделей × операции × места вызова, 1131 возможность, 194 строки.                                             |
+| [`model-parity-android-exceptions.md`](model-parity-android-exceptions.md)                                    | Единственный реестр принятых Android-исключений: capability-scoped AEXC-001 для serialNumber/caseSerialNumber (OD-001, #138).    |
+| [`scripts/model_parity_android.py`](../scripts/model_parity_android.py)                                       | `--report`, `--check` (A0) и `--check --strict` (A6).                                                                            |
+| [`scripts/model_parity_android_facts.py`](../scripts/model_parity_android_facts.py)                           | Сборка модельных `values`/`availability` из закоммиченной фикстуры.                                                              |
+| [`scripts/tests/test_model_parity_android.py`](../scripts/tests/test_model_parity_android.py)                 | Положительные и отрицательные тесты схемы, полноты, доказательств и исключений.                                                  |
+| [`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py) | Пересчёт всех 160 модельных строк из фикстуры, Hidden/Disabled и MAC-проверка.                                                   |
+| [`model-parity-android-baseline.json`](model-parity-android-baseline.json)                                    | Неизменяемая базовая карта #465: 40 моделей → capability → строки → доказательства; 167 verified, 27 gap, 46 блокеров A6 strict. |
+| [`model-parity-android-fixtures.json`](model-parity-android-fixtures.json)                                    | Реестр фикстур виртуальной приёмки A6.1 (#465): формат и записи, которые добавляют #466–#470 вместе со своими тестами.           |
+| [`scripts/model_parity_android_contract.py`](../scripts/model_parity_android_contract.py)                     | Валидатор формата фикстур/доказательств и структурированной передачи строк матрицы интегратору #471.                             |
+| [`android/src/modular/parity_contract.rs`](../android/src/modular/parity_contract.rs)                         | Общий harness виртуального транспорта/моста и явный контракт отсутствующих capability по варианту состояния (#465).              |
+| [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция.                                            |
+| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.                                                |
+| [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.                                                      |
 
 ## Что зафиксировано на ROOT_SHA
 
@@ -62,6 +66,7 @@ OD-002 (#372) удалён и не используется. Desktop/CLI-иск�
 интеграционной базе закрытый режим читает общий каталог #423/#424 и общие
 поверхности #425–#430. Строка с не-gap возможностями становится `verified` только
 с `test:`/`run:` доказательством на границе Android. Отчёт #431 —
+[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
 
 Типы `Setting`, диапазоны, варианты и зависимые `Hidden`/`Disabled` в полях
 `values`/`availability` получены из фактического legacy-каталога Android на
@@ -699,3 +704,232 @@ observed }`, а Android-мост (`From<CommandError>`) относит его к
 
 Подробности, точные команды и результаты — в
 [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+
+## Решение владельца 17.12.2026 и контракт A6.1 (#465)
+
+Хронология сохранена: **16.12.2026** владелец отклонил Android-исключения для
+пяти технических групп («Не утверждаю — оставить gap»), поэтому `OD-002` и
+`AEXC-002…AEXC-005` удалены, а 19 `capabilityGaps` и 27 строк остаются `gap` с
+тикетом `#431`. **17.12.2026** владелец в
+[комментарии к #431](https://github.com/SckraT/OpenSCL4/issues/431#issuecomment-7800235061)
+уточнил доказательную базу для этих семи моделей (A3028, A3029, A3909, A3931,
+A3935, A3951, A3955):
+
+1. **Виртуальная приёмка.** Допустимы проверенные реализации legacy
+   OpenSCL4/OpenSCQ30 и независимо подготовленные протокольные фикстуры без
+   обязательного физического захвата. Указываются источник, версия,
+   преобразования и границы доказательства; реконструкции маркируются явно.
+   Ожидаемые байты и результат имеют проверяемое основание вне кода под
+   тестом; изменяемый mock или кодек под тестом не является единственным
+   oracle. Синтетический ответ не выдаётся за аппаратный замер.
+2. **Условная доступность.** Паритет засчитывается при совпадении с legacy во
+   всех вариантах состояния, включая отсутствие поля, прошивку, TWS и
+   отключённые жесты. Проверяются положительная ветвь и отказ; при отказе до
+   отправки управляющий кадр не отправляется.
+3. **A3955 Immersive Experience.** Разрешена ACK-only запись существующей
+   командой без вымышленного read-back. Фактическое значение неизвестно, в том
+   числе после ACK: успех — `Accepted`, потеря подтверждения после отправки —
+   `Unconfirmed`, `Applied`/`AlreadyInState` из кэша не выводятся. Чтение на
+   экране, в уведомлении и виджете показывает отсутствие подтверждённого
+   значения; отметка последнего принятого действия допустима только в текущей
+   сессии и сбрасывается при смене цели/переподключении.
+
+Это решение **не является Android-исключением** и не переводит `gap` в
+`verified` автоматически. Единственное исключение остаётся capability-level
+`AEXC-001` по `OD-001` (#138): приватность серийных номеров сохраняется
+полностью, включая запрет на их публикацию в `SessionView`, каталоге,
+уведомлении и виджете. Desktop/CLI-исключения не наследуются. До фактического
+закрытия пробелов модельными тикетами `#466–#470` и сведения `#471` матрица не
+меняется: `--check` (A0) зелёный, `--check --strict` по-прежнему exit 1 с
+**46 blocking = 27 строк gap + 19 открытых capabilityGap**, `blockingA6=46`.
+Знаменатель Desktop/CLI остаётся `3403/3403` и в этой работе не меняется.
+
+### Базовая карта на контрактном SHA
+
+Полная карта «модель → capability → строки → доказательства» зафиксирована в
+[`docs/model-parity-android-baseline.json`](model-parity-android-baseline.json)
+(контрактный BASE SHA `a99bef6b27600aa73ad2cc84cb3f943760656cf9`, ревизия
+legacy-снимка `6ffbed9c3f25a13d8ee49e5377dcf43092dd2192`). Для каждой из 40
+моделей в `models[code].capabilities[capability]` перечислены строки
+`operation/callSite`, а в `models[code].rows[operation/callSite]` — статус,
+`evidence`, `capabilityExceptions` и `gap`/причина; `capabilityGaps` хранит
+открытые/закрытые пробелы возможностей, `application` — 34 прикладные строки.
+Базовая карта неизменяема: `#471` добавляет новые доказательства в матрицу и
+отчёт, но не переписывает исторический снимок.
+
+Исходные числа: **40 кодов**, **194 строки** = 160 модельных + 34 прикладные,
+**167 verified** = 99 read + 34 write + 34 прикладные, **27 gap** = 21 read +
+6 write, row-level `exception` 0, `unknown` 0. `capabilityGaps`: **82** =
+63 resolved + **19 gap**; capability-level `AEXC-001` — **123** записи
+(120 `serialNumber` + 3 `caseSerialNumber` на read-строках A3954), `OD-001` —
+единственное owner decision. `blockingA0=0`, `blockingA6=46 = 27 + 19`.
+
+Семь зависимых моделей дают ровно **27 строк gap** и **19 открытых
+capabilityGaps** (46 блокеров strict; числа блокеров в тикетах #466–#470
+считают строки и открытые capabilityGaps вместе):
+
+| Тикет     | Модели        |                                      Gap-строки |                                              Открытые capabilityGaps | Блокеры strict |
+| --------- | ------------- | ----------------------------------------------: | -------------------------------------------------------------------: | -------------: |
+| #466      | A3028, A3029  |                 4 + 4 = 8 (по 3 read + 1 write) |                                           1 + 1 = 2 (`autoPowerOff`) |     5 + 5 = 10 |
+| #467      | A3909         | только 3 read-строки; write-settings `verified` |                                               1 (`batteryLevelLeft`) |              4 |
+| #468      | A3931, A3935  |                                       4 + 4 = 8 |                                  6 + 6 = 12 (six gestures на модель) |   10 + 10 = 20 |
+| #469      | A3951         |                                               4 | 3 (`noiseCancelingMode`, `transparencyMode`, `customNoiseCanceling`) |              7 |
+| #470      | A3955         |                                               4 |                                            1 (`immersiveExperience`) |              5 |
+| **Итого** | **7 моделей** |                                          **27** |                                                               **19** |         **46** |
+
+A3909 в базовой карте имеет только три read-строки (`read-settings`,
+`read-settings-notification`, `read-settings-widget`) с gap по
+`batteryLevelLeft`; запись A3909 уже `verified` и в объём #467 не входит.
+A3955 в базе — четыре gap-строки (чтения и запись); контракт #470 требует,
+чтобы после реализации чтения подтверждали именно неизвестное состояние (без
+вымышленного значения), а запись работала ACK-only с `Accepted`/`Unconfirmed`.
+Остальные 33 модели дают 132 verified модельные строки; вместе с A3909 write
+(1) и 34 прикладными строками это 167 verified.
+
+### Формат фикстуры и доказательства
+
+Реестр [`docs/model-parity-android-fixtures.json`](model-parity-android-fixtures.json)
+имеет `schemaVersion: 1` и массив `fixtures`. Запись добавляется вместе с
+реализующим её тестом и путём `test:путь::символ`; валидатор —
+`scripts/model_parity_android_contract.py::validate_fixture_record` и
+`validate_fixture_registry`. Поля записи:
+
+- `id` — стабильный идентификатор вида `a3028.autoPowerOff.67b-reconstruction`;
+  `model` — публичный код из реестра; `capability` — id из `demoSettings`.
+- `state` — явный вариант состояния: `variant` (текстовое имя варианта),
+  `lengthBytes` (например, 60/67/70 байт), `firmware`, `tws`
+  (`connected|disconnected|mixed|unknown|absent|not_reported`), непустой
+  объект `flags` (TWS/включённость кнопок/признаки полей) и список
+  `unknownOrAbsent` (какие поля неизвестны или отсутствуют, включая `0xFF`).
+  Необязательный `bytesReference` ссылается на закоммиченные байты.
+- `provenance` — `kind` один из `legacy_reference`, `independent_reference`,
+  `reconstruction`, `hardware_capture`; `legacySource` с `path` (только
+  `lib/src/devices/…`), `symbol`, `revision` и `link` (`https://…`);
+  `origin` (как получены/собраны байты) и `masking` (маскирование
+  идентификаторов); непустой `basis` из проверяемых ссылок вне кода под
+  тестом; для `hardware_capture` обязателен `captureReference`. Запись с
+  реконструкцией в `origin` обязана иметь `kind: "reconstruction"`.
+- `expected` — `availability` (`Available|ReadOnly|Unavailable|Absent`, для
+  не-`Available` обязательна причина), `read` (`present|absent|unknown|not_applicable`;
+  значение только при `present`), `write` (`available|refused|not_applicable`,
+  `command`, `outboundBody`, `outcome: Applied|Accepted|Unconfirmed|RejectedBeforeFrame|Unavailable|NotApplicable`,
+  `stateAfter`; для `Applied` обязательны полное тело и `stateAfter`, для отказа
+  до отправки тело обязательно `null`/пусто) и непустой `basis` ожидаемых
+  байт/результата.
+- `evidenceBoundary` — явная граница: что фикстура доказывает и чего не
+  доказывает. Для не-`hardware_capture` обязательно явно указано, что это не
+  аппаратный захват; синтетика не выдаётся за замер. `test` — реальный
+  исполняемый тест (`test:android/...::symbol`; для фикстуры — из
+  `android/`, `lib/`, `core/` или `transports/`, не из `scripts/`/`docs/`), который использует запись.
+
+`basis` обеих частей проверяется по фактическим файлам и якорям: допустимы
+`source:` только из legacy `lib/src/devices/`, `doc:` из `docs/` или
+`core/data/README.md`, `fixture:` из `core/data/` или `docs/`, и
+`matrix:docs/model-parity-1.2.json#…`. Ссылки на `transports/mock/`,
+`lib/src/client/`, `core/crates/`, `android/` и `scripts/` отклоняются: mock и
+код под тестом не могут быть единственным oracle. Записи не содержат
+MAC-литералов, серийников и локальных абсолютных путей. В #465 реестр
+поставляется пустым (формат и валидатор проверены отрицательными тестами);
+#466–#470 добавляют в него свои записи, не меняя чужие и не регистрируя
+capability как verified в общей матрице.
+
+### Общий путь проверки и границы файлов
+
+Общий путь: **виртуальный транспорт** (`openscl4-transport-mock`/
+`RecordingProvider`/`RewriteProvider` в тесте) → **`ModularSessionService` →
+`SessionRunner`/`SessionHandle`** → **Rust-мост** (`ModularSessionService.open_with`,
+`write_setting`, снимок и запись кадров) → **UniFFI-привязки/ Kotlin** (JVM-тесты
+`ModularCatalogTest`, `ModularSleepEndToEndTest` и др. через
+сгенерированный `ModularSessionService`) → штатные Compose/уведомление/виджет.
+Rust-тест границы вызывает методы моста напрямую в процессе и не является
+проверкой сгенерированных Kotlin-привязок; JVM-тест с реальными привязками,
+Robolectric/Compose и инструментальный тест — разные уровни доказательства.
+Второй транспорт, парсер в Kotlin и обход `SessionHandle` запрещены.
+
+`android/src/modular/parity_contract.rs` — общий тестовый harness для #466–#470:
+`open_case_with`/`open_recording` открывают реальный `ModularSessionService` над
+виртуальным провайдером с временным profile store; `RecordingProvider`/
+`RewriteProvider` записывают исходящие кадры и позволяют независимо подменить
+ответ; `write_setting`, `wait_for`, `snapshot_of`, `catalog_entry`, JSON-хелперы
+и `OpenCase` переиспользуются. Для доступности по состоянию:
+`SnapshotVariant::new(model, variant, expected_absent)` +
+`with_presentation_omitted(...)` и `validate_catalog_absence`/
+`assert_catalog_absence`. Функция **не имеет** глобального списка разрешённых
+пропусков по коду модели: она принимает конкретный именованный вариант
+состояния и явный `expected_absent`, требует, чтобы каждая отсутствующая в
+каталоге capability была объяснена либо этим списком, либо явным
+presentation-исключением, и одновременно отклоняет появление заявленной
+отсутствующей capability. Базовый снимок использует только вариант
+`baseline-legacy-demo-v1` (`baseline_snapshot_variant` в `parity_tests.rs`);
+новые состояния (60/67/70 байт, TWS, включённые/смешанные жесты, прошивка,
+unknown/absent) передают собственный `SnapshotVariant`. Негативные тесты
+harness проверяют пропуск без объявления, появление «отсутствующей» capability,
+неизвестный id, пустое имя варианта и двусмысленное объяснение.
+
+Границы владения (контракт #465, до #471):
+
+- **Каждая модельная ветка #466–#470** меняет только код и тесты своей
+  модели/семейства и добавляет свой новый Android-модуль тестов:
+  `parity_a3028_a3029_tests.rs` (#466), `parity_a3909_tests.rs` (#467),
+  `parity_a3931_a3935_tests.rs` (#468), `parity_a3951_tests.rs` (#469),
+  `parity_a3955_tests.rs` (#470); в `android/src/modular/mod.rs` — только одну
+  строку `#[cfg(test)] mod ...;`. В общий Rust-код (`lib/src/client/…`,
+  `core/crates/…`, `transports/mock/src/virtual_device.rs`) ветка вносит только
+  минимальные изменения своей модели; если файл нужен нескольким веткам,
+  координатор назначает одного владельца общей правки. Запись фикстуры своей
+  модели добавляется в `docs/model-parity-android-fixtures.json` (append-only,
+  без правки чужих записей).
+- **Только интегратор #471** меняет `docs/model-parity-android.json`,
+  `docs/model-parity-android-exceptions.md`, `ownerDecisions`, глобальные
+  счётчики, baseline/progress-тесты `scripts/tests/test_model_parity_android.py`,
+  `scripts/model_parity_android.py`, `scripts/model_parity_android_contract.py`,
+  `docs/model-parity-android-baseline.json`, `docs/model-parity-android.md`,
+  `docs/evidence/431-android-parity.md`, общий harness
+  `android/src/modular/parity_contract.rs` и базовые ожидания
+  `android/src/modular/parity_tests.rs`. Сгенерированный
+  `android/app/src/test/resources/android-parity-snapshots.json` пересобирает
+  интегратор после сведения (`A6_WRITE_SURFACE_FIXTURE=1`); ветки могут
+  перегенерировать его локально только для своих прогонов и не правят его
+  вручную. Исключения и счётчики авансом не меняются.
+- **Передача изменений строк и доказательств**: каждая модельная ветка
+  прикладывает к PR/тикету JSON вида
+  `{"ticket":"#466","contractSha":"<40 hex>","models":[{"code":"A3028","rows":[{"operation":"…","callSite":"…","status":"verified","evidence":["test:…::…"]}],"capabilityGaps":[{"capability":"autoPowerOff","status":"resolved","evidence":["test:…::…"]}]}],"fixtures":["<id>"]}`.
+  Валидатор — `validate_handoff` в `scripts/model_parity_android_contract.py`:
+  ключ строки обязан существовать, переход только `gap → verified` /
+  `capabilityGap gap → resolved`, доказательства только `test:`/`run:` с
+  существующими символами тестов Android/lib/core/transports (не `scripts` и
+  не `docs`), id фикстур объявлены в реестре, `ticket` — #466–#470, `contractSha`
+  — 40 hex. Интегратор #471 применяет изменения по ключам, пересчитывает
+  матрицу/счётчики, прогоняет baseline- и progress-тесты (которые остаются
+  зелёными при закрытии пробелов), обновляет отчёт и фиксирует новые
+  доказательства в `docs/evidence/431-android-parity.md`. Повторное применение
+  уже включённых строк запрещено (идемпотентность по ключу и evidence).
+
+### Тесты baseline и прогресса
+
+`scripts/tests/test_model_parity_android.py` разделён на слои:
+
+- `BaselineSnapshotTest` читает неизменяемую
+  `docs/model-parity-android-baseline.json` и проверяет точные 40/194/167/27/46,
+  82/63/19, 123 записи `AEXC-001`, единственный `OD-001`, карту capability →
+  строки → доказательства и раскладку семи моделей (включая три read-строки
+  A3909 и 4 строки A3955). Он не перечитывает текущую матрицу, поэтому закрытие
+  пробелов в #471 не делает его красным; его отрицательные тесты портят копию
+  baseline (пропуск строки/возможности, ссылка на документ, неверная карта,
+  счётчик) и требуют ошибку.
+- `CurrentProgressTest` проверяет **текущую** матрицу по существу: структурную
+  валидность, неизменный состав 40 кодов/194 строк/1131 возможностей, отсутствие
+  неизвестных/row-level исключений, сохранение `AEXC-001` ровно в 123 записях и
+  `OD-001`, монотонные переходы `gap→verified` и `gap→resolved` только с
+  разрешающимися `test:`/`run:`, запрет регрессии verified/resolved и запрет
+  новых исключений/оправданий. Живой `--check --strict` должен быть красным с
+  точным фактическим числом, пока есть gap/открытые capabilityGaps, и зелёным
+  при нуле; `--check` A0 зелёный всегда. На контрактном SHA это 46 (27+19), а
+  после #471 те же тесты ожидаемо зелёные без правки baseline.
+- `FixtureContractTest`/`HandoffContractTest` проверяют формат фикстур,
+  запрет mock/кода под тестом как oracle, явную маркировку реконструкции,
+  отсутствие поддельных ссылок и структуру передачи; `InvalidDocumentTest` и
+  `TestEvidenceReferenceTest` продолжают мутировать копии текущей матрицы на
+  пропуск строки/возможности, неверную/обманную ссылку, необоснованное
+  исключение и отсутствие доказательства. Знаменатель Desktop/CLI проверяется
+  отдельным `model_parity_surfaces.py --check` и остаётся 3403/3403.

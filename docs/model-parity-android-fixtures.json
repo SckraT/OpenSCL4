@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "description": "Virtual-acceptance fixtures for Android A6.1 (#465). Each model ticket #466-#470 appends records together with the implementing test; see docs/model-parity-android.md.",
+  "fixtures": []
+}

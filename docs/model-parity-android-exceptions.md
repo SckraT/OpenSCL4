@@ -21,6 +21,22 @@ other technical/capture groups on 2026-12-16 (no GitHub owner-decision anchor wa
 given); those capabilities remain `gap` with ticket `#431` and are not listed in
 this registry.
 
+The owner decision of [17 December 2026](https://github.com/SckraT/OpenSCL4/issues/431#issuecomment-7800235061)
+allows virtual acceptance for the seven dependent models from legacy
+OpenSCL4/OpenSCQ30 implementations and independently prepared protocol
+fixtures, requires explicit state variants and provenance for conditional
+availability, and allows acknowledgement-only writes for A3955. That decision
+is an **evidence standard, not an exception**: it creates no registry entry,
+does not mark any `gap` row or `capabilityGap` as `verified`, and keeps the
+16 December 2026 refusal of the five technical exception groups in the
+chronology. Privacy decision #138 / `OD-001` and `AEXC-001` remain unchanged:
+device and case serial numbers are still not published to `SessionView`, the
+catalog, notifications or the widget. Desktop/CLI exception ids remain
+unusable in Android rows. The contract for virtual fixtures and the
+model → capability → rows → evidence baseline is in
+[`model-parity-android.md`](model-parity-android.md) and
+[`model-parity-android-baseline.json`](model-parity-android-baseline.json).
+
 ## Registry
 
 The table is machine readable: keep the marker comments, the eight columns and

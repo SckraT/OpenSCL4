@@ -11,6 +11,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,9 +22,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/model_parity_android.py"
+CONTRACT_SCRIPT = ROOT / "scripts/model_parity_android_contract.py"
 DATA_PATH = ROOT / "docs/model-parity-android.json"
 REGISTRY_PATH = ROOT / "docs/model-parity-1.2.json"
 SHARED_PATH = ROOT / "docs/model-parity-surfaces.json"
+BASELINE_PATH = ROOT / "docs/model-parity-android-baseline.json"
+FIXTURES_PATH = ROOT / "docs/model-parity-android-fixtures.json"
 TEST_REF = (
     "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
     "DeviceSettingsWriteTest.kt::"
@@ -65,6 +69,429 @@ def _registry_capabilities(code):
         for ids in model["demoSettings"].values()
         for capability in ids
     }
+
+
+def load_baseline():
+    return json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+
+
+def load_contract():
+    spec = importlib.util.spec_from_file_location(
+        "model_parity_android_contract", CONTRACT_SCRIPT
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+SEVEN_MODEL_BLOCKERS = {
+    "A3028": (4, 1),
+    "A3029": (4, 1),
+    "A3909": (3, 1),
+    "A3931": (4, 6),
+    "A3935": (4, 6),
+    "A3951": (4, 3),
+    "A3955": (4, 1),
+}
+
+
+def baseline_errors(baseline, gate):
+    """Validate the committed historical baseline map against fixed facts."""
+    errors = []
+    if not isinstance(baseline, dict):
+        return ["baseline snapshot must be a JSON object"]
+    if baseline.get("schemaVersion") != 1:
+        errors.append("baseline schemaVersion must be 1")
+    if baseline.get("contractIssue") != "#465":
+        errors.append("baseline contractIssue must be #465")
+    for field in ("baseSha", "matrixRevision"):
+        if not isinstance(baseline.get(field), str) or not re.fullmatch(
+            r"[0-9a-f]{40}", baseline[field]
+        ):
+            errors.append(f"baseline {field} must be a 40-char commit SHA")
+    expected_counts = {
+        "models": 40,
+        "modelRows": 160,
+        "applicationRows": 34,
+        "rows": 194,
+        "capabilities": 1131,
+        "byStatus": {"verified": 167, "gap": 27, "exception": 0, "unknown": 0},
+        "capabilityGaps": {"total": 82, "resolved": 63, "gap": 19},
+        "capabilityExceptionRecords": 123,
+        "capabilityExceptionsUsed": {"AEXC-001": 123},
+        "rowExceptionsUsed": {},
+        "ownerDecisions": ["OD-001"],
+        "blockingA0": 0,
+        "blockingA6": 46,
+    }
+    if baseline.get("counts") != expected_counts:
+        errors.append(
+            f"baseline counts must be {expected_counts}, got {baseline.get('counts')!r}"
+        )
+    models = baseline.get("models")
+    application = baseline.get("application")
+    if not isinstance(models, dict) or len(models) != 40:
+        errors.append("baseline models must be an object with 40 codes")
+        return errors
+    registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    registry_by_code = {model["code"]: model for model in registry["models"]}
+    if set(models) != set(registry_by_code):
+        errors.append("baseline model codes differ from the registry")
+    status_counts = {"verified": 0, "gap": 0, "exception": 0, "unknown": 0}
+    capability_exception_records = 0
+    capability_exception_used = {}
+    gap_rows_by_model = {}
+    open_caps_by_model = {}
+    total_capability_gaps = 0
+    resolved_capability_gaps = 0
+    for code, model in models.items():
+        registry_model = registry_by_code.get(code)
+        if registry_model is None:
+            continue
+        if model.get("legacyDriver") != registry_model.get("legacyDriver"):
+            errors.append(f"{code}: baseline legacyDriver diverges from the registry")
+        expected_caps = {
+            capability
+            for ids in registry_model["demoSettings"].values()
+            for capability in ids
+        }
+        capabilities = model.get("capabilities")
+        if not isinstance(capabilities, dict) or set(capabilities) != expected_caps:
+            errors.append(f"{code}: baseline capability map differs from the registry")
+            capabilities = capabilities if isinstance(capabilities, dict) else {}
+        rows = model.get("rows")
+        if not isinstance(rows, dict):
+            errors.append(f"{code}: baseline rows must be an object")
+            continue
+        expected_keys = {
+            f"{operation}/{call_site}"
+            for operation, call_site in android.MODEL_OPERATION_CALLSITES.items()
+        }
+        if set(rows) != expected_keys:
+            errors.append(f"{code}: baseline row keys differ from the four operations")
+        for row_key, row in rows.items():
+            operation, _, call_site = row_key.partition("/")
+            status = row.get("status")
+            if row.get("operation") != operation or row.get("callSite") != call_site:
+                errors.append(f"{code}/{row_key}: baseline row key fields disagree")
+            if status not in status_counts:
+                errors.append(f"{code}/{row_key}: invalid baseline status {status!r}")
+                continue
+            status_counts[status] += 1
+            evidence = row.get("evidence", [])
+            if not isinstance(evidence, list) or not all(
+                isinstance(item, str) for item in evidence
+            ):
+                errors.append(f"{code}/{row_key}: baseline evidence must be a list")
+                evidence = []
+            if status == "verified":
+                if not evidence or not any(
+                    item.startswith(("test:", "run:")) for item in evidence
+                ):
+                    errors.append(
+                        f"{code}/{row_key}: verified baseline row lacks test/run evidence"
+                    )
+                for reference in evidence:
+                    error = gate._resolve_reference(reference)
+                    if error:
+                        errors.append(f"{code}/{row_key}: baseline evidence {error}")
+            elif status == "gap":
+                gap = row.get("gap")
+                if not isinstance(gap, dict) or gap.get("ticket") != "#431" or not (
+                    isinstance(gap.get("reason"), str) and gap["reason"].strip()
+                ):
+                    errors.append(f"{code}/{row_key}: gap baseline row needs #431 and a reason")
+                if evidence:
+                    errors.append(f"{code}/{row_key}: gap baseline row must not claim evidence")
+                gap_rows_by_model[code] = gap_rows_by_model.get(code, 0) + 1
+            expected_exceptions = {}
+            if operation != "write-settings":
+                expected_exceptions["serialNumber"] = "AEXC-001"
+                if code == "A3954":
+                    expected_exceptions["caseSerialNumber"] = "AEXC-001"
+            actual_exceptions = row.get("capabilityExceptions", {})
+            if actual_exceptions != expected_exceptions:
+                errors.append(
+                    f"{code}/{row_key}: baseline capabilityExceptions must be "
+                    f"{expected_exceptions}, got {actual_exceptions!r}"
+                )
+            for exception_id in actual_exceptions.values():
+                capability_exception_records += 1
+                capability_exception_used[exception_id] = (
+                    capability_exception_used.get(exception_id, 0) + 1
+                )
+            if status == "exception":
+                errors.append(f"{code}/{row_key}: baseline has no row-level exception")
+            if status == "unknown":
+                errors.append(f"{code}/{row_key}: baseline has no unknown row")
+        for capability in expected_caps:
+            group = next(
+                group
+                for group, ids in registry_model["demoSettings"].items()
+                if capability in ids
+            )
+            expected_row_keys = {
+                f"{operation}/{call_site}"
+                for operation, call_site in android.MODEL_OPERATION_CALLSITES.items()
+                if operation != "write-settings" or group in ("controls", "actions")
+            }
+            if set(capabilities.get(capability, [])) != expected_row_keys:
+                errors.append(
+                    f"{code}/{capability}: baseline capability row map must be "
+                    f"{sorted(expected_row_keys)}"
+                )
+        capability_gaps = model.get("capabilityGaps")
+        if not isinstance(capability_gaps, dict):
+            errors.append(f"{code}: baseline capabilityGaps must be an object")
+            continue
+        for capability, entry in capability_gaps.items():
+            total_capability_gaps += 1
+            if capability not in expected_caps:
+                errors.append(f"{code}/{capability}: baseline capability gap is not in the registry")
+            status = entry.get("status")
+            evidence = entry.get("evidence", [])
+            if status == "resolved":
+                resolved_capability_gaps += 1
+                if not evidence or not any(
+                    item.startswith(("test:", "run:")) for item in evidence
+                ):
+                    errors.append(
+                        f"{code}/{capability}: resolved baseline gap lacks test/run evidence"
+                    )
+                for reference in evidence:
+                    error = gate._resolve_reference(reference)
+                    if error:
+                        errors.append(f"{code}/{capability}: baseline gap evidence {error}")
+            elif status == "gap":
+                if evidence:
+                    errors.append(
+                        f"{code}/{capability}: open baseline gap must not claim evidence"
+                    )
+                open_caps_by_model[code] = open_caps_by_model.get(code, 0) + 1
+            else:
+                errors.append(f"{code}/{capability}: invalid baseline gap status {status!r}")
+            if entry.get("ticket") != "#431":
+                errors.append(f"{code}/{capability}: baseline gap ticket must be #431")
+    if isinstance(application, dict):
+        status_counts["verified"] += len(application)
+    if status_counts != expected_counts["byStatus"]:
+        errors.append(f"baseline status counts {status_counts} != {expected_counts['byStatus']}")
+    if capability_exception_records != 123 or capability_exception_used != {"AEXC-001": 123}:
+        errors.append(
+            f"baseline capability exceptions {capability_exception_records} "
+            f"{capability_exception_used} != 123 AEXC-001"
+        )
+    if total_capability_gaps != 82 or resolved_capability_gaps != 63:
+        errors.append(
+            f"baseline capability gaps {total_capability_gaps} / {resolved_capability_gaps} "
+            "!= 82 / 63"
+        )
+    expected_gap_rows = {code: rows for code, (rows, _caps) in SEVEN_MODEL_BLOCKERS.items()}
+    if gap_rows_by_model != expected_gap_rows:
+        errors.append(
+            f"baseline gap rows by model {gap_rows_by_model} != {expected_gap_rows}"
+        )
+    expected_open_caps = {
+        code: caps for code, (_rows, caps) in SEVEN_MODEL_BLOCKERS.items()
+    }
+    if open_caps_by_model != expected_open_caps:
+        errors.append(
+            f"baseline open capabilityGaps by model {open_caps_by_model} != {expected_open_caps}"
+        )
+    if sum(gap_rows_by_model.values()) != 27 or sum(open_caps_by_model.values()) != 19:
+        errors.append(
+            f"baseline seven-model totals {sum(gap_rows_by_model.values())} rows / "
+            f"{sum(open_caps_by_model.values())} open gaps != 27 / 19"
+        )
+    if not isinstance(application, dict) or len(application) != 34:
+        errors.append("baseline application map must contain 34 rows")
+    else:
+        expected_app_keys = {
+            f"{operation}/{call_site}" for operation, call_site in android.APPLICATION_ROWS
+        }
+        if set(application) != expected_app_keys:
+            errors.append("baseline application keys differ from APPLICATION_ROWS")
+        for key, row in application.items():
+            operation, _, call_site = key.partition("/")
+            status = row.get("status")
+            if (
+                row.get("operation") != operation
+                or row.get("callSite") != call_site
+                or status != "verified"
+            ):
+                errors.append(f"baseline application/{key}: malformed baseline row")
+            evidence = row.get("evidence", [])
+            if not evidence or not any(
+                isinstance(item, str) and item.startswith(("test:", "run:"))
+                for item in evidence
+            ):
+                errors.append(f"baseline application/{key}: missing test/run evidence")
+            for reference in evidence if isinstance(evidence, list) else []:
+                error = gate._resolve_reference(reference)
+                if error:
+                    errors.append(f"baseline application/{key}: {error}")
+    return errors
+
+
+def progress_errors(gate, baseline):
+    """Check the live matrix progresses from the baseline without hiding gaps."""
+    errors = list(gate.validate())
+    report = gate.report()
+    counts = baseline.get("counts", {})
+    expected_static = {
+        "models": 40,
+        "modelRows": 160,
+        "applicationRows": 34,
+        "rows": 194,
+        "capabilities": 1131,
+        "coveredCapabilities": 1131,
+        "capabilityGaps": 82,
+        "blockingA0": 0,
+    }
+    for field, expected in expected_static.items():
+        if report.get(field) != expected:
+            errors.append(f"current report {field}={report.get(field)!r} != {expected}")
+    by_status = report.get("byStatus", {})
+    if by_status.get("unknown", 0) != 0:
+        errors.append("current matrix has unknown rows")
+    if by_status.get("exception", 0) != 0:
+        errors.append("current matrix has row-level exceptions")
+    base_status = counts.get("byStatus", {})
+    if by_status.get("verified", 0) < base_status.get("verified", 0):
+        errors.append("verified rows regressed below the baseline")
+    if by_status.get("gap", 0) > base_status.get("gap", 0):
+        errors.append("gap rows increased above the baseline")
+    if report.get("openCapabilityGaps", 0) > counts.get("capabilityGaps", {}).get("gap", 0):
+        errors.append("open capabilityGaps increased above the baseline")
+    if report.get("resolvedCapabilityGaps", 0) < counts.get("capabilityGaps", {}).get(
+        "resolved", 0
+    ):
+        errors.append("resolved capabilityGaps regressed below the baseline")
+    if report.get("capabilityExceptions") != 123:
+        errors.append("privacy capability-exception records changed from 123")
+    if report.get("capabilityExceptionsUsed") != {"AEXC-001": 123}:
+        errors.append("privacy capability-exception AEXC-001 scope changed")
+    if report.get("exceptionsUsed") != {}:
+        errors.append("unexpected row-level exception introduced")
+    if set(gate.data.get("ownerDecisions", {})) != {"OD-001"}:
+        errors.append("ownerDecisions must remain OD-001 only")
+    if {entry.get("id") for entry in gate.exceptions} != {"AEXC-001"}:
+        errors.append("exceptions registry must remain AEXC-001 only")
+    blocking = report.get("blockingA6", 0)
+    if blocking != by_status.get("gap", 0) + report.get("openCapabilityGaps", 0):
+        errors.append(
+            "blockingA6 must equal current row gaps plus open capabilityGaps"
+        )
+    if blocking == 0 and by_status.get("verified") != 194:
+        errors.append("zero blockingA6 requires 194 verified rows")
+    if report.get("rows") != sum(by_status.values()):
+        errors.append("report row total does not equal status total")
+    baseline_models = baseline.get("models", {})
+    current_models = {
+        model.get("code"): model for model in gate.data.get("models", [])
+    }
+    if set(current_models) != set(baseline_models):
+        errors.append("current model set differs from the baseline")
+    for code, base_model in baseline_models.items():
+        current_model = current_models.get(code)
+        if current_model is None:
+            continue
+        base_rows = base_model.get("rows", {})
+        current_rows = {
+            f"{row.get('operation')}/{row.get('callSite')}": row
+            for row in current_model.get("rows", [])
+        }
+        if set(current_rows) != set(base_rows):
+            errors.append(f"{code}: row set changed from the baseline")
+        for row_key, base_row in base_rows.items():
+            current_row = current_rows.get(row_key)
+            if current_row is None:
+                continue
+            base_state = base_row.get("status")
+            current_state = current_row.get("status")
+            if base_state == "verified" and current_state != "verified":
+                errors.append(
+                    f"{code}/{row_key}: verified baseline row regressed to {current_state!r}"
+                )
+            if base_state == "gap":
+                if current_state == "gap":
+                    gap = current_row.get("gap") or {}
+                    if gap.get("ticket") != "#431" or not str(gap.get("reason", "")).strip():
+                        errors.append(f"{code}/{row_key}: open gap lost its #431 ticket/reason")
+                elif current_state == "verified":
+                    evidence = current_row.get("evidence", [])
+                    if not any(
+                        isinstance(item, str) and item.startswith(("test:", "run:"))
+                        for item in evidence
+                    ):
+                        errors.append(
+                            f"{code}/{row_key}: closed gap has no test/run evidence"
+                        )
+                else:
+                    errors.append(
+                        f"{code}/{row_key}: baseline gap became invalid status {current_state!r}"
+                    )
+            if current_row.get("capabilityExceptions", {}) != base_row.get(
+                "capabilityExceptions", {}
+            ):
+                errors.append(
+                    f"{code}/{row_key}: capabilityExceptions changed from the baseline"
+                )
+        base_caps = base_model.get("capabilityGaps", {})
+        current_caps = {
+            entry.get("capability"): entry
+            for entry in current_model.get("capabilityGaps", [])
+        }
+        if set(current_caps) != set(base_caps):
+            errors.append(f"{code}: capabilityGaps set changed from the baseline")
+        for capability, base_entry in base_caps.items():
+            current_entry = current_caps.get(capability)
+            if current_entry is None:
+                continue
+            base_state = base_entry.get("status")
+            current_state = current_entry.get("status")
+            evidence = current_entry.get("evidence", [])
+            if base_state == "resolved" and current_state != "resolved":
+                errors.append(
+                    f"{code}/{capability}: resolved capabilityGap regressed to {current_state!r}"
+                )
+            if base_state == "gap":
+                if current_state not in ("gap", "resolved"):
+                    errors.append(
+                        f"{code}/{capability}: capabilityGap has invalid status {current_state!r}"
+                    )
+                elif current_state == "resolved" and not any(
+                    isinstance(item, str) and item.startswith(("test:", "run:"))
+                    for item in evidence
+                ):
+                    errors.append(
+                        f"{code}/{capability}: resolved gap lacks test/run evidence"
+                    )
+                elif current_state == "gap" and evidence:
+                    errors.append(
+                        f"{code}/{capability}: open gap must not claim evidence"
+                    )
+            if current_state == "resolved" and not any(
+                isinstance(item, str) and item.startswith(("test:", "run:"))
+                for item in evidence
+            ):
+                errors.append(f"{code}/{capability}: resolved gap lacks test/run evidence")
+            if current_state == "gap" and evidence:
+                errors.append(f"{code}/{capability}: open gap must not claim evidence")
+        if len(current_rows) != 4:
+            errors.append(f"{code}: current model rows count changed from four")
+    base_app = baseline.get("application", {})
+    current_app = {
+        f"{row.get('operation')}/{row.get('callSite')}": row
+        for row in gate.data.get("application", [])
+    }
+    if set(current_app) != set(base_app):
+        errors.append("application row set differs from the baseline")
+    for key, row in current_app.items():
+        if row.get("status") != "verified":
+            errors.append(f"application/{key}: status changed from verified")
+    return errors
 
 
 def valid_exception_for(gate, code="A3004", operation="write-settings"):
@@ -362,6 +789,7 @@ class ValidDocumentTest(unittest.TestCase):
                 )
 
     def test_report_totals_are_consistent(self):
+        baseline = load_baseline()
         report = self.gate.report()
         self.assertEqual(40, report["models"])
         self.assertEqual(160, report["modelRows"])
@@ -370,45 +798,38 @@ class ValidDocumentTest(unittest.TestCase):
         self.assertEqual(1131, report["capabilities"])
         self.assertEqual(1131, report["coveredCapabilities"])
         self.assertEqual(82, report["capabilityGaps"])
-        self.assertEqual(19, report["openCapabilityGaps"])
-        self.assertEqual(63, report["resolvedCapabilityGaps"])
         self.assertEqual(report["rows"], sum(report["byStatus"].values()))
         self.assertEqual(0, report["blockingA0"])
-        self.assertEqual(46, report["blockingA6"])
-        self.assertEqual(27, len(report["gaps"]))
-        self.assertEqual(167, report["byStatus"]["verified"])
-        self.assertEqual(27, report["byStatus"]["gap"])
+        self.assertEqual(
+            report["blockingA6"],
+            report["byStatus"]["gap"] + report["openCapabilityGaps"],
+        )
+        self.assertEqual(
+            len(report["gaps"]),
+            report["byStatus"]["gap"] + report["byStatus"]["unknown"],
+        )
+        self.assertGreaterEqual(
+            report["byStatus"]["verified"],
+            baseline["counts"]["byStatus"]["verified"],
+        )
+        self.assertLessEqual(
+            report["byStatus"]["gap"], baseline["counts"]["byStatus"]["gap"]
+        )
+        self.assertLessEqual(
+            report["openCapabilityGaps"],
+            baseline["counts"]["capabilityGaps"]["gap"],
+        )
+        self.assertGreaterEqual(
+            report["resolvedCapabilityGaps"],
+            baseline["counts"]["capabilityGaps"]["resolved"],
+        )
         self.assertEqual(0, report["byStatus"]["exception"])
         self.assertEqual(0, report["byStatus"]["unknown"])
         self.assertEqual({}, report["exceptionsUsed"])
         self.assertEqual(123, report["capabilityExceptions"])
         self.assertEqual({"AEXC-001": 123}, report["capabilityExceptionsUsed"])
         self.assertEqual({"OD-001"}, set(self.gate.data["ownerDecisions"]))
-        self.assertEqual(
-            {"leftDoublePress", "leftLongPress", "leftSinglePress",
-             "rightDoublePress", "rightLongPress", "rightSinglePress"},
-            {g["capability"] for m in self.gate.data["models"] if m["code"] in ("A3931", "A3935")
-             for g in m["capabilityGaps"] if g["status"] == "gap"},
-        )
-        expected_gap_caps = {
-            "A3028": {"autoPowerOff"},
-            "A3029": {"autoPowerOff"},
-            "A3951": {"noiseCancelingMode", "transparencyMode", "customNoiseCanceling"},
-            "A3955": {"immersiveExperience"},
-            "A3909": {"batteryLevelLeft"},
-        }
-        expected_write_gap_models = {"A3028", "A3029", "A3951", "A3955", "A3931", "A3935"}
-        gap_caps_total = 0
         for model in self.gate.data["models"]:
-            code = model["code"]
-            caps = {g["capability"] for g in model["capabilityGaps"] if g["status"] == "gap"}
-            if code in ("A3931", "A3935"):
-                expected = {"leftDoublePress", "leftLongPress", "leftSinglePress",
-                            "rightDoublePress", "rightLongPress", "rightSinglePress"}
-            else:
-                expected = expected_gap_caps.get(code, set())
-            self.assertEqual(expected, caps, code)
-            gap_caps_total += len(caps)
             for entry in model["capabilityGaps"]:
                 if entry["status"] == "gap":
                     self.assertEqual("#431", entry["ticket"])
@@ -417,25 +838,26 @@ class ValidDocumentTest(unittest.TestCase):
                 else:
                     self.assertEqual("resolved", entry["status"])
             for row in model["rows"]:
-                with self.subTest(model=code, operation=row["operation"]):
-                    if row["operation"] == "write-settings":
-                        expected_status = "gap" if code in expected_write_gap_models else "verified"
-                        self.assertEqual(expected_status, row["status"])
-                        if expected_status == "gap":
-                            self.assertEqual("#431", row["gap"]["ticket"])
-                            self.assertNotIn("evidence", row)
+                with self.subTest(model=model["code"], operation=row["operation"]):
+                    if row["status"] == "verified":
+                        self.assertTrue(row["evidence"])
+                        self.assertTrue(
+                            any(
+                                r.startswith(("test:", "run:"))
+                                for r in row["evidence"]
+                            )
+                        )
+                    elif row["status"] == "gap":
+                        self.assertEqual("#431", row["gap"]["ticket"])
+                        self.assertNotIn("evidence", row)
                     else:
-                        expected_status = "gap" if code in expected_gap_caps or code in ("A3931", "A3935") else "verified"
-                        self.assertEqual(expected_status, row["status"])
+                        self.fail(f"{model['code']}/{row['operation']}: {row['status']}")
+                    if row["operation"] != "write-settings":
                         self.assertIn("capabilityExceptions", row)
                         expected_serial = {"serialNumber": "AEXC-001"}
-                        if code == "A3954":
+                        if model["code"] == "A3954":
                             expected_serial["caseSerialNumber"] = "AEXC-001"
                         self.assertEqual(expected_serial, row["capabilityExceptions"])
-                        if expected_status == "verified":
-                            self.assertTrue(row["evidence"])
-                            self.assertTrue(any(r.startswith(("test:", "run:")) for r in row["evidence"]))
-        self.assertEqual(19, gap_caps_total)
         for row in self.gate.data["application"]:
             self.assertEqual("verified", row["status"], row["operation"])
 
@@ -460,9 +882,493 @@ class ValidDocumentTest(unittest.TestCase):
         a3931_read = _row(
             _model(self.gate.data, "A3931"), "read-settings", "device-settings-read"
         )
-        self.assertEqual("gap", a3931_read["status"])
         self.assertEqual({"serialNumber": "AEXC-001"}, a3931_read["capabilityExceptions"])
-        self.assertEqual("#431", a3931_read["gap"]["ticket"])
+        if a3931_read["status"] == "gap":
+            self.assertEqual("#431", a3931_read["gap"]["ticket"])
+        else:
+            self.assertEqual("verified", a3931_read["status"])
+            self.assertTrue(any(r.startswith(("test:", "run:")) for r in a3931_read["evidence"]))
+
+
+class BaselineSnapshotTest(unittest.TestCase):
+    """The historical #465 baseline map is checked separately from progress."""
+
+    def setUp(self):
+        self.baseline = load_baseline()
+        self.gate = load_gate()
+
+    def test_baseline_snapshot_is_exact_and_structurally_consistent(self):
+        self.assertEqual([], baseline_errors(self.baseline, self.gate))
+        counts = self.baseline["counts"]
+        self.assertEqual(40, counts["models"])
+        self.assertEqual(194, counts["rows"])
+        self.assertEqual(167, counts["byStatus"]["verified"])
+        self.assertEqual(27, counts["byStatus"]["gap"])
+        self.assertEqual(0, counts["byStatus"]["exception"])
+        self.assertEqual(0, counts["byStatus"]["unknown"])
+        self.assertEqual(82, counts["capabilityGaps"]["total"])
+        self.assertEqual(63, counts["capabilityGaps"]["resolved"])
+        self.assertEqual(19, counts["capabilityGaps"]["gap"])
+        self.assertEqual(46, counts["blockingA6"])
+
+    def test_baseline_map_model_to_capability_to_rows_to_evidence_is_complete(self):
+        # The baseline is a committed historical map, not derived from the live
+        # matrix at test time. Every one of the 1131 capabilities names its rows,
+        # and every row carries the evidence or the explicit gap reason.
+        baseline = self.baseline
+        self.assertEqual(40, len(baseline["models"]))
+        capability_total = 0
+        for code, model in baseline["models"].items():
+            rows = model["rows"]
+            self.assertEqual(4, len(rows), code)
+            for capability, row_keys in model["capabilities"].items():
+                capability_total += 1
+                self.assertTrue(row_keys, f"{code}/{capability}")
+                for row_key in row_keys:
+                    self.assertIn(row_key, rows, f"{code}/{capability}")
+                    row = rows[row_key]
+                    if row["status"] == "verified":
+                        self.assertTrue(row["evidence"], f"{code}/{row_key}")
+                        self.assertTrue(
+                            any(
+                                ref.startswith(("test:", "run:"))
+                                for ref in row["evidence"]
+                            ),
+                            f"{code}/{row_key}",
+                        )
+                    else:
+                        self.assertEqual("gap", row["status"], f"{code}/{row_key}")
+                        self.assertEqual("#431", row["gap"]["ticket"])
+                        self.assertNotIn("evidence", row)
+            for capability, entry in model["capabilityGaps"].items():
+                self.assertIn(capability, model["capabilities"], f"{code}/{capability}")
+                if entry["status"] == "resolved":
+                    self.assertTrue(
+                        any(
+                            ref.startswith(("test:", "run:"))
+                            for ref in entry["evidence"]
+                        ),
+                        f"{code}/{capability}",
+                    )
+                else:
+                    self.assertEqual("gap", entry["status"])
+                    self.assertNotIn("evidence", entry)
+        self.assertEqual(1131, capability_total)
+
+    def test_baseline_seven_model_rows_capabilities_and_blockers_are_exact(self):
+        baseline = self.baseline
+        expected_caps = {
+            "A3028": {"autoPowerOff"},
+            "A3029": {"autoPowerOff"},
+            "A3909": {"batteryLevelLeft"},
+            "A3931": {
+                "leftDoublePress", "leftLongPress", "leftSinglePress",
+                "rightDoublePress", "rightLongPress", "rightSinglePress",
+            },
+            "A3935": {
+                "leftDoublePress", "leftLongPress", "leftSinglePress",
+                "rightDoublePress", "rightLongPress", "rightSinglePress",
+            },
+            "A3951": {
+                "noiseCancelingMode", "transparencyMode", "customNoiseCanceling",
+            },
+            "A3955": {"immersiveExperience"},
+        }
+        for code, caps in expected_caps.items():
+            model = baseline["models"][code]
+            gap_rows = {
+                key for key, row in model["rows"].items() if row["status"] == "gap"
+            }
+            open_caps = {
+                capability
+                for capability, entry in model["capabilityGaps"].items()
+                if entry["status"] == "gap"
+            }
+            self.assertEqual(caps, open_caps, code)
+            expected_rows, expected_cap_count = SEVEN_MODEL_BLOCKERS[code]
+            self.assertEqual(expected_rows, len(gap_rows), code)
+            self.assertEqual(expected_cap_count, len(open_caps), code)
+            if code == "A3909":
+                self.assertEqual(
+                    {
+                        "read-settings/device-settings-read",
+                        "read-settings-notification/notification",
+                        "read-settings-widget/widget",
+                    },
+                    gap_rows,
+                )
+                self.assertEqual("verified", model["rows"]["write-settings/device-settings-write"]["status"])
+                self.assertIn("batteryLevelLeft", model["capabilities"])
+            elif code == "A3955":
+                self.assertEqual(4, len(gap_rows))
+                for key in gap_rows:
+                    self.assertEqual("gap", model["rows"][key]["status"])
+            else:
+                self.assertEqual(4, len(gap_rows), code)
+        self.assertEqual(
+            46, sum(rows + caps for rows, caps in SEVEN_MODEL_BLOCKERS.values())
+        )
+
+    def test_baseline_mutations_are_rejected_in_a_copy(self):
+        def drop_row(data):
+            del data["models"]["A3955"]["rows"]["read-settings/device-settings-read"]
+
+        def break_evidence(data):
+            row = data["models"]["A3004"]["rows"]["read-settings/device-settings-read"]
+            row["evidence"] = ["test:docs/development.md::Android"]
+
+        def break_capability_map(data):
+            model = data["models"]["A3931"]
+            model["capabilities"].pop("leftSinglePress")
+
+        def inflate_counts(data):
+            data["counts"]["blockingA6"] = 45
+
+        def add_unverified_gap_row(data):
+            row = data["models"]["A3004"]["rows"]["read-settings/device-settings-read"]
+            row["status"] = "gap"
+            row["gap"] = {"ticket": "#431", "reason": "forged copy"}
+            row.pop("evidence", None)
+
+        for mutate in (
+            drop_row, break_evidence, break_capability_map,
+            inflate_counts, add_unverified_gap_row,
+        ):
+            with self.subTest(mutation=mutate.__name__):
+                copy_data = copy.deepcopy(self.baseline)
+                mutate(copy_data)
+                errors = baseline_errors(copy_data, self.gate)
+                self.assertNotEqual([], errors)
+
+
+class CurrentProgressTest(unittest.TestCase):
+    """Live progress checks never freeze the matrix at its 167/27 baseline."""
+
+    def setUp(self):
+        self.baseline = load_baseline()
+
+    def test_live_progress_is_truthful_now_and_after_gaps_close(self):
+        gate = load_gate()
+        self.assertEqual([], progress_errors(gate, self.baseline))
+        report = gate.report()
+        strict = subprocess.run(
+            [sys.executable, str(SCRIPT), "--check", "--strict"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if report["blockingA6"] > 0:
+            self.assertEqual(1, strict.returncode, strict.stdout + strict.stderr)
+            self.assertNotIn("green in A6 strict mode", strict.stdout)
+            self.assertIn(
+                f"{report['blockingA6']} blocking item(s) in A6 strict mode "
+                f"({report['byStatus']['gap']} row(s), "
+                f"{report['openCapabilityGaps']} open capabilityGap(s))",
+                strict.stderr,
+            )
+        else:
+            self.assertEqual(0, strict.returncode, strict.stdout + strict.stderr)
+            self.assertIn("green in A6 strict mode", strict.stdout)
+        a0 = subprocess.run(
+            [sys.executable, str(SCRIPT), "--check"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(0, a0.returncode, a0.stdout + a0.stderr)
+
+    def test_progress_copy_rejects_gap_closed_without_evidence(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3028"), "read-settings", "device-settings-read")
+        row["status"] = "verified"
+        row.pop("gap", None)
+        row["evidence"] = []
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(any("verified needs evidence" in error for error in errors), errors)
+        self.assertTrue(
+            any("closed gap has no test/run evidence" in error for error in errors),
+            errors,
+        )
+
+    def test_progress_copy_rejects_deceptive_evidence_and_missing_rows(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3028"), "read-settings", "device-settings-read")
+        row["status"] = "verified"
+        row.pop("gap", None)
+        row["evidence"] = ["test:docs/development.md::Android"]
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(any("test evidence" in error for error in errors), errors)
+
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        model = _model(gate.data, "A3004")
+        model["rows"].remove(_row(model, "write-settings", "device-settings-write"))
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(any("missing required model operation" in error for error in errors), errors)
+        self.assertTrue(any("row set changed from the baseline" in error for error in errors), errors)
+
+    def test_progress_copy_rejects_regressed_verified_row(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3004"), "read-settings", "device-settings-read")
+        row["status"] = "gap"
+        row["gap"] = {"ticket": "#431", "reason": "forged regression"}
+        row.pop("evidence", None)
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(
+            any("verified baseline row regressed" in error for error in errors), errors
+        )
+
+    def test_progress_copy_rejects_unjustified_exception_or_changed_scope(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        row = _row(_model(gate.data, "A3004"), "read-settings", "device-settings-read")
+        row["capabilityExceptions"]["ambientSoundMode"] = "AEXC-001"
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(any("does not cover capability ambientSoundMode" in error for error in errors), errors)
+        self.assertTrue(any("capabilityExceptions changed" in error for error in errors), errors)
+
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        gate.data["application"][0]["status"] = "exception"
+        gate.data["application"][0]["exception"] = "AEXC-001"
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(any("status changed from verified" in error for error in errors), errors)
+
+    def test_progress_copy_rejects_resolved_capability_gap_without_test_evidence(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        model = _model(gate.data, "A3028")
+        entry = next(
+            item for item in model["capabilityGaps"] if item["capability"] == "autoPowerOff"
+        )
+        entry["status"] = "resolved"
+        entry["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        errors = progress_errors(gate, self.baseline)
+        self.assertTrue(any("needs test: or run: evidence" in error for error in errors), errors)
+        self.assertTrue(any("lacks test/run evidence" in error for error in errors), errors)
+
+
+class FixtureContractTest(unittest.TestCase):
+    """The shared fixture format for virtual acceptance (#465)."""
+
+    def setUp(self):
+        self.contract = load_contract()
+        self.gate = load_gate()
+
+    def valid_fixture(self):
+        return {
+            "id": "a3028.autoPowerOff.67b-reconstruction",
+            "model": "A3028",
+            "capability": "autoPowerOff",
+            "state": {
+                "variant": "67-byte family state with reconstructed ExtraFields",
+                "lengthBytes": 67,
+                "firmware": "02.30",
+                "tws": "disconnected",
+                "flags": {"buttonsEnabled": False, "autoPowerOffExtraFields": True},
+                "unknownOrAbsent": [
+                    "ExtraFields reconstructed from legacy layout, not a hardware capture",
+                ],
+            },
+            "provenance": {
+                "kind": "reconstruction",
+                "legacySource": {
+                    "path": "lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+                    "symbol": "A3028StateUpdatePacket",
+                    "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+                    "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs",
+                },
+                "origin": "Reconstructed from the documented legacy ExtraFields layout; synthetic serial and recomputed checksum.",
+                "masking": "Serial replaced with the synthetic model-prefixed value; no MAC or source identifiers.",
+                "basis": [
+                    "source:lib/src/devices/soundcore/a3028.rs::example_state_update_packet",
+                    "doc:core/data/README.md::A3028 and A3029 state reference",
+                    "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision",
+                ],
+            },
+            "expected": {
+                "availability": {"state": "Available"},
+                "read": {"state": "present", "value": "disabled"},
+                "write": {
+                    "state": "available",
+                    "command": "01 86",
+                    "outboundBody": [0, 8],
+                    "outcome": "Applied",
+                    "stateAfter": {"autoPowerOff": "disabled"},
+                },
+                "basis": [
+                    "doc:core/data/README.md::A3028 and A3029 state reference",
+                ],
+            },
+            "evidenceBoundary": (
+                "Reconstructed ExtraFields fixture from the legacy layout; not a hardware "
+                "capture and not an independent RFCOMM measurement."
+            ),
+            "test": (
+                "test:android/src/modular/parity_tests.rs::"
+                "all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture"
+            ),
+        }
+
+    def test_committed_fixture_registry_and_format_are_valid(self):
+        self.assertEqual([], self.contract.validate_fixture_registry(ROOT))
+        registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(1, registry["schemaVersion"])
+        self.assertIsInstance(registry["fixtures"], list)
+
+    def test_a_complete_reconstruction_record_is_accepted(self):
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(self.valid_fixture(), ROOT)
+        )
+
+    def test_reconstruction_and_state_provenance_are_explicit(self):
+        mutations = [
+            ("unmarked reconstruction", lambda r: r["provenance"].__setitem__("kind", "independent_reference")),
+            ("missing legacy revision", lambda r: r["provenance"]["legacySource"].pop("revision")),
+            ("missing origin", lambda r: r["provenance"].__setitem__("origin", " ")),
+            ("missing masking", lambda r: r["provenance"].__setitem__("masking", "")),
+            ("missing state length", lambda r: r["state"].pop("lengthBytes")),
+            ("invalid tws", lambda r: r["state"].__setitem__("tws", "maybe")),
+            ("missing flags", lambda r: r["state"].__setitem__("flags", {})),
+            ("missing firmware", lambda r: r["state"].__setitem__("firmware", "")),
+            ("missing expected availability", lambda r: r["expected"].pop("availability")),
+            ("missing expected basis", lambda r: r["expected"].__setitem__("basis", [])),
+            ("missing provenance basis", lambda r: r["provenance"].__setitem__("basis", [])),
+            ("hardware capture without reference", lambda r: r["provenance"].__setitem__("kind", "hardware_capture")),
+            ("present read without value", lambda r: r["expected"]["read"].pop("value")),
+            ("absent read with value", lambda r: (r["expected"]["read"].__setitem__("state", "absent"), r["expected"]["read"].__setitem__("value", "x"))),
+            ("applied write without body", lambda r: r["expected"]["write"].__setitem__("outboundBody", None)),
+            ("refused write with body", lambda r: (r["expected"]["write"].__setitem__("state", "refused"), r["expected"]["write"].__setitem__("outcome", "RejectedBeforeFrame"))),
+            ("applied write without stateAfter", lambda r: r["expected"]["write"].pop("stateAfter")),
+            ("test points at document", lambda r: r.__setitem__("test", "test:docs/development.md::Android")),
+        ]
+        for name, mutate in mutations:
+            with self.subTest(mutation=name):
+                record = copy.deepcopy(self.valid_fixture())
+                mutate(record)
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertNotEqual([], errors, name)
+
+    def test_basis_must_be_outside_code_under_test_and_resolve(self):
+        for reference in (
+            "fixture:transports/mock/src/lib.rs::LoopbackLink",
+            "source:lib/src/client/catalog.rs::catalog",
+            "source:core/crates/session/src/lib.rs::SessionHandle",
+            "source:android/src/modular/parity_tests.rs::all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture",
+            "doc:docs/does-not-exist.md::missing",
+            "test:scripts/tests/test_model_parity_android.py::ValidDocumentTest.test_document_is_structurally_valid",
+        ):
+            with self.subTest(reference=reference):
+                record = copy.deepcopy(self.valid_fixture())
+                record["expected"]["basis"] = [reference]
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertNotEqual([], errors, reference)
+        record = copy.deepcopy(self.valid_fixture())
+        record["provenance"]["basis"] = ["source:lib/src/client/catalog.rs::catalog"]
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(record, ROOT)
+        )
+
+    def test_registry_mutations_reject_duplicates_unknown_ids_and_bad_test(self):
+        record = self.valid_fixture()
+        registry = {"schemaVersion": 1, "fixtures": [record]}
+        self.assertEqual(
+            [], self.contract.validate_fixture_registry_data(registry, ROOT)
+        )
+        duplicate = copy.deepcopy(registry)
+        duplicate["fixtures"].append(copy.deepcopy(record))
+        self.assertTrue(
+            any(
+                "duplicate" in error
+                for error in self.contract.validate_fixture_registry_data(duplicate, ROOT)
+            )
+        )
+        unknown = copy.deepcopy(registry)
+        unknown["fixtures"][0]["model"] = "ZZZZZ"
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_registry_data(unknown, ROOT)
+        )
+        bad_test = copy.deepcopy(registry)
+        bad_test["fixtures"][0]["test"] = (
+            "test:android/src/modular/parity_tests.rs::missingFixtureTest"
+        )
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_registry_data(bad_test, ROOT)
+        )
+
+
+class HandoffContractTest(unittest.TestCase):
+    """Structured per-ticket handoff for the integrator (#465)."""
+
+    def setUp(self):
+        self.contract = load_contract()
+
+    def valid_handoff(self):
+        test = (
+            "test:android/src/modular/parity_tests.rs::"
+            "all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture"
+        )
+        return {
+            "ticket": "#466",
+            "contractSha": "a" * 40,
+            "models": [
+                {
+                    "code": "A3028",
+                    "rows": [
+                        {
+                            "operation": "read-settings",
+                            "callSite": "device-settings-read",
+                            "status": "verified",
+                            "evidence": [test],
+                        },
+                        {
+                            "operation": "write-settings",
+                            "callSite": "device-settings-write",
+                            "status": "verified",
+                            "evidence": [test],
+                        },
+                    ],
+                    "capabilityGaps": [
+                        {
+                            "capability": "autoPowerOff",
+                            "status": "resolved",
+                            "evidence": [test],
+                        }
+                    ],
+                }
+            ],
+            "fixtures": [],
+        }
+
+    def test_valid_handoff_is_accepted(self):
+        self.assertEqual(
+            [], self.contract.validate_handoff(self.valid_handoff(), ROOT)
+        )
+
+    def test_handoff_mutations_are_rejected(self):
+        mutations = [
+            ("wrong ticket", lambda p: p.__setitem__("ticket", "#999")),
+            ("bad contract sha", lambda p: p.__setitem__("contractSha", "short")),
+            ("unknown model", lambda p: p["models"][0].__setitem__("code", "ZZZZZ")),
+            ("unknown row", lambda p: p["models"][0]["rows"][0].__setitem__("operation", "write-settings")),
+            ("deceptive test", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["test:docs/development.md::Android"])),
+            ("source-only evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["source:lib/src/api/device.rs::set_setting_values"])),
+            ("empty evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", [])),
+            ("bad cap evidence", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("evidence", ["test:scripts/tests/test_model_parity_android.py::ValidDocumentTest.test_document_is_structurally_valid"])),
+            ("unknown capability gap", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("capability", "notACapability")),
+            ("unknown fixture", lambda p: p.__setitem__("fixtures", ["missing.fixture"])),
+        ]
+        for name, mutate in mutations:
+            with self.subTest(mutation=name):
+                payload = copy.deepcopy(self.valid_handoff())
+                mutate(payload)
+                errors = self.contract.validate_handoff(payload, ROOT)
+                self.assertNotEqual([], errors, name)
 
 
 class InvalidDocumentTest(unittest.TestCase):
@@ -966,10 +1872,11 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_owner_rejected_gap_must_not_be_a_capability_exception(self):
         model = _model(self.gate.data, "A3931")
         row = _row(model, "read-settings", "device-settings-read")
+        before_status = row["status"]
         row["capabilityExceptions"]["leftDoublePress"] = "AEXC-001"
         errors = self.errors()
         self.assertIn("does not cover capability leftDoublePress", errors)
-        self.assertEqual("gap", row["status"])
+        self.assertEqual(before_status, row["status"])
 
     # -- header / policy ------------------------------------------------
 
@@ -1215,15 +2122,23 @@ class DriverTest(unittest.TestCase):
     def test_report_is_advisory_and_shows_the_inventory(self):
         result = self.run_script("--report")
         self.assertEqual(0, result.returncode, result.stderr)
+        report = load_gate().report()
         self.assertIn("40 models", result.stdout)
         self.assertIn("1131 capabilities", result.stdout)
         self.assertIn("160 model rows + 34 application rows = 194", result.stdout)
-        self.assertIn("blocking:    A0 0, A6 strict 46", result.stdout)
-        self.assertIn("82 shared-surface capability gaps (19 open, 63 resolved)", result.stdout)
-        self.assertRegex(result.stdout, r"verified\s+167\b")
-        self.assertRegex(result.stdout, r"gap\s+27\b")
+        self.assertIn(
+            f"blocking:    A0 {report['blockingA0']}, A6 strict {report['blockingA6']}",
+            result.stdout,
+        )
+        self.assertIn(
+            f"82 shared-surface capability gaps ({report['openCapabilityGaps']} open, "
+            f"{report['resolvedCapabilityGaps']} resolved)",
+            result.stdout,
+        )
+        self.assertRegex(result.stdout, rf"verified\s+{report['byStatus']['verified']}\b")
+        self.assertRegex(result.stdout, rf"gap\s+{report['byStatus']['gap']}\b")
         self.assertRegex(result.stdout, r"exception\s+0\b")
-        self.assertIn("Tracked gaps: 27", result.stdout)
+        self.assertIn(f"Tracked gaps: {len(report['gaps'])}", result.stdout)
         self.assertIn("Exceptions used:", result.stdout)
         self.assertIn("AEXC-001", result.stdout)
         self.assertIn("123 capability rows", result.stdout)
@@ -1231,34 +2146,76 @@ class DriverTest(unittest.TestCase):
     def test_a0_check_is_green_on_the_complete_inventory(self):
         result = self.run_script("--check")
         self.assertEqual(0, result.returncode, result.stderr)
+        report = load_gate().report()
         self.assertIn("green in A0 mode", result.stdout)
-        self.assertIn("46 blocking item(s) remain for A6: 27 row gap(s), 19 open capabilityGap(s)", result.stdout)
+        self.assertIn(
+            f"{report['blockingA6']} blocking item(s) remain for A6: "
+            f"{report['byStatus']['gap']} row gap(s), "
+            f"{report['openCapabilityGaps']} open capabilityGap(s)",
+            result.stdout,
+        )
 
-    def test_a6_strict_check_is_red_with_owner_rejected_gaps(self):
+    def test_a6_strict_check_reflects_the_current_gaps(self):
         result = self.run_script("--check", "--strict")
-        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertNotIn("green in A6 strict mode", result.stdout)
-        self.assertIn("46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))", result.stderr)
-        for gap in ("A3028/read-settings/device-settings-read", "A3951/write-settings/device-settings-write"):
-            self.assertIn(gap, result.stderr)
+        report = load_gate().report()
+        if report["blockingA6"] > 0:
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertNotIn("green in A6 strict mode", result.stdout)
+            self.assertIn(
+                f"{report['blockingA6']} blocking item(s) in A6 strict mode "
+                f"({report['byStatus']['gap']} row(s), "
+                f"{report['openCapabilityGaps']} open capabilityGap(s))",
+                result.stderr,
+            )
+            for model in load_gate().data["models"]:
+                for row in model["rows"]:
+                    if row["status"] in ("gap", "unknown"):
+                        self.assertIn(
+                            f"{model['code']}/{row['operation']}/{row['callSite']}",
+                            result.stderr,
+                        )
+        else:
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("green in A6 strict mode", result.stdout)
 
     def test_json_report_contains_the_counts(self):
         result = self.run_script("--report", "--json")
         self.assertEqual(0, result.returncode, result.stderr)
         payload = json.loads(result.stdout)
+        baseline = load_baseline()
         self.assertEqual(40, payload["models"])
         self.assertEqual(194, payload["rows"])
         self.assertEqual(160, payload["modelRows"])
         self.assertEqual(34, payload["applicationRows"])
         self.assertEqual(82, payload["capabilityGaps"])
-        self.assertEqual(19, payload["openCapabilityGaps"])
-        self.assertEqual(63, payload["resolvedCapabilityGaps"])
         self.assertEqual(1131, payload["coveredCapabilities"])
-        self.assertEqual(46, payload["blockingA6"])
+        self.assertEqual(
+            payload["capabilityGaps"],
+            payload["openCapabilityGaps"] + payload["resolvedCapabilityGaps"],
+        )
+        self.assertLessEqual(
+            payload["openCapabilityGaps"], baseline["counts"]["capabilityGaps"]["gap"]
+        )
+        self.assertGreaterEqual(
+            payload["resolvedCapabilityGaps"],
+            baseline["counts"]["capabilityGaps"]["resolved"],
+        )
+        self.assertEqual(
+            payload["blockingA6"],
+            payload["byStatus"]["gap"] + payload["openCapabilityGaps"],
+        )
         self.assertEqual(0, payload["blockingA0"])
-        self.assertEqual(27, len(payload["gaps"]))
-        self.assertEqual(167, payload["byStatus"]["verified"])
-        self.assertEqual(27, payload["byStatus"]["gap"])
+        self.assertEqual(
+            len(payload["gaps"]),
+            payload["byStatus"]["gap"] + payload["byStatus"]["unknown"],
+        )
+        self.assertGreaterEqual(
+            payload["byStatus"]["verified"],
+            baseline["counts"]["byStatus"]["verified"],
+        )
+        self.assertLessEqual(
+            payload["byStatus"]["gap"], baseline["counts"]["byStatus"]["gap"]
+        )
         self.assertEqual(0, payload["byStatus"]["exception"])
         self.assertEqual(123, payload["capabilityExceptions"])
         self.assertEqual({"AEXC-001": 123}, payload["capabilityExceptionsUsed"])
@@ -1379,17 +2336,25 @@ class DriverTest(unittest.TestCase):
         self.assertIn("is not a declared #[test] function", result.stderr)
         self.assertNotIn("blocking item(s) in A6 strict mode", result.stderr)
 
-    def test_a6_strict_diagnoses_broken_test_references_despite_the_46_gaps(self):
-        # On the untouched copy the strict gate is still honestly red with the
-        # same 46 owner-rejected gap blockers.
+    def test_a6_strict_diagnoses_broken_test_references_despite_current_gaps(self):
+        # On the untouched copy the strict gate reflects the live matrix: red
+        # while gaps remain, green after #471 closes them. A broken reference is
+        # always a structural exit 2 diagnosed independently of that state.
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_root(directory)
             baseline = self.run_script("--root", str(root), "--check", "--strict")
-        self.assertEqual(1, baseline.returncode, baseline.stdout + baseline.stderr)
-        self.assertIn(
-            "46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))",
-            baseline.stderr,
-        )
+            live = android.AndroidGate(root).report()
+        if live["blockingA6"] > 0:
+            self.assertEqual(1, baseline.returncode, baseline.stdout + baseline.stderr)
+            self.assertIn(
+                f"{live['blockingA6']} blocking item(s) in A6 strict mode "
+                f"({live['byStatus']['gap']} row(s), "
+                f"{live['openCapabilityGaps']} open capabilityGap(s))",
+                baseline.stderr,
+            )
+        else:
+            self.assertEqual(0, baseline.returncode, baseline.stdout + baseline.stderr)
+            self.assertIn("green in A6 strict mode", baseline.stdout)
 
         examples = [
             ("test:docs/development.md", "needs an exact test name"),
@@ -1434,11 +2399,14 @@ class DriverTest(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as directory:
                     root = self.make_root(directory, mutate=mutate)
                     result = self.run_script("--root", str(root), "--check", "--strict")
-                    # The copy keeps the same 46 gap blockers in its report; the
-                    # broken reference is diagnosed independently of them.
                     gate = android.AndroidGate(root)
                     errors = gate.validate()
                     blocking = gate.report()["blockingA6"]
+                self.assertEqual(
+                    live["blockingA6"],
+                    blocking,
+                    "the broken reference must not change the gap blocker count",
+                )
                 self.assertEqual(2, result.returncode, result.stdout + result.stderr)
                 self.assertIn("structural error", result.stderr)
                 self.assertIn(expected, result.stderr)
@@ -1448,7 +2416,6 @@ class DriverTest(unittest.TestCase):
                 )
                 self.assertNotIn("blocking item(s) in A6 strict mode", result.stderr)
                 self.assertTrue(any(expected in error for error in errors), errors)
-                self.assertEqual(46, blocking)
 
     def test_a6_strict_copy_rejects_an_unknown_status(self):
         def unknown_status(data):
@@ -1473,15 +2440,29 @@ class DriverTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_root(directory, mutate=reopen_gaps)
             result = self.run_script("--root", str(root), "--check", "--strict")
+            live = android.AndroidGate(root).report()
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("27 row(s), 82 open capabilityGap(s)", result.stderr)
+        self.assertIn(
+            f"{live['byStatus']['gap']} row(s), 82 open capabilityGap(s)",
+            result.stderr,
+        )
 
-    def test_strict_copy_reports_the_same_owner_rejected_gaps(self):
+    def test_strict_copy_reports_the_current_gaps(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_root(directory)
             result = self.run_script("--root", str(root), "--check", "--strict")
-        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))", result.stderr)
+            live = android.AndroidGate(root).report()
+        if live["blockingA6"] > 0:
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn(
+                f"{live['blockingA6']} blocking item(s) in A6 strict mode "
+                f"({live['byStatus']['gap']} row(s), "
+                f"{live['openCapabilityGaps']} open capabilityGap(s))",
+                result.stderr,
+            )
+        else:
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("green in A6 strict mode", result.stdout)
 
 
 class AndroidWorkflowTest(unittest.TestCase):

@@ -11,16 +11,10 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    sync::Arc,
 };
 
-use async_trait::async_trait;
-use bytes::Bytes;
-use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID};
-use openscl4_transport::{
-    ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
-};
+use openscl4_transport::TransportProvider;
 use openscl4_transport_mock::{
     VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
     VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
@@ -34,8 +28,14 @@ use openscq30_lib::settings::{Select, Setting};
 
 use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},
-    service::{ModularSessionService, virtual_a3954_target},
-    types::{ModularConnection, ModularSessionView, ModularSnapshot, ModularWriteResult},
+    parity_contract::{
+        BoxedProvider, OpenCase, RecordingProvider, RewriteFn, RewriteProvider, SentFrames,
+        SnapshotVariant, assert_catalog_absence, bool_json, catalog_entry, i32_json,
+        open_a3954_with_controls, open_case_with, open_recording, parity_target,
+        rewrite_state_body_byte, snapshot_of, string_json, wait_for, wait_for_ready, write_setting,
+    },
+    service::ModularSessionService,
+    types::{ModularConnection, ModularSnapshot, ModularWriteResult},
 };
 use crate::{
     client::{ClientSettingAvailability, ClientSettingControl, client_settings_presentation},
@@ -43,7 +43,6 @@ use crate::{
     serializable::AvailabilityReason,
 };
 
-const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const EXPECTED_MODELS: [&str; 40] = [
     "A3004", "A3005", "A3027", "A3028", "A3029", "A3030", "A3031", "A3033", "A3035", "A3040",
     "A3062", "A3116", "A3330", "A3388", "A3876", "A3909", "A3926", "A3930", "A3931", "A3933",
@@ -82,190 +81,9 @@ const SHARED_CATALOG_ADDITIONS: &[(&str, &[&str])] = &[
     ),
 ];
 
-#[derive(Clone, Default)]
-struct SentFrames(Arc<Mutex<Vec<Vec<u8>>>>);
-
-impl SentFrames {
-    fn push(&self, data: &[u8]) {
-        self.0
-            .lock()
-            .expect("the recorded frames are never poisoned")
-            .push(data.to_vec());
-    }
-
-    fn count(&self) -> usize {
-        self.0
-            .lock()
-            .expect("the recorded frames are never poisoned")
-            .len()
-    }
-
-    /// Frames whose command part (after the nine-byte header) is `command`.
-    fn with_command(&self, command: [u8; 2]) -> Vec<Vec<u8>> {
-        self.0
-            .lock()
-            .expect("the recorded frames are never poisoned")
-            .iter()
-            .filter(|frame| frame.get(5..7) == Some(command.as_slice()))
-            .cloned()
-            .collect()
-    }
-
-    /// The checksummed frame body of every recorded frame with `command`.
-    fn bodies(&self, command: [u8; 2]) -> Vec<Vec<u8>> {
-        self.with_command(command)
-            .iter()
-            .map(|frame| {
-                assert!(
-                    frame.len() >= 10,
-                    "a complete checksummed frame: {frame:02x?}"
-                );
-                frame[9..frame.len() - 1].to_vec()
-            })
-            .collect()
-    }
-}
-
 /// The A3954 sound-mode write command id, spelled as a literal protocol fact
 /// rather than taken from the production command constant.
 const SOUND_MODE_WRITE: [u8; 2] = [0x06, 0x81];
-
-struct RecordingProvider<P> {
-    inner: P,
-    frames: SentFrames,
-}
-
-#[async_trait]
-impl<P: TransportProvider> TransportProvider for RecordingProvider<P> {
-    async fn connect(
-        &self,
-        target: &ConnectTarget,
-    ) -> Result<Box<dyn TransportLink>, TransportError> {
-        let link = self.inner.connect(target).await?;
-        Ok(Box::new(RecordingLink {
-            inner: link,
-            frames: self.frames.clone(),
-        }))
-    }
-}
-
-struct RecordingLink {
-    inner: Box<dyn TransportLink>,
-    frames: SentFrames,
-}
-
-impl TransportLink for RecordingLink {
-    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
-        let (tx, rx) = self.inner.split();
-        (
-            Box::new(RecordingTx {
-                inner: tx,
-                frames: self.frames,
-            }),
-            rx,
-        )
-    }
-}
-
-struct RecordingTx {
-    inner: Box<dyn LinkTx>,
-    frames: SentFrames,
-}
-
-#[async_trait]
-impl LinkTx for RecordingTx {
-    async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
-        self.frames.push(&data);
-        self.inner.send(data).await
-    }
-
-    async fn close(&mut self) {
-        self.inner.close().await;
-    }
-}
-
-type RewriteFn = dyn Fn(&mut [u8]) + Send + Sync;
-
-struct RewriteProvider<P> {
-    inner: P,
-    rewrite: Arc<RewriteFn>,
-}
-
-#[async_trait]
-impl<P: TransportProvider> TransportProvider for RewriteProvider<P> {
-    async fn connect(
-        &self,
-        target: &ConnectTarget,
-    ) -> Result<Box<dyn TransportLink>, TransportError> {
-        let link = self.inner.connect(target).await?;
-        Ok(Box::new(RewriteLink {
-            inner: link,
-            rewrite: Arc::clone(&self.rewrite),
-        }))
-    }
-}
-
-struct RewriteLink {
-    inner: Box<dyn TransportLink>,
-    rewrite: Arc<RewriteFn>,
-}
-
-impl TransportLink for RewriteLink {
-    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
-        let (tx, rx) = self.inner.split();
-        (
-            tx,
-            Box::new(RewriteRx {
-                inner: rx,
-                rewrite: self.rewrite,
-            }),
-        )
-    }
-}
-
-struct RewriteRx {
-    inner: Box<dyn LinkRx>,
-    rewrite: Arc<RewriteFn>,
-}
-
-#[async_trait]
-impl LinkRx for RewriteRx {
-    async fn recv(&mut self) -> Result<Bytes, TransportError> {
-        let data = self.inner.recv().await?;
-        let mut bytes = data.to_vec();
-        (self.rewrite)(&mut bytes);
-        Ok(Bytes::from(bytes))
-    }
-}
-
-/// Rewrites one body byte of an inbound state frame and fixes its checksum.
-fn rewrite_state_body_byte(bytes: &mut [u8], body_offset: usize, value: u8) {
-    if bytes.len() < 10 || bytes.get(5..7) != Some([0x01, 0x01].as_slice()) {
-        return;
-    }
-    let length = usize::from(u16::from_le_bytes([bytes[7], bytes[8]]));
-    if length < 10 || length > bytes.len() || 9 + body_offset >= length - 1 {
-        return;
-    }
-    bytes[9 + body_offset] = value;
-    let checksum = bytes[..length - 1]
-        .iter()
-        .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
-    bytes[length - 1] = checksum;
-}
-
-/// Object-safe forwarding wrapper so one table can name all 40 mock providers.
-struct BoxedProvider(Box<dyn TransportProvider>);
-
-#[async_trait]
-impl TransportProvider for BoxedProvider {
-    async fn connect(
-        &self,
-        target: &ConnectTarget,
-    ) -> Result<Box<dyn TransportLink>, TransportError> {
-        self.0.connect(target).await
-    }
-}
 
 fn provider_for(code: &str) -> Box<dyn TransportProvider> {
     match code {
@@ -313,141 +131,8 @@ fn provider_for(code: &str) -> Box<dyn TransportProvider> {
     }
 }
 
-fn target_for(code: &str) -> ConnectTarget {
-    if code == "A3954" {
-        return virtual_a3954_target();
-    }
-    let target = ConnectTarget {
-        mac: RedactedMac::from_octets([0; 6]),
-        service: None,
-    };
-    match code {
-        "D1202" => target.with_service(D1202_SERVICE_ID),
-        "D1202C" => target.with_service(D1202C_SERVICE_ID),
-        _ => target,
-    }
-}
-
-fn wait_for(
-    service: &ModularSessionService,
-    predicate: impl Fn(&ModularSessionView) -> bool,
-) -> ModularSessionView {
-    let deadline = Instant::now() + READY_TIMEOUT;
-    loop {
-        let view = service.current_view();
-        if predicate(&view) {
-            return view;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the session did not publish the expected view before the timeout (revision {}, {:?})",
-            view.revision,
-            view.connection
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-fn wait_for_ready(service: &ModularSessionService) -> ModularSessionView {
-    wait_for(service, |view| {
-        matches!(view.connection, ModularConnection::Ready { .. })
-    })
-}
-
-fn snapshot_of(view: &ModularSessionView) -> &ModularSnapshot {
-    match &view.connection {
-        ModularConnection::Ready { snapshot } => snapshot,
-        other => panic!("expected a ready snapshot, got {other:?}"),
-    }
-}
-
-fn catalog_entry<'a>(
-    snapshot: &'a ModularSnapshot,
-    setting_id: &str,
-) -> Option<&'a ModularCatalogEntry> {
-    snapshot
-        .catalog
-        .iter()
-        .find(|entry| entry.setting_id.0.to_string() == setting_id)
-}
-
-fn bool_json(value: bool) -> String {
-    format!("{{\"type\":\"bool\",\"value\":{value}}}")
-}
-
-fn string_json(value: &str) -> String {
-    serde_json::json!({"type": "string", "value": value}).to_string()
-}
-
-fn i32_json(value: i32) -> String {
-    format!("{{\"type\":\"i32\",\"value\":{value}}}")
-}
-
-fn write_setting(
-    service: &ModularSessionService,
-    view: &ModularSessionView,
-    setting_id: &str,
-    value_json: &str,
-) -> ModularWriteResult {
-    service
-        .write_setting(
-            view.session_token,
-            view.revision,
-            setting_id.to_owned(),
-            value_json.to_owned(),
-        )
-        .expect("a write against a confirmed snapshot is a typed result")
-}
-
-struct OpenCase {
-    service: Arc<ModularSessionService>,
-    frames: SentFrames,
-    _profile_directory: tempfile::TempDir,
-    ready: ModularSessionView,
-}
-
 fn open_case(code: &str) -> OpenCase {
-    open_case_with(BoxedProvider(provider_for(code)), target_for(code))
-}
-
-/// Opens a service over `provider` with the same recording the model cases use.
-fn open_case_with(provider: impl TransportProvider + 'static, target: ConnectTarget) -> OpenCase {
-    open_recording(provider, target, SentFrames::default())
-}
-
-fn open_recording(
-    provider: impl TransportProvider + 'static,
-    target: ConnectTarget,
-    frames: SentFrames,
-) -> OpenCase {
-    let service = ModularSessionService::new();
-    let directory = tempfile::tempdir().expect("a temporary profile directory");
-    service.set_profile_store(directory.path().join("profiles.json").display().to_string());
-    service
-        .open_with(
-            RecordingProvider {
-                inner: provider,
-                frames: frames.clone(),
-            },
-            target,
-        )
-        .unwrap_or_else(|error| panic!("the session opens over its virtual transport: {error:?}"));
-    let ready = wait_for_ready(&service);
-    OpenCase {
-        service,
-        frames,
-        _profile_directory: directory,
-        ready,
-    }
-}
-
-/// Opens a fixed A3954 state whose four measured sound-mode control bytes
-/// (`mode`, `position`, `airplane update`, `wind bits`) are `controls`.
-fn open_a3954_with_controls(controls: [u8; 4]) -> OpenCase {
-    open_case_with(
-        VirtualSoundcoreDevice::with_a3954_sound_mode_controls(controls),
-        target_for("A3954"),
-    )
+    open_case_with(BoxedProvider(provider_for(code)), parity_target(code))
 }
 
 /// Opens the A3909 capture with the TWS status rewritten to a connected pair, the
@@ -467,7 +152,7 @@ fn open_a3909_with_connected_pair() -> OpenCase {
                 },
                 frames: frames.clone(),
             },
-            target_for("A3909"),
+            parity_target("A3909"),
         )
         .expect("the A3909 opens over its virtual transport");
     let ready = wait_for_ready(&service);
@@ -917,11 +602,11 @@ fn information_value(snapshot: &ModularSnapshot, id: &str) -> String {
     }
 }
 
-/// Capabilities that remain absent on the Android boundary for a recorded owner
-/// decision or because the legacy row is replaced by the opaque peer projection.
-/// This is deliberately an explicit, reviewed list: a new absence must not be
-/// accepted just because the matrix lists it among its shared capability gaps.
-fn expected_absent_capabilities(code: &str) -> BTreeSet<String> {
+/// Capabilities explicitly absent for the reviewed `baseline-legacy-demo-v1`
+/// snapshot only: privacy/peer projection and the 19 owner-rejected baseline
+/// gaps. Alternate state variants must pass their own `SnapshotVariant` to the
+/// shared helper; this lookup is never a fallback for another state.
+fn baseline_expected_absent(code: &str) -> BTreeSet<String> {
     let mut absent: BTreeSet<String> = ["serialNumber"].into_iter().map(str::to_owned).collect();
     if code == "A3954" {
         absent.insert("caseSerialNumber".to_owned());
@@ -965,6 +650,19 @@ fn expected_absent_capabilities(code: &str) -> BTreeSet<String> {
     absent
 }
 
+fn baseline_snapshot_variant(
+    code: &str,
+    hidden: &BTreeSet<String>,
+    disabled: &BTreeSet<String>,
+) -> SnapshotVariant {
+    SnapshotVariant::new(
+        code,
+        "baseline-legacy-demo-v1",
+        baseline_expected_absent(code),
+    )
+    .with_presentation_omitted(hidden.iter().chain(disabled.iter()).cloned())
+}
+
 fn availability_label(value: &ClientSettingAvailability) -> String {
     fn reason(reason: AvailabilityReason) -> &'static str {
         match reason {
@@ -993,6 +691,43 @@ fn setting_kind_label(kind: ModularSettingKind) -> &'static str {
     }
 }
 
+/// The baseline absence table is reviewed data, not a generic allowance:
+/// 77 capability entries are absent across 40 baseline snapshots (40 serial,
+/// 1 case serial, 17 opaque peer lists and the 19 open seven-model gaps).
+#[test]
+fn baseline_absence_table_is_exactly_the_reviewed_baseline_scope() {
+    let total_entries: usize = EXPECTED_MODELS
+        .iter()
+        .map(|code| baseline_expected_absent(code).len())
+        .sum();
+    assert_eq!(77, total_entries);
+    let open_entries: usize = [
+        "A3028", "A3029", "A3909", "A3931", "A3935", "A3951", "A3955",
+    ]
+    .iter()
+    .map(|code| {
+        baseline_expected_absent(code)
+            .into_iter()
+            .filter(|id| {
+                !matches!(
+                    id.as_str(),
+                    "serialNumber" | "caseSerialNumber" | "dualConnectionsDevices"
+                )
+            })
+            .count()
+    })
+    .sum();
+    assert_eq!(19, open_entries, "seven-model open gaps");
+    for code in ["A3028", "A3029"] {
+        assert_eq!(2, baseline_expected_absent(code).len(), "{code}");
+    }
+    assert_eq!(3, baseline_expected_absent("A3955").len());
+    assert_eq!(4, baseline_expected_absent("A3951").len());
+    assert_eq!(7, baseline_expected_absent("A3931").len());
+    assert_eq!(7, baseline_expected_absent("A3935").len());
+    assert_eq!(2, baseline_expected_absent("A3909").len());
+}
+
 #[test]
 fn all_forty_models_match_the_reference_snapshot_availability_and_publish_the_surface_fixture() {
     let fixture = fixture_json();
@@ -1011,7 +746,7 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_publish_the_su
             .collect();
         let hidden: BTreeSet<String> = strings(reference, "hidden").into_iter().collect();
         let disabled: BTreeSet<String> = strings(reference, "disabled").into_iter().collect();
-        let absent = expected_absent_capabilities(code);
+        let absent = baseline_expected_absent(code);
         let allowed_additions: BTreeSet<String> = additions
             .get(code)
             .copied()
@@ -1028,11 +763,14 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_publish_the_su
             .iter()
             .map(|entry| (entry.setting_id.0.to_string(), entry))
             .collect();
+        let actual_ids: BTreeSet<String> = actual.keys().cloned().collect();
         assert_eq!(
             actual.len(),
             snapshot.catalog.len(),
             "{code}: catalog setting ids are unique"
         );
+        let expectation = baseline_snapshot_variant(code, &hidden, &disabled);
+        assert_catalog_absence(&expectation, &reference_ids, &actual_ids);
 
         for entry in &snapshot.catalog {
             let id = entry.setting_id.0.to_string();
@@ -1559,7 +1297,7 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
                 }
             }),
         },
-        target_for("A3954"),
+        parity_target("A3954"),
         frames,
     );
     let first = open.ready.clone();
