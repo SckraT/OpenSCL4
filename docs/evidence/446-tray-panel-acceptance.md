@@ -11,35 +11,44 @@ is not modified by this branch.
 ## Revisions and build
 
 - Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The acceptance base is
-  `0aa0e07c469b5db862572f85091a3ec1518a28b6` (`fix(tray): keep a hidden pending airplane mode busy until it settles (#445)`),
-  the final W7 revision, on top of `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (`fix(tray): polish panel UX and add
-optional airplane mode (#445)`), `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split),
-  `e3daf9ff93da795fe47f7701460b82afe43bc427` (integration `77a56ad04` + F-S2/lifecycle/seams `429dc861d`) and the
-  earlier W7 base. The polish commit (`38d626fd9`) changes the panel footer padding, control radius/bar inset and
-  1 px line outline, replaces battery lines with `TrayBatteryTile`s in a `FlexboxLayout`, and adds the optional
-  default-on `airplaneMode` tray setting (`TrayItems` index 4, `AppState.tray-airplane-mode`, Settings CheckRow
-  between Sound mode and Quick presets) applied to the panel and native menu of both launch paths. The final W7
-  commit (`0aa0e07c4`, +158/−18 in six files) changes only the pending-mode rules and their tests/docs: an
-  `AirplaneMode` selection whose tile is hidden by the tray option stays in `pending-mode` and keeps the view busy
-  until its accepted command settles by its original stamp/key, a successful snapshot for that original key clears
-  it without a false `CommandFailed`, and legacy retries no longer confuse a successful confirmation with a failure
-  (`desktop/src/app/{mod,tray,tray_panel,tray_panel_host}.rs`, `desktop/ui/{GUIDE,UI_KIT}.md`; no seam/env/UI
-  change). The W7 debug seams and env protocols are unchanged from `e3daf9ff9`/`a675adc93`.
+  `ee39cd99afa69c9b21a9eb8a9ef7f901b3022e70` (`fix(tray): close S1, F5 and F4 review findings (#445)`), the final
+  W7 revision, on top of `0aa0e07c469b5db862572f85091a3ec1518a28b6` (hidden pending AirplaneMode settlement),
+  `38d626fd952e80b7f71b8ed4c7046737d8496ccd` (UI polish and optional Airplane Mode),
+  `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S2 string split), `e3daf9ff93da795fe47f7701460b82afe43bc427`
+  (integration `77a56ad04` + F-S2/lifecycle/seams `429dc861d`) and the earlier W7 base.
+  The polish commit (`38d626fd9`) changes the panel footer padding, control radius/bar inset and 1 px line outline,
+  replaces battery lines with `TrayBatteryTile`s in a `FlexboxLayout`, and adds the optional default-on
+  `airplaneMode` tray setting (`TrayItems` index 4, `AppState.tray-airplane-mode`, Settings CheckRow between Sound
+  mode and Quick presets) applied to the panel and native menu of both launch paths. `0aa0e07c4` (+158/−18 in six
+  files) keeps an `AirplaneMode` selection whose tile is hidden by the tray option in `pending-mode`/busy until its
+  accepted command settles by its original stamp/key, without a false `CommandFailed`. The final W7 commit
+  `ee39cd99a` (29 files, +1391/−129) closes the S1/F5/F4 review findings: a mode selection is correlated with its
+  own command/request so a foreign snapshot/failure or late older-generation result cannot settle or overwrite the
+  pending mode (legacy tray path and pilot `finish_tray_write`, controller); `TrayPanelNotice` gains the additive
+  `ModeRejected` (3) and `ModeUnconfirmed` (4) outcomes with new strings in all 15 `.po` files (EN "The change was
+  rejected. The device kept its previous value." / "The change was sent, but the device did not confirm it. Its
+  current value is unknown."; RU "Изменение отклонено. На устройстве осталось прежнее значение." / "Изменение
+  отправлено, но устройство его не подтвердило. Текущее значение неизвестно."), while `CommandFailed` (1) stays
+  generic/preset and 2 is the partial preset; `TrayPanelPreset.revision`/`TrayPanelRequest.preset_revision` bind the
+  applied mark and admitted preset requests to the saved record, clear legacy/pilot `last_applied` on
+  save/toggle/delete and reject stale apply requests (`lib/src/api/quick_presets.rs`, tests/docs). The W7 debug seams
+  and env protocols are unchanged from `e3daf9ff9`/`a675adc93`; W8 scripts did not add separate UIA checks for the
+  new notice values, which the happy-path scenarios do not show.
 - Acceptance branch: `codex/tray-446-acceptance`. It carries the earlier W8 acceptance, the review fixes (`P4`/`P5`),
-  the W7-seam acceptance and this polish/airplane-mode acceptance. W7's final `0aa0e07c4` was merged into it
-  (merge `3ae7e9d3a3bc0c86be118f6b698733f82c9ffccf`, no conflicts; the W8 test/GUIDE commit is `e76e03297`). The
-  tested scripts/tests/GUIDE revision is `3ae7e9d3a3bc0c86be118f6b698733f82c9ffccf`; the evidence/report commit on
-  top changes only `docs/` (regenerated logs/screenshots and this report). The PR body records the final HEAD and
-  CI statuses.
-- Build (from the worktree root on a clean checkout of the tested tree, at `3ae7e9d3a`): `CARGO_TARGET_DIR` set to an
+  the W7-seam acceptance, the polish/Airplane Mode acceptance and the `0aa0e07c4` checkpoint. W7's final `ee39cd99a`
+  was merged into it (merge `6f0f32d133bf4c313a5d6799ce031f34047352f4`, no conflicts; the W8 test/GUIDE commit is
+  `e76e03297`). The tested scripts/tests/GUIDE revision is `6f0f32d133bf4c313a5d6799ce031f34047352f4`; the
+  evidence/report commit on top changes only `docs/` (regenerated logs/screenshots and this report). The PR body
+  records the final HEAD and CI statuses.
+- Build (from the worktree root on a clean checkout of the tested tree, at `6f0f32d13`): `CARGO_TARGET_DIR` set to an
   isolated target directory outside the worktree, `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`,
-  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 277 s (07:01:29 → 07:06:07 local; cargo
-  `Finished dev profile ... in 4m 37s`).
-- Binary: `openscl4.exe`, **121,886,720 bytes**, SHA-256
-  `5AF4803AC0A3A71B5598F072B7591BC5D360D9074F721DF79DC9D2F74D73670C` (debug build, 2026-12-17 07:06:05 local,
-  2.14.0 windows x86_64), built from the tree at `3ae7e9d3a` and used for every tray/transition run and the four UIA
-  regressions below. (The previous `DBB57510…` binary, 121,886,208 bytes, was built from `38d626fd9` before the W7
-  `0aa0e07c4` merge.)
+  `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0, 253 s (08:22:35 → 08:26:47 local; cargo
+  `Finished dev profile ... in 4m 12s`).
+- Binary: `openscl4.exe`, **121,913,344 bytes**, SHA-256
+  `92082A938D9E71EDA32F01D9E70C4DA796E1F44B245331F4F99B0B57FBC99F88` (debug build, 2026-12-17 08:26:45 local,
+  2.14.0 windows x86_64), built from the tree at `6f0f32d13` and used for every tray/transition run and the four UIA
+  regressions below. (Earlier binaries: `5AF4803A…`, 121,886,720 bytes, built from the `0aa0e07c4` merge
+  `3ae7e9d3a`; `DBB57510…`, 121,886,208 bytes, from `38d626fd9` before the W7 follow-up commits.)
 - Host: Windows 11 Pro 10.0.26300, interactive desktop, one 2560×1440 display at 125 % (120 DPI), taskbar 60 px,
   work area 2560×1380. Application content scale 100 % for all tray runs. No physical Bluetooth device was used.
 - Device seams (all documented W7 debug-only seams; a release build ignores them): `OPENSCQ30_DEMO=A3954` for the
@@ -113,19 +122,19 @@ optional airplane mode (#445)`), `a675adc93b6e299c5c0bcb2fae71ab3f6572588e` (F-S
 
 ## Commands and results
 
-All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the 5AF4803A… binary above), `-EvidenceSet 446`
-and the corresponding output directory `.local/tray-446/r8b/final/<name>`. All exited 0 with **0 FAIL**.
+All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the 92082A93… binary above), `-EvidenceSet 446`
+and the corresponding output directory `.local/tray-446/r9/final/<name>`. All exited 0 with **0 FAIL**.
 
-| Run name (`-OutDir .local/tray-446/r8b/final/<name>`) | Command scope                                                                                        | Result               |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
-| `release-en-light`                                    | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
-| `release-ru-dark`                                     | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
-| `pilot-en-light`                                      | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
-| `pilot-ru-dark`                                       | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
-| `pilot-a3062-en-light`                                | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
-| `pilot-a3949-ru-dark`                                 | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
-| `pilot-a3949-one-earbud-en-light`                     | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
-| `pilot-fault-en-light`                                | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
+| Run name (`-OutDir .local/tray-446/r9/final/<name>`) | Command scope                                                                                        | Result               |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
+| `release-en-light`                                   | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
+| `release-ru-dark`                                    | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
+| `pilot-en-light`                                     | `-Mode pilot -Language en -Theme light`                                                              | **90 PASS / 0 FAIL** |
+| `pilot-ru-dark`                                      | `-Mode pilot -Language ru -Theme dark`                                                               | **90 PASS / 0 FAIL** |
+| `pilot-a3062-en-light`                               | `-Mode pilot -Device A3062 -Language en -Theme light -EndWith panel`                                 | **64 PASS / 0 FAIL** |
+| `pilot-a3949-ru-dark`                                | `-Mode pilot -Device A3949 -Language ru -Theme dark -EndWith panel`                                  | **58 PASS / 0 FAIL** |
+| `pilot-a3949-one-earbud-en-light`                    | `-Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel` | **61 PASS / 0 FAIL** |
+| `pilot-fault-en-light`                               | `-Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light`                   | **27 PASS / 0 FAIL** |
 
 Total for the eight runs: **574 PASS / 0 FAIL**. The A3954 runs grew from 78/79 to 92/90 checks with the explicit
 Airplane Mode default/hidden/restored checks; the other four scenarios keep their previous check counts and all pass
@@ -157,10 +166,11 @@ panel screenshots (`shell tooltip popups ...: 0`; all panel-open PNGs inspected 
 weakening; the polished 12 px control radius, 1 px `Theme.line` outline, 16 px footer padding and outline-aware
 screenshots are visible in the regenerated PNGs.
 
-### W7 visual polish, optional Airplane Mode tray setting and pending settlement (`38d626fd9`, `0aa0e07c4`)
+### W7 visual polish, optional Airplane Mode tray setting and pending/notice fixes (`38d626fd9`, `0aa0e07c4`, `ee39cd99a`)
 
 All four A3954 runs (release/pilot × EN light/RU dark) were rerun on the final exe after the W7 polish, the new
-setting and the `0aa0e07c4` hidden-pending settlement fix. `settings-tray-choices.png` records the release/pilot Settings page with the new `Airplane Mode` (EN) /
+setting, the `0aa0e07c4` hidden-pending settlement fix and the `ee39cd99a` S1/F5/F4 fixes. `settings-tray-choices.png`
+records the release/pilot Settings page with the new `Airplane Mode` (EN) /
 `Режим полёта` (RU) CheckRow checked by default; the Settings phase also checks LDAC is absent and the Battery,
 Sound mode and Quick presets rows exist. Then each A3954 run:
 
@@ -286,15 +296,15 @@ in the tray runs above.
 
 ### Local gates
 
-- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (277 s; 121,886,720 bytes, SHA-256
-  5AF4803A…), from the merged tree at `3ae7e9d3a` with `CARGO_TARGET_DIR` outside the worktree,
+- `cargo build --locked -p openscq30-desktop --bin openscl4` — exit 0 (253 s; 121,913,344 bytes, SHA-256
+  92082A93…), from the merged tree at `6f0f32d13` with `CARGO_TARGET_DIR` outside the worktree,
   `CARGO_BUILD_JOBS=3`, `CARGO_INCREMENTAL=0`.
-- `cargo fmt --all --check` — exit 0 on `3ae7e9d3a`.
-- W7's own CI on the final base `0aa0e07c4` is green for lint (49971284723), test (49971284778), test android
-  (49971284727) and test windows (49971284848), so the W7 Rust/UI tests, clippy and fmt gates passed there; they were
+- `cargo fmt --all --check` — exit 0 on `6f0f32d13`.
+- W7's own CI on the base `ee39cd99a` is green for lint (49981720073), test (49981720097), test android
+  (49981720211) and test windows (49981720071), so the W7 Rust/UI tests, clippy and fmt gates passed there; they were
   not rerun locally on the merged tree. (The earlier local Rust gate on `a675adc93` was 1065 passed / 0 failed / 2
   ignored; W8 changes no Rust code.)
-- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (86.6 s; `test_tray_panel_check.py` 18
+- `python -B -m unittest discover -s scripts/tests` — **Ran 146 tests, OK** (75.0 s; `test_tray_panel_check.py` 18
   tests, `test_uia_delete_confirmation.py` 15 tests).
 - `python -B scripts/model_parity_surfaces.py --check` — `model parity surface gate: green`.
 - `git diff --check` — exit 0.

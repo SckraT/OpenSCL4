@@ -677,8 +677,8 @@ PASS the My devices page at content scale 110 % in a 800 x 700 window keeps a ca
 PASS the Add card at content scale 110 % in a 800 x 700 window is offered below the card rows
 PASS the Add card at content scale 110 % in a 800 x 700 window keeps the scaled cell height (height 396,0 px, expected at least 396,0 px)
 PASS the card row above the Add card at content scale 110 % in a 800 x 700 window stays in the tree
-PASS the connected card at content scale 110 % in a 800 x 700 window does not reach the Add card below it (card bottom 262,4 px, Add card top 694,4 px)
-PASS the saved card at content scale 110 % in a 800 x 700 window does not reach the Add card below it (card bottom 262,4 px, Add card top 694,4 px)
+PASS the connected card at content scale 110 % in a 800 x 700 window does not reach the Add card below it (card bottom 263,2 px, Add card top 694,4 px)
+PASS the saved card at content scale 110 % in a 800 x 700 window does not reach the Add card below it (card bottom 263,2 px, Add card top 694,4 px)
 PASS the saved card at content scale 110 % in a 800 x 700 window does not reach the Add card below it (card bottom 676,0 px, Add card top 694,4 px)
 PASS the saved card at content scale 110 % in a 800 x 700 window does not reach the Add card below it (card bottom 676,0 px, Add card top 694,4 px)
 PASS the Add card at content scale 110 % in a 800 x 700 window starts one grid gap below the last card row (gap 18,4 px, expected 18 px)

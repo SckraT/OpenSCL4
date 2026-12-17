@@ -1,7 +1,7 @@
 scenario: mode=release device=A3954 language=en theme=light contentScale=100 endWith=panel
 exe: openscl4.exe
 launch: openscl4.exe (release window, legacy controller, OPENSCQ30_DEMO=<device>)
-main window: hwnd=0x5D50604 1618x1072 at 192,192
+main window: hwnd=0x11E2404 1618x1072 at 192,192
 main window tree after start:
   Button name='Liberty 4 Pro' enabled=True focusable=True rect=(216,252,481,319)
   Image name='' enabled=True focusable=False rect=(227,263,269,305)
@@ -189,20 +189,20 @@ panel tree evaluation:
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1759,584,2229,1365) size=470x781 foreground=134162284
+  rect=(1759,584,2229,1365) size=470x781 foreground=22224218
 saved 446-tray-release-en-light-panel-reopened.png (470x781 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Noise Canceling, Transparency, Normal, Airplane Mode, Tray 446, Open OpenSCL4, Quit
-tab 1 focus: Button 'Noise Canceling' pid=34548
+tab 1 focus: Button 'Noise Canceling' pid=39112
 saved 446-tray-release-en-light-panel-focus.png (470x781 physical crop of the app's own window)
-tab 2 focus: Button 'Transparency' pid=34548
-tab 3 focus: Button 'Normal' pid=34548
-tab 4 focus: Button 'Airplane Mode' pid=34548
-tab 5 focus: Button 'Tray 446' pid=34548
-tab 6 focus: Button 'Open OpenSCL4' pid=34548
-tab 7 focus: Button 'Quit' pid=34548
-tab 8 focus: Button 'Noise Canceling' pid=34548
-tab 9 focus: Button 'Transparency' pid=34548
+tab 2 focus: Button 'Transparency' pid=39112
+tab 3 focus: Button 'Normal' pid=39112
+tab 4 focus: Button 'Airplane Mode' pid=39112
+tab 5 focus: Button 'Tray 446' pid=39112
+tab 6 focus: Button 'Open OpenSCL4' pid=39112
+tab 7 focus: Button 'Quit' pid=39112
+tab 8 focus: Button 'Noise Canceling' pid=39112
+tab 9 focus: Button 'Transparency' pid=39112
 === panel mode selection by keyboard and real mouse click ===
 saved 446-tray-release-en-light-panel-mode-switched.png (470x781 physical crop of the app's own window)
 saved 446-tray-release-en-light-panel-preset-applied.png (470x781 physical crop of the app's own window)
@@ -219,7 +219,7 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 outside click target: main window title bar at 731,210 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x15729F0 rect=(2229,1226,2535,1410) foreground=137506772
+native menu window: hwnd=0x587192A rect=(2229,1226,2535,1410) foreground=127610746
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='Liberty 4 Pro · Connected' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Left 0% · Right 0% · Case 10%' rect=True
@@ -234,7 +234,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=5 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=6 depth=0 enabled=True submenu=False id=0x107 title='Open OpenSCL4' rect=True
   i=7 depth=0 enabled=True submenu=False id=0x108 title='Quit' rect=True
-UIA view of native menu popup: process=34548 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=39112 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=13 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-release-en-light-menu.png (306x184 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -359,11 +359,11 @@ tray icon: place=taskbar rect=(2214,1380,2244,1440)
 === application log ===
 log file: logs/openscl4.log (6 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-17T04:10:55.887129Z DEBUG openscq30_desktop::lifecycle: release session opened
-  2026-12-17T04:10:56.488483Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1
+  2026-12-17T05:27:02.598252Z DEBUG openscq30_desktop::lifecycle: release session opened
+  2026-12-17T05:27:03.168020Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-17T04:11:50.920444Z DEBUG openscq30_desktop::lifecycle: release transport released
-  2026-12-17T04:11:50.921873Z DEBUG openscq30_desktop::lifecycle: release session closed
+  2026-12-17T05:27:57.681342Z DEBUG openscq30_desktop::lifecycle: release transport released
+  2026-12-17T05:27:57.682683Z DEBUG openscq30_desktop::lifecycle: release session closed
 installed transport lines: 1
 release lifecycle events: opened,released,closed
 recovered from clipped first show: False

@@ -5919,12 +5919,12 @@ saved 446-a3949-equalizer-en.png
   Image name=''
   Text name='Quick presets'
   Text name='DEVICE'
-  Text name='About the device'
-   name='' disabled
-  TabItem name='About the device'
-  Text name='Controls'
-   name='' disabled
   TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
   TabItem name='My devices'
   Image name=''
   Text name='My devices'
@@ -5941,51 +5941,51 @@ saved 446-a3949-equalizer-en.png
   Text name='Equalizer'
   Text name='Your sound, your way.'
   Text name='Pick a profile or tune every frequency.'
-  Button name='Treble Reducer' toggle=Off
-   name='' disabled
-  Text name='Treble Reducer'
-  Button name='Spoken Word' toggle=Off
-  Text name='Spoken Word'
-  Button name='Small Speakers' toggle=Off
-  Text name='Small Speakers'
-  Button name='Rock' toggle=Off
-  Text name='Rock'
-  Button name='RnB' toggle=Off
-  Text name='RnB'
-  Button name='Pop' toggle=Off
-  Text name='Pop'
-   name='' disabled
-   name='' disabled
-  Button name='Piano' toggle=On
-  Text name='Piano'
-  Button name='Lounge' toggle=Off
-  Text name='Lounge'
-  Button name='Latin' toggle=Off
-  Text name='Latin'
-  Button name='Jazz' toggle=Off
-  Text name='Jazz'
-  Button name='Hip Hop' toggle=Off
-  Text name='Hip Hop'
-  Button name='Flat' toggle=Off
-  Text name='Flat'
-  Button name='Electronic' toggle=Off
-  Text name='Electronic'
-  Button name='Deep' toggle=Off
-  Text name='Deep'
-  Button name='Dance' toggle=Off
-  Text name='Dance'
-  Button name='Podcast' toggle=Off
-  Text name='Podcast'
-  Button name='Classical' toggle=Off
-  Text name='Classical'
-  Button name='Bass Reducer' toggle=Off
-  Text name='Bass Reducer'
-  Button name='Bass Booster' toggle=Off
-  Text name='Bass Booster'
-  Button name='Acoustic' toggle=Off
-  Text name='Acoustic'
   Button name='Soundcore Signature' toggle=Off
   Text name='Soundcore Signature'
+  Button name='Acoustic' toggle=Off
+  Text name='Acoustic'
+  Button name='Bass Booster' toggle=Off
+  Text name='Bass Booster'
+  Button name='Bass Reducer' toggle=Off
+  Text name='Bass Reducer'
+  Button name='Classical' toggle=Off
+  Text name='Classical'
+  Button name='Podcast' toggle=Off
+  Text name='Podcast'
+  Button name='Dance' toggle=Off
+  Text name='Dance'
+  Button name='Deep' toggle=Off
+  Text name='Deep'
+  Button name='Electronic' toggle=Off
+  Text name='Electronic'
+  Button name='Flat' toggle=Off
+  Text name='Flat'
+  Button name='Hip Hop' toggle=Off
+  Text name='Hip Hop'
+  Button name='Jazz' toggle=Off
+  Text name='Jazz'
+  Button name='Latin' toggle=Off
+  Text name='Latin'
+  Button name='Lounge' toggle=Off
+  Text name='Lounge'
+  Button name='Piano' toggle=On
+  Image name=''
+  Text name='Piano'
+  Button name='Pop' toggle=Off
+  Text name='Pop'
+  Button name='RnB' toggle=Off
+  Text name='RnB'
+  Button name='Rock' toggle=Off
+  Text name='Rock'
+  Button name='Small Speakers' toggle=Off
+  Text name='Small Speakers'
+  Button name='Spoken Word' toggle=Off
+  Text name='Spoken Word'
+  Button name='Treble Booster' toggle=Off
+  Text name='Treble Booster'
+  Button name='Treble Reducer' toggle=Off
+  Text name='Treble Reducer'
   Button name='Show fewer'
   Text name='Show fewer'
   Image name=''
