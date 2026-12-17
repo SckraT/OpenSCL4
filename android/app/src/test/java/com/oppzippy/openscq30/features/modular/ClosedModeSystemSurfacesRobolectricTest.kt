@@ -27,9 +27,12 @@ import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.theme.ThemeType
+import com.oppzippy.openscq30.widget.WidgetSetting
+import com.oppzippy.openscq30.widget.modularWidgetRows
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,6 +165,113 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 text.contains(setting.value) || text.contains(setting.translatedValue),
             )
         }
+    }
+
+    @Test
+    fun a3909NotificationShowsOnlyReportedBatteryRowsThroughTheSharedCatalog() {
+        val (present, captured) = a3909Surfaces()
+        val revision = ModularPilotSurfaceRevision(14L, ModularSessionToken(6L), 11L)
+        val featuredIds = listOf("batteryLevelLeft", "batteryLevelRight", "batteryLevel")
+        val leftLine = context.getString(
+            R.string.setting_id_with_value,
+            translateSettingId("batteryLevelLeft"),
+            "20%",
+        )
+        val rightLine = context.getString(
+            R.string.setting_id_with_value,
+            translateSettingId("batteryLevelRight"),
+            "80%",
+        )
+
+        val presentNotification = ModularDeviceNotification.build(
+            context,
+            present,
+            revision,
+            ModularDeviceNotification.Content(featuredSettingIds = featuredIds),
+        )
+        val presentText = presentNotification?.extras
+            ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertEquals(
+            "a reported A3909 left and right battery render as two featured lines",
+            listOf(leftLine, rightLine),
+            presentText.lines(),
+        )
+        assertTrue(
+            "the reconstructed variant never renders a battery line as 0%",
+            presentText.lines().none { it.substringAfterLast(": ").trim() == "0%" },
+        )
+
+        val rightOnlyLine = context.getString(
+            R.string.setting_id_with_value,
+            translateSettingId("batteryLevelRight"),
+            "100%",
+        )
+        val capturedNotification = ModularDeviceNotification.build(
+            context,
+            captured,
+            revision,
+            ModularDeviceNotification.Content(featuredSettingIds = featuredIds),
+        )
+        val capturedText = capturedNotification?.extras
+            ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertEquals(
+            "the captured A3909 state with the 0xFF left marker renders only the right battery",
+            listOf(rightOnlyLine),
+            capturedText.lines(),
+        )
+        assertFalse(
+            "the captured state never invents a left battery row",
+            capturedText.contains(translateSettingId("batteryLevelLeft")),
+        )
+        assertTrue(
+            "the absent left battery never renders as 0% and no extra configured id adds a line",
+            capturedText.lines().none { it.substringAfterLast(": ").trim() == "0%" },
+        )
+    }
+
+    @Test
+    fun a3909WidgetShowsOnlyReportedBatteryRowsThroughTheSharedCatalog() {
+        val (present, captured) = a3909Surfaces()
+        val selectedIds = listOf("batteryLevelLeft", "batteryLevelRight", "batteryLevel", "twsStatus")
+        val tws = WidgetSetting.Information(
+            "twsStatus",
+            Setting.InformationSetting("Disconnected", "Disconnected"),
+        )
+        assertEquals(
+            "a reported left and right battery render as information rows beside the TWS row",
+            listOf(
+                WidgetSetting.Information(
+                    "batteryLevelLeft",
+                    Setting.InformationSetting("20%", "20%"),
+                ),
+                WidgetSetting.Information(
+                    "batteryLevelRight",
+                    Setting.InformationSetting("80%", "80%"),
+                ),
+                tws,
+            ),
+            modularWidgetRows(selectedIds, present),
+        )
+        val capturedRows = modularWidgetRows(selectedIds, captured)
+        assertEquals(
+            "the captured 0xFF left marker leaves only the reported right battery in the widget",
+            listOf(
+                WidgetSetting.Information(
+                    "batteryLevelRight",
+                    Setting.InformationSetting("100%", "100%"),
+                ),
+                tws,
+            ),
+            capturedRows,
+        )
+        assertTrue(
+            "an absent left battery is never rendered as a 0% widget row",
+            capturedRows.none { row ->
+                row is WidgetSetting.Information &&
+                    row.settingId.startsWith("batteryLevel") &&
+                    (row.setting as Setting.InformationSetting).value == "0%"
+            },
+        )
     }
 
     @Test
@@ -310,4 +420,30 @@ class ClosedModeSystemSurfacesRobolectricTest {
         writable = true,
         revision = 9L,
     )
+
+    /**
+     * The A3909 catalog shape from the 40-model fixture plus one reconstructed present-left
+     * variant. The two reported percentages ("20%" and "80%") are literal legacy
+     * `dual_battery(5)` expectations for raw steps 1 and 4, not derived from a mock.
+     */
+    private fun a3909Surfaces(): Pair<ModularPilotSurface.Ready, ModularPilotSurface.Ready> {
+        val captured = loadParitySurfaces().getValue("A3909")
+        val entries = captured.catalog.toMutableList()
+        val rightIndex = entries.indexOfFirst { it.settingId == "batteryLevelRight" }
+        assertTrue("the A3909 fixture carries its right battery row", rightIndex >= 0)
+        entries[rightIndex] = entries[rightIndex].copy(
+            setting = Setting.InformationSetting("80%", "80%"),
+        )
+        entries.add(
+            rightIndex,
+            ModularPilotCatalogEntry(
+                settingId = "batteryLevelLeft",
+                category = "deviceInformation",
+                kind = ModularPilotSettingKind.INFORMATION,
+                setting = Setting.InformationSetting("20%", "20%"),
+                availability = ModularPilotAvailability.Available,
+            ),
+        )
+        return captured.copy(catalog = entries) to captured
+    }
 }

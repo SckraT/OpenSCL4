@@ -1132,6 +1132,121 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithText(getString(R.string.quick_preset_slot_x, 2)).assertExists()
     }
 
+    @Test
+    fun a3909BatteryTilesShowBothReportedSidesInCompose() {
+        val leftLabel = getString(R.string.sound_overview_left)
+        val rightLabel = getString(R.string.sound_overview_right)
+        show(
+            readyState(
+                a3909BatterySnapshot(
+                    model = "A3909",
+                    twsConnected = true,
+                    left = 1,
+                    right = 4,
+                ),
+            ),
+        )
+        waitFor(hasContentDescription("$leftLabel: 20%"))
+        composeRule.onNodeWithContentDescription("$leftLabel: 20%").assertExists()
+        composeRule.onNodeWithContentDescription("$rightLabel: 80%").assertExists()
+        composeRule.onNodeWithContentDescription("$leftLabel: 0%").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("$rightLabel: 0%").assertDoesNotExist()
+    }
+
+    @Test
+    fun a3909AbsentLeftKeepsTheSharedMissingMarkerOrNoTileInCompose() {
+        val leftLabel = getString(R.string.sound_overview_left)
+        val rightLabel = getString(R.string.sound_overview_right)
+        // Captured state: TWS disconnected and left marker 0xFF. The shared overview replaces the
+        // missing earbud tile with a dash; it never renders 0% or copies the right level.
+        show(
+            readyState(
+                a3909BatterySnapshot(
+                    model = "A3909",
+                    twsConnected = false,
+                    left = 0xFF,
+                    right = 5,
+                ),
+            ),
+        )
+        waitFor(hasContentDescription("$rightLabel: 100%"))
+        composeRule.onNodeWithContentDescription("$leftLabel: —").assertExists()
+        composeRule.onNodeWithContentDescription("$rightLabel: 100%").assertExists()
+        composeRule.onNodeWithContentDescription("$leftLabel: 0%").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("$leftLabel: 100%").assertDoesNotExist()
+    }
+
+    @Test
+    fun a3909AbsentLeftWithConnectedFlagShowsOnlyTheReportedRightTileInCompose() {
+        val leftLabel = getString(R.string.sound_overview_left)
+        val rightLabel = getString(R.string.sound_overview_right)
+        // Reconstructed variant: TWS flag connected, left marker 0xFF, right raw step 2 (40%).
+        // The TWS flag alone does not prove a left level, so no left tile is synthesized.
+        show(
+            readyState(
+                a3909BatterySnapshot(
+                    model = "A3909",
+                    twsConnected = true,
+                    left = 0xFF,
+                    right = 2,
+                ),
+            ),
+        )
+        waitFor(hasContentDescription("$rightLabel: 40%"))
+        composeRule.onNodeWithContentDescription("$rightLabel: 40%").assertExists()
+        assertTrue(
+            "the absent left row is not replaced by a dash or a copied value while TWS is connected",
+            composeRule.onAllNodes(hasContentDescription("$leftLabel:", substring = true))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithContentDescription("$leftLabel: 0%").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("$leftLabel: 40%").assertDoesNotExist()
+    }
+
+    private fun a3909BatterySnapshot(
+        model: String,
+        twsConnected: Boolean,
+        left: Int,
+        right: Int,
+    ): ModularPilotSnapshot {
+        val information = buildList {
+            add(info("twsStatus", "deviceInformation", if (twsConnected) "Connected" else "Disconnected"))
+            if (left != 0xFF) add(info("batteryLevelLeft", "deviceInformation", legacyBatteryText(left)))
+            if (right != 0xFF) add(info("batteryLevelRight", "deviceInformation", legacyBatteryText(right)))
+        }
+        return snapshot(
+            model = model,
+            firmware = "01.28",
+            battery = ModularPilotBattery(
+                device = null,
+                left = if (left == 0xFF) null else legacyBatteryNumber(left),
+                right = if (right == 0xFF) null else legacyBatteryNumber(right),
+                case = null,
+            ),
+            catalog = information,
+        )
+    }
+
+    private fun legacyBatteryText(raw: Int): String = when (raw) {
+        0 -> "0%"
+        1 -> "20%"
+        2 -> "40%"
+        3 -> "60%"
+        4 -> "80%"
+        5 -> "100%"
+        else -> error("raw battery step $raw is not on the legacy dual_battery(5) table")
+    }
+
+    private fun legacyBatteryNumber(raw: Int): Int = when (raw) {
+        0 -> 0
+        1 -> 20
+        2 -> 40
+        3 -> 60
+        4 -> 80
+        5 -> 100
+        else -> error("raw battery step $raw is not on the legacy dual_battery(5) table")
+    }
+
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {

@@ -1,5 +1,554 @@
 {
   "schemaVersion": 1,
   "description": "Virtual-acceptance fixtures for Android A6.1 (#465). Each model ticket #466-#470 appends records together with the implementing test; see docs/model-parity-android.md.",
-  "fixtures": []
+  "fixtures": [
+    {
+      "id": "a3909.batteryLevelLeft.captured-disconnected-left-absent",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "captured 36-byte A3909 state body: TWS disconnected, left level marker 0xFF, right level 5/5",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "disconnected",
+        "flags": {
+          "twsConnected": false,
+          "leftLevelRaw": 255,
+          "rightLevelRaw": 5,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "the left side carries the 0xFF absence marker, so its level is unknown; the right side reports 5/5",
+          "the TWS flag is a separate status byte and does not prove the missing left level"
+        ]
+      },
+      "provenance": {
+        "kind": "legacy_reference",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/a3909.rs",
+          "symbol": "with_packet_from_issue_264",
+          "revision": "f47d0a77a1018ab880ec8c37680d99ca656fe94a",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/f47d0a77a1018ab880ec8c37680d99ca656fe94a/lib/src/devices/soundcore/a3909.rs"
+        },
+        "origin": "State frames from the legacy A3909 driver test with_packet_from_issue_264 (upstream issue 264 capture). The 36-byte state body is kept unchanged; only the separate identity serial is replaced with the synthetic masked value from core/data/README.md and the checksum is recomputed.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::with_packet_from_issue_264",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "the left level byte is 0xFF, so the legacy DualBattery handler omits the batteryLevelLeft row for this state"
+        },
+        "read": {
+          "state": "absent",
+          "detail": "raw level 0xFF means the left side is absent; the catalog publishes no batteryLevelLeft row and no 0% value"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelRight if right_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Legacy reference state fixture from the masked A3909 driver test capture; not a hardware capture made for this ticket and not an independent RFCOMM measurement. It confirms the documented layout and the shared read result through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_captured_disconnected_capture_keeps_left_level_absent",
+      "notes": "The captured state comes from the legacy driver test; the legacy dual_battery(5) scale maps raw 0..5 to raw*100/5 percent and hides a side whose raw level is 255."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-both-different-levels",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed both earbuds reported with different levels: TWS connected, left raw step 1 (20%), right raw step 4 (80%)",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftLevelRaw": 1,
+          "rightLevelRaw": 4,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 1, 0x01 and 0x04, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "20%"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelLeft if left_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 + self.level_offset",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelRight if right_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+      "notes": "Reconstruction only, not a hardware capture. Raw 1 on the dual_battery(5) left side and raw 4 on the right side produce 20% and 80% by the legacy raw*100/5 formula; sides are not copied or swapped."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-swapped-sides",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed both earbuds reported in swapped order: TWS connected, left raw step 4 (80%), right raw step 1 (20%)",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftLevelRaw": 4,
+          "rightLevelRaw": 1,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 1, 0x04 and 0x01, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "80%"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelLeft if left_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 + self.level_offset",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelRight if right_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+      "notes": "Reconstruction only, not a hardware capture. The same raw values on the opposite sides must report 80% on the left and 20% on the right, proving side mapping is not swapped."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-right-only-connected-tws",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed right-only report while the TWS flag is connected: left marker 0xFF (absent), right raw step 3 (60%)",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftLevelRaw": 255,
+          "rightLevelRaw": 3,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 1, 0xff and 0x03, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "the left level byte is 0xFF even though the separate TWS flag is connected, so the legacy DualBattery handler omits the batteryLevelLeft row"
+        },
+        "read": {
+          "state": "absent",
+          "detail": "raw level 0xFF means the left side is absent; the catalog publishes no batteryLevelLeft row and no 0% value"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelRight if right_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+      "notes": "Reconstruction only, not a hardware capture. A connected TWS flag does not prove a left level; the 0xFF marker keeps the left row absent and never turns it into 0%."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-left-only",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed left-only report: TWS connected, left raw step 2 (40%), right marker 0xFF (absent)",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftLevelRaw": 2,
+          "rightLevelRaw": 255,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 1, 0x02 and 0xff, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "40%"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelLeft if left_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+      "notes": "Reconstruction only, not a hardware capture. Only the left side is reported; the absent right marker is independent of the present left level."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-both-absent",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed absent readings on both sides: TWS disconnected, left marker 0xFF, right marker 0xFF",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "disconnected",
+        "flags": {
+          "twsConnected": false,
+          "leftLevelRaw": 255,
+          "rightLevelRaw": 255,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 0, 0xff and 0xff, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Unavailable",
+          "reason": "the left level byte is 0xFF, so the legacy DualBattery handler omits the batteryLevelLeft row; both sides are absent in this variant"
+        },
+        "read": {
+          "state": "absent",
+          "detail": "raw level 0xFF means the left side is absent; the catalog publishes no batteryLevelLeft row and no 0% value"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+      "notes": "Reconstruction only, not a hardware capture. Both sides carry the absence marker; neither row is published and neither becomes 0%."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-actual-zero-left",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed true zero reading: TWS connected, left raw step 0 (0%), right raw step 2 (40%)",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "connected",
+        "flags": {
+          "twsConnected": true,
+          "leftLevelRaw": 0,
+          "rightLevelRaw": 2,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 1, 0x00 and 0x02, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "0%"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelLeft if left_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 + self.level_offset",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelRight if right_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+      "notes": "Reconstruction only, not a hardware capture. Raw 0 is a genuine 0% level on the legacy five-step scale, while raw 255 is the absence marker; a real zero is published as 0% and an absent side is not."
+    },
+    {
+      "id": "a3909.batteryLevelLeft.reconstructed-disconnected-both-present",
+      "model": "A3909",
+      "capability": "batteryLevelLeft",
+      "state": {
+        "variant": "reconstructed both levels present while the TWS flag is disconnected: left raw step 4 (80%), right raw step 1 (20%)",
+        "lengthBytes": 36,
+        "firmware": "01.28",
+        "tws": "disconnected",
+        "flags": {
+          "twsConnected": false,
+          "leftLevelRaw": 4,
+          "rightLevelRaw": 1,
+          "batteryScale": 5,
+          "levelOffset": 0
+        },
+        "unknownOrAbsent": [
+          "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
+          "the TWS flag is independent of battery presence and does not prove a level"
+        ]
+      },
+      "provenance": {
+        "kind": "reconstruction",
+        "legacySource": {
+          "path": "lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs",
+          "symbol": "left_side_present",
+          "revision": "02155ef49166548ecc19d957c0b9e7cfee4f9359",
+          "link": "https://github.com/SckraT/OpenSCL4/blob/02155ef49166548ecc19d957c0b9e7cfee4f9359/lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs"
+        },
+        "origin": "Reconstructed from the masked captured 36-byte A3909 state body in core/data/a3909-state.bin: only body[1] (TWS connected flag), body[2] (left raw level) and body[3] (right raw level) are rewritten to 0, 0x04 and 0x01, and the frame checksum is recomputed. Every other state byte stays as captured. Not a hardware capture.",
+        "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255"
+        ]
+      },
+      "expected": {
+        "availability": {
+          "state": "Available"
+        },
+        "read": {
+          "state": "present",
+          "value": "80%"
+        },
+        "write": {
+          "state": "not_applicable",
+          "outcome": "NotApplicable",
+          "detail": "batteryLevelLeft is shared read-only information; the catalog offers no write for it."
+        },
+        "basis": [
+          "doc:core/data/README.md::Separate-identity TWS reference",
+          "source:lib/src/devices/soundcore/a3909.rs::builder.dual_battery(5)",
+          "source:lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+          "source:lib/src/devices/soundcore/common/structures/battery.rs::DualBattery",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelLeft if left_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.left.level.0 + self.level_offset",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 != 255",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::BatterySetting::BatteryLevelRight if right_side_present",
+          "source:lib/src/devices/soundcore/common/modules/dual_battery/setting_handler.rs::battery.right.level.0 + self.level_offset"
+        ]
+      },
+      "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+      "notes": "Reconstruction only, not a hardware capture. A disconnected TWS flag does not erase a reported level; the legacy DualBattery handler reads each side from its own raw byte."
+    }
+  ]
 }
