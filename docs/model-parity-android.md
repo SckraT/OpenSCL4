@@ -817,38 +817,53 @@ A3955 в базе — четыре gap-строки (чтения и запис�
   согласованности: `Unavailable` требует `read` `absent`/`not_applicable` и
   `write` `refused`/`not_applicable` с `Unavailable`/`RejectedBeforeFrame`/
   `NotApplicable` и без тела; `Absent` — `read` `absent`/`not_applicable` и
-  `write: not_applicable`/`NotApplicable`; `ReadOnly` — `read: present` и
+  `write` `not_applicable`/`refused` без тела; `ReadOnly` — `read: present` и
   `write` не `available` (только `not_applicable` или явный отказ до кадра).
   Для `Available` control нужен `read: present`, для `information` запись
   `not_applicable` и `read: present`, для `action` чтение `not_applicable`.
-  **ACK-only** (`Accepted`/`Unconfirmed`, `read: unknown`, без `stateAfter`)
-  разрешён только для A3955 `immersiveExperience`; все остальные доступные
-  записи требуют `Applied`/`AlreadyInState` с полным телом, командой и
-  непустым `stateAfter` (подтверждение чтением или независимым измеренным
-  ответом) либо явного `refused` без тела. `stateAfter` допустим только для
-  `Applied`/`AlreadyInState`; для отказа до отправки тело обязательно
-  `null`/пусто.
+  **ACK-only** (`Accepted`/`Unconfirmed`, без `stateAfter`) и `read: unknown`
+  разрешены только для A3955 `immersiveExperience`, причём при
+  `availability: Available` (или `write.state: available`) для неё обязательны
+  `read: unknown` и только `Accepted`/`Unconfirmed`; при `Unavailable`,
+  `ReadOnly` или `Absent` у A3955 допустимы `read: absent|not_applicable` и
+  соответствующий отказ/`not_applicable` без выдуманного значения (при
+  `ReadOnly` — `absent`/`not_applicable`, не `present`). Все остальные
+  доступные записи требуют `Applied`/`AlreadyInState` с полным телом,
+  командой и непустым `stateAfter` (подтверждение чтением или независимым
+  измеренным ответом) либо явного `refused` без тела. `stateAfter` допустим
+  только для `Applied`/`AlreadyInState`; для отказа до отправки тело обязательно
+  `null`/пусто. Отрицательные сценарии других моделей (например, потерянный
+  ACK или неизвестное значение) проверяются обычными unit-тестами и не
+  описываются как ACK-only/`unknown` fixture этого формата; fixture не
+  выставляет статус `verified` и не ослабляет приёмку.
 - `evidenceBoundary` — явная граница: что фикстура доказывает и чего не
   доказывает. Для не-`hardware_capture` обязательно явно указано, что это не
   аппаратный захват; синтетика не выдаётся за замер. `test` — реальный
   исполняемый тест (`test:android/...::symbol`; для фикстуры — из
   `android/`, `lib/`, `core/` или `transports/`, не из `scripts/`/`docs/`), который использует запись.
 
-`basis` обеих частей проверяется по фактическим файлам и якорям: допустимы
-`source:` только из legacy `lib/src/devices/`, `doc:` только из allowlist
-независимых protocol/legacy-документов (`core/data/README.md`,
-`docs/device-development.md`, `docs/history/upstream.md`), `fixture:` только из
-`core/data/` или `docs/model-parity-android-legacy-demo.json`, и
-`matrix:docs/model-parity-1.2.json#…`. Документы, изменяемые или создаваемые
-этим же PR (`docs/model-parity-android.md`, `docs/evidence/*` и т.п.), моки
-`transports/mock/`, код под тестом (`lib/src/client/`, `core/crates/`,
-`android/`, `scripts/`) отклоняются: тикет не может сам стать oracle. Записи
-не содержат MAC-литералов, serial-подобных литералов (16 символов upper alnum)
-и локальных абсолютных путей; fixture для `serialNumber`/`caseSerialNumber`
-запрещён — они остаются под приватностью AEXC-001. В #465 реестр поставляется
-пустым (формат и валидатор проверены отрицательными тестами); #466–#470
-добавляют в него свои записи, не меняя чужие и не регистрируя capability как
-verified в общей матрице.
+`basis` обеих частей проверяется по фактическим файлам и **точным** якорям:
+допустимы `source:` только из legacy `lib/src/devices/`; `doc:` только из
+зафиксированного allowlist трёх независимых protocol/legacy-документов
+(`core/data/README.md`, `docs/device-development.md`,
+`docs/history/upstream.md`) с якорем — точным заголовком или полной строкой
+(не подстрокой); `fixture:` только из зафиксированного на BASE
+(`a99bef6b27600aa73ad2cc84cb3f943760656cf9`) allowlist 92 существующих файлов
+`core/data/` и `docs/model-parity-android-legacy-demo.json` с якорем — точным
+ключом верхнего уровня JSON (или полной строкой текста; бинарные файлы не
+принимают произвольный substring), и `matrix:docs/model-parity-1.2.json#…`.
+Новые oracle-файлы в `core/data/` или docs не может добавить модельный тикет:
+они допускаются только интегратором/ревью через изменение allowlist. Документы,
+изменяемые или создаваемые этим же PR (`docs/model-parity-android.md`,
+`docs/evidence/*` и т.п.), произвольные `docs/*`, моки `transports/mock/`, код
+под тестом (`lib/src/client/`, `core/crates/`, `android/`, `scripts/`) и
+двусмысленные якоря вроде `::the` отклоняются: тикет не может сам стать
+oracle. Записи не содержат MAC-литералов, serial-подобных литералов (16
+символов upper alnum) и локальных абсолютных путей; fixture для
+`serialNumber`/`caseSerialNumber` запрещён — они остаются под приватностью
+AEXC-001. В #465 реестр поставляется пустым (формат и валидатор проверены
+отрицательными тестами); #466–#470 добавляют в него свои записи, не меняя
+чужие и не регистрируя capability как verified в общей матрице.
 
 ### Общий путь проверки и границы файлов
 

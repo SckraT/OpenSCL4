@@ -405,26 +405,37 @@ Desktop/CLI-исключения и не переводит ни одну стр
   `test:путь::символ`. Реконструкция обязана быть помечена `reconstruction`;
   не-hardware фикстура обязана явно отрицать аппаратный захват. `outcome`
   поддерживает `Applied`/`AlreadyInState` (read-back), `Accepted`/`Unconfirmed`
-  только для A3955 `immersiveExperience` (ACK-only, `read: unknown`, без
-  `stateAfter`), `RejectedBeforeFrame`/`Unavailable` для отказа до кадра и
-  `NotApplicable`. Согласованность состояний: `Unavailable` требует
+  только для A3955 `immersiveExperience` (ACK-only), `RejectedBeforeFrame`/
+  `Unavailable` для отказа до кадра и `NotApplicable`. Для A3955
+  `immersiveExperience` при `availability: Available` (или
+  `write.state: available`) обязательны `read: unknown` и только
+  `Accepted`/`Unconfirmed` без `stateAfter`; при `Unavailable`/`ReadOnly`/
+  `Absent` разрешены `read: absent|not_applicable` и соответствующий
+  отказ/`not_applicable` без выдуманного значения (для `ReadOnly` — не
+  `present`). Согласованность состояний: `Unavailable` требует
   `read: absent|not_applicable` и `write: refused|not_applicable` без тела;
-  `Absent` — `read: absent|not_applicable` и `write: not_applicable`;
-  `ReadOnly` — `read: present` и `write` не `available`; для `Available`
-  control нужен `read: present`, для `information` — `write: not_applicable`,
-  для `action` — `read: not_applicable`; `stateAfter` допустим только для
-  `Applied`/`AlreadyInState`. `basis` разрешается только через legacy
-  `lib/src/devices/`, allowlist независимых protocol/legacy-документов
-  (`core/data/README.md`, `docs/device-development.md`,
-  `docs/history/upstream.md`), `core/data/`/`docs/model-parity-android-legacy-demo.json`
-  как fixture и `matrix:docs/model-parity-1.2.json#…`; произвольные
+  `Absent` — `read: absent|not_applicable` и `write: not_applicable|refused`;
+  `ReadOnly` — `read: present` (кроме отрицательного A3955) и `write` не
+  `available`; для `Available` control нужен `read: present`, для
+  `information` — `write: not_applicable` и `read: present`, для `action` —
+  `read: not_applicable`; `stateAfter` допустим только для
+  `Applied`/`AlreadyInState`. Отрицательные сценарии других моделей (lost ACK,
+  unknown value) — обычные unit-тесты, не ACK-only/`unknown` fixture-записи.
+  `basis` разрешается только через legacy `lib/src/devices/`, allowlist трёх
+  независимых protocol/legacy-документов (`core/data/README.md`,
+  `docs/device-development.md`, `docs/history/upstream.md`) с точным
+  заголовком/строкой, pinned BASE allowlist 92 файлов `core/data/` и
+  `docs/model-parity-android-legacy-demo.json` с точным top-level JSON key (или
+  точной строкой текста; бинарные не принимают substring), и
+  `matrix:docs/model-parity-1.2.json#…`; новые oracle-файлы в `core/data/`
+  допускаются только интегратором/ревью, не тикетом. Произвольные
   `docs/*`/`docs/evidence/*`, изменяемые этим PR, `transports/mock/`,
-  `lib/src/client/`, `core/crates/`, `android/`, `scripts/` и `docs` как тест
-  отклоняются. Записи не содержат MAC-литералов, 16-символьных
-  serial-подобных литералов и локальных абсолютных путей; fixture для
-  `serialNumber`/`caseSerialNumber` запрещён (приватность AEXC-001). Все
-  правила покрыты отрицательными тестами на копиях записи, включая
-  структурно неверные типы без traceback.
+  `lib/src/client/`, `core/crates/`, `android/`, `scripts/`, `docs` как тест и
+  якоря вроде `::the`/`::A3028 and A3029` отклоняются. Записи не содержат
+  MAC-литералов, 16-символьных serial-подобных литералов и локальных
+  абсолютных путей; fixture для `serialNumber`/`caseSerialNumber` запрещён
+  (приватность AEXC-001). Все правила покрыты отрицательными тестами на копиях
+  записи, включая структурно неверные типы без traceback.
 - **Общий harness**: [`android/src/modular/parity_contract.rs`](../../android/src/modular/parity_contract.rs)
   вынесен из `parity_tests.rs` и переиспользуется #466–#470:
   `open_case_with`/`open_recording` (виртуальный `TransportProvider` →
@@ -485,7 +496,7 @@ Desktop/CLI-исключения и не переводит ни одну стр
 | `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                       | PASS (планово; полный лог в PR/CI)                                                                       |
 | `cargo clippy --locked -p openscq30-android --all-targets -- -D warnings`                                     | PASS                                                                                                     |
 | `cargo fmt --all --check`                                                                                     | PASS                                                                                                     |
-| `python -B -m unittest discover -s scripts/tests`                                                             | PASS: 266 тестов (включая negative-мутации после ревью)                                                  |
+| `python -B -m unittest discover -s scripts/tests`                                                             | PASS: 270 тестов (включая negative-мутации после всех ревью)                                             |
 | `python -B scripts/model_parity_android.py --check`                                                           | PASS A0; `46 blocking item(s) remain for A6: 27 row gap(s), 19 open capabilityGap(s)`                    |
 | `python -B scripts/model_parity_android.py --check --strict`                                                  | EXPECTED FAIL exit 1; `46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))`      |
 | `python -B scripts/model_parity_surfaces.py --check`                                                          | PASS; Desktop/CLI 3403/3403 без изменений                                                                |
@@ -514,8 +525,8 @@ AEXC-001, `blockingA0=0`, `blockingA6=46`**. `--check` A0 зелёный,
 1. **P1 — ACK-only только A3955/`immersiveExperience`.** В
    `validate_fixture_record`/`_validate_expected` `Accepted`/`Unconfirmed`,
    `read: unknown` и отсутствие `stateAfter` разрешены исключительно паре
-   A3955/`immersiveExperience` (она обязана читать `unknown` и не заявлять
-   `stateAfter`/`Applied`). Для всех остальных доступных записей требуются
+   A3955/`immersiveExperience` при Available (она обязана читать `unknown` и не
+   заявлять `stateAfter`/`Applied`; отрицательные availability уточнены в round 3). Для всех остальных доступных записей требуются
    `Applied` или `AlreadyInState` с непустым `stateAfter` (подтверждение
    чтением/независимым измеренным ответом), полным телом/командой, либо явный
    `refused` с `RejectedBeforeFrame`/`Unavailable` без тела. Negative-тесты:
@@ -578,3 +589,51 @@ capabilityGap = 46); `model_parity_surfaces.py --check` — PASS 3403/3403;
 `py_compile` и Prettier — PASS. RED review-fix тестов до реализации и GREEN
 после — в логах вне репозитория. CI на новом SHA и итоговый SHA — в
 PR/Checks #472; аппаратная #276 не запускалась.
+
+### Повторное ревью PR #472 (round 3): P2/P3
+
+После второго ревью Spec — merge, Standards вернул один узкий P2 и два P3;
+исправления внесены в новый коммит ветки (итоговый SHA — в PR/Checks #472).
+Числа матрицы снова не менялись: **167 verified / 27 gap / 0 row exception /
+0 unknown, 82 capabilityGaps = 63 resolved + 19 gap, 123 AEXC-001,
+`blockingA6=46`**; `--check` A0 зелёный, `--check --strict` exit 1 ровно с 27
+строками и 19 открытыми capabilityGaps; Desktop/CLI 3403/3403.
+
+1. **P2 — ACK-only не ломает отрицательные варианты A3955.** Требование
+   `read: unknown` и ACK-only (`Accepted`/`Unconfirmed`, без `stateAfter`)
+   применяются к A3955/`immersiveExperience` только при `availability:
+Available` (или `write.state: available`). Для `Unavailable`, `ReadOnly` и
+   `Absent` разрешены `read: absent|not_applicable` и соответствующий
+   `refused`/`not_applicable` без выдуманного значения; `present`/`unknown` и
+   доступная запись при отрицательной доступности отклоняются. Positive-тесты:
+   все три отрицательные доступности × `absent`/`not_applicable` ×
+   `not_applicable`/`refused` проходят; positive ACK Available (`Accepted` и
+   `Unconfirmed`) остаётся обязательным и проходит, `Applied`/`stateAfter`/
+   `present` при Available отклоняются.
+2. **P3 — pinned oracle allowlist и точные якоря.** Зафиксирован
+   `ORACLE_BASE_SHA = a99bef6b27600aa73ad2cc84cb3f943760656cf9`:
+   `doc:` — только три pinned-документа с якорем, равным точному
+   заголовку/строке (не подстроке); `fixture:` — только pinned allowlist 92
+   существующих файлов `core/data/` и `docs/model-parity-android-legacy-demo.json`
+   с точным top-level JSON key (или точной строкой текста; бинарные — без
+   substring). Новый файл-оракул, созданный тикетом в `core/data/`, отклоняется;
+   новые oracle-файлы вносятся только интегратором/ревью через изменение
+   allowlist. Negative-тесты: `::the`, обрезанный заголовок `::A3028 and
+A3029`, отсутствующий якорь, substring-ключ `::legacy`, новый
+   `core/data/ticket-created-oracle.json`; существующие `core/data/README.md`,
+   `core/data/a3028-a3029-mode-reference.json` и legacy-demo проходят.
+3. **P3 — отрицательные сценарии других моделей.** В docs явно зафиксировано:
+   ACK-only/`unknown` зарезервированы для A3955/`immersiveExperience`; lost ACK
+   и unknown value других моделей проверяются обычными unit-тестами и не
+   описываются fixture этого формата; fixture не выставляет `verified` и не
+   ослабляет приёмку.
+
+**Повторные проверки round 3 (локально):** `python -B -m unittest discover -s
+scripts/tests` — PASS: **270** тестов; модульный
+`test_model_parity_android` — PASS: **139** тестов; A0 `--check` — PASS (46
+blocking remain); `--check --strict` — EXPECTED exit 1 (27 row + 19 open
+capabilityGap = 46); `model_parity_surfaces.py --check` — PASS 3403/3403;
+Prettier и `py_compile` — PASS; Rust-код не менялся (предыдущие fmt/clippy/
+cargo-тесты остаются зелёными, CI проверяет на новом SHA). RED новых тестов
+до реализации и GREEN после — в логах вне репозитория. CI на новом SHA — в
+PR/Checks #472.

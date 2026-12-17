@@ -14,10 +14,13 @@ real modular session/bridge:
   references under `core/data/` and legacy history/protocol docs, never a
   mutable mock, implementation code or arbitrary `docs/` file;
 * ACK-only outcomes (`Accepted`/`Unconfirmed`) and unknown read semantics are
-  allowed only for A3955 `immersiveExperience`; every other capability must
-  confirm its write with `Applied`/`AlreadyInState` and a `stateAfter`, or an
-  explicit refused-before-frame result; availability, read and write states
-  must agree, and serial numbers/MACs/local paths are not published in fixtures;
+  allowed only for A3955 `immersiveExperience` when Available; its
+  Unavailable/ReadOnly/Absent variants use absent/not_applicable reads and a
+  matching refusal/not_applicable without inventing a value. Every other
+  capability must confirm its write with `Applied`/`AlreadyInState` and a
+  `stateAfter`, or an explicit refused-before-frame result; availability, read
+  and write states must agree, and serial numbers/MACs/local paths are not
+  published in fixtures;
 * a handoff payload carries exact matrix row and capabilityGap changes plus
   `test:path::symbol` evidence for the integrator, without letting a model
   ticket edit shared counters or the matrix.
@@ -69,12 +72,40 @@ HANDOFF_TICKETS = ("#466", "#467", "#468", "#469", "#470")
 ACK_ONLY_MODEL = "A3955"
 ACK_ONLY_CAPABILITY = "immersiveExperience"
 PRIVACY_EXCLUDED_CAPABILITIES = ("serialNumber", "caseSerialNumber")
+ORACLE_BASE_SHA = "a99bef6b27600aa73ad2cc84cb3f943760656cf9"
 ORACLE_DOC_PATHS = (
     "core/data/README.md",
     "docs/device-development.md",
     "docs/history/upstream.md",
 )
-ORACLE_FIXTURE_PATHS = (
+ORACLE_CORE_DATA_FILES = (
+    'README.md', 'a3004-a3005-a3033-reference.json', 'a3004-pilot-state.bin', 'a3005-peers-after-forget.bin',
+    'a3005-peers-page-1.bin', 'a3005-peers-page-2.bin', 'a3005-pilot-state.bin', 'a3027-state.bin',
+    'a3028-a3029-mode-reference.json', 'a3030-state.bin', 'a3031-identity.bin', 'a3031-state.bin',
+    'a3033-pilot-state.bin', 'a3035-a3040-peers-after-forget.bin', 'a3035-a3040-peers-page-1.bin', 'a3035-a3040-peers-page-2.bin',
+    'a3035-a3040-peers-reference.json', 'a3035-state-reference.bin', 'a3040-state-reference.bin', 'a3062-dual-connections-after-forget.bin',
+    'a3062-dual-connections.bin', 'a3062-eq-before.bin', 'a3062-eq-custom.bin', 'a3062-eq-write.bin',
+    'a3062-mode-noise-canceling.bin', 'a3062-mode-normal.bin', 'a3062-mode-transparency.bin', 'a3062-pilot-state.bin',
+    'a3116-old-firmware-state.bin', 'a3116-pilot-state.bin', 'a3116-state-reference.json', 'a3116-voice-prompt-off.bin',
+    'a3116-voice-prompt-on.bin', 'a3330-a3388-a3876-d1101-peers-after-forget.bin', 'a3330-a3388-a3876-d1101-peers-page-1.bin', 'a3330-a3388-a3876-d1101-peers-page-2.bin',
+    'a3330-paired-state.bin', 'a3388-paired-state.bin', 'a3876-paired-state.bin', 'a3909-identity.bin',
+    'a3909-state.bin', 'a3926-identity.bin', 'a3926-state.bin', 'a3930-identity.bin',
+    'a3930-ldac.bin', 'a3930-state.bin', 'a3931-a3935-state-reference.json', 'a3933-a3939-state-reference.json',
+    'a3936-pilot-state.bin', 'a3944-a3945-a3948-a3959-state-reference.json', 'a3944-pilot-state.bin', 'a3945-pilot-state.bin',
+    'a3947-eq-write.bin', 'a3947-pilot-state.bin', 'a3948-pilot-state.bin', 'a3949-gaming-off.bin',
+    'a3949-gaming-on.bin', 'a3949-pilot-state.bin', 'a3951-identity.bin', 'a3951-ldac.bin',
+    'a3951-state.bin', 'a3952-pilot-state.bin', 'a3953-pilot-state.bin', 'a3954-legacy-state.bin',
+    'a3954-peers-after-forget.bin', 'a3954-peers-page-1.bin', 'a3954-peers-page-2.bin', 'a3954-peers-reference.json',
+    'a3954-pilot-state.bin', 'a3955-eq-write.bin', 'a3955-pilot-state.bin', 'a3957-pilot-state.bin',
+    'a3959-gaming-unavailable-state.bin', 'a3959-pilot-state.bin', 'a3968-pilot-state.bin', 'conformance.json',
+    'd1101-paired-state.bin', 'd1202-peers-after-forget.bin', 'd1202-peers-page-1.bin', 'd1202-peers-page-2.bin',
+    'd1202-pilot-state.bin', 'd1202c-pilot-state.bin', 'd1301-alarms-after-delete.bin', 'd1301-alarms-changed.bin',
+    'd1301-alarms-empty.bin', 'd1301-alarms-filled.bin', 'd1301-auto-stop-timer-enabled.bin', 'd1301-auto-stop-timer.bin',
+    'd1301-post-sleep-keep.bin', 'd1301-post-sleep-pause.bin', 'd1301-post-sleep-play-local.bin', 'd1301-sleep-reference.json',
+)
+ORACLE_FIXTURE_PATHS = tuple(
+    f"core/data/{name}" for name in ORACLE_CORE_DATA_FILES
+) + (
     "docs/model-parity-android-legacy-demo.json",
 )
 
@@ -126,6 +157,64 @@ def _check_no_private_literals(errors: list[str], record: dict) -> None:
         )
 
 
+def _exact_oracle_anchor_error(
+    root: Path, kind: str, path_text: str, anchor: str, label: str
+) -> str | None:
+    path = Path(root) / path_text
+    if not anchor or anchor != anchor.strip() or "\n" in anchor or "\r" in anchor:
+        return f"{label} {kind}:{path_text} needs a non-empty exact ::anchor"
+    if len(anchor) < 6:
+        return (
+            f"{label} {kind}:{path_text}::{anchor} anchor is too short; use an exact "
+            "heading/line for doc or exact top-level JSON key for fixture"
+        )
+    if not path.is_file():
+        return f"{label} {kind}:{path_text} does not exist"
+    if kind == "doc":
+        try:
+            doc_text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            return f"{label} doc:{path_text} is unreadable: {error}"
+        exact = {line.strip() for line in doc_text.splitlines() if line.strip()}
+        headings = {
+            line.strip().lstrip("#").strip()
+            for line in doc_text.splitlines()
+            if line.strip().startswith("#")
+        }
+        if anchor not in exact and anchor not in headings:
+            return (
+                f"{label} {kind}:{path_text}::{anchor} must equal an exact heading "
+                "or line, not a substring"
+            )
+        return None
+    if kind == "fixture":
+        if path.suffix.lower() == ".json":
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+                return f"{label} fixture:{path_text} is unreadable JSON: {error}"
+            if not isinstance(payload, dict) or anchor not in payload:
+                return (
+                    f"{label} fixture:{path_text}::{anchor} must be an exact "
+                    "top-level JSON key, not a substring"
+                )
+            return None
+        try:
+            ref_text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return (
+                f"{label} fixture:{path_text} needs a JSON top-level key anchor; "
+                "binary/opaque fixtures cannot use a substring anchor"
+            )
+        if anchor not in {line.strip() for line in ref_text.splitlines() if line.strip()}:
+            return (
+                f"{label} fixture:{path_text}::{anchor} must equal an exact text line, "
+                "not a substring"
+            )
+        return None
+    return None
+
+
 def _check_oracle_reference(
     root: Path, gate, reference: str, label: str
 ) -> str | None:
@@ -134,7 +223,7 @@ def _check_oracle_reference(
     kind, separator, rest = reference.partition(":")
     if not separator or kind not in BASIS_KINDS:
         return f"{label} {reference!r} must use one of {list(BASIS_KINDS)}"
-    path_text = rest.split("::", 1)[0].split("#", 1)[0]
+    path_text, anchor_separator, anchor = rest.partition("::")
     if kind == "source":
         if not path_text.startswith("lib/src/devices/"):
             return (
@@ -144,16 +233,26 @@ def _check_oracle_reference(
     elif kind == "doc":
         if path_text not in ORACLE_DOC_PATHS:
             return (
-                f"{label} {reference!r} must point at an allowlisted independent "
-                f"oracle doc {list(ORACLE_DOC_PATHS)}; ticket-owned docs are not an oracle"
+                f"{label} {reference!r} must point at a pinned independent oracle doc "
+                f"{list(ORACLE_DOC_PATHS)}; ticket-owned docs are not an oracle"
             )
+        if not anchor_separator:
+            return f"{label} {kind}:{path_text} needs an exact ::anchor"
+        anchor_error = _exact_oracle_anchor_error(root, kind, path_text, anchor, label)
+        if anchor_error:
+            return anchor_error
     elif kind == "fixture":
-        if not path_text.startswith("core/data/") and path_text not in ORACLE_FIXTURE_PATHS:
+        if path_text not in ORACLE_FIXTURE_PATHS:
             return (
-                f"{label} {reference!r} must point at a committed reference under "
-                "core/data/ or the allowlisted legacy-demo snapshot; ticket-owned "
-                "docs, mocks and test helpers are not an oracle"
+                f"{label} {reference!r} must point at a pinned BASE oracle fixture "
+                "(existing core/data/ or the legacy-demo snapshot); new oracle files "
+                "are admitted only by integrator/review, not by a ticket"
             )
+        if not anchor_separator:
+            return f"{label} {kind}:{path_text} needs an exact ::anchor"
+        anchor_error = _exact_oracle_anchor_error(root, kind, path_text, anchor, label)
+        if anchor_error:
+            return anchor_error
     elif kind == "matrix":
         if path_text != "docs/model-parity-1.2.json":
             return f"{label} {reference!r} must point at docs/model-parity-1.2.json"
@@ -335,11 +434,6 @@ def _validate_expected(
                 "expected.read.state 'unknown' is only allowed for ACK-only "
                 "A3955/immersiveExperience; other capabilities confirm a value or absence"
             )
-        if ack_only and state is not None and state != "unknown":
-            errors.append(
-                "A3955/immersiveExperience reads must report state 'unknown' "
-                "(its actual value is unknown)"
-            )
         if "detail" in read:
             _require_string(errors, read.get("detail"), "expected.read.detail")
 
@@ -458,6 +552,28 @@ def _validate_expected(
         if "detail" in write:
             _require_string(errors, write.get("detail"), "expected.write.detail")
 
+    ack_only_available = ack_only and (
+        availability_state == "Available" or write_state == "available"
+    )
+    ack_only_negative = ack_only and availability_state in (
+        "Unavailable",
+        "ReadOnly",
+        "Absent",
+    )
+    if ack_only_available and read_state is not None and read_state != "unknown":
+        errors.append(
+            "an Available A3955/immersiveExperience fixture must read state 'unknown' "
+            "(ACK-only semantics)"
+        )
+    if ack_only_negative and read_state is not None and read_state not in (
+        "absent",
+        "not_applicable",
+    ):
+        errors.append(
+            "negative availability for A3955/immersiveExperience requires read.state "
+            "'absent' or 'not_applicable' without inventing a value"
+        )
+
     if availability_state is not None and read_state is not None and write_state is not None:
         if availability_state == "Unavailable":
             if read_state not in ("absent", "not_applicable"):
@@ -477,12 +593,18 @@ def _validate_expected(
                 errors.append(
                     "availability Absent requires read.state absent or not_applicable"
                 )
-            if write_state != "not_applicable" or write_outcome != "NotApplicable":
+            if write_state not in ("not_applicable", "refused"):
                 errors.append(
-                    "availability Absent requires write.state not_applicable with NotApplicable"
+                    "availability Absent requires write.state not_applicable or refused"
                 )
         elif availability_state == "ReadOnly":
-            if read_state != "present":
+            if ack_only:
+                if read_state not in ("absent", "not_applicable"):
+                    errors.append(
+                        "ReadOnly A3955/immersiveExperience requires read.state "
+                        "absent or not_applicable (its value is not readable)"
+                    )
+            elif read_state != "present":
                 errors.append("availability ReadOnly requires read.state present")
             if write_state == "available":
                 errors.append(

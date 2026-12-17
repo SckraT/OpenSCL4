@@ -1488,6 +1488,153 @@ class FixtureContractTest(unittest.TestCase):
             [], self.contract.validate_fixture_record(already_missing, ROOT)
         )
 
+    def test_a3955_ack_only_negative_availability_variants_are_valid(self):
+        for state, reason in (
+            ("Unavailable", "RequiresBothEarbuds"),
+            ("ReadOnly", "NoReadBack"),
+            ("Absent", "no readable field"),
+        ):
+            for read_state in ("absent", "not_applicable"):
+                for write in (
+                    {"state": "not_applicable", "outcome": "NotApplicable"},
+                    {"state": "refused", "outcome": "RejectedBeforeFrame"},
+                ):
+                    with self.subTest(state=state, read=read_state, write=write["state"]):
+                        record = copy.deepcopy(self.valid_ack_fixture())
+                        record["expected"]["availability"] = {
+                            "state": state,
+                            "reason": reason,
+                        }
+                        record["expected"]["read"] = {"state": read_state}
+                        record["expected"]["write"] = write
+                        errors = self.contract.validate_fixture_record(record, ROOT)
+                        self.assertEqual([], errors, f"{state}/{read_state}/{write}: {errors}")
+
+    def test_a3955_negative_availability_rejects_invented_value_or_write(self):
+        for state, reason in (
+            ("Unavailable", "RequiresBothEarbuds"),
+            ("ReadOnly", "NoReadBack"),
+            ("Absent", "no readable field"),
+        ):
+            with self.subTest(state=state, read="unknown"):
+                record = copy.deepcopy(self.valid_ack_fixture())
+                record["expected"]["availability"] = {"state": state, "reason": reason}
+                record["expected"]["read"] = {"state": "unknown"}
+                record["expected"]["write"] = {
+                    "state": "not_applicable",
+                    "outcome": "NotApplicable",
+                }
+                self.assertNotEqual(
+                    [], self.contract.validate_fixture_record(record, ROOT)
+                )
+            with self.subTest(state=state, read="present"):
+                record = copy.deepcopy(self.valid_ack_fixture())
+                record["expected"]["availability"] = {"state": state, "reason": reason}
+                record["expected"]["read"] = {"state": "present", "value": "GamingMode"}
+                record["expected"]["write"] = {
+                    "state": "not_applicable",
+                    "outcome": "NotApplicable",
+                }
+                self.assertNotEqual(
+                    [], self.contract.validate_fixture_record(record, ROOT)
+                )
+            with self.subTest(state=state, write="available"):
+                record = copy.deepcopy(self.valid_ack_fixture())
+                record["expected"]["availability"] = {"state": state, "reason": reason}
+                record["expected"]["read"] = {"state": "absent"}
+                record["expected"]["write"] = {
+                    "state": "available",
+                    "command": "12 81",
+                    "outboundBody": [0],
+                    "outcome": "Accepted",
+                }
+                self.assertNotEqual(
+                    [], self.contract.validate_fixture_record(record, ROOT)
+                )
+
+    def test_a3955_available_still_requires_unknown_and_ack_only(self):
+        self.assertEqual(
+            [], self.contract.validate_fixture_record(self.valid_ack_fixture(), ROOT)
+        )
+        for outcome in ("Accepted", "Unconfirmed"):
+            with self.subTest(outcome=outcome):
+                record = copy.deepcopy(self.valid_ack_fixture())
+                record["expected"]["write"]["outcome"] = outcome
+                self.assertEqual(
+                    [], self.contract.validate_fixture_record(record, ROOT)
+                )
+        applied = copy.deepcopy(self.valid_ack_fixture())
+        applied["expected"]["write"]["outcome"] = "Applied"
+        applied["expected"]["write"]["stateAfter"] = {"immersiveExperience": "GamingMode"}
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(applied, ROOT)
+        )
+        present = copy.deepcopy(self.valid_ack_fixture())
+        present["expected"]["read"] = {"state": "present", "value": "GamingMode"}
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(present, ROOT)
+        )
+        with_state = copy.deepcopy(self.valid_ack_fixture())
+        with_state["expected"]["write"]["stateAfter"] = {"immersiveExperience": "MovieMode"}
+        self.assertNotEqual(
+            [], self.contract.validate_fixture_record(with_state, ROOT)
+        )
+
+    def test_oracle_anchors_are_exact_and_new_oracle_files_are_not_allowed(self):
+        for reference in (
+            "doc:core/data/README.md::the",
+            "doc:core/data/README.md::A3028 and A3029",
+            "doc:core/data/README.md",
+            "fixture:core/data/a3028-a3029-mode-reference.json::legacy",
+            "fixture:core/data/a3028-a3029-mode-reference.json::the",
+            "fixture:core/data/a3028-a3029-mode-reference.json",
+        ):
+            with self.subTest(reference=reference):
+                record = copy.deepcopy(self.valid_fixture())
+                record["expected"]["basis"] = [reference]
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertNotEqual([], errors, reference)
+        # A ticket cannot introduce a new core/data oracle file on its own.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("lib", "android"):
+                try:
+                    os.symlink(ROOT / name, root / name, target_is_directory=True)
+                except OSError:
+                    subprocess.run(
+                        ["cmd", "/c", "mklink", "/J", str(root / name), str(ROOT / name)],
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+            docs = root / "docs"
+            docs.mkdir()
+            for name in (
+                "model-parity-android.json",
+                "model-parity-1.2.json",
+                "model-parity-surfaces.json",
+                "model-parity-android-exceptions.md",
+                "model-parity-android.md",
+                "model-parity-android-fixtures.json",
+            ):
+                shutil.copyfile(ROOT / "docs" / name, docs / name)
+            core_data = root / "core" / "data"
+            core_data.mkdir(parents=True)
+            for name in ("README.md", "a3028-a3029-mode-reference.json"):
+                shutil.copyfile(ROOT / "core" / "data" / name, core_data / name)
+            (core_data / "ticket-created-oracle.json").write_text(
+                '{"anchor": "ticket-created"}\n', encoding="utf-8"
+            )
+            record = copy.deepcopy(self.valid_fixture())
+            record["expected"]["basis"] = [
+                "fixture:core/data/ticket-created-oracle.json::anchor"
+            ]
+            errors = self.contract.validate_fixture_record(record, root)
+            self.assertTrue(
+                any("pinned" in error or "allowlist" in error for error in errors),
+                errors,
+            )
+
     def test_availability_read_write_consistency_is_enforced(self):
         def variant(**changes):
             record = copy.deepcopy(self.valid_fixture())
