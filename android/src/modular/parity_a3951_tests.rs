@@ -17,8 +17,8 @@ use super::{
         parity_target, rewrite_state_body_byte, snapshot_of, string_json, wait_for, write_setting,
     },
     types::{
-        ModularCommandFailure, ModularConnection, ModularRejection, ModularSnapshot,
-        ModularWriteResult,
+        ModularCommandFailure, ModularConnection, ModularReadOnlyReason, ModularRejection,
+        ModularSnapshot, ModularWriteResult,
     },
 };
 
@@ -71,6 +71,167 @@ fn applied_snapshot(result: ModularWriteResult, context: &str) -> ModularSnapsho
         ModularWriteResult::Applied { snapshot } => snapshot,
         other => panic!("{context}: expected Applied, got {other:?}"),
     }
+}
+
+#[test]
+fn a3951_unknown_custom_byte_is_not_published_as_an_available_level_ten() {
+    let service = super::service::ModularSessionService::new();
+    let directory = tempfile::tempdir().expect("a temporary profile directory");
+    service.set_profile_store(directory.path().join("profiles.json").display().to_string());
+    service
+        .open_with(
+            RewriteProvider {
+                inner: VirtualA3951,
+                rewrite: Arc::new(|bytes| rewrite_state_body_byte(bytes, 80, 0x0B)),
+            },
+            parity_target("A3951"),
+        )
+        .expect("open the virtual A3951");
+    let view = wait_for(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::ReadOnly {
+                reason: ModularReadOnlyReason::IncompatibleState,
+                model: Some(model),
+                last_confirmed: None,
+            } if model == "A3951"
+        )
+    });
+    assert!(matches!(
+        view.connection,
+        ModularConnection::ReadOnly {
+            reason: ModularReadOnlyReason::IncompatibleState,
+            ..
+        }
+    ));
+    assert_eq!(
+        write_setting(&service, &view, "customNoiseCanceling", &i32_json(10)),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::ReadOnly
+        },
+        "raw 0x0B never becomes an Available customNoiseCanceling=10 catalog control"
+    );
+    assert!(matches!(
+        service.current_view().connection,
+        ModularConnection::ReadOnly {
+            reason: ModularReadOnlyReason::IncompatibleState,
+            ..
+        }
+    ));
+    let _ = service.close_session();
+}
+
+fn patched_a3951(patches: &'static [(usize, u8)]) -> OpenCase {
+    open_case_with(
+        RewriteProvider {
+            inner: VirtualA3951,
+            rewrite: Arc::new(move |bytes| {
+                for &(offset, value) in patches {
+                    rewrite_state_body_byte(bytes, offset, value);
+                }
+            }),
+        },
+        parity_target("A3951"),
+    )
+}
+
+#[test]
+fn a3951_reconstructed_fixture_variants_execute_their_declared_scenarios() {
+    // a3951.noise-canceling-mode.outdoor-reconstruction
+    let open = patched_a3951(&[(77, 0), (79, 1), (80, 0)]);
+    let initial = snapshot_of(&open.ready).clone();
+    assert_eq!(select_value(&initial, "ambientSoundMode"), "NoiseCanceling");
+    assert_eq!(select_value(&initial, "noiseCancelingMode"), "Transport");
+    assert_eq!(select_value(&initial, "transparencyMode"), "VocalMode");
+    assert_eq!(range_value(&initial, "customNoiseCanceling").3, 0);
+    let result = write_setting(
+        &open.service,
+        &open.ready,
+        "noiseCancelingMode",
+        &string_json("Outdoor"),
+    );
+    let changed = applied_snapshot(result, "fixture noise-canceling Outdoor");
+    assert_eq!(
+        open.frames.bodies(SOUND_MODE_COMMAND),
+        vec![vec![0, 1, 1, 0]]
+    );
+    assert_eq!(select_value(&changed, "ambientSoundMode"), "NoiseCanceling");
+    assert_eq!(select_value(&changed, "noiseCancelingMode"), "Outdoor");
+    assert_eq!(select_value(&changed, "transparencyMode"), "VocalMode");
+    assert_eq!(range_value(&changed, "customNoiseCanceling").3, 0);
+    assert_eq!(changed.equalizer, initial.equalizer);
+
+    // a3951.transparency-mode.fully-transparent-reconstruction
+    let open = patched_a3951(&[(77, 1), (78, 0), (80, 0)]);
+    let initial = snapshot_of(&open.ready).clone();
+    assert_eq!(select_value(&initial, "ambientSoundMode"), "Transparency");
+    assert_eq!(select_value(&initial, "noiseCancelingMode"), "Transport");
+    assert_eq!(select_value(&initial, "transparencyMode"), "VocalMode");
+    assert_eq!(range_value(&initial, "customNoiseCanceling").3, 0);
+    let result = write_setting(
+        &open.service,
+        &open.ready,
+        "transparencyMode",
+        &string_json("FullyTransparent"),
+    );
+    let changed = applied_snapshot(result, "fixture transparency FullyTransparent");
+    assert_eq!(
+        open.frames.bodies(SOUND_MODE_COMMAND),
+        vec![vec![1, 0, 0, 0]]
+    );
+    assert_eq!(select_value(&changed, "ambientSoundMode"), "Transparency");
+    assert_eq!(select_value(&changed, "noiseCancelingMode"), "Transport");
+    assert_eq!(
+        select_value(&changed, "transparencyMode"),
+        "FullyTransparent"
+    );
+    assert_eq!(range_value(&changed, "customNoiseCanceling").3, 0);
+    assert_eq!(changed.equalizer, initial.equalizer);
+
+    // a3951.custom-noise-canceling.level-ten-reconstruction
+    let open = patched_a3951(&[(77, 0), (78, 3), (79, 1)]);
+    let initial = snapshot_of(&open.ready).clone();
+    assert_eq!(select_value(&initial, "ambientSoundMode"), "NoiseCanceling");
+    assert_eq!(select_value(&initial, "noiseCancelingMode"), "Custom");
+    assert_eq!(select_value(&initial, "transparencyMode"), "VocalMode");
+    assert_eq!(range_value(&initial, "customNoiseCanceling").3, 0);
+    let result = write_setting(
+        &open.service,
+        &open.ready,
+        "customNoiseCanceling",
+        &i32_json(10),
+    );
+    let changed = applied_snapshot(result, "fixture custom level ten");
+    assert_eq!(
+        open.frames.bodies(SOUND_MODE_COMMAND),
+        vec![vec![0, 3, 1, 10]]
+    );
+    assert_eq!(select_value(&changed, "ambientSoundMode"), "NoiseCanceling");
+    assert_eq!(select_value(&changed, "noiseCancelingMode"), "Custom");
+    assert_eq!(select_value(&changed, "transparencyMode"), "VocalMode");
+    assert_eq!(range_value(&changed, "customNoiseCanceling").3, 10);
+    assert_eq!(changed.equalizer, initial.equalizer);
+
+    // a3951.custom-noise-canceling.absent-ff
+    let open = patched_a3951(&[(77, 0), (78, 3), (79, 1), (80, u8::MAX)]);
+    let initial = snapshot_of(&open.ready);
+    assert_eq!(select_value(initial, "ambientSoundMode"), "NoiseCanceling");
+    assert_eq!(select_value(initial, "noiseCancelingMode"), "Custom");
+    assert_eq!(select_value(initial, "transparencyMode"), "VocalMode");
+    assert_eq!(catalog_entry(initial, "customNoiseCanceling"), None);
+    assert_eq!(
+        write_setting(
+            &open.service,
+            &open.ready,
+            "customNoiseCanceling",
+            &i32_json(0)
+        ),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnsupportedSetting
+        },
+        "the 0xFF fixture has no custom level row and refuses before a frame"
+    );
+    assert!(open.frames.bodies(SOUND_MODE_COMMAND).is_empty());
 }
 
 #[test]

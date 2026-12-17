@@ -73,7 +73,7 @@
         ]
       },
       "evidenceBoundary": "Reconstructed virtual fixture from the legacy state modifier and A3951 registration; it is not a hardware capture. The three-frame workaround from a Normal or Transparency state is covered by the implementing tests, not by this one-frame variant.",
-      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
       "notes": "The state variant patches sound-mode body offsets 77-80 of the derived fixture; the outbound bytes are the legacy final body from NoiseCanceling to Outdoor."
     },
     {
@@ -147,7 +147,7 @@
         ]
       },
       "evidenceBoundary": "Reconstructed virtual fixture from the legacy state modifier and A3951 registration; it is not a hardware capture and does not claim a physical post-write reply.",
-      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
       "notes": "The state variant patches sound-mode body offsets 77-80 of the derived fixture."
     },
     {
@@ -221,7 +221,7 @@
         ]
       },
       "evidenceBoundary": "Reconstructed virtual fixture from the legacy state modifier and A3951 registration; it is not a hardware capture and does not claim a physical post-write reply.",
-      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_submodes_confirm_from_fresh_state_and_preserve_neighbours_and_eq",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
       "notes": "A real level of zero is the numeric value 0; the separate absent-marker fixture keeps 0xFF distinct."
     },
     {
@@ -283,7 +283,7 @@
         ]
       },
       "evidenceBoundary": "Reconstructed virtual fixture from the legacy 0xFF special case; it is not a hardware capture. It proves the absent marker does not become numeric zero and that neighboring writes preserve it.",
-      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_absent_custom_marker_is_not_zero_and_survives_neighbour_writes",
+      "test": "test:android/src/modular/parity_a3951_tests.rs::a3951_reconstructed_fixture_variants_execute_their_declared_scenarios",
       "notes": "The session API can still set a 0..10 level through its typed command; the catalog/bridge path refuses this absent state before a frame."
     }
   ]

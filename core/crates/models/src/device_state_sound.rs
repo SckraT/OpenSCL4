@@ -205,7 +205,10 @@ impl DeviceState {
             SoundModeControls::SeparateIdentity([_, _, transparency, _]) => transparency,
             _ => return None,
         };
-        TransparencyMode::decode(transparency)
+        let mode = TransparencyMode::decode(transparency)?;
+        self.model
+            .supports_ambient_transparency_mode(mode)
+            .then_some(mode)
     }
 
     /// Builds the single `06 81` body for a transparency sub-mode change.

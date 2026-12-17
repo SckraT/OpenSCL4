@@ -200,6 +200,12 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
 /// those sets is never mapped to a known value, so it does not confirm a write
 /// or a snapshot.
 pub fn decode_sound_modes(body: &[u8]) -> Result<(SoundMode, [u8; 4]), ModelError> {
+    let raw_custom = *body
+        .get(separate_identity::SOUND_MODES.end - 1)
+        .ok_or(ModelError::IncompleteState)?;
+    if raw_custom != u8::MAX && raw_custom > CUSTOM_NOISE_CANCELING_MAX {
+        return Err(ModelError::UnknownSoundMode);
+    }
     let (mode, controls) = separate_identity::decode_sound_modes(body)?;
     let [_, noise_canceling, transparency, _] = controls;
     if !NOISE_CANCELING_MODES.contains(&noise_canceling)

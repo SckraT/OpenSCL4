@@ -14,10 +14,11 @@ use openscl4_models::{
 use openscl4_protocol::{Direction, FrameDecoder};
 
 const A3951_STATE: &[u8] = include_bytes!("../../../data/a3951-state.bin");
+const A3930_STATE: &[u8] = include_bytes!("../../../data/a3930-state.bin");
 
-fn state_body() -> Vec<u8> {
+fn fixture_body(fixture: &[u8]) -> Vec<u8> {
     let mut decoder = FrameDecoder::default();
-    decoder.push(A3951_STATE);
+    decoder.push(fixture);
     let frame = decoder
         .next_frame()
         .expect("valid fixture")
@@ -25,6 +26,10 @@ fn state_body() -> Vec<u8> {
     assert_eq!(frame.direction, Direction::Inbound);
     assert_eq!(frame.command, [0x01, 0x01]);
     frame.body.to_vec()
+}
+
+fn state_body() -> Vec<u8> {
+    fixture_body(A3951_STATE)
 }
 
 fn state_with(block: [u8; 4]) -> DeviceState {
@@ -128,7 +133,17 @@ mod tests {
                 "{model:?} must not gain A3951 sub-mode capabilities from the shared layout"
             );
             assert_eq!(shared_layout_state.ambient_noise_canceling_mode(), None);
+            assert_eq!(shared_layout_state.ambient_transparency_mode(), None);
         }
+        let a3930 = ModelDriver::A3930
+            .decode_state(&fixture_body(A3930_STATE))
+            .expect("the derived A3930 state");
+        assert_eq!(a3930.ambient_noise_canceling_mode(), None);
+        assert_eq!(
+            a3930.ambient_transparency_mode(),
+            None,
+            "the A3930 registration has no transparency sub-mode"
+        );
         assert!(
             !ModelDriver::A3028
                 .supports_ambient_noise_canceling_mode(AmbientNoiseCancelingMode::Custom),
@@ -219,6 +234,17 @@ mod tests {
         assert_eq!(
             ModelDriver::A3951.decode_state(&unknown),
             Err(ModelError::UnknownSoundMode)
+        );
+    }
+
+    #[test]
+    fn a3951_raw_unknown_custom_byte_is_not_clamped_to_ten() {
+        let mut raw = state_body();
+        raw[80] = 0x0B;
+        assert_eq!(
+            ModelDriver::A3951.decode_state(&raw),
+            Err(ModelError::UnknownSoundMode),
+            "an out-of-range custom byte is unknown, not a real level 10"
         );
     }
 }

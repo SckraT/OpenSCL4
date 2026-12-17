@@ -22,9 +22,9 @@ mod tests {
     use openscl4_models::{AmbientNoiseCancelingMode, ModelError, TransparencyMode};
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, IoStage,
-        ModelDriver, PendingCommand, SessionCommand, SessionError, SessionHandle, SessionRunner,
-        SoundMode,
+        CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
+        IoStage, ModelDriver, PendingCommand, SessionCommand, SessionError, SessionHandle,
+        SessionRunner, SoundMode, UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -581,6 +581,100 @@ mod tests {
             Err(CommandError::Unconfirmed(SessionError::Timeout(
                 IoStage::Receive
             )))
+        );
+        let _ = handle.close().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3951_unknown_custom_byte_is_not_a_confirmed_ready_state() {
+        let base = state_body(A3951_STATE);
+        let unknown = state_with(&base, [2, 0, 1, 0x0B]);
+        let exchanges = VecDeque::from(startup(&unknown));
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let view = tokio::time::timeout(Duration::from_secs(10), handle.confirmed_view())
+            .await
+            .expect("identity and state deadline")
+            .expect("read-only view");
+        assert_eq!(
+            view.connection,
+            ConnectionState::Unidentified(UnidentifiedState {
+                model: Some(ModelDriver::A3951),
+                reason: UnidentifiedReason::IncompatibleState,
+            }),
+            "raw 0x0B must not be decoded and published as custom level 10"
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetAmbientCustomNoiseCanceling(10))
+                .err(),
+            Some(DispatchError::ReadOnly)
+        );
+        handle.close().await.expect("close read-only link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3951_unknown_custom_pre_read_does_not_confirm_ten_without_a_frame() {
+        let base = state_body(A3951_STATE);
+        let initial = state_with(&base, [2, 0, 1, 0]);
+        let unknown = state_with(&base, [2, 0, 1, 0x0B]);
+        let exchanges = [startup(&initial), vec![state_reply(&unknown)]]
+            .into_iter()
+            .flatten()
+            .collect::<VecDeque<Exchange>>();
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle).await;
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            handle
+                .dispatch(SessionCommand::SetAmbientCustomNoiseCanceling(10))
+                .expect("queue the custom level")
+                .wait(),
+        )
+        .await
+        .expect("command deadline");
+        assert_eq!(
+            result,
+            Err(CommandError::Session(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "0x0B pre-read must expire without confirming level 10 or sending a frame"
+        );
+        let _ = handle.close().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3951_ack_with_unknown_custom_read_back_does_not_confirm_ten() {
+        let base = state_body(A3951_STATE);
+        let initial = state_with(&base, [2, 0, 1, 0]);
+        let unknown = state_with(&base, [2, 0, 1, 0x0B]);
+        let exchanges = [
+            startup(&initial),
+            vec![
+                state_reply(&initial),
+                ack(&[2, 0, 1, 10]),
+                state_reply(&unknown),
+            ],
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<VecDeque<Exchange>>();
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle).await;
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            handle
+                .dispatch(SessionCommand::SetAmbientCustomNoiseCanceling(10))
+                .expect("queue the custom level")
+                .wait(),
+        )
+        .await
+        .expect("command deadline");
+        assert_eq!(
+            result,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "ACK plus raw 0x0B read-back must not confirm level 10"
         );
         let _ = handle.close().await;
     }

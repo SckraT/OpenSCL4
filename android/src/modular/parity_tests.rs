@@ -58,6 +58,14 @@ const SHARED_CATALOG_ADDITIONS: &[(&str, &[&str])] = &[
     ("A3909", &["twsStatus"]),
     ("A3944", &["customEqualizerProfile", "twsStatus"]),
     ("A3947", &["windNoiseDetected"]),
+    (
+        "A3951",
+        &[
+            "customNoiseCanceling",
+            "noiseCancelingMode",
+            "transparencyMode",
+        ],
+    ),
     ("A3954", &["manualNoiseCanceling"]),
     ("A3959", &["gamingMode"]),
     (
@@ -603,9 +611,10 @@ fn information_value(snapshot: &ModularSnapshot, id: &str) -> String {
 }
 
 /// Capabilities explicitly absent for the reviewed `baseline-legacy-demo-v1`
-/// snapshot only: privacy/peer projection and the 19 owner-rejected baseline
-/// gaps. Alternate state variants must pass their own `SnapshotVariant` to the
-/// shared helper; this lookup is never a fallback for another state.
+/// snapshot only: privacy/peer projection and the 16 remaining owner-rejected
+/// baseline gaps after #469 made the three A3951 sub-modes state-backed
+/// additions. Alternate state variants must pass their own `SnapshotVariant`
+/// to the shared helper; this lookup is never a fallback for another state.
 fn baseline_expected_absent(code: &str) -> BTreeSet<String> {
     let mut absent: BTreeSet<String> = ["serialNumber"].into_iter().map(str::to_owned).collect();
     if code == "A3954" {
@@ -629,15 +638,6 @@ fn baseline_expected_absent(code: &str) -> BTreeSet<String> {
         }
         "A3028" | "A3029" => {
             absent.insert("autoPowerOff".to_owned());
-        }
-        "A3951" => {
-            for id in [
-                "noiseCancelingMode",
-                "transparencyMode",
-                "customNoiseCanceling",
-            ] {
-                absent.insert(id.to_owned());
-            }
         }
         "A3955" => {
             absent.insert("immersiveExperience".to_owned());
@@ -692,37 +692,36 @@ fn setting_kind_label(kind: ModularSettingKind) -> &'static str {
 }
 
 /// The baseline absence table is reviewed data, not a generic allowance:
-/// 77 capability entries are absent across 40 baseline snapshots (40 serial,
-/// 1 case serial, 17 opaque peer lists and the 19 open seven-model gaps).
+/// 74 capability entries are absent across 40 baseline snapshots (40 serial,
+/// 1 case serial, 17 opaque peer lists and the 16 remaining open gaps); the
+/// three A3951 sub-modes are state-backed additions in this branch.
 #[test]
 fn baseline_absence_table_is_exactly_the_reviewed_baseline_scope() {
     let total_entries: usize = EXPECTED_MODELS
         .iter()
         .map(|code| baseline_expected_absent(code).len())
         .sum();
-    assert_eq!(77, total_entries);
-    let open_entries: usize = [
-        "A3028", "A3029", "A3909", "A3931", "A3935", "A3951", "A3955",
-    ]
-    .iter()
-    .map(|code| {
-        baseline_expected_absent(code)
-            .into_iter()
-            .filter(|id| {
-                !matches!(
-                    id.as_str(),
-                    "serialNumber" | "caseSerialNumber" | "dualConnectionsDevices"
-                )
-            })
-            .count()
-    })
-    .sum();
-    assert_eq!(19, open_entries, "seven-model open gaps");
+    assert_eq!(74, total_entries);
+    let open_entries: usize = ["A3028", "A3029", "A3909", "A3931", "A3935", "A3955"]
+        .iter()
+        .map(|code| {
+            baseline_expected_absent(code)
+                .into_iter()
+                .filter(|id| {
+                    !matches!(
+                        id.as_str(),
+                        "serialNumber" | "caseSerialNumber" | "dualConnectionsDevices"
+                    )
+                })
+                .count()
+        })
+        .sum();
+    assert_eq!(16, open_entries, "remaining owner-rejected open gaps");
     for code in ["A3028", "A3029"] {
         assert_eq!(2, baseline_expected_absent(code).len(), "{code}");
     }
     assert_eq!(3, baseline_expected_absent("A3955").len());
-    assert_eq!(4, baseline_expected_absent("A3951").len());
+    assert_eq!(1, baseline_expected_absent("A3951").len());
     assert_eq!(7, baseline_expected_absent("A3931").len());
     assert_eq!(7, baseline_expected_absent("A3935").len());
     assert_eq!(2, baseline_expected_absent("A3909").len());
