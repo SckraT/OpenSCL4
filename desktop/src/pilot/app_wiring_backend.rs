@@ -204,6 +204,18 @@ impl Backend {
             } => {
                 if epoch == self.epoch && generation == self.generation {
                     tracing::debug!("the tray mode command for {key} finished");
+                    if let Some(window) = self.window() {
+                        // Republish the page from the state the completion settled. When its confirmed
+                        // outcome is newer than the shown snapshot, publish those values through the same
+                        // confirmed path too, so the window and tray show them before the snapshot arrives.
+                        if let Some(confirmed) = self.modes.tray_finished(&window, generation) {
+                            let color = self.preferences.color();
+                            self.devices.confirmed = Some(confirmed);
+                            publish_confirmed(&window, &confirmed, color);
+                            self.devices.publish(&window, color);
+                            self.publish_overview();
+                        }
+                    }
                 }
             }
             // The Add dialog's results. The dialog owns the request token, so a result of a request it already

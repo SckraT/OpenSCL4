@@ -6955,6 +6955,11 @@ mod tests {
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
         /// the requested mode can arrive while the link stays up.
         swallow_next_mode_write: AtomicBool,
+        /// Holds the next inbound chunk after a mode write until the test releases its gate, so a command's
+        /// completion can be ordered explicitly against another command and its snapshots.
+        arm_next_mode_reply: AtomicBool,
+        gate_next_mode_reply: AtomicBool,
+        mode_reply_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     }
 
     impl RecordingLedger {
@@ -6981,6 +6986,16 @@ mod tests {
 
         fn links_opened(&self) -> usize {
             self.links.lock().expect("the links are not poisoned").len()
+        }
+
+        fn hold_next_mode_reply(&self) -> tokio::sync::oneshot::Sender<()> {
+            let (release, held) = tokio::sync::oneshot::channel();
+            *self
+                .mode_reply_gate
+                .lock()
+                .expect("the reply gate is not poisoned") = Some(held);
+            self.arm_next_mode_reply.store(true, SeqCst);
+            release
         }
     }
 
@@ -7079,6 +7094,7 @@ mod tests {
             let Self { inner, ledger } = *self;
             let (tx, rx) = inner.split();
             let (disconnected, observe) = tokio::sync::watch::channel(false);
+            let rx_ledger = Arc::clone(&ledger);
             ledger
                 .links
                 .lock()
@@ -7093,6 +7109,7 @@ mod tests {
                 Box::new(RecordingRx {
                     inner: rx,
                     disconnected: observe,
+                    ledger: rx_ledger,
                 }),
             )
         }
@@ -7114,6 +7131,9 @@ mod tests {
             let mut swallow = false;
             if let Some(frame) = record_sent(&data) {
                 if frame.command == SOUND_MODE_COMMAND {
+                    if self.ledger.arm_next_mode_reply.swap(false, SeqCst) {
+                        self.ledger.gate_next_mode_reply.store(true, SeqCst);
+                    }
                     if self.ledger.drop_after_next_mode_write.swap(false, SeqCst) {
                         drop_after = true;
                     }
@@ -7147,18 +7167,31 @@ mod tests {
     struct RecordingRx {
         inner: Box<dyn LinkRx>,
         disconnected: tokio::sync::watch::Receiver<bool>,
+        ledger: Arc<RecordingLedger>,
     }
 
     #[async_trait]
     impl LinkRx for RecordingRx {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
-            tokio::select! {
+            let data = tokio::select! {
                 biased;
                 _ = self.disconnected.wait_for(|disconnected| *disconnected) => {
                     Err(TransportError::Disconnected)
                 }
                 data = self.inner.recv() => data,
+            };
+            if data.is_ok() && self.ledger.gate_next_mode_reply.swap(false, SeqCst) {
+                let gate = self
+                    .ledger
+                    .mode_reply_gate
+                    .lock()
+                    .expect("the reply gate is not poisoned")
+                    .take();
+                if let Some(gate) = gate {
+                    let _ = gate.await;
+                }
             }
+            data
         }
     }
 
@@ -13307,5 +13340,251 @@ mod tests {
             Some(TestOpenerKind::Fault),
             test_opener_kind_for_value(Some(OsStr::new("virtual-fault")))
         );
+    }
+
+    /// S1.1 at the window boundary: the watcher coalesces the intermediate Normal confirmation away and
+    /// only the newer Transparency snapshot reaches the window. The tray's own successful completion still
+    /// settles its wait; Transparency keeps display priority, the controls return and nothing is resent.
+    #[test]
+    fn a_coalesced_mode_confirmation_still_settles_the_waiting_tray_mode_and_shows_the_newer_snapshot()
+     {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let initial = tray_panel_view();
+        assert_eq!(
+            Some("NoiseCanceling"),
+            initial
+                .mode_index
+                .map(|index| initial.modes[index].key.as_str())
+        );
+
+        assert!(choose_tray_mode("Normal"));
+        let pending = tray_panel_view();
+        assert_eq!(Some("Normal".into()), pending.pending_mode);
+        assert!(pending.busy());
+
+        // The tray's write confirms Normal (R2), but the watcher event for R2 is deliberately not delivered
+        // to the window: the test acts as a subscriber that coalesces it away.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut held = Vec::new();
+        let mut saw_normal_snapshot = false;
+        while !saw_normal_snapshot {
+            let event = events
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .expect("the tray's Normal write is confirmed");
+            match &event {
+                Event::ViewChanged { view, .. }
+                    if view.last_confirmed.and_then(|state| state.sound_mode)
+                        == Some(SoundMode::Normal) =>
+                {
+                    saw_normal_snapshot = true;
+                }
+                Event::ViewChanged { .. } => {}
+                _ => held.push(event),
+            }
+        }
+        assert!(saw_normal_snapshot);
+
+        // The main window changes the device to Transparency (R3). Its snapshot is the only one the
+        // window receives; R2 (Normal) was skipped.
+        window.global::<Actions>().invoke_set_scale(1);
+        let mut saw_transparency_snapshot = false;
+        while !saw_transparency_snapshot {
+            let event = events
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .expect("the main window's Transparency write is confirmed");
+            match &event {
+                Event::ViewChanged { view, .. }
+                    if view.last_confirmed.and_then(|state| state.sound_mode)
+                        == Some(SoundMode::Transparency) =>
+                {
+                    saw_transparency_snapshot = true;
+                    held.push(event);
+                }
+                Event::ViewChanged { .. } => {}
+                _ => held.push(event),
+            }
+        }
+        assert!(saw_transparency_snapshot);
+        let mut dispatched_tray_finished = false;
+        for event in held {
+            if matches!(&event, Event::TrayModeFinished { .. }) {
+                dispatched_tray_finished = true;
+            }
+            dispatch(event);
+        }
+        wait(
+            &window,
+            &events,
+            "the newer Transparency snapshot",
+            |window| window.global::<AppState>().get_scale_position() == 1,
+        );
+        if !dispatched_tray_finished {
+            loop {
+                let event = events
+                    .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .expect("the tray command reports its typed completion");
+                let finished = matches!(&event, Event::TrayModeFinished { .. });
+                dispatch(event);
+                if finished {
+                    break;
+                }
+            }
+        }
+
+        let view = tray_panel_view();
+        assert_eq!(
+            None, view.pending_mode,
+            "the waiting Normal command settles on its own confirmed outcome"
+        );
+        assert!(!view.busy(), "the controls are available again");
+        assert_eq!(TrayPanelNotice::None, view.notice);
+        assert_eq!(
+            Some("Transparency"),
+            view.mode_index.map(|index| view.modes[index].key.as_str()),
+            "the newer Transparency snapshot keeps display priority over the older Normal outcome"
+        );
+        assert!(view.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert!(view.accepts(&TrayPanelAction::ChooseMode("NoiseCanceling".into())));
+        assert_eq!(TrayPanelConnection::Ready, view.connection);
+        assert_eq!(1, window.global::<AppState>().get_scale_position());
+        assert!(
+            window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty(),
+            "no false error banner for the coalesced confirmation"
+        );
+        let frames = ledger.mode_frames();
+        assert_eq!(
+            2,
+            frames.len(),
+            "one Normal write and one Transparency write reached the device: {frames:?}"
+        );
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame.command == SOUND_MODE_COMMAND)
+        );
+        assert_eq!(1, opener.opens(), "both writes reused the one session");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "neither the settled tray request nor the snapshot is resent"
+        );
+        super::stop();
+    }
+
+    /// S1.2 at the window boundary: the main window's write of Transparency confirms successfully while
+    /// the tray's own Transparency request (another strength position of the same mode key) is still
+    /// pending. That foreign confirmation must not settle the tray's wait; the tray's own write is
+    /// swallowed and ends unconfirmed with Retry for its key, keeping the main window's confirmed state.
+    #[test]
+    fn a_foreign_confirmation_of_the_same_mode_keeps_the_trays_pending_write_until_its_own_timeout()
+    {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let ledger = opener.ledger();
+        let before = tray_panel_view();
+        assert_eq!(
+            Some("NoiseCanceling"),
+            before
+                .mode_index
+                .map(|index| before.modes[index].key.as_str())
+        );
+
+        // Hold the device's reply to the first (main window's) Transparency write, so the tray's own request can
+        // be accepted and queued behind it before that first write confirms.
+        let release = ledger.hold_next_mode_reply();
+        window.global::<Actions>().invoke_set_scale(1);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while ledger.mode_frames().is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the main-window mode write reaches the transport"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(1, ledger.mode_frames().len());
+        // The tray command will be the next mode write: swallow it before releasing the first reply.
+        ledger.swallow_next_mode_write.store(true, SeqCst);
+        assert!(choose_tray_mode("Transparency"));
+        let pending = tray_panel_view();
+        assert_eq!(Some("Transparency".into()), pending.pending_mode);
+        assert!(pending.busy());
+        release
+            .send(())
+            .expect("the held main-window reply is released");
+
+        // The main window's Transparency write completes and its snapshot shows Transparency; the tray wait
+        // stays busy: the snapshot reports the target key but not this request's position.
+        wait(
+            &window,
+            &events,
+            "the main-window Transparency confirmation",
+            |window| window.global::<AppState>().get_scale_position() == 1,
+        );
+        let after_main = tray_panel_view();
+        assert_eq!(
+            Some("Transparency".into()),
+            after_main.pending_mode,
+            "the main window's confirmation of the same mode does not settle the tray's own request"
+        );
+        assert!(after_main.busy());
+        assert_eq!(TrayPanelNotice::None, after_main.notice);
+        assert_eq!(
+            Some("Transparency"),
+            after_main
+                .mode_index
+                .map(|index| after_main.modes[index].key.as_str()),
+            "the main window's confirmed state stays displayed while the tray request waits"
+        );
+
+        // The tray's own swallowed write ends unconfirmed: ModeUnconfirmed and Retry for Transparency, with
+        // the main window's confirmed strength position kept.
+        wait(&window, &events, "the tray command's own timeout", |_| {
+            let view = tray_panel_view();
+            view.pending_mode.is_none() && view.notice == TrayPanelNotice::ModeUnconfirmed
+        });
+        let failed = tray_panel_view();
+        assert_eq!(None, failed.pending_mode);
+        assert_eq!(TrayPanelNotice::ModeUnconfirmed, failed.notice);
+        assert_eq!(TrayPanelConnection::Ready, failed.connection);
+        assert_eq!(
+            Some("Transparency"),
+            failed
+                .mode_index
+                .map(|index| failed.modes[index].key.as_str()),
+            "the last confirmed state is preserved"
+        );
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_scale_position(),
+            "the main window's confirmed Transparency position stays shown"
+        );
+        assert!(!failed.busy());
+        assert!(failed.can_retry, "the failed tray selection offers Retry");
+        assert!(failed.accepts(&TrayPanelAction::Retry));
+        let frames = ledger.mode_frames();
+        assert_eq!(
+            2,
+            frames.len(),
+            "one main-window write and one tray write reached the transport: {frames:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "the failed tray write is not repeated automatically"
+        );
+        assert_eq!(1, opener.opens(), "both writes stayed in the one session");
+        super::stop();
     }
 }
