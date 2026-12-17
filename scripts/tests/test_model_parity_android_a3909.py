@@ -45,6 +45,20 @@ A3909_FIXTURE_IDS = (
     DISCONNECTED_BOTH,
 )
 
+# Each fixture's `test` reference must name a test that really executes that
+# exact state variant, not merely a test that exists somewhere.  The contract
+# validator checks existence; this pin records the reviewed exact-state mapping.
+EXPECTED_FIXTURE_TESTS = {
+    CAPTURED: "test:android/src/modular/parity_a3909_tests.rs::a3909_captured_disconnected_capture_keeps_left_level_absent",
+    BOTH_DIFFERENT: "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+    SWAPPED: "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
+    RIGHT_ONLY: "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+    LEFT_ONLY: "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+    BOTH_ABSENT: "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_variants_do_not_change_equalizer_availability_or_other_rows",
+    ACTUAL_ZERO: "test:core/crates/session/tests/a3909_battery.rs::a3909_session_view_reports_reconstructed_battery_scale_sides_and_absence",
+    DISCONNECTED_BOTH: "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+}
+
 
 class A3909FixtureContractTest(unittest.TestCase):
     @classmethod
@@ -67,6 +81,16 @@ class A3909FixtureContractTest(unittest.TestCase):
                 contract.validate_fixture_record(record, ROOT),
                 fixture_id,
             )
+
+    def test_fixture_references_name_tests_that_execute_each_exact_state(self):
+        self.assertEqual(set(EXPECTED_FIXTURE_TESTS), set(A3909_FIXTURE_IDS))
+        for fixture_id, expected_reference in EXPECTED_FIXTURE_TESTS.items():
+            with self.subTest(fixture_id=fixture_id):
+                self.assertEqual(
+                    expected_reference,
+                    self.records[fixture_id]["test"],
+                    f"{fixture_id}: fixture test reference must match the test executing this state",
+                )
 
     def test_captured_left_absence_is_unavailable_and_never_zero(self):
         record = self.records[CAPTURED]

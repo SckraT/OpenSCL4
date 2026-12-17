@@ -342,8 +342,8 @@
         ]
       },
       "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
-      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
-      "notes": "Reconstruction only, not a hardware capture. Only the left side is reported; the absent right marker is independent of the present left level."
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
+      "notes": "Reconstruction only, not a hardware capture. Only the left side is reported; the absent right marker is independent of the present left level. The referenced test executes this exact connected-TWS, left=2, right=0xFF state in its connected-only-left case."
     },
     {
       "id": "a3909.batteryLevelLeft.reconstructed-both-absent",
@@ -407,8 +407,8 @@
         ]
       },
       "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
-      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_tws_flag_does_not_imply_a_level_and_absence_is_never_zero_percent",
-      "notes": "Reconstruction only, not a hardware capture. Both sides carry the absence marker; neither row is published and neither becomes 0%."
+      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_variants_do_not_change_equalizer_availability_or_other_rows",
+      "notes": "Reconstruction only, not a hardware capture. Both sides carry the absence marker; neither row is published and neither becomes 0%. The referenced test executes this exact disconnected-TWS, both-0xFF state in its disconnected-both-absent case."
     },
     {
       "id": "a3909.batteryLevelLeft.reconstructed-actual-zero-left",
@@ -477,8 +477,8 @@
         ]
       },
       "evidenceBoundary": "Reconstructed A3909 virtual-acceptance fixture derived from the masked captured state and the documented legacy DualBattery layout; not a hardware capture and not an independent RFCOMM measurement. It confirms the documented scale, sides and absence through the virtual transport only.",
-      "test": "test:android/src/modular/parity_a3909_tests.rs::a3909_battery_scale_covers_every_step_without_swapping_sides",
-      "notes": "Reconstruction only, not a hardware capture. Raw 0 is a genuine 0% level on the legacy five-step scale, while raw 255 is the absence marker; a real zero is published as 0% and an absent side is not."
+      "test": "test:core/crates/session/tests/a3909_battery.rs::a3909_session_view_reports_reconstructed_battery_scale_sides_and_absence",
+      "notes": "Reconstruction only, not a hardware capture. Raw 0 is a genuine 0% level on the legacy five-step scale, while raw 255 is the absence marker; a real zero is published as 0% and an absent side is not. The referenced session-view test executes this exact connected-TWS, left=0, right=2 state in its actual-zero-left case."
     },
     {
       "id": "a3909.batteryLevelLeft.reconstructed-disconnected-both-present",
