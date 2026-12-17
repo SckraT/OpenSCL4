@@ -171,6 +171,21 @@ MAC-литералы списка peer-записей A3936 заменены к�
 гейтом; `run:` принимает только закоммиченный лог прогона, а не обзорный
 документ.
 
+`test:` — отдельное правило, а не поиск подстроки. Файл обязан быть исходником
+теста подходящего языка и тестовой зоны (`.rs` в `tests/`, `*_tests.rs` /
+`*_test.rs` или с `#[cfg(test)]`; `.kt` в `src/test`, `src/androidTest` или
+`src/testFixtures`; `.py` в `tests/` или `test_*.py`), а якорь — точное имя
+реально определённого исполняемого теста: Rust `fn` с `#[test]`,
+`#[tokio::test]` или `#[rstest]`, Kotlin `fun` с `@Test` (включая backtick-имя),
+Python `def test_*` или `Class.test_*`. Понятия «комментарий», «строка»,
+«обычная функция», «часть имени», «переименованный тест», «пустое имя» и
+«документ» отклоняются. `source:`, `doc:` и `fixture:` сохраняют прежнее
+правило anchor-подстроки, `run:` — своё правило PASS/FAIL-строки
+закоммиченного лога. Ошибка `test:`-ссылки — структурная (`validate()`
+непуст, exit 2), она не прикрывается `gap`-статусом,
+`capabilityExceptions` или записью исключения и диагностируется отдельно
+даже при текущих 46 gap-блокерах строгого режима.
+
 ### Исключения
 
 Единственное Android-исключение — **capability-level** `AEXC-001` по owner decision
@@ -643,3 +658,45 @@ A3909 preset restore исправлен: `presetEqualizerProfile` принима
 
 Команды, результаты, точный список 19 gap-capability + 6 gap-строк и
 owner/hardware ограничения — в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+
+## Состояние после четвёртого раунда ревью #431 (Codex S2/S3/S4)
+
+Четвёртый раунд не менял owner-решение: strict по-прежнему честно красный
+(**46 blocking = 27 row gap + 19 open capabilityGap**, 167 verified, 27 gap,
+0 row-level exception, 123 capability-level AEXC-001, 82 capabilityGaps =
+63 resolved + 19 gap). Исправлены три находки Codex:
+
+- **S2 (airplaneMode read-back mismatch).** После отправленного кадра `06 81`
+  расхождение контрольного чтения больше не превращается в
+  `Model(InvalidSoundModeWrite)` → `Rejected(UnsupportedSoundMode)`. Сессия
+  возвращает типизированный `CommandError::AirplaneModeMismatch { requested,
+observed }`, а Android-мост (`From<CommandError>`) относит его к
+  `Unconfirmed` → `ModularWriteResult::Failed { failure: Unconfirmed }`.
+  Последнее подтверждённое состояние (свежее чтение со старым airplane byte)
+  сохраняется; отдельный отказ до кадра остаётся `Rejected`. Покрыто
+  SessionHandle- и UniFFI-регрессиями, включая записанный кадр и повторную
+  попытку после одноразового mock-сценария
+  `VirtualSoundcoreDevice::with_first_airplane_mode_mismatch`.
+- **S3 (полное 4-байтное тело A3954).** Тест обратимости использует
+  фиксированное состояние с ненулевыми соседними полями
+  (`VirtualSoundcoreDevice::with_a3954_sound_mode_controls([0x00, 0x08, 0x01,
+0x03])`: NoiseCanceling, позиция 8, AutomaticUpdate, wind suppression +
+  detection) и сверяет все четыре байта обеих записей по независимым
+  литералам: `[00 08 01 00]`, `[00 08 01 01]`, `[00 08 00 01]`,
+  `[00 08 01 01]`. Negative/mutation-тест подменяет каждый соседний байт
+  исходного состояния и каждый байт ожидаемого тела и проверяет, что golden
+  перестаёт совпадать; `windNoiseDetected` и состояние всех четырёх контролов
+  проверяются после каждой записи.
+- **S4 (`test:`- ссылки).** Валидатор требует точное определение
+  исполняемого теста в тестовой зоне подходящего языка (Rust `#[test]`/
+  `#[tokio::test]`, Kotlin `@Test`/backtick, Python `def`/`Class.method`), а не
+  подстроку в документе или комментарии. Все действительные `test:`-ссылки
+  матрицы (их 88 после добавления 6 ссылок на новые A3954-тесты) и ссылки
+  реестра исключений разрешаются; отрицательные примеры #421 и мутации
+  падают с exit 2 независимо от 46 gap-блокеров (`validate()` непуст,
+  `blockingA6` остаётся 46). В `test-android.yml` шаги Python/Rust/Gradle
+  после строгого гейта получили `if: ${{ !cancelled() }}`, поэтому
+  negative-тесты реально исполняются в CI, хотя strict-гейт остаётся красным.
+
+Подробности, точные команды и результаты — в
+[`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).

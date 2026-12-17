@@ -628,6 +628,7 @@ impl From<CommandError> for ModularCommandFailure {
             | CommandError::AlarmMismatch { .. }
             | CommandError::AlarmUnavailable { .. }
             | CommandError::ModeMismatch { .. }
+            | CommandError::AirplaneModeMismatch { .. }
             | CommandError::AmbientModeMismatch { .. }
             | CommandError::AmbientNoiseCancelingMismatch { .. }
             | CommandError::ExtendedSoundModeMismatch { .. }

@@ -21,8 +21,9 @@ use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::{
-    SharedVirtualSoundcoreDevice, VirtualA3062, VirtualA3116, VirtualA3876, VirtualA3909,
-    VirtualA3949, VirtualA3951, VirtualD1301, VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    SharedVirtualSoundcoreDevice, VirtualA3004, VirtualA3062, VirtualA3116, VirtualA3876,
+    VirtualA3909, VirtualA3949, VirtualA3951, VirtualD1301, VirtualSoundcoreDevice,
+    VirtualUnknownIdentity,
 };
 use openscq30_lib::settings::Setting;
 
@@ -1312,6 +1313,148 @@ fn a_lost_confirmation_is_a_typed_failure_and_keeps_the_devices_fresh_state() {
         snapshot_of(&after).mode,
         Some(super::types::ModularSoundMode::NoiseCanceling),
         "the screen keeps the state the device actually reported"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls() {
+    // The first sound-mode write is acknowledged but its read-back keeps the
+    // previous airplane byte (ManualUpdate = false); the frame carries the
+    // requested automatic-update byte plus every nonzero neighbouring control
+    // of the fixed pilot state (NoiseCanceling at position 11, wind on).
+    let (service, frames) = open_recorded(
+        VirtualSoundcoreDevice::with_first_airplane_mode_mismatch(false),
+        virtual_a3954_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let snapshot = snapshot_of(&ready);
+    assert_eq!(select_value(snapshot, "airplaneMode"), "ManualUpdate");
+    assert_eq!(select_value(snapshot, "ambientSoundMode"), "NoiseCanceling");
+    assert_eq!(snapshot.mode_position, Some(11));
+    assert!(toggle_value(snapshot, "windNoiseSuppression"));
+    assert_eq!(information_value(snapshot, "windNoiseDetected"), "false");
+
+    let result = write_setting(
+        &service,
+        &ready,
+        "airplaneMode",
+        &string_json("AutomaticUpdate"),
+    );
+    assert_eq!(
+        result,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::Unconfirmed,
+        },
+        "a sent airplane frame whose read-back reports the old value is Unconfirmed, never Rejected"
+    );
+    assert_eq!(
+        frames.bodies(SOUND_MODE_WRITE),
+        vec![vec![0x00, 0x0b, 0x01, 0x01]],
+        "the airplane write put the requested byte and all three confirmed neighbouring bytes on the wire"
+    );
+
+    let after = wait_for(&service, |view| {
+        view.revision > ready.revision
+            && matches!(view.connection, ModularConnection::Ready { .. })
+            && select_value(snapshot_of(view), "airplaneMode") == "ManualUpdate"
+    });
+    let snapshot = snapshot_of(&after);
+    assert_eq!(
+        select_value(snapshot, "airplaneMode"),
+        "ManualUpdate",
+        "the fresh read-back keeps the confirmed old airplane value, not the requested one"
+    );
+    assert_eq!(snapshot.mode_position, Some(11));
+    assert_eq!(select_value(snapshot, "ambientSoundMode"), "NoiseCanceling");
+    assert!(toggle_value(snapshot, "windNoiseSuppression"));
+    assert_eq!(information_value(snapshot, "windNoiseDetected"), "false");
+
+    // The scripted mismatch is consumed once; the next attempt applies.
+    let applied = write_setting(
+        &service,
+        &after,
+        "airplaneMode",
+        &string_json("AutomaticUpdate"),
+    );
+    let snapshot = match applied {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("the second airplane attempt is confirmed: {other:?}"),
+    };
+    assert_eq!(select_value(&snapshot, "airplaneMode"), "AutomaticUpdate");
+    assert_eq!(snapshot.mode_position, Some(11));
+    assert_eq!(
+        select_value(&snapshot, "ambientSoundMode"),
+        "NoiseCanceling"
+    );
+    assert!(toggle_value(&snapshot, "windNoiseSuppression"));
+    assert_eq!(information_value(&snapshot, "windNoiseDetected"), "false");
+    assert_eq!(
+        frames.bodies(SOUND_MODE_WRITE),
+        vec![vec![0x00, 0x0b, 0x01, 0x01], vec![0x00, 0x0b, 0x01, 0x01]],
+        "both airplane attempts are the same measured four-byte frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn airplane_mode_refusals_before_a_frame_stay_distinct_from_unconfirmed_writes() {
+    // A state whose reported mode/position pair is not writable passes state
+    // decoding but fails the session's pre-write admission: the command was
+    // accepted by the handle only to be refused before any frame, and the
+    // bridge reports that pre-write refusal, never Unconfirmed.
+    let (service, frames) = open_recorded(
+        VirtualSoundcoreDevice::with_a3954_sound_mode_controls([0x00, 0x06, 0x01, 0x03]),
+        virtual_a3954_target(),
+    );
+    let ready = wait_for_ready(&service);
+    let snapshot = snapshot_of(&ready);
+    assert_eq!(snapshot.mode_position, Some(6));
+    assert_eq!(select_value(snapshot, "airplaneMode"), "AutomaticUpdate");
+    let before = frames.count();
+    let rejected = write_setting(
+        &service,
+        &ready,
+        "airplaneMode",
+        &string_json("ManualUpdate"),
+    );
+    assert_eq!(
+        rejected,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::Rejected {
+                reason: ModularRejection::UnsupportedSoundMode,
+            },
+        },
+        "the session's admission refusal is the typed Rejected cause, not an Unconfirmed write"
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "the pre-write refusal sends no sound-mode frame or read"
+    );
+    let _ = service.close_session();
+
+    // A model whose confirmed snapshot has no airplaneMode row refuses the
+    // setting before dispatch: a top-level Rejected with no frame at all.
+    let (service, frames) = open_recorded(VirtualA3004, model_target());
+    let ready = wait_for_ready(&service);
+    let before = frames.count();
+    let rejected = write_setting(
+        &service,
+        &ready,
+        "airplaneMode",
+        &string_json("AutomaticUpdate"),
+    );
+    assert_eq!(
+        rejected,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnsupportedSetting,
+        }
+    );
+    assert_eq!(
+        frames.count(),
+        before,
+        "an unsupported airplaneMode row sends no frame on another model"
     );
     let _ = service.close_session();
 }
@@ -4017,6 +4160,34 @@ fn toggle_value(snapshot: &ModularSnapshot, id: &str) -> bool {
     {
         Setting::Toggle { value } => *value,
         other => panic!("{id} is a toggle: {other:?}"),
+    }
+}
+
+fn select_value(snapshot: &ModularSnapshot, id: &str) -> String {
+    match &snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == id)
+        .unwrap_or_else(|| panic!("{id} is reported"))
+        .setting
+        .0
+    {
+        Setting::Select { value, .. } => value.to_string(),
+        other => panic!("{id} is a select: {other:?}"),
+    }
+}
+
+fn information_value(snapshot: &ModularSnapshot, id: &str) -> String {
+    match &snapshot
+        .catalog
+        .iter()
+        .find(|entry| entry.setting_id.0.to_string() == id)
+        .unwrap_or_else(|| panic!("{id} is reported"))
+        .setting
+        .0
+    {
+        Setting::Information { value, .. } => value.clone(),
+        other => panic!("{id} is information: {other:?}"),
     }
 }
 

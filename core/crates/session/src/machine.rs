@@ -171,7 +171,14 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
-        WriteTarget::AirplaneMode(_) => CommandError::Model(ModelError::InvalidSoundModeWrite),
+        WriteTarget::AirplaneMode(requested) => CommandError::AirplaneModeMismatch {
+            requested,
+            observed: state.a3954_airplane_mode().and_then(|value| match value {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            }),
+        },
         WriteTarget::AmbientMode(requested) => {
             let Some(observed) = state.sound_mode else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);

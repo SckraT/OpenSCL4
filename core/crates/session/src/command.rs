@@ -815,6 +815,16 @@ pub enum CommandError {
         /// The mode and position reported by the device.
         observed: SoundModeSetting,
     },
+    /// The read-back did not match the requested A3954 airplane-update mode.
+    #[error(
+        "airplane mode did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    AirplaneModeMismatch {
+        /// The requested automatic-update flag (true = AutomaticUpdate).
+        requested: bool,
+        /// The observed automatic-update flag, if the device reported 0 or 1.
+        observed: Option<bool>,
+    },
     /// The read-back did not match the requested mode on a device without a scale.
     #[error(
         "ambient sound mode did not match the device read-back (requested {requested:?}, observed {observed:?})"

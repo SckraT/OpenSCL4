@@ -51,7 +51,7 @@ use openscl4_models::{
     A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS,
     A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED, A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED,
     A3954_LDAC, A3954_LIMIT_HIGH_VOLUME, A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION,
-    A3954_SPATIAL_AUDIO, A3954_WEARING_DETECTION, A3955_AMBIENT_SOUND_MODE_CYCLE,
+    A3954_SOUND_MODE, A3954_SPATIAL_AUDIO, A3954_WEARING_DETECTION, A3955_AMBIENT_SOUND_MODE_CYCLE,
     A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_DUAL_CONNECTIONS, A3955_EQUALIZER_BANDS,
     A3955_EQUALIZER_PRESET, A3955_LIMIT_HIGH_VOLUME, A3955_LOW_BATTERY_PROMPT,
     A3955_SOUND_MODE_FIELDS, A3955_TOUCH_TONE, A3957_AMBIENT_SOUND_MODE_CYCLE,
@@ -308,6 +308,28 @@ impl VirtualSoundcoreDevice {
         SoundModeMismatch { initial, reported }
     }
 
+    /// Acknowledges the first sound-mode write but keeps the previous A3954
+    /// airplane-update mode in the confirming state response.
+    ///
+    /// The request's other three control bytes are applied; the mismatch is
+    /// specifically the airplane byte, so the read-back still reports the old
+    /// selection. Later writes apply normally.
+    pub fn with_first_airplane_mode_mismatch(reported_automatic: bool) -> impl TransportProvider {
+        AirplaneModeMismatch { reported_automatic }
+    }
+
+    /// A virtual A3954 whose measured sound-mode control block starts with
+    /// these four explicit bytes (mode, position, airplane, wind bits).
+    ///
+    /// Writes still apply to the virtual state; tests use this to give the
+    /// four-byte write golden nonzero neighbouring fields.
+    pub fn with_a3954_sound_mode_controls(controls: [u8; 4]) -> impl TransportProvider {
+        let state = initial_state(ModelDriver::A3954);
+        state.lock().expect("virtual state lock")[A3954_SOUND_MODE..A3954_SOUND_MODE + 4]
+            .copy_from_slice(&controls);
+        A3954SoundModeControls { state }
+    }
+
     /// Creates a virtual device that retains its settings across links.
     pub fn with_shared_state() -> SharedVirtualSoundcoreDevice {
         SharedVirtualSoundcoreDevice {
@@ -331,6 +353,56 @@ impl VirtualSoundcoreDevice {
 struct SoundModeMismatch {
     initial: SoundModeSetting,
     reported: SoundModeSetting,
+}
+
+struct AirplaneModeMismatch {
+    reported_automatic: bool,
+}
+
+struct A3954SoundModeControls {
+    state: Arc<Mutex<Vec<u8>>>,
+}
+
+#[async_trait]
+impl TransportProvider for A3954SoundModeControls {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3954;
+        let responder = Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: false,
+            },
+            Arc::clone(&self.state),
+        );
+        Ok(open_link(Some(responder)).0)
+    }
+}
+
+#[async_trait]
+impl TransportProvider for AirplaneModeMismatch {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3954;
+        let mut responder = Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: false,
+            },
+            initial_state(model),
+        );
+        let ResponderKind::Device(device) = &mut responder.inner else {
+            unreachable!("the virtual A3954 always has a device responder")
+        };
+        device.airplane_mode_mismatch = Some(self.reported_automatic);
+        Ok(open_link(Some(responder)).0)
+    }
 }
 
 #[async_trait]
@@ -1445,6 +1517,10 @@ struct DeviceResponder {
     /// acknowledges but does not apply one produces a confirmed mismatch with
     /// the link still up. Later writes apply normally.
     sound_mode_mismatch: Option<SoundModeSetting>,
+    /// When set, the next A3954 sound-mode write is acknowledged but the state
+    /// response reports this old airplane-update value instead of the
+    /// requested byte. The other three control bytes still apply.
+    airplane_mode_mismatch: Option<bool>,
     /// The A3116 voice prompt flag, which is read by its own command.
     voice_prompt: bool,
     /// Whether the fixed multipoint list already lost its second peer.
@@ -1533,6 +1609,7 @@ impl DeviceResponder {
             ldac: initial_ldac(model),
             options,
             sound_mode_mismatch: None,
+            airplane_mode_mismatch: None,
             voice_prompt: true,
             peers_forgotten: false,
             a3062_peer_connected: [true, false],
@@ -3007,6 +3084,7 @@ impl DeviceResponder {
         // A scripted mismatch acknowledges the frame but reports its own mode;
         // it is consumed here so later writes apply normally.
         let mismatch = self.sound_mode_mismatch.take();
+        let airplane_mismatch = self.airplane_mode_mismatch.take();
         let mut state = self.state.lock().expect("virtual state lock");
         match self.model {
             ModelDriver::A3954 => {
@@ -3026,6 +3104,14 @@ impl DeviceResponder {
                         ])
                     }
                     None => Ok(request),
+                };
+                let write = match (write, airplane_mismatch) {
+                    (Ok(write), Some(reported)) => {
+                        let mut controls = write.bytes();
+                        controls[2] = u8::from(reported);
+                        SoundModeWrite::decode(&controls)
+                    }
+                    (write, _) => write,
                 };
                 write
                     .and_then(|write| write.apply_to_state(&mut state))

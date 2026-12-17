@@ -1020,6 +1020,181 @@ class InvalidDocumentTest(unittest.TestCase):
         self.assertIn("malformed document", errors)
 
 
+class TestEvidenceReferenceTest(unittest.TestCase):
+    """`test:` references must resolve to executable test definitions (#421)."""
+
+    def setUp(self):
+        self.gate = load_gate()
+
+    def test_every_valid_matrix_test_reference_resolves_to_a_definition(self):
+        references = []
+
+        def collect(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key == "evidence" and isinstance(item, list):
+                        references.extend(
+                            reference
+                            for reference in item
+                            if isinstance(reference, str)
+                            and reference.startswith("test:")
+                        )
+                    else:
+                        collect(item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect(item)
+
+        collect(self.gate.data)
+        for exception in self.gate.exceptions:
+            references.extend(
+                reference.strip()
+                for reference in str(exception.get("evidence", "")).split(";")
+                if reference.strip().startswith("test:")
+            )
+        self.assertGreaterEqual(len(set(references)), 82)
+        for reference in sorted(set(references)):
+            with self.subTest(reference=reference):
+                self.assertIsNone(self.gate._resolve_reference(reference))
+
+    def test_document_empty_comment_helper_partial_and_renamed_references_are_rejected(self):
+        path = "android/src/modular/parity_tests.rs"
+        cases = {
+            "test:docs/development.md": "needs an exact test name",
+            "test:docs/development.md::Android": "must point at a .rs, .kt or .py test source file",
+            f"test:{path}::": "needs an exact test name",
+            # The word occurs in a source comment, not in a test declaration.
+            f"test:{path}::Android": "is not a declared #[test] function",
+            # Ordinary helper functions in a test file are not tests.
+            f"test:{path}::snapshot_of": "is not a declared #[test] function",
+            f"test:{path}::open_a3954_with_controls": "is not a declared #[test] function",
+            # Only a prefix/part of the real test name.
+            f"test:{path}::a3954_restored_airplane_and_wind_controls": "is not a declared #[test] function",
+            # A renamed test no longer has a declaration under the old name.
+            f"test:{path}::missingA6ParityTest": "is not a declared #[test] function",
+            f"test:{path}::a3954_four_byte_golden_detects_every_neighbour": "is not a declared #[test] function",
+            # A source file whose anchor is not an executable test definition.
+            "test:lib/src/api/device.rs::set_setting_values": "is not a declared #[test] function",
+            # Wrong language/zone: documentation and a source file outside src/test.
+            "test:docs/model-parity-android.md::Document": "must point at a .rs, .kt or .py test source file",
+        }
+        for reference, expected in cases.items():
+            with self.subTest(reference=reference):
+                error = self.gate._resolve_reference(reference)
+                self.assertIsNotNone(error)
+                self.assertIn(expected, error)
+
+    def test_valid_rust_kotlin_and_python_definitions_resolve(self):
+        for reference in (
+            "test:android/src/modular/parity_tests.rs::"
+            "a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible",
+            "test:core/crates/session/tests/a3954_parity.rs::"
+            "an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
+            "OpenSCQ30RootViewModelTest.kt::removingAnotherSavedDevicePreservesTheActiveConnection",
+            "test:scripts/tests/test_model_parity_android.py::"
+            "ValidDocumentTest.test_document_is_structurally_valid",
+        ):
+            with self.subTest(reference=reference):
+                self.assertIsNone(self.gate._resolve_reference(reference))
+
+    def test_kotlin_backtick_and_python_top_level_definition_formats(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kotlin = root / "android/app/src/test/java/example/NamesTest.kt"
+            kotlin.parent.mkdir(parents=True)
+            kotlin.write_text(
+                "\n".join(
+                    [
+                        "class NamesTest {",
+                        "    // @Test fun commentOnly() {}",
+                        "    /* @Test fun blockCommentOnly() {} */",
+                        "    @Test",
+                        "    fun `a backtick test name`() {}",
+                        "    @Test",
+                        "    fun annotatedName() {}",
+                        "    @Test @OptIn(Experimental::class)",
+                        "    fun annotatedWithOptIn() {}",
+                        "    fun helper() {}",
+                        "}",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            python = root / "scripts/tests/test_example.py"
+            python.parent.mkdir(parents=True)
+            python.write_text(
+                "\n".join(
+                    [
+                        "# def test_commented_out(): pass",
+                        "def test_top_level():",
+                        "    pass",
+                        "def helper():",
+                        "    pass",
+                        "class ExampleTest:",
+                        "    def test_method(self):",
+                        "        pass",
+                        "    def helper_method(self):",
+                        "        pass",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            main_source = root / "android/app/src/main/java/example/MainTest.kt"
+            main_source.parent.mkdir(parents=True)
+            main_source.write_text(
+                "class MainTest {\n    @Test\n    fun notInATestSourceSet() {}\n}\n",
+                encoding="utf-8",
+            )
+            gate = load_gate()
+            gate.root = root
+            kotlin_path = "android/app/src/test/java/example/NamesTest.kt"
+            self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::`a backtick test name`"))
+            self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::a backtick test name"))
+            self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::annotatedName"))
+            self.assertIsNone(gate._resolve_reference(f"test:{kotlin_path}::annotatedWithOptIn"))
+            for bad in ("commentOnly", "blockCommentOnly", "helper", "annotated", "annotatedNameExtra"):
+                with self.subTest(kotlin=bad):
+                    error = gate._resolve_reference(f"test:{kotlin_path}::{bad}")
+                    self.assertIsNotNone(error)
+                    self.assertIn("is not a declared @Test Kotlin function", error)
+            main_error = gate._resolve_reference(
+                "test:android/app/src/main/java/example/MainTest.kt::notInATestSourceSet"
+            )
+            self.assertIsNotNone(main_error)
+            self.assertIn("is not in a kotlin test source set", main_error)
+            python_path = "scripts/tests/test_example.py"
+            self.assertIsNone(gate._resolve_reference(f"test:{python_path}::test_top_level"))
+            self.assertIsNone(gate._resolve_reference(f"test:{python_path}::ExampleTest.test_method"))
+            for bad in (
+                "helper",
+                "test_commented_out",
+                "test_top",
+                "ExampleTest.helper_method",
+                "ExampleTest.missing",
+            ):
+                with self.subTest(python=bad):
+                    error = gate._resolve_reference(f"test:{python_path}::{bad}")
+                    self.assertIsNotNone(error)
+                    self.assertIn("test evidence", error)
+
+    def test_capability_and_registry_exceptions_do_not_hide_broken_test_references(self):
+        gate = load_gate()
+        gate.data = copy.deepcopy(gate.data)
+        model = _model(gate.data, "A3004")
+        row = next(row for row in model["rows"] if row.get("capabilityExceptions"))
+        row["evidence"] = ["test:docs/development.md::Android"]
+        errors = "\n".join(gate.validate())
+        self.assertIn("test evidence 'docs/development.md' must point at", errors)
+        self.assertIn("A3004/read-settings/device-settings-read:", errors)
+
+        gate = load_gate()
+        gate.exceptions = copy.deepcopy(gate.exceptions)
+        gate.exceptions[0]["evidence"] = "test:docs/development.md::Android"
+        errors = "\n".join(gate.validate())
+        self.assertIn("AEXC-001: test evidence 'docs/development.md' must point at", errors)
+
+
 class DriverTest(unittest.TestCase):
     def run_script(self, *arguments):
         return subprocess.run(
@@ -1192,7 +1367,81 @@ class DriverTest(unittest.TestCase):
             root = self.make_root(directory, mutate=break_test_reference)
             result = self.run_script("--root", str(root), "--check", "--strict")
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-        self.assertIn("does not contain 'missingA6ParityTest'", result.stderr)
+        self.assertIn("structural error", result.stderr)
+        self.assertIn("missingA6ParityTest", result.stderr)
+        self.assertIn("is not a declared #[test] function", result.stderr)
+        self.assertNotIn("blocking item(s) in A6 strict mode", result.stderr)
+
+    def test_a6_strict_diagnoses_broken_test_references_despite_the_46_gaps(self):
+        # On the untouched copy the strict gate is still honestly red with the
+        # same 46 owner-rejected gap blockers.
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            baseline = self.run_script("--root", str(root), "--check", "--strict")
+        self.assertEqual(1, baseline.returncode, baseline.stdout + baseline.stderr)
+        self.assertIn(
+            "46 blocking item(s) in A6 strict mode (27 row(s), 19 open capabilityGap(s))",
+            baseline.stderr,
+        )
+
+        examples = [
+            ("test:docs/development.md", "needs an exact test name"),
+            (
+                "test:docs/development.md::Android",
+                "must point at a .rs, .kt or .py test source file",
+            ),
+            ("test:android/src/modular/parity_tests.rs::", "needs an exact test name"),
+            (
+                "test:android/src/modular/parity_tests.rs::Android",
+                "is not a declared #[test] function",
+            ),
+            (
+                "test:android/src/modular/parity_tests.rs::snapshot_of",
+                "is not a declared #[test] function",
+            ),
+            (
+                "test:android/src/modular/parity_tests.rs::"
+                "a3954_restored_airplane_and_wind_controls",
+                "is not a declared #[test] function",
+            ),
+            (
+                "test:android/src/modular/parity_tests.rs::missingA6ParityTest",
+                "is not a declared #[test] function",
+            ),
+            (
+                "test:android/src/modular/parity_tests.rs::"
+                "a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible_renamed",
+                "is not a declared #[test] function",
+            ),
+        ]
+        for broken, expected in examples:
+            with self.subTest(reference=broken):
+
+                def mutate(data, broken=broken):
+                    model = _model(data, "A3954")
+                    row = next(
+                        row for row in model["rows"] if row["operation"] == "write-settings"
+                    )
+                    row["evidence"] = [broken]
+
+                with tempfile.TemporaryDirectory() as directory:
+                    root = self.make_root(directory, mutate=mutate)
+                    result = self.run_script("--root", str(root), "--check", "--strict")
+                    # The copy keeps the same 46 gap blockers in its report; the
+                    # broken reference is diagnosed independently of them.
+                    gate = android.AndroidGate(root)
+                    errors = gate.validate()
+                    blocking = gate.report()["blockingA6"]
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertIn("structural error", result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertIn(
+                    "A3954/write-settings/device-settings-write: test evidence",
+                    result.stderr,
+                )
+                self.assertNotIn("blocking item(s) in A6 strict mode", result.stderr)
+                self.assertTrue(any(expected in error for error in errors), errors)
+                self.assertEqual(46, blocking)
 
     def test_a6_strict_copy_rejects_an_unknown_status(self):
         def unknown_status(data):
@@ -1240,6 +1489,17 @@ class AndroidWorkflowTest(unittest.TestCase):
         self.assertIn("scripts/**", text)
         self.assertIn("docs/model-parity-android*.json", text)
         self.assertIn("docs/model-parity-1.2.json", text)
+
+    def test_negative_script_tests_run_even_when_the_strict_gate_is_red(self):
+        # The owner-rejected 46 blockers keep `--strict` failing; the Python
+        # tests, Rust boundary suite and Gradle tests after it must still run.
+        text = (ROOT / ".github/workflows/test-android.yml").read_text(encoding="utf-8")
+        strict_at = text.index("python3 scripts/model_parity_android.py --check --strict")
+        tests_at = text.index("python3 -m unittest discover -s scripts/tests -v")
+        self.assertLess(strict_at, tests_at)
+        self.assertIn("if: ${{ !cancelled() }}", text[strict_at:tests_at])
+        self.assertGreaterEqual(text.count("if: ${{ !cancelled() }}"), 4)
+        self.assertIn("scripts/model_parity_android.py --check --strict", text)
 
 
 if __name__ == "__main__":

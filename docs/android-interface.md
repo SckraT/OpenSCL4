@@ -540,7 +540,14 @@ differs, refreshes the confirmed state after each step and checks both fields be
 `Applied` or `AlreadyInState`. The shared outcome keeps `SleepAudioPartial` (the flag changed,
 the action failed afterwards, with the last confirmed sleep-audio state) and `SleepAudioMismatch`
 (the fresh state carries another choice) as their own `ModularWriteResult` variants, so a client
-never reports a partly confirmed choice as applied. The session also refreshes its remembered
+never reports a partly confirmed choice as applied. After a write frame has been sent, a read-back
+that disagrees with the request is a typed session mismatch and reaches Android as `Failed
+{ failure: Unconfirmed }`, never as the pre-write `Rejected` outcome: the A3954 airplane-mode
+write reports `CommandError::AirplaneModeMismatch { requested, observed }` and keeps the last
+confirmed read-back state (including the old airplane byte). A state whose measured mode/position
+pair is not writable is still refused before any frame (`CommandError::RejectedBeforeWrite` maps
+to `ModularCommandFailure::Rejected`, or to `ModularWriteResult::Rejected` when the catalog
+already refuses the setting). The session also refreshes its remembered
 sound-mode strengths from every published confirmed snapshot and from the state each catalog
 write builds on, so an externally changed strength is restored instead of a stale one. An unknown
 model remains a read-only connection with no catalog and no write. The Kotlin

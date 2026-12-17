@@ -4,7 +4,8 @@
 [#420](https://github.com/SckraT/OpenSCL4/issues/420), волна
 [#261](https://github.com/SckraT/OpenSCL4/issues/261), условия
 [#143](https://github.com/SckraT/OpenSCL4/issues/143#issuecomment-7135073153).
-Этот отчёт — самопроверка после третьего раунда ревью PR #464; независимое
+Этот отчёт — самопроверка после третьего раунда ревью и исправлений Codex
+(четвёртый раунд) PR #464; независимое
 ревью организует координатор отдельно. **PR остаётся draft и не готов к merge**:
 строгий A6 gate намеренно красный из-за gap, требующих отдельного решения
 владельца или независимого подтверждения.
@@ -12,7 +13,7 @@
 - Worktree: `D:\OpenSCL4-wt\android-431-parity`, ветка `codex/android-431-parity`.
 - Draft PR: [#464](https://github.com/SckraT/OpenSCL4/pull/464), база
   `integration/android-431-base`, BASE SHA `2795e0aa0d5bf9475e95fb12ef33cdba9ac14920`.
-- Проверенная ревизия — HEAD ветки после третьего раунда; окончательный SHA —
+- Проверенная ревизия — HEAD ветки после четвёртого раунда; окончательный SHA —
   в PR/Checks #464. `master` не менялся; default backend, legacy,
   applicationId, versionCode и подпись не менялись. Телефон и #276 не запускались.
 
@@ -179,6 +180,94 @@ Android не используются.
 Команды Rust/CLI/desktop выполнены полностью в этой ревизии; подробные логи —
 `D:\OpenSCL4-target\android-431-parity\round3-*.log` и `round2-*.log`.
 Строгий A6 не заявляется зелёным; его 46 blockers перечислены выше.
+
+## Четвёртый раунд: замечания Codex S2/S3/S4
+
+Независимое ревью Codex указало на четыре P2-проблемы. Они исправлены без
+изменения scope и без ослабления gate; owner-решение не менялось, strict
+по-прежнему **exit 1 с 46 blockers** (27 row gap + 19 open capabilityGap),
+`verified` 167, `gap` 27, capability-level AEXC-001 123, ownerDecisions только
+OD-001 (#138).
+
+1. **S2 — airplaneMode mismatch после отправленного кадра.**
+   `WriteTarget::AirplaneMode` в `core/crates/session/src/machine.rs` больше не
+   возвращает `Model(InvalidSoundModeWrite)` → `Rejected { UnsupportedSoundMode }`.
+   Добавлен типизированный
+   `CommandError::AirplaneModeMismatch { requested, observed }`; Android-мост
+   (`From<CommandError>` в `android/src/modular/types.rs`) относит его к
+   `ModularCommandFailure::Unconfirmed`, поэтому `write_setting` возвращает
+   `Failed { failure: Unconfirmed }`, а не pre-write `Rejected`. Последний
+   подтверждённый снимок сохраняется со старым airplane byte.
+    - SessionHandle-регрессия:
+      `core/crates/session/tests/a3954_parity.rs::an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls`
+      — фиксирует отправленный 4-байтный кадр `[00 0b 01 01]`, typed mismatch
+      `{ requested: true, observed: Some(false) }`, сохранённые соседние контролы,
+      повторную подтверждённую запись после одноразового mock-сценария.
+    - Отказ до кадра отдельно:
+      `an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame`
+      — `RejectedBeforeWrite(InvalidSoundModeWrite)` и ноль кадров.
+    - UniFFI-регрессия (реальные binding-вызовы):
+      `android/src/modular/catalog_tests.rs::a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls`
+      — `Failed { failure: Unconfirmed }`, зафиксированный кадр, сохранение
+      last-confirmed и повторный `Applied`; отдельно
+      `airplane_mode_refusals_before_a_frame_stay_distinct_from_unconfirmed_writes`
+      — pre-write `Rejected` без кадра и top-level `UnsupportedSetting`.
+2. **S3 — полное 4-байтное тело обеих записей A3954.**
+   `android/src/modular/parity_tests.rs::a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible`
+   теперь использует фиксированное состояние
+   `with_a3954_sound_mode_controls([0x00, 0x08, 0x01, 0x03])` (NoiseCanceling,
+   position 8, AutomaticUpdate, wind suppression + detection) и независимые
+   литеральные golden-тела: `[00 08 01 00]` (wind write), `[00 08 01 01]`
+   (wind restore), `[00 08 00 01]` (airplane write), `[00 08 01 01]`
+   (airplane restore). Новый
+   `a3954_four_byte_golden_detects_every_neighbour_and_expected_body_mutation`
+   подменяет каждый соседний байт исходного состояния и каждый байт ожидаемого
+   тела и требует, чтобы golden перестал совпадать; проверяются
+   `windNoiseDetected` и все четыре контрола после каждой записи.
+3. **S4 — `test:`-ссылки: только реальные определения тестов.**
+   `scripts/model_parity_android.py` получил `_resolve_test` и разборщики
+   Rust/Kotlin/Python: исходник подходящего языка и тестовой зоны; точное имя
+   `#[test]`/`#[tokio::test]` Rust-функции, `@Test`-функции Kotlin (включая
+   backtick), Python `def test_*`/`Class.test_*`. Документ, пустое имя,
+   комментарий, обычная функция, часть имени, переименованный тест,
+   неверный язык/путь отклоняются. `source:`/`doc:`/`fixture:` сохраняют
+   прежнее правило anchor-подстроки, `run:` — отдельное правило PASS/FAIL-лога.
+   Ошибка `test:` — структурная (`validate()` непуст, exit 2) и диагностируется
+   независимо от 46 gap-блокеров; capability/registry exceptions её не
+   прикрывают. Все 88 действительных `test:`-ссылок матрицы (включая 6 новых
+   A3954-тестов) разрешаются.
+    - Новые тесты:
+      `scripts/tests/test_model_parity_android.py::TestEvidenceReferenceTest`
+      (document/empty/comment/helper/partial/renamed; Rust/Kotlin/Python
+      определения; все действительные ссылки матрицы; strict-copy с gap-блоками
+      и битой ссылкой).
+    - В `.github/workflows/test-android.yml` шаги Python/Rust/503/Gradle после
+      strict-gate получили `if: ${{ !cancelled() }}`, чтобы negative-тесты и
+      ссылочные проверки реально исполнялись в CI, даже когда gate честно
+      блокируется на owner-rejected gaps. Сам strict-gate не ослаблен и
+      по-прежнему возвращает exit 1; reference error — отдельный exit 2.
+
+### Результаты после четвёртого раунда
+
+| Команда                                                                                                                                            | Результат                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `cargo fmt --all --check`                                                                                                                          | PASS                                                                    |
+| `cargo test --locked -p openscq30-android -p openscl4-profiles`                                                                                    | PASS: **168 + 7**, 0 failed                                             |
+| `cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock`                                                            | PASS, 0 failed (включая new SessionHandle-регрессию)                    |
+| `cargo test --locked -p openscl4-session --test a3954_parity`                                                                                      | PASS: **66**, 0 failed                                                  |
+| `cargo test --locked -p openscl4-diagnostics`                                                                                                      | PASS: **57**, 0 failed                                                  |
+| `cargo test --locked -p openscl4-protocol --test conformance`                                                                                      | PASS: **1/1** (503 кадра)                                               |
+| `cargo test --locked -p openscq30-lib -p openscq30-cli`                                                                                            | PASS, 0 failed                                                          |
+| `cargo clippy --locked -p openscq30-android -p openscq30-lib -p openscq30-cli -p openscl4-session -p openscl4-models --all-targets -- -D warnings` | PASS                                                                    |
+| `python -m unittest scripts.tests.test_model_parity_android`                                                                                       | PASS: **110** (включая 7 новых evidence-reference тестов)               |
+| `python -m unittest discover -s scripts/tests`                                                                                                     | PASS: **241**                                                           |
+| `python scripts/model_parity_android.py --check --strict`                                                                                          | **EXPECTED FAIL exit 1**: 46 blockers (27 rows + 19 open capabilityGap) |
+| `python scripts/model_parity_surfaces.py --check`                                                                                                  | PASS green, **3403/3403**                                               |
+
+Примечание: новые изменения не меняют Kotlin UI и не меняют UniFFI-сигнатуры;
+последний полный Android instrumentation прогон (67/67) и JVM/Robolectric
+(624/9) относятся к предыдущему коду UI и здесь не переисполнялись. CI на
+новом SHA должен подтвердить Rust/Python/bindgen/Gradle/сборку.
 
 ## Ограничения и блокеры
 

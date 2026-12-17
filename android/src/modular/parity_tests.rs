@@ -99,7 +99,36 @@ impl SentFrames {
             .expect("the recorded frames are never poisoned")
             .len()
     }
+
+    /// Frames whose command part (after the nine-byte header) is `command`.
+    fn with_command(&self, command: [u8; 2]) -> Vec<Vec<u8>> {
+        self.0
+            .lock()
+            .expect("the recorded frames are never poisoned")
+            .iter()
+            .filter(|frame| frame.get(5..7) == Some(command.as_slice()))
+            .cloned()
+            .collect()
+    }
+
+    /// The checksummed frame body of every recorded frame with `command`.
+    fn bodies(&self, command: [u8; 2]) -> Vec<Vec<u8>> {
+        self.with_command(command)
+            .iter()
+            .map(|frame| {
+                assert!(
+                    frame.len() >= 10,
+                    "a complete checksummed frame: {frame:02x?}"
+                );
+                frame[9..frame.len() - 1].to_vec()
+            })
+            .collect()
+    }
 }
+
+/// The A3954 sound-mode write command id, spelled as a literal protocol fact
+/// rather than taken from the production command constant.
+const SOUND_MODE_WRITE: [u8; 2] = [0x06, 0x81];
 
 struct RecordingProvider<P> {
     inner: P,
@@ -378,6 +407,11 @@ struct OpenCase {
 }
 
 fn open_case(code: &str) -> OpenCase {
+    open_case_with(BoxedProvider(provider_for(code)), target_for(code))
+}
+
+/// Opens a service over `provider` with the same recording the model cases use.
+fn open_case_with(provider: impl TransportProvider + 'static, target: ConnectTarget) -> OpenCase {
     let frames = SentFrames::default();
     let service = ModularSessionService::new();
     let directory = tempfile::tempdir().expect("a temporary profile directory");
@@ -385,12 +419,12 @@ fn open_case(code: &str) -> OpenCase {
     service
         .open_with(
             RecordingProvider {
-                inner: BoxedProvider(provider_for(code)),
+                inner: provider,
                 frames: frames.clone(),
             },
-            target_for(code),
+            target,
         )
-        .unwrap_or_else(|error| panic!("{code} opens over its virtual transport: {error:?}"));
+        .unwrap_or_else(|error| panic!("the session opens over its virtual transport: {error:?}"));
     let ready = wait_for_ready(&service);
     OpenCase {
         service,
@@ -398,6 +432,15 @@ fn open_case(code: &str) -> OpenCase {
         _profile_directory: directory,
         ready,
     }
+}
+
+/// Opens a fixed A3954 state whose four measured sound-mode control bytes
+/// (`mode`, `position`, `airplane update`, `wind bits`) are `controls`.
+fn open_a3954_with_controls(controls: [u8; 4]) -> OpenCase {
+    open_case_with(
+        VirtualSoundcoreDevice::with_a3954_sound_mode_controls(controls),
+        target_for("A3954"),
+    )
 }
 
 /// Opens the A3909 capture with the TWS status rewritten to a connected pair, the
@@ -1420,128 +1463,198 @@ fn local_profile_round_trip(open: &OpenCase, code: &str, name: &str) {
     );
 }
 
-#[test]
-fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
-    let open = open_case("A3954");
-    let first = open.ready.clone();
-    let snapshot = snapshot_of(&first);
-    let detected_initial = information_value(snapshot, "windNoiseDetected");
-    let wind = catalog_entry(snapshot, "windNoiseSuppression")
-        .expect("the restored A3954 wind-noise suppression row is published");
-    let Setting::Toggle {
-        value: wind_initial,
-    } = &wind.setting.0
-    else {
-        panic!("windNoiseSuppression is a toggle");
-    };
-    let wind_initial = *wind_initial;
-    let wind_write = write_setting(
-        &open.service,
-        &first,
-        "windNoiseSuppression",
-        &bool_json(!wind_initial),
+/// Asserts the four measured A3954 sound-mode controls a snapshot confirms:
+/// NoiseCanceling, `position`, the airplane select value, wind-suppression
+/// toggle and the wind-detection information bit.
+fn assert_a3954_sound_controls(
+    snapshot: &ModularSnapshot,
+    (position, airplane, wind, detected): (i32, &str, bool, &str),
+    context: &str,
+) {
+    assert_eq!(
+        snapshot.mode_position,
+        Some(position),
+        "{context}: mode position"
     );
-    let wind_changed = match wind_write {
-        ModularWriteResult::Applied { snapshot } => snapshot,
-        other => panic!("A3954 wind-noise suppression must be confirmed: {other:?}"),
-    };
-    match &catalog_entry(&wind_changed, "windNoiseSuppression")
-        .expect("the wind row remains")
+    match &catalog_entry(snapshot, "ambientSoundMode")
+        .unwrap_or_else(|| panic!("{context}: ambientSoundMode is published"))
         .setting
         .0
     {
-        Setting::Toggle { value } => assert_eq!(*value, !wind_initial),
-        other => panic!("windNoiseSuppression is a toggle: {other:?}"),
+        Setting::Select { value, .. } => {
+            assert_eq!(value.as_ref(), "NoiseCanceling", "{context}: mode");
+        }
+        other => panic!("{context}: ambientSoundMode is a select: {other:?}"),
+    }
+    match &catalog_entry(snapshot, "airplaneMode")
+        .unwrap_or_else(|| panic!("{context}: airplaneMode is published"))
+        .setting
+        .0
+    {
+        Setting::Select { value, .. } => {
+            assert_eq!(value.as_ref(), airplane, "{context}: airplaneMode");
+        }
+        other => panic!("{context}: airplaneMode is a select: {other:?}"),
+    }
+    match &catalog_entry(snapshot, "windNoiseSuppression")
+        .unwrap_or_else(|| panic!("{context}: windNoiseSuppression is published"))
+        .setting
+        .0
+    {
+        Setting::Toggle { value } => assert_eq!(*value, wind, "{context}: windNoiseSuppression"),
+        other => panic!("{context}: windNoiseSuppression is a toggle: {other:?}"),
     }
     assert_eq!(
-        information_value(&wind_changed, "windNoiseDetected"),
-        detected_initial,
-        "the wind-noise detection value survives a wind-suppression write"
+        information_value(snapshot, "windNoiseDetected"),
+        detected,
+        "{context}: windNoiseDetected"
+    );
+}
+
+#[test]
+fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
+    // Fixed initial state with nonzero neighbouring fields: NoiseCanceling at
+    // position 8, automatic airplane updates, wind suppression on AND wind
+    // detection set: control bytes [mode=00, position=08, airplane=01, wind=03].
+    //
+    // The expected bodies below are independent literals of the measured
+    // four-byte layout (mode, position, airplane, wind suppression), not the
+    // production `bytes()` encoder or the virtual responder:
+    //   wind off           [00 08 01 00]
+    //   wind restore       [00 08 01 01]
+    //   airplane manual    [00 08 00 01]
+    //   airplane automatic [00 08 01 01]
+    // The wind detection bit (2) is not a write byte; the state read-back keeps it.
+    let open = open_a3954_with_controls([0x00, 0x08, 0x01, 0x03]);
+    let first = open.ready.clone();
+    assert_a3954_sound_controls(
+        snapshot_of(&first),
+        (8, "AutomaticUpdate", true, "true"),
+        "fixed initial controls",
+    );
+
+    let wind_off = match write_setting(
+        &open.service,
+        &first,
+        "windNoiseSuppression",
+        &bool_json(false),
+    ) {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("A3954 wind-noise suppression must be confirmed: {other:?}"),
+    };
+    assert_eq!(
+        open.frames.bodies(SOUND_MODE_WRITE),
+        vec![vec![0x00, 0x08, 0x01, 0x00]],
+        "wind write: all four bytes, keeping mode, position and the airplane byte"
+    );
+    assert_a3954_sound_controls(
+        &wind_off,
+        (8, "AutomaticUpdate", false, "true"),
+        "wind-off snapshot",
     );
     let second = wait_for(&open.service, |view| {
         view.revision > first.revision && matches!(view.connection, ModularConnection::Ready { .. })
     });
+    assert_a3954_sound_controls(
+        snapshot_of(&second),
+        (8, "AutomaticUpdate", false, "true"),
+        "wind-off view",
+    );
+
     let wind_restore = write_setting(
         &open.service,
         &second,
         "windNoiseSuppression",
-        &bool_json(wind_initial),
+        &bool_json(true),
     );
-    assert!(matches!(wind_restore, ModularWriteResult::Applied { .. }));
+    let wind_restored = match wind_restore {
+        ModularWriteResult::Applied { snapshot } => snapshot,
+        other => panic!("A3954 wind-noise restore must be confirmed: {other:?}"),
+    };
+    assert_eq!(
+        open.frames.bodies(SOUND_MODE_WRITE),
+        vec![vec![0x00, 0x08, 0x01, 0x00], vec![0x00, 0x08, 0x01, 0x01],],
+        "wind restore keeps all four bytes of the initial state"
+    );
+    assert_a3954_sound_controls(
+        &wind_restored,
+        (8, "AutomaticUpdate", true, "true"),
+        "wind-restored snapshot",
+    );
     let third = wait_for(&open.service, |view| {
         view.revision > second.revision
             && matches!(view.connection, ModularConnection::Ready { .. })
     });
-    assert_eq!(
-        information_value(snapshot_of(&third), "windNoiseDetected"),
-        detected_initial,
-        "the restored wind value keeps its detection bit reported before the write"
+    assert_a3954_sound_controls(
+        snapshot_of(&third),
+        (8, "AutomaticUpdate", true, "true"),
+        "wind-restored view",
     );
 
-    let airplane = catalog_entry(snapshot_of(&third), "airplaneMode")
-        .expect("the restored A3954 airplane-mode row is published");
-    let Setting::Select {
-        setting,
-        value: airplane_initial,
-    } = &airplane.setting.0
-    else {
-        panic!("airplaneMode is a select");
-    };
-    let airplane_initial = airplane_initial.to_string();
-    let airplane_next = setting
-        .options
-        .iter()
-        .map(ToString::to_string)
-        .find(|option| option != &airplane_initial)
-        .expect("airplaneMode offers two update modes");
-    let airplane_write = write_setting(
+    let airplane_manual = match write_setting(
         &open.service,
         &third,
         "airplaneMode",
-        &string_json(&airplane_next),
-    );
-    let airplane_changed = match airplane_write {
+        &string_json("ManualUpdate"),
+    ) {
         ModularWriteResult::Applied { snapshot } => snapshot,
         other => panic!("A3954 airplane mode must be confirmed: {other:?}"),
     };
-    match &catalog_entry(&airplane_changed, "airplaneMode")
-        .expect("the airplane row remains")
-        .setting
-        .0
-    {
-        Setting::Select { value, .. } => assert_eq!(value.as_ref(), airplane_next),
-        other => panic!("airplaneMode is a select: {other:?}"),
-    }
     assert_eq!(
-        information_value(&airplane_changed, "windNoiseDetected"),
-        detected_initial,
-        "the wind-noise detection value survives an airplane-mode write"
+        open.frames.bodies(SOUND_MODE_WRITE),
+        vec![
+            vec![0x00, 0x08, 0x01, 0x00],
+            vec![0x00, 0x08, 0x01, 0x01],
+            vec![0x00, 0x08, 0x00, 0x01],
+        ],
+        "airplane write: all four bytes, keeping mode, position and wind suppression"
+    );
+    assert_a3954_sound_controls(
+        &airplane_manual,
+        (8, "ManualUpdate", true, "true"),
+        "airplane-manual snapshot",
     );
     let fourth = wait_for(&open.service, |view| {
         view.revision > third.revision && matches!(view.connection, ModularConnection::Ready { .. })
     });
-    let airplane_restore = write_setting(
+    assert_a3954_sound_controls(
+        snapshot_of(&fourth),
+        (8, "ManualUpdate", true, "true"),
+        "airplane-manual view",
+    );
+
+    let airplane_automatic = match write_setting(
         &open.service,
         &fourth,
         "airplaneMode",
-        &string_json(&airplane_initial),
-    );
-    let airplane_restored = match airplane_restore {
+        &string_json("AutomaticUpdate"),
+    ) {
         ModularWriteResult::Applied { snapshot } => snapshot,
         other => panic!("A3954 airplane-mode restore must be confirmed: {other:?}"),
     };
     assert_eq!(
-        information_value(&airplane_restored, "windNoiseDetected"),
-        detected_initial,
-        "the wind-noise detection value is preserved after restoring the airplane mode"
+        open.frames.bodies(SOUND_MODE_WRITE),
+        vec![
+            vec![0x00, 0x08, 0x01, 0x00],
+            vec![0x00, 0x08, 0x01, 0x01],
+            vec![0x00, 0x08, 0x00, 0x01],
+            vec![0x00, 0x08, 0x01, 0x01],
+        ],
+        "airplane restore returns to the exact initial four-byte body"
+    );
+    assert_a3954_sound_controls(
+        &airplane_automatic,
+        (8, "AutomaticUpdate", true, "true"),
+        "airplane-restored snapshot",
     );
     let fifth = wait_for(&open.service, |view| {
         view.revision > fourth.revision
             && matches!(view.connection, ModularConnection::Ready { .. })
     });
-    assert_eq!(
-        information_value(snapshot_of(&fifth), "windNoiseDetected"),
-        detected_initial
+    assert_a3954_sound_controls(
+        snapshot_of(&fifth),
+        (8, "AutomaticUpdate", true, "true"),
+        "airplane-restored view",
     );
     let _ = open.service.close_session();
 
@@ -1557,6 +1670,86 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
         );
         let _ = open.service.close_session();
     }
+}
+
+#[test]
+fn a3954_four_byte_golden_detects_every_neighbour_and_expected_body_mutation() {
+    // A golden body is only meaningful if every neighbouring control byte is
+    // load-bearing. The wind write must retain mode, position and airplane; the
+    // airplane write must retain mode, position and wind suppression.
+    let initial = [0x00u8, 0x08, 0x01, 0x03];
+    let golden_wind = [0x00u8, 0x08, 0x01, 0x00];
+    let golden_airplane = [0x00u8, 0x08, 0x00, 0x01];
+
+    // Mutating a wind-write neighbour (mode, position or airplane byte) changes
+    // the captured four-byte body away from the golden wind body.
+    for (index, replacement) in [(0usize, 0x02u8), (1, 0x09), (2, 0x00)] {
+        let mut mutated = initial;
+        mutated[index] = replacement;
+        let open = open_a3954_with_controls(mutated);
+        let _ = write_setting(
+            &open.service,
+            &open.ready,
+            "windNoiseSuppression",
+            &bool_json(false),
+        );
+        let bodies = open.frames.bodies(SOUND_MODE_WRITE);
+        assert_ne!(
+            bodies,
+            vec![golden_wind.to_vec()],
+            "mutating wind-write neighbour byte {index} from {:#04x} to {replacement:#04x} must move the body away from {golden_wind:02x?}",
+            initial[index]
+        );
+        let _ = open.service.close_session();
+    }
+
+    // Mutating an airplane-write neighbour (mode, position or wind byte)
+    // changes the captured four-byte body away from the golden airplane body.
+    for (index, replacement) in [(0usize, 0x02u8), (1, 0x09), (3, 0x02)] {
+        let mut mutated = initial;
+        mutated[index] = replacement;
+        let open = open_a3954_with_controls(mutated);
+        let _ = write_setting(
+            &open.service,
+            &open.ready,
+            "airplaneMode",
+            &string_json("ManualUpdate"),
+        );
+        let bodies = open.frames.bodies(SOUND_MODE_WRITE);
+        assert_ne!(
+            bodies,
+            vec![golden_airplane.to_vec()],
+            "mutating airplane-write neighbour byte {index} from {:#04x} to {replacement:#04x} must move the body away from {golden_airplane:02x?}",
+            initial[index]
+        );
+        let _ = open.service.close_session();
+    }
+
+    // Changing the expected body at any byte also makes it differ from the
+    // captured frame: the comparison is exact four-byte equality, not a
+    // substring/target-field check.
+    let open = open_a3954_with_controls(initial);
+    let _ = write_setting(
+        &open.service,
+        &open.ready,
+        "windNoiseSuppression",
+        &bool_json(false),
+    );
+    let actual = open
+        .frames
+        .bodies(SOUND_MODE_WRITE)
+        .pop()
+        .expect("the wind write frame was recorded");
+    assert_eq!(actual, golden_wind);
+    for mutated_index in 0..4 {
+        let mut expected = golden_wind;
+        expected[mutated_index] ^= 0x01;
+        assert_ne!(
+            actual, expected,
+            "an expected body changed at byte {mutated_index} must differ from the captured frame"
+        );
+    }
+    let _ = open.service.close_session();
 }
 
 #[test]

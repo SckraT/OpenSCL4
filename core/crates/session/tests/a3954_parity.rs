@@ -9,6 +9,10 @@ mod capture_replay;
 mod delayed_replay;
 
 #[cfg(test)]
+#[path = "support/recording.rs"]
+mod recording;
+
+#[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
     use std::time::Duration;
@@ -1063,6 +1067,133 @@ mod tests {
             panic!("expected an applied outcome");
         };
         assert_eq!(state.sound_leak_compensation, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls() {
+        // The scripted virtual responder acknowledges the first sound-mode write
+        // but keeps the previous airplane byte (ManualUpdate = false). The fixed
+        // pilot state starts NoiseCanceling at position 11, wind suppression on
+        // and wind detection off, so all three neighbouring control bytes are
+        // observable in both the sent frame and the retained state.
+        let recorder = crate::recording::Recorder::new();
+        let handle = recorder.start(VirtualSoundcoreDevice::with_first_airplane_mode_mismatch(
+            false,
+        ));
+        let state = ready(&handle).await;
+        assert_eq!(state.a3954_airplane_mode(), Some(0));
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        assert_eq!(state.a3954_wind_noise_suppression(), Some(true));
+        assert_eq!(state.legacy_wind_noise_detected(), Some(false));
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAirplaneMode(true))
+                    .expect("queue the airplane update")
+            )
+            .await,
+            Err(CommandError::AirplaneModeMismatch {
+                requested: true,
+                observed: Some(false),
+            }),
+            "an acknowledged frame whose read-back still reports the old airplane byte is a typed mismatch"
+        );
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![vec![0x00, 0x0b, 0x01, 0x01]],
+            "the airplane frame really left with the requested byte and all three confirmed neighbours"
+        );
+        let confirmed = handle.confirmed_view().await.expect("last confirmed view");
+        let ConnectionState::Ready(state) = confirmed.connection else {
+            panic!("the mismatching read-back stays a confirmed snapshot");
+        };
+        assert_eq!(
+            state.a3954_airplane_mode(),
+            Some(0),
+            "the confirmed state keeps the old airplane byte"
+        );
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        assert_eq!(state.a3954_wind_noise_suppression(), Some(true));
+        assert_eq!(state.legacy_wind_noise_detected(), Some(false));
+
+        // The scripted mismatch is consumed once; the next attempt applies.
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAirplaneMode(true))
+                .expect("queue the second airplane update"),
+        )
+        .await
+        .expect("the next attempt is confirmed by fresh state") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.a3954_airplane_mode(), Some(1));
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        assert_eq!(state.a3954_wind_noise_suppression(), Some(true));
+        assert_eq!(state.legacy_wind_noise_detected(), Some(false));
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![vec![0x00, 0x0b, 0x01, 0x01], vec![0x00, 0x0b, 0x01, 0x01],],
+            "both airplane frames are the same measured four-byte body"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame() {
+        // NoiseCanceling at position 6 is not a writable measured pair. The
+        // state decodes, but the session refuses the airplane write before it
+        // builds or sends a frame.
+        let recorder = crate::recording::Recorder::new();
+        let handle = recorder.start(VirtualSoundcoreDevice::with_a3954_sound_mode_controls([
+            0x00, 0x06, 0x01, 0x03,
+        ]));
+        let state = ready(&handle).await;
+        assert_eq!(state.a3954_airplane_mode(), Some(1));
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 6,
+            }),
+            "the fixed state decodes although its mode/position pair is not writable"
+        );
+        let pending = handle
+            .dispatch(SessionCommand::SetAirplaneMode(false))
+            .expect("queue the airplane update against the unwritable state");
+        let result = timeout(Duration::from_secs(10), pending.wait_with_admission())
+            .await
+            .expect("command deadline");
+        assert_eq!(
+            result,
+            Err(CommandError::RejectedBeforeWrite(
+                openscl4_models::ModelError::InvalidSoundModeWrite
+            )),
+            "an invalid state is refused before transmission, distinct from a read-back mismatch"
+        );
+        assert!(
+            recorder.bodies(SOUND_MODE_COMMAND).is_empty(),
+            "the pre-write refusal sends no sound-mode write frame"
+        );
         handle.close().await.expect("close virtual link");
     }
 

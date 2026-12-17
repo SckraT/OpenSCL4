@@ -7807,7 +7807,13 @@
           "newPath": "Целевой путь (записи штатного экрана) для A3954 (dualWithPeers): общий каталог #423 и SessionHandle, 59 возможностей (15/43/1); shared-поверхности подтверждают 53/59 (shared-поверхности не подтверждают: airplaneMode, caseSerialNumber, dualConnectionsDevices, serialNumber, windNoiseDetected, windNoiseSuppression); coreCoverage: 33 операций: identify, readState, writePositionedSoundMode, writeEqualizer, writeCaseFeatures, writeSpatialAudio, writeSpatialAudioDisable, writeSpatialAudioDisableWithModeChange, writeSpatialAudioContent, writeSoundLeakCompensation, writeCaseLanguage, writeAutoPowerOff, writeAmbientSoundModeCycle, writeLimitHighVolume, writeLimitHighVolumeRefreshRate, writeLdac, writeLowBatteryPrompt, writeWearingDetection, writeSpatialAudioTracking, writeSpatialAudioTrackingDisable, writeButtonAction, resetButtons, writeDualConnections, readDualConnectionsPeers, forgetDualConnectionsPeer, connectDualConnectionsPeer, disconnectDualConnectionsPeer, readAirPressure, readEasyChat, writeEasyChatEnable, writeEasyChatWaitTime, rejectEasyChatWithoutReportedValues, readCaseFirmware. Штатный экран #424 и семейства #425–#429 подключают тот же подтверждённый снимок; A6 #431 подтвердил строку на границе Android (test:/run: в evidence). #428: writeSetting принимает только значения опубликованного каталога A3954; LDAC различает Applied, Disconnected и ConfirmationInterrupted, после новой синхронизации команда не повторяется, а действия с источниками идут по opaque token и token+revision.",
           "status": "verified",
           "evidence": [
-            "test:android/src/modular/parity_tests.rs::every_other_model_round_trips_its_declared_control_without_retrying"
+            "test:android/src/modular/parity_tests.rs::every_other_model_round_trips_its_declared_control_without_retrying",
+            "test:android/src/modular/parity_tests.rs::a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible",
+            "test:android/src/modular/parity_tests.rs::a3954_four_byte_golden_detects_every_neighbour_and_expected_body_mutation",
+            "test:android/src/modular/catalog_tests.rs::a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls",
+            "test:android/src/modular/catalog_tests.rs::airplane_mode_refusals_before_a_frame_stay_distinct_from_unconfirmed_writes",
+            "test:core/crates/session/tests/a3954_parity.rs::an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls",
+            "test:core/crates/session/tests/a3954_parity.rs::an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame"
           ]
         },
         {

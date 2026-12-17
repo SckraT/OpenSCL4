@@ -64,6 +64,37 @@ RUN_EVIDENCE_PATH = re.compile(
 )
 RUN_EVIDENCE_ANCHOR = re.compile(r"^(?:PASS|FAIL)(?:\([^)]*\))? ")
 MAC_LITERAL = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
+TEST_LANGUAGES = {".rs": "rust", ".kt": "kotlin", ".py": "python"}
+RUST_TEST_ATTRIBUTE = re.compile(
+    r"#\[\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:test|rstest)\b"
+)
+RUST_TEST_FN = re.compile(
+    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:default\s+)?(?:const\s+)?(?:async\s+)?"
+    r"(?:unsafe\s+)?(?:extern\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]"
+)
+KOTLIN_TEST_ANNOTATION = re.compile(r"@(?:[A-Za-z_][A-Za-z0-9_]*\.)*Test\b")
+KOTLIN_TEST_FN = re.compile(
+    r"fun\s+(?:<[^>{}()]*>\s*)?(?:`([^`\n]+)`|([A-Za-z_][A-Za-z0-9_]*))\s*\("
+)
+KOTLIN_MODIFIERS = {
+    "public",
+    "private",
+    "internal",
+    "protected",
+    "open",
+    "final",
+    "abstract",
+    "override",
+    "suspend",
+    "inline",
+    "operator",
+    "infix",
+    "tailrec",
+    "external",
+    "actual",
+    "expect",
+    "const",
+}
 
 # Fixed vocabulary.  The data file repeats these ids and kinds; the gate checks
 # that they agree so an operation cannot silently change meaning or disappear.
@@ -199,6 +230,233 @@ APPLICATION_ROW_FIELDS = ROW_FIELDS - {"capabilities", "capabilityExceptions"}
 
 class GateError(Exception):
     """A structurally unreadable document or registry."""
+
+
+# -- test references -------------------------------------------------------
+
+
+def _skip_balanced(text: str, start: int, opening: str, closing: str) -> int:
+    """Returns the offset just after a balanced group, or the text length."""
+    depth = 0
+    index = start
+    while index < len(text):
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(text)
+
+
+def _mask_test_source(text: str, language: str) -> str:
+    """Blanks comments and literals of a test source while keeping offsets.
+
+    A `test:` reference has to resolve to a real declaration, never to a word
+    that merely occurs in a comment, a doc line or a string literal.
+    """
+    chars = list(text)
+    length = len(text)
+
+    def blank(start: int, end: int) -> None:
+        for position in range(start, min(end, length)):
+            if chars[position] not in "\r\n":
+                chars[position] = " "
+
+    def block_comment_end(start: int) -> int:
+        depth = 0
+        index = start
+        while index < length:
+            if text.startswith("/*", index) and (language == "rust" or depth == 0):
+                depth += 1
+                index += 2
+            elif text.startswith("*/", index):
+                depth -= 1
+                index += 2
+                if depth == 0:
+                    return index
+            else:
+                index += 1
+        return length
+
+    index = 0
+    while index < length:
+        char = text[index]
+        if language == "python" and char == "#":
+            end = text.find("\n", index)
+            end = length if end == -1 else end
+            blank(index, end)
+            index = end
+            continue
+        if language != "python":
+            if text.startswith("//", index):
+                end = text.find("\n", index)
+                end = length if end == -1 else end
+                blank(index, end)
+                index = end
+                continue
+            if text.startswith("/*", index):
+                end = block_comment_end(index)
+                blank(index, end)
+                index = end
+                continue
+        if language == "rust" and char in "rbc":
+            raw = re.match(r"(?:b|c)?r(#*)\"", text[index:])
+            if raw is not None and (
+                index == 0 or not (text[index - 1].isalnum() or text[index - 1] == "_")
+            ):
+                closing = '"' + raw.group(1)
+                end = text.find(closing, index + raw.end())
+                end = length if end == -1 else end + len(closing)
+                blank(index, end)
+                index = end
+                continue
+        if language in ("python", "kotlin") and text.startswith(('"""', "'''"), index):
+            quote = text[index : index + 3]
+            end = index + 3
+            while end < length:
+                if text[end] == "\\":
+                    end += 2
+                    continue
+                if text.startswith(quote, end):
+                    end += 3
+                    break
+                end += 1
+            blank(index, end)
+            index = end
+            continue
+        if char in ('"', "'"):
+            if language == "rust" and char == "'":
+                literal = re.match(
+                    r"'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f]+\}|.)|[^'\\\n])'",
+                    text[index:],
+                )
+                if literal is None:
+                    index += 1
+                    continue
+                end = index + literal.end()
+            else:
+                end = index + 1
+                while end < length:
+                    if text[end] == "\\":
+                        end += 2
+                        continue
+                    if text[end] == char:
+                        end += 1
+                        break
+                    if text[end] in "\r\n":
+                        break
+                    end += 1
+            blank(index, end)
+            index = end
+            continue
+        index += 1
+    return "".join(chars)
+
+
+def _rust_test_names(text: str) -> set[str]:
+    """Names of Rust functions that carry a literal `#[test]`/`#[tokio::test]`."""
+    masked = _mask_test_source(text, "rust")
+    names: set[str] = set()
+    for attribute in RUST_TEST_ATTRIBUTE.finditer(masked):
+        opening = masked.find("#[", attribute.start())
+        end = _skip_balanced(masked, opening + 1, "[", "]")
+        while True:
+            while end < len(masked) and masked[end].isspace():
+                end += 1
+            if not masked.startswith("#[", end):
+                break
+            end = _skip_balanced(masked, end + 1, "[", "]")
+        function = RUST_TEST_FN.match(masked, end)
+        if function is not None:
+            names.add(function.group(1))
+    return names
+
+
+def _kotlin_test_names(text: str) -> set[str]:
+    """Names of Kotlin functions annotated with a JUnit-style `@Test`."""
+    masked = _mask_test_source(text, "kotlin")
+    names: set[str] = set()
+    for annotation in KOTLIN_TEST_ANNOTATION.finditer(masked):
+        end = annotation.end()
+        while True:
+            while end < len(masked) and masked[end].isspace():
+                end += 1
+            if end >= len(masked):
+                break
+            if masked[end] == "(":
+                end = _skip_balanced(masked, end, "(", ")")
+                continue
+            if masked[end] == "@":
+                other = re.match(r"@[A-Za-z_][A-Za-z0-9_.]*", masked[end:])
+                if other is None:
+                    break
+                end += other.end()
+                continue
+            modifier = re.match(r"[A-Za-z_]+\b", masked[end:])
+            if modifier is not None and modifier.group(0) in KOTLIN_MODIFIERS:
+                end += modifier.end()
+                continue
+            break
+        function = KOTLIN_TEST_FN.match(masked, end)
+        if function is not None:
+            names.add(function.group(1) or function.group(2))
+    return names
+
+
+def _python_test_names(text: str) -> tuple[set[str], dict[str, set[str]]]:
+    """Top-level Python defs and `class -> methods` maps of a test module."""
+    masked = _mask_test_source(text, "python")
+    definitions: set[str] = set()
+    methods: dict[str, set[str]] = defaultdict(set)
+    classes: list[tuple[int, str]] = []
+    for line in masked.splitlines():
+        stripped = line.lstrip(" \t")
+        if not stripped:
+            continue
+        indent = len(line) - len(stripped)
+        while classes and indent <= classes[-1][0]:
+            classes.pop()
+        class_match = re.match(r"class\s+([A-Za-z_][A-Za-z0-9_]*)\b", stripped)
+        if class_match is not None:
+            classes.append((indent, class_match.group(1)))
+            continue
+        function = re.match(
+            r"(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", stripped
+        )
+        if function is not None:
+            name = function.group(1)
+            if classes:
+                methods[classes[-1][1]].add(name)
+            else:
+                definitions.add(name)
+    return definitions, methods
+
+
+def _is_test_source_path(path_text: str, language: str, text: str) -> bool:
+    """Whether `path_text` belongs to the language's test source area."""
+    parts = path_text.replace("\\", "/").split("/")
+    name = parts[-1].rsplit("/", 1)[-1]
+    directories = parts[:-1]
+    if language == "rust":
+        if "tests" in directories or name.endswith(("_test.rs", "_tests.rs")):
+            return True
+        return "#[cfg(test)]" in _mask_test_source(text, "rust")
+    if language == "kotlin":
+        return any(
+            directories[index] == "src"
+            and directories[index + 1] in ("test", "androidTest", "testFixtures")
+            for index in range(len(directories) - 1)
+        )
+    if language == "python":
+        return (
+            "tests" in directories
+            or "test" in directories
+            or name.startswith("test_")
+            or name.endswith("_test.py")
+        )
+    return False
 
 
 # -- loading ---------------------------------------------------------------
@@ -1035,6 +1293,8 @@ class AndroidGate:
         path_text, _, anchor = rest.partition("::")
         if kind == "run":
             return self._resolve_run(path_text, anchor)
+        if kind == "test":
+            return self._resolve_test(path_text, anchor)
         path = self.root / path_text
         if not path.is_file():
             return f"evidence target {path_text} does not exist"
@@ -1046,6 +1306,98 @@ class AndroidGate:
             return f"evidence target {path_text} is unreadable: {error}"
         if anchor not in text:
             return f"evidence target {path_text} does not contain {anchor!r}"
+        return None
+
+    def _resolve_test(self, path_text: str, anchor: str) -> str | None:
+        """Requires a real test definition in a test source, never a substring.
+
+        `source:`/`doc:`/`fixture:` keep their anchor rules and `run:` uses its
+        committed-log rule; a `test:` reference names an executable test by its
+        exact definition in the matching language's test source set.
+        """
+        if not path_text:
+            return "test evidence needs a test source path"
+        if not anchor or not anchor.strip():
+            return f"test evidence {path_text!r} needs an exact test name after ::"
+        if anchor != anchor.strip() or any(char in anchor for char in "\r\n"):
+            return f"test evidence {path_text!r} has an invalid test name {anchor!r}"
+        suffix = Path(path_text).suffix
+        language = TEST_LANGUAGES.get(suffix)
+        if language is None:
+            return (
+                f"test evidence {path_text!r} must point at a .rs, .kt or .py "
+                "test source file"
+            )
+        path = self.root / path_text
+        if not path.is_file():
+            return f"evidence target {path_text} does not exist"
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            return f"evidence target {path_text} is unreadable: {error}"
+        if not _is_test_source_path(path_text, language, text):
+            return f"test evidence {path_text!r} is not in a {language} test source set"
+        name = (
+            anchor[1:-1]
+            if len(anchor) >= 2 and anchor.startswith("`") and anchor.endswith("`")
+            else anchor
+        )
+        cache = getattr(self, "_test_names_cache", None)
+        if cache is None:
+            cache = {}
+            self._test_names_cache = cache
+        cache_key = (language, str(path))
+        if language == "rust":
+            names = cache.get(cache_key)
+            if names is None:
+                names = _rust_test_names(text)
+                cache[cache_key] = names
+            if name not in names:
+                return (
+                    f"test evidence {path_text}::{anchor} is not a declared #[test] "
+                    "function (a comment, plain function, partial name or renamed "
+                    "test does not satisfy a test: reference)"
+                )
+            return None
+        if language == "kotlin":
+            names = cache.get(cache_key)
+            if names is None:
+                names = _kotlin_test_names(text)
+                cache[cache_key] = names
+            if name not in names:
+                return (
+                    f"test evidence {path_text}::{anchor} is not a declared @Test "
+                    "Kotlin function"
+                )
+            return None
+        parsed = cache.get(cache_key)
+        if parsed is None:
+            parsed = _python_test_names(text)
+            cache[cache_key] = parsed
+        definitions, methods = parsed
+        if "." in name:
+            class_name, _, method_name = name.rpartition(".")
+            if class_name not in methods or method_name not in methods[class_name]:
+                return (
+                    f"test evidence {path_text}::{anchor} is not a defined Python "
+                    "class test method"
+                )
+            if not method_name.startswith("test"):
+                return (
+                    f"test evidence {path_text}::{anchor} is not an executable Python "
+                    "test (the method name must start with test)"
+                )
+            return None
+        if name not in definitions:
+            return (
+                f"test evidence {path_text}::{anchor} is not a defined top-level "
+                "Python test function"
+            )
+        if not name.startswith("test"):
+            return (
+                f"test evidence {path_text}::{anchor} is not an executable Python "
+                "test (the function name must start with test)"
+            )
         return None
 
     def _resolve_run(self, path_text: str, anchor: str) -> str | None:
