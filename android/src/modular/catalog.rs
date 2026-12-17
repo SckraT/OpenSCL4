@@ -1,11 +1,12 @@
 //! The shared settings catalog of one confirmed device state, as it crosses UniFFI.
 //!
-//! The entries are exactly the shared `openscq30_lib::client::catalog` rows for
-//! the confirmed state: the stable legacy [`SettingId`], the category the
-//! catalog places the setting in, the shared [`Setting`] value with its type,
-//! range, options and labels, and the availability the shared rule derives from
-//! the same [`SettingMap`]. The adapter keeps no capability or availability
-//! rule of its own.
+//! The entries are the shared `openscq30_lib::client::catalog` rows for the
+//! confirmed state plus the Android-only ACK-only actions the shared catalog
+//! exposes through its separate `action_rows` function: the stable legacy
+//! [`SettingId`], the category the catalog places the setting in, the shared
+//! [`Setting`] value with its type, range, options and labels, and the
+//! availability the shared rule derives from the same [`SettingMap`]. The
+//! adapter keeps no capability or availability rule of its own.
 //!
 //! The value crosses as the existing JSON custom type of the legacy catalog,
 //! so a `Toggle`'s `false`, an `I32Range`'s `0`, an `OptionalSelect`'s absent
@@ -39,8 +40,9 @@ pub enum ModularSettingKind {
     Control,
     /// A read-only value reported by the device ([`Setting::Information`]).
     Information,
-    /// A write-only operation or input ([`Setting::Action`],
-    /// [`Setting::ImportString`]); it carries no readable value.
+    /// A write-only operation, choice or input ([`Setting::Action`],
+    /// [`Setting::ActionSelect`], [`Setting::ImportString`]); it carries no
+    /// readable value.
     Action,
 }
 
@@ -78,6 +80,7 @@ pub(super) fn catalog_from_state(
 ) -> Vec<ModularCatalogEntry> {
     let mut settings: SettingMap = SettingMap::new();
     let mut rows = Vec::new();
+    let mut action_rows = catalog::action_rows(state);
     for (category, setting_ids) in catalog::categories(state, readout) {
         for setting_id in setting_ids {
             let Some(setting) = catalog::setting(state, readout, setting_id) else {
@@ -86,6 +89,22 @@ pub(super) fn catalog_from_state(
             settings.insert(setting_id, setting.clone());
             rows.push((category, setting_id, setting));
         }
+        let (in_category, remaining): (Vec<_>, Vec<_>) = action_rows
+            .into_iter()
+            .partition(|(action_category, ..)| *action_category == category);
+        action_rows = remaining;
+        for (_, setting_id, setting) in in_category {
+            settings.insert(setting_id, setting.clone());
+            rows.push((category, setting_id, setting));
+        }
+    }
+    // The owner decision of 17 December 2026 admits the A3955 immersive
+    // experience only on Android: an ACK-only action whose current value is
+    // unknown. The shared catalog keeps it out of `categories`/`setting`, so
+    // CLI and Desktop do not offer it.
+    for (category, setting_id, setting) in action_rows {
+        settings.insert(setting_id, setting.clone());
+        rows.push((category, setting_id, setting));
     }
     rows.into_iter()
         .map(|(category, setting_id, setting)| {
@@ -105,7 +124,9 @@ pub(super) fn catalog_from_state(
 pub(super) fn setting_kind(setting: &Setting) -> ModularSettingKind {
     match setting {
         Setting::Information { .. } => ModularSettingKind::Information,
-        Setting::Action | Setting::ImportString { .. } => ModularSettingKind::Action,
+        Setting::Action | Setting::ActionSelect { .. } | Setting::ImportString { .. } => {
+            ModularSettingKind::Action
+        }
         _ => ModularSettingKind::Control,
     }
 }

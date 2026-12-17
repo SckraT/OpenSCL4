@@ -34,7 +34,9 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.theme.ThemeType
 import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
+import com.oppzippy.openscq30.widget.toWidgetState
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -387,6 +389,82 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces() {
+        val choices = Select(
+            options = listOf("Disabled", "GamingMode", "MovieMode"),
+            localizedOptions = listOf("Disabled", "Gaming mode", "Movie mode"),
+        )
+        val catalog = listOf(
+            ModularPilotCatalogEntry(
+                settingId = "immersiveExperience",
+                category = "miscellaneous",
+                kind = ModularPilotSettingKind.ACTION,
+                setting = Setting.ActionSelectSetting(choices),
+                availability = ModularPilotAvailability.Available,
+            ),
+        )
+        val surface = ModularPilotSurface.Ready(
+            deviceLabel = "A3955",
+            firmware = "01.61",
+            mode = null,
+            equalizerGains = null,
+            ldac = null,
+            ldacAvailability = null,
+            writable = true,
+            revision = 11L,
+            catalog = catalog,
+        )
+        val revision = ModularPilotSurfaceRevision(3L, ModularSessionToken(9L), 11L)
+        val unknown = context.getString(R.string.modular_action_current_unknown)
+        val notification = ModularDeviceNotification.build(
+            context,
+            surface,
+            revision,
+            ModularDeviceNotification.Content(featuredSettingIds = listOf("immersiveExperience")),
+        )
+        assertNotNull("the notification builds from the shared catalog", notification)
+        val text = notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertTrue(
+            "a featured unknown action renders the explicit unknown label, not a mode: $text",
+            text.contains(
+                context.getString(
+                    R.string.setting_id_with_value,
+                    translateSettingId("immersiveExperience"),
+                    unknown,
+                ),
+            ),
+        )
+        for (choiceLabel in listOf("Disabled", "Gaming mode", "Movie mode")) {
+            assertFalse(
+                "notification must not present the action choice '$choiceLabel' as read: $text",
+                text.contains(choiceLabel),
+            )
+        }
+
+        val rows = modularWidgetRows(listOf("immersiveExperience"), surface)
+        val row = rows.single()
+        assertTrue("the widget offers the action as a control", row is WidgetSetting.Editable)
+        assertTrue((row as WidgetSetting.Editable).setting is Setting.ActionSelectSetting)
+        val rendered = surface.toWidgetState(revision, rows)
+        val json = Json.encodeToString<com.oppzippy.openscq30.widget.SettingWidgetState>(rendered)
+        assertTrue("the widget state carries the typed action row", json.contains("\"actionSelect\""))
+        assertFalse("the widget state never contains a chosen current mode", json.contains("\"value\""))
+        // The surface exposes only action choices, so re-reading after any ACK still has
+        // no chosen mode; the notification text above is built from the same empty-value row.
+        assertTrue(unknown.isNotBlank())
+        val russian = context.createConfigurationContext(
+            android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale("ru"))
+            },
+        )
+        assertEquals(
+            "new strings follow the Android localization rule",
+            "Текущее значение неизвестно",
+            russian.getString(R.string.modular_action_current_unknown),
+        )
     }
 
     @Test

@@ -81,6 +81,10 @@ mod tests {
             Setting::ImportString { .. } => json!({"type": "importString"}),
             Setting::HueColorPicker { .. } => json!({"type": "hueColorPicker"}),
             Setting::Action => json!({"type": "action"}),
+            Setting::ActionSelect { setting } => json!({
+                "type": "actionSelect",
+                "options": &setting.options,
+            }),
             Setting::TimeOfDay { .. } => json!({"type": "timeOfDay"}),
         }
     }

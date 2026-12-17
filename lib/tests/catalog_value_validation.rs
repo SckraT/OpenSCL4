@@ -260,4 +260,53 @@ mod tests {
         assert!(value_is_valid(&Setting::Action, &Value::Bool(false)));
         assert!(!value_is_valid(&Setting::Action, &Value::I32(0)));
     }
+
+    #[test]
+    fn an_action_select_accepts_only_its_choices_and_has_no_selected_value() {
+        let setting = Setting::ActionSelect {
+            setting: select(&["Disabled", "GamingMode", "MovieMode"]),
+        };
+        for choice in ["Disabled", "GamingMode", "MovieMode"] {
+            assert!(
+                value_is_valid(&setting, &Value::String(choice.into())),
+                "{choice} is an offered action"
+            );
+        }
+        for invalid in [
+            Value::String("Adaptive".into()),
+            Value::String(String::new().into()),
+            Value::OptionalString(Some("GamingMode".into())),
+            Value::OptionalString(None),
+            Value::Bool(false),
+            Value::Bool(true),
+            Value::I32(0),
+            Value::I32(1),
+        ] {
+            assert!(
+                !value_is_valid(&setting, &invalid),
+                "an action choice is a plain option name, not {invalid:?}"
+            );
+        }
+        assert!(
+            !value_is_valid(
+                &Setting::ActionSelect {
+                    setting: select(&[]),
+                },
+                &Value::String("Disabled".into())
+            ),
+            "an action with no reported choices accepts nothing"
+        );
+        assert!(
+            matches!(
+                setting.mode(),
+                openscq30_lib::settings::SettingMode::WriteOnly
+            ),
+            "an action select has no readable current value"
+        );
+        assert_eq!(
+            Value::from(setting),
+            Value::OptionalString(None),
+            "the placeholder for an unreadable action is absence, never an option"
+        );
+    }
 }

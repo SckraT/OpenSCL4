@@ -21914,6 +21914,27 @@
         },
         {
           "availability": "available",
+          "category": "miscellaneous",
+          "kind": "action",
+          "setting": {
+            "setting": {
+              "localizedOptions": [
+                "Disabled",
+                "Gaming mode",
+                "Movie mode"
+              ],
+              "options": [
+                "Disabled",
+                "GamingMode",
+                "MovieMode"
+              ]
+            },
+            "type": "actionSelect"
+          },
+          "settingId": "immersiveExperience"
+        },
+        {
+          "availability": "available",
           "category": "deviceInformation",
           "kind": "information",
           "setting": {

@@ -332,6 +332,14 @@ pub enum Setting {
         hue: f32,
     },
     Action,
+    /// A write-only action with a closed set of choices and no readable value.
+    ///
+    /// The select carries only the offered choices; none of them is a confirmed
+    /// current value. Choosing one sends the action and only the device's
+    /// acknowledgement confirms it.
+    ActionSelect {
+        setting: Select,
+    },
     TimeOfDay {
         minutes_after_midnight: i32,
     },
@@ -356,6 +364,7 @@ impl From<Setting> for Value {
             Setting::ImportString { .. } => Cow::from("").into(),
             Setting::HueColorPicker { hue } => hue.into(),
             Setting::Action => Self::Bool(false),
+            Setting::ActionSelect { .. } => Self::OptionalString(None),
             Setting::TimeOfDay {
                 minutes_after_midnight: minutes_since_midnight,
             } => Self::I32(minutes_since_midnight),
@@ -438,6 +447,7 @@ impl Setting {
             Self::ImportString { .. } => SettingMode::WriteOnly,
             Self::HueColorPicker { .. } => SettingMode::ReadWrite,
             Self::Action { .. } => SettingMode::WriteOnly,
+            Self::ActionSelect { .. } => SettingMode::WriteOnly,
             Self::TimeOfDay { .. } => SettingMode::ReadWrite,
         }
     }
@@ -484,6 +494,7 @@ pub fn localize_value(setting: Option<&Setting>, value: &Value) -> String {
             Ok(None) => fl!("none"),
             Err(_) => value.to_string(),
         },
+        Some(Setting::ActionSelect { .. }) => fl!("none"),
         Some(Setting::Information {
             translated_value, ..
         }) => translated_value.to_owned(),

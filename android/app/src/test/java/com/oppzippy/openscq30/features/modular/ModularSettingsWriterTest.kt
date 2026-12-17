@@ -355,6 +355,66 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun anAcceptedActionMarkIsDistinctFromStateAndClearedOnReconnectOrNewSession() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val accepted = confirmed.toPilotSnapshot()
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> ModularPilotWriteOutcome.Accepted(accepted) },
+        )
+
+        writer.submit(
+            displayed,
+            listOf("immersiveExperience" to Value.StringValue("GamingMode")),
+        )
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+        assertEquals("immersiveExperience", feedback.settingId)
+        assertEquals(ModularPilotWriteOutcome.Accepted(accepted), feedback.outcome)
+
+        // A later confirmed revision of the same session keeps the separate action mark.
+        state.value = readyState(token = 7L)
+        assertEquals(
+            "a Ready revision of the same session keeps the separately shown accepted action",
+            feedback,
+            writer.feedback.value,
+        )
+
+        // Reconnecting is a new connection even if the coordinator retained the same token:
+        // the previous connection's accepted action mark is cleared and never shown as state.
+        state.value = ModularPilotState(
+            sequence = nextSequence++,
+            view = ModularPilotView(
+                revision = nextRevision++,
+                generation = 1L,
+                connection = ModularPilotConnection.Reconnecting(
+                    lastConfirmed = accepted,
+                    failure = ModularPilotFailure.Closed,
+                ),
+            ),
+            sessionToken = ModularSessionToken(7L),
+        )
+        withTimeout(5_000) { writer.feedback.first { it == null } }
+        assertNull("reconnect clears the accepted-action mark", writer.feedback.value)
+
+        // A fresh explicit action after reconnection can set a new mark for the new session.
+        val reconnected = readyState(token = 8L)
+        state.value = reconnected
+        writer.submit(
+            reconnected,
+            listOf("immersiveExperience" to Value.StringValue("MovieMode")),
+        )
+        val nextFeedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+        assertEquals(ModularPilotWriteOutcome.Accepted(accepted), nextFeedback.outcome)
+
+        // Replacing the session token also clears the mark, independent of the selection reset.
+        state.value = readyState(token = 9L)
+        withTimeout(5_000) { writer.feedback.first { it == null } }
+        assertNull("a replaced session clears the accepted-action mark", writer.feedback.value)
+    }
+
+    @Test
     fun aLiveEqualizerPublicationUsesTheDisplayedTokenAndRevisionAndQueuesWithoutConfirming() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value

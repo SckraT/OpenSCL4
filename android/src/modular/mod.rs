@@ -25,6 +25,8 @@ mod parity_a3909_tests;
 mod parity_a3931_a3935_tests;
 #[cfg(test)]
 mod parity_a3951_tests;
+#[cfg(test)]
+mod parity_a3955_tests;
 mod parity_contract;
 #[cfg(test)]
 mod parity_tests;

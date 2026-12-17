@@ -15,6 +15,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.service.quickPresetNotifi
 import com.oppzippy.openscq30.features.soundcoredevice.service.retainExistingQuickPresets
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.bindings.translateValue
+import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.toValue
 
 /**
@@ -225,10 +226,14 @@ internal object ModularDeviceNotification {
         }
         return settingIds.filterNotNull().mapNotNull { settingId ->
             val entry = catalog.firstOrNull { it.settingId == settingId } ?: return@mapNotNull null
+            val value = when (entry.setting) {
+                is Setting.ActionSelectSetting -> context.getString(R.string.modular_action_current_unknown)
+                else -> translateValue(entry.setting, entry.setting.toValue())
+            }
             context.getString(
                 R.string.setting_id_with_value,
                 translateSettingId(settingId),
-                translateValue(entry.setting, entry.setting.toValue()),
+                value,
             )
         }
     }

@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -1361,6 +1362,87 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         4 -> 80
         5 -> 100
         else -> error("raw battery step $raw is not on the legacy dual_battery(5) table")
+    }
+
+    @Test
+    fun a3955ImmersiveActionOffersExplicitChoicesWithoutAFakeCurrentModeAndKeepsAcceptedSeparate() {
+        val snapshot = snapshot(
+            model = "A3955",
+            firmware = "01.61",
+            battery = ModularPilotBattery(device = null, left = 100, right = 100, case = 60),
+            catalog = listOf(
+                ModularPilotCatalogEntry(
+                    settingId = "immersiveExperience",
+                    category = "miscellaneous",
+                    kind = ModularPilotSettingKind.ACTION,
+                    setting = Setting.ActionSelectSetting(
+                        Select(
+                            listOf("Disabled", "GamingMode", "MovieMode"),
+                            listOf("Disabled", "Gaming mode", "Movie mode"),
+                        ),
+                    ),
+                    availability = ModularPilotAvailability.Available,
+                ),
+            ),
+        )
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        var feedback by mutableStateOf<ModularSettingWriteFeedback?>(null)
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(snapshot),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = feedback,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values ->
+                        written += values
+                        feedback = ModularSettingWriteFeedback(
+                            "immersiveExperience",
+                            outcome = ModularPilotWriteOutcome.Accepted(snapshot),
+                        )
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(getString(R.string.sound_overview_all_settings))
+            .performScrollTo().performClick()
+        waitFor(hasText(translateCategoryId("miscellaneous")) and hasClickAction())
+        composeRule.onNode(hasText(translateCategoryId("miscellaneous")) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("sound_setting_immersiveExperience"))
+        val unknown = getString(R.string.modular_action_current_unknown)
+        composeRule.onNodeWithTag("sound_setting_immersiveExperience").assertExists()
+        composeRule.onNodeWithText(unknown).assertExists()
+        for (label in listOf("Disabled", "Gaming mode", "Movie mode")) {
+            assertTrue(
+                "no mode is marked as the current mode before an explicit choice: $label",
+                composeRule.onAllNodes(hasText(label) and isSelected()).fetchSemanticsNodes().isEmpty(),
+            )
+        }
+
+        composeRule.onNodeWithText(translateSettingId("immersiveExperience")).performClick()
+        waitFor(hasTestTag("sound_action_option_GamingMode"))
+        composeRule.onNodeWithTag("sound_action_option_GamingMode").performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
+        assertEquals(
+            listOf(listOf("immersiveExperience" to Value.StringValue("GamingMode"))),
+            written,
+        )
+
+        // The accepted action is displayed separately as an acknowledgement-only result;
+        // the row still shows that the actual mode is unknown.
+        waitFor(hasText(getString(R.string.modular_write_accepted_unconfirmed)))
+        composeRule.onNodeWithText(getString(R.string.modular_write_accepted_unconfirmed)).assertExists()
+        composeRule.onNodeWithText(unknown).assertExists()
+        for (label in listOf("Disabled", "Gaming mode", "Movie mode")) {
+            assertTrue(
+                "the accepted action is never rendered as the selected current mode: $label",
+                composeRule.onAllNodes(hasText(label) and isSelected()).fetchSemanticsNodes().isEmpty(),
+            )
+        }
     }
 
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {

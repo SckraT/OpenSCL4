@@ -246,7 +246,8 @@ mod tests {
                             Setting::HueColorPicker { hue } => Some(hue.into()),
                             Setting::ModifiableSelect { .. }
                             | Setting::Information { .. }
-                            | Setting::ImportString { .. } => None,
+                            | Setting::ImportString { .. }
+                            | Setting::ActionSelect { .. } => None,
                             Setting::Action => Some(true.into()),
                             Setting::TimeOfDay {
                                 minutes_after_midnight,

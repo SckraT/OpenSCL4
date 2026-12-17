@@ -22,8 +22,10 @@
 //!
 //! The parity matrix's exceptions stay explicit here, not only in a pull
 //! request. The A3955 `immersiveExperience` is written with an acknowledgement
-//! and has no readable state field, so the catalog has no value to show and
-//! refuses both its read and its write as unsupported. The A3031/A3951 side tone is parsed
+//! and has no readable state field. The shared [`action_rows`] contract offers
+//! it only as a write-only [`Setting::ActionSelect`] choice row for the Android
+//! closed-mode catalog; [`categories`] and [`setting`] keep it out of CLI and
+//! Desktop, which do not expose the action without a separate decision. The A3031/A3951 side tone is parsed
 //! and published read-only by the model drivers, but the legacy registration
 //! has no setting id or write body, so neither client exposes it. Both are
 //! deliberate refusals, not gaps: a caller sees the typed unsupported result
@@ -40,9 +42,9 @@ use std::borrow::Cow;
 
 use openscl4_models::{
     Alarm, AutoStopTimer, DeviceState, EasyChatSetting, ExtendedSoundModeSetting,
-    LEGACY_CUSTOM_PRESET_ID, ManagedSoundModeField, ManagedSoundModeWrite, ModelDriver,
-    NoiseCancelingMode, PostSleepAudio, SoundMode, SoundModeSetting, SpatialAudioWrite,
-    TransparencyMode, TransportationMode,
+    ImmersiveExperience, LEGACY_CUSTOM_PRESET_ID, ManagedSoundModeField, ManagedSoundModeWrite,
+    ModelDriver, NoiseCancelingMode, PostSleepAudio, SoundMode, SoundModeSetting,
+    SpatialAudioWrite, TransparencyMode, TransportationMode,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{CategoryId, Equalizer, Select, Setting, SettingId, Value};
@@ -67,7 +69,7 @@ pub use equalizer::{
     equalizer_bands, local_profiles_available, profile_constraints, visible_curve,
 };
 use helpers::{
-    D1202_ADAPTIVE_LEVELS, NAMED_MANUAL_LEVELS, a3959_multi_scene_code,
+    D1202_ADAPTIVE_LEVELS, NAMED_MANUAL_LEVELS, a3959_multi_scene_code, action_select,
     adaptive_noise_canceling_code, ambient_cycle, ambient_sound_mode_command,
     auto_power_off_command, auto_power_off_setting, buttons_enabled, case_feature_command,
     case_features, charging_text, double_press_command, double_press_setting,
@@ -346,6 +348,29 @@ pub fn categories(state: &DeviceState, readout: &Readout) -> Vec<(CategoryId, Ve
         }
     }
     categories
+}
+
+/// The ACK-only action rows offered by the Android closed-mode catalog.
+///
+/// These rows are deliberately outside [`categories`] and [`setting`]: CLI and
+/// Desktop do not offer an action whose current value is not readable without a
+/// separate decision. The owner decision of 17 December 2026 admits the P40i
+/// immersive experience as an acknowledgement-only write on Android, with the
+/// current mode unknown. The row carries only the closed set of choices and no
+/// selected value, so no surface can present a choice as the device's state.
+pub fn action_rows(state: &DeviceState) -> Vec<(CategoryId, SettingId, Setting)> {
+    let mut rows = Vec::new();
+    if state.model.capabilities().immersive_experience_write {
+        rows.push((
+            CategoryId::Miscellaneous,
+            SettingId::ImmersiveExperience,
+            action_select(
+                &["Disabled", "GamingMode", "MovieMode"],
+                &["Disabled", "Gaming mode", "Movie mode"],
+            ),
+        ));
+    }
+    rows
 }
 
 const GENERAL_SETTINGS: &[SettingId] = &[SettingId::ResetButtonsToDefault, SettingId::PowerOff];
@@ -1021,6 +1046,10 @@ pub fn value_is_valid(setting: &Setting, value: &Value) -> bool {
         Setting::Information { .. } => false,
         Setting::ImportString { .. } => matches!(value, Value::String(_)),
         Setting::Action => matches!(value, Value::Bool(_)),
+        Setting::ActionSelect { setting } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            _ => false,
+        },
         Setting::TimeOfDay { .. } => {
             matches!(value, Value::I32(minutes) if (0..24 * 60).contains(minutes))
         }
@@ -1067,6 +1096,17 @@ pub fn command(
     Ok(Command::Session(match setting_id {
         Id::ResetButtonsToDefault => SessionCommand::ResetButtons,
         Id::PowerOff => SessionCommand::PowerOff,
+        Id::ImmersiveExperience => {
+            if !state.model.capabilities().immersive_experience_write {
+                return Err(CommandTranslationError);
+            }
+            SessionCommand::SetImmersiveExperience(match code_value()?.as_str() {
+                "Disabled" => ImmersiveExperience::Disabled,
+                "GamingMode" => ImmersiveExperience::GamingMode,
+                "MovieMode" => ImmersiveExperience::MovieMode,
+                _ => return Err(CommandTranslationError),
+            })
+        }
         Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?, strengths)?,
         Id::AirplaneMode => {
             let automatic = match code_value()?.as_str() {

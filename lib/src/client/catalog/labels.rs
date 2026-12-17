@@ -58,6 +58,7 @@ fn message_key(label: &str) -> Option<&'static str> {
         "Music" => "music",
         "Movie" => "movie",
         "Gaming" => "gaming",
+        "MovieMode" | "Movie mode" => "movie-mode",
         "Fixed" => "fixed",
         "HeadTracking" | "Head tracking" => "head-tracking",
         // Lights.

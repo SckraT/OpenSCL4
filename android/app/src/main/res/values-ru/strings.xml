@@ -175,6 +175,7 @@
     <string name="modular_write_not_confirmed">Не подтверждено: %1$s</string>
     <string name="modular_write_partial">Подтверждено частично; остальное не выполнено: %1$s</string>
     <string name="modular_write_pending">Применение…</string>
+    <string name="modular_action_current_unknown">Текущее значение неизвестно</string>
     <string name="modular_preset_feedback_apply">Быстрый пресет применён: %1$s</string>
     <string name="modular_preset_feedback_save">Быстрый пресет сохранён: %1$s</string>
     <string name="modular_preset_feedback_toggle">Быстрый пресет изменён: %1$s</string>
