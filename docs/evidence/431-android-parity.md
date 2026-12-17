@@ -645,9 +645,13 @@ PR/Checks #472.
 - Worktree `D:\OpenSCL4-wt\android-471-integration`, ветка
   `codex/android-471-a61-integration`, база — CONTRACT_SHA
   `f88cc080e1807a891b0cffd1379e66639417b695` (ветка #465, содержит #464
-  `a99bef6b27600aa73ad2cc84cb3f943760656cf9`). Draft PR ветки #471 направлен в
-  `codex/android-431-parity` (его удалённая вершина на момент интеграции —
-  `a99bef6b27600aa73ad2cc84cb3f943760656cf9`).
+  `a99bef6b27600aa73ad2cc84cb3f943760656cf9`). Draft PR:
+  [#478](https://github.com/SckraT/OpenSCL4/pull/478)
+  (`codex/android-471-a61-integration` → `codex/android-431-parity`; удалённая
+  вершина базы на момент интеграции —
+  `a99bef6b27600aa73ad2cc84cb3f943760656cf9`). Head интеграционного коммита —
+  `b4bbffc9860181b22b7026f5828a97872636c913`; отчёт дополняет его без
+  изменения кода, итоговая вершина — в Checks #478.
 - **#471 уже включает #465**: PR #472 не мержится и не применяется повторно;
   его коммиты (`182555dbf`, `4501cc4d4`, `2e3a8387a`, `020bd216f`, `f88cc080e`)
   уже в базе интеграции. Модельные PR #473 (#466), #477 (#467), #475 (#468),
@@ -767,7 +771,7 @@ PR/Checks #472.
 ### Проверки на итоговом SHA
 
 Команды выполняются из корня worktree; результаты ниже — на вершине
-интеграции (SHA — в PR/Checks #471).
+интеграции (SHA — в PR/Checks #478).
 
 | Команда                                                                                                                                                                                                                                                                                    | Результат                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
@@ -783,7 +787,7 @@ PR/Checks #472.
 | Gradle `:buildSrc:test`, `:app:generate-uniffi-bindings-debug-x86_64`, `:app:testX86_64DebugUnitTest`                                                                                                                                                                                      | PASS: buildSrc 4, app 657 (0 failed, 0 skipped), 16 Robolectric |
 | ktlint 1.8.0 / Prettier 3.9.10                                                                                                                                                                                                                                                             | PASS                                                            |
 | AVD Pixel_8_Pro x86_64 API 37, `:app:connectedX86_64DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.uiTimeoutMillis=60000`                                                                                                                                                   | см. раздел «Gradle/AVD» ниже                                    |
-| GitHub CI на итоговом SHA                                                                                                                                                                                                                                                                  | см. PR/Checks #471                                              |
+| GitHub CI на итоговом SHA                                                                                                                                                                                                                                                                  | см. PR/Checks #478                                              |
 
 Отрицательные проверки на копиях текущей матрицы остаются зелёными и падают
 на испорченных копиях: `FinalA61StateTest` (пропуск строки, пустое/только
