@@ -152,11 +152,11 @@ is not modified by this branch.
 
 ## Commands and results
 
-All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the final F9ED116D… binary above),
-`-EvidenceSet 446` and the corresponding output directory `.local/tray-446/r11/final/<name>`. All exited 0 with
+All listed runs used `-ExePath <isolated target>/debug/openscl4.exe` (the final DBC601AE… binary above),
+`-EvidenceSet 446` and the corresponding output directory `.local/tray-446/r12/final/<name>`. All exited 0 with
 **0 FAIL**.
 
-| Run name (`-OutDir .local/tray-446/r11/final/<name>`) | Command scope                                                                                        | Result               |
+| Run name (`-OutDir .local/tray-446/r12/final/<name>`) | Command scope                                                                                        | Result               |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
 | `release-en-light`                                    | `-Mode release -Language en -Theme light`                                                            | **92 PASS / 0 FAIL** |
 | `release-ru-dark`                                     | `-Mode release -Language ru -Theme dark`                                                             | **92 PASS / 0 FAIL** |
