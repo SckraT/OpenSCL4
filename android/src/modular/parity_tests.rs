@@ -59,6 +59,7 @@ const SHARED_CATALOG_ADDITIONS: &[(&str, &[&str])] = &[
     ("A3944", &["customEqualizerProfile", "twsStatus"]),
     ("A3947", &["windNoiseDetected"]),
     ("A3954", &["manualNoiseCanceling"]),
+    ("A3955", &["immersiveExperience"]),
     ("A3959", &["gamingMode"]),
     (
         "D1301",
@@ -264,6 +265,26 @@ fn assert_reference_setting(code: &str, id: &str, actual: &Setting, reference: &
             // select (so an unassigned/disabled button is None). Where the legacy
             // fixture recorded a mandatory Select, the current reference state
             // still carries one of the offered values.
+            if (code, id) == ("A3955", "immersiveExperience") {
+                // The owner decision of 17 December 2026 replaced the legacy
+                // default-selected select with the ACK-only ActionSelect row:
+                // the same choices, but no option is presented as the current
+                // value because the state never reports the actual mode.
+                let Setting::ActionSelect { setting } = actual else {
+                    panic!(
+                        "{}: expected the ACK-only ActionSelect, got {actual:?}",
+                        context()
+                    );
+                };
+                let expected_options = expected_reference_options(code, id, reference);
+                assert_eq!(
+                    sorted(actual_options(setting)),
+                    sorted(expected_options),
+                    "{}: the offered choices match the legacy reference",
+                    context()
+                );
+                return;
+            }
             let (setting, value) = match actual {
                 Setting::Select { setting, value } => (setting, Some(value.as_ref())),
                 Setting::OptionalSelect { setting, value } => {
@@ -603,9 +624,11 @@ fn information_value(snapshot: &ModularSnapshot, id: &str) -> String {
 }
 
 /// Capabilities explicitly absent for the reviewed `baseline-legacy-demo-v1`
-/// snapshot only: privacy/peer projection and the 19 owner-rejected baseline
-/// gaps. Alternate state variants must pass their own `SnapshotVariant` to the
-/// shared helper; this lookup is never a fallback for another state.
+/// snapshot only: privacy/peer projection and the remaining 18 open
+/// seven-model gaps. A3955 `immersiveExperience` is an explicit
+/// `SHARED_CATALOG_ADDITIONS` entry instead (#470); alternate state variants
+/// must pass their own `SnapshotVariant` to the shared helper, and this lookup
+/// is never a fallback for another state.
 fn baseline_expected_absent(code: &str) -> BTreeSet<String> {
     let mut absent: BTreeSet<String> = ["serialNumber"].into_iter().map(str::to_owned).collect();
     if code == "A3954" {
@@ -638,9 +661,6 @@ fn baseline_expected_absent(code: &str) -> BTreeSet<String> {
             ] {
                 absent.insert(id.to_owned());
             }
-        }
-        "A3955" => {
-            absent.insert("immersiveExperience".to_owned());
         }
         "A3909" => {
             absent.insert("batteryLevelLeft".to_owned());
@@ -692,15 +712,16 @@ fn setting_kind_label(kind: ModularSettingKind) -> &'static str {
 }
 
 /// The baseline absence table is reviewed data, not a generic allowance:
-/// 77 capability entries are absent across 40 baseline snapshots (40 serial,
-/// 1 case serial, 17 opaque peer lists and the 19 open seven-model gaps).
+/// 76 capability entries are absent across 40 baseline snapshots (40 serial,
+/// 1 case serial, 17 opaque peer lists and the 18 remaining open seven-model
+/// gaps; A3955 immersiveExperience moved to the explicit additions in #470).
 #[test]
 fn baseline_absence_table_is_exactly_the_reviewed_baseline_scope() {
     let total_entries: usize = EXPECTED_MODELS
         .iter()
         .map(|code| baseline_expected_absent(code).len())
         .sum();
-    assert_eq!(77, total_entries);
+    assert_eq!(76, total_entries);
     let open_entries: usize = [
         "A3028", "A3029", "A3909", "A3931", "A3935", "A3951", "A3955",
     ]
@@ -717,11 +738,11 @@ fn baseline_absence_table_is_exactly_the_reviewed_baseline_scope() {
             .count()
     })
     .sum();
-    assert_eq!(19, open_entries, "seven-model open gaps");
+    assert_eq!(18, open_entries, "remaining seven-model open gaps");
     for code in ["A3028", "A3029"] {
         assert_eq!(2, baseline_expected_absent(code).len(), "{code}");
     }
-    assert_eq!(3, baseline_expected_absent("A3955").len());
+    assert_eq!(2, baseline_expected_absent("A3955").len());
     assert_eq!(4, baseline_expected_absent("A3951").len());
     assert_eq!(7, baseline_expected_absent("A3931").len());
     assert_eq!(7, baseline_expected_absent("A3935").len());
@@ -778,7 +799,9 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_publish_the_su
                 entry.kind,
                 match &entry.setting.0 {
                     Setting::Information { .. } => ModularSettingKind::Information,
-                    Setting::Action | Setting::ImportString { .. } => ModularSettingKind::Action,
+                    Setting::Action
+                    | Setting::ActionSelect { .. }
+                    | Setting::ImportString { .. } => ModularSettingKind::Action,
                     _ => ModularSettingKind::Control,
                 },
                 "{code}/{id}: boundary kind follows the shared setting variant"

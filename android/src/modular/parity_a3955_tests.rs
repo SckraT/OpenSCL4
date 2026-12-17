@@ -217,6 +217,7 @@ fn three_choices_send_independent_12_81_bodies_and_ack_as_accepted() {
 #[test]
 fn invalid_action_values_are_rejected_before_any_frame() {
     let open = open_a3955();
+    let frames_before = open.frames.count();
     for invalid in [
         string_json("Adaptive"),
         string_json("Gaming mode"),
@@ -243,6 +244,11 @@ fn invalid_action_values_are_rejected_before_any_frame() {
             .with_command(IMMERSIVE_EXPERIENCE_COMMAND)
             .is_empty(),
         "no refused value sends a write frame"
+    );
+    assert_eq!(
+        frames_before,
+        open.frames.count(),
+        "a refused invalid action value sends no frame of any kind"
     );
     assert_eq!(
         snapshot_of(&open.ready)
