@@ -501,6 +501,8 @@ fn panel_notice(notice: TrayPanelNotice) -> i32 {
         TrayPanelNotice::None => 0,
         TrayPanelNotice::CommandFailed => 1,
         TrayPanelNotice::PartialPreset => 2,
+        TrayPanelNotice::ModeRejected => 3,
+        TrayPanelNotice::ModeUnconfirmed => 4,
     }
 }
 
@@ -956,18 +958,21 @@ mod tests {
                     name: "Work".to_owned(),
                     state: TrayPresetState::NotApplied,
                     enabled: true,
+                    revision: 0,
                 },
                 ViewPreset {
                     key: "trip".to_owned(),
                     name: "On the go".to_owned(),
                     state: TrayPresetState::MatchesCurrent,
                     enabled: true,
+                    revision: 0,
                 },
                 ViewPreset {
                     key: "music".to_owned(),
                     name: "Music".to_owned(),
                     state: TrayPresetState::AppliedLast,
                     enabled: false,
+                    revision: 0,
                 },
             ],
             pending_mode: Some("Normal".to_owned()),
@@ -1082,6 +1087,26 @@ mod tests {
         assert!(panel.get_show_battery());
         assert!(!panel.get_show_modes());
         assert!(panel.get_show_presets());
+    }
+
+    #[test]
+    fn the_mode_notices_have_their_own_panel_values() {
+        setup();
+        let (host, _surface, _, _) = headless_host();
+        let settings = settings();
+        let presentation = Presentation::resolve(&settings, || false);
+        for (notice, value) in [
+            (TrayPanelNotice::None, 0),
+            (TrayPanelNotice::CommandFailed, 1),
+            (TrayPanelNotice::PartialPreset, 2),
+            (TrayPanelNotice::ModeRejected, 3),
+            (TrayPanelNotice::ModeUnconfirmed, 4),
+        ] {
+            let mut view = view();
+            view.notice = notice;
+            host.render(&view, all_visible(), &presentation, &settings);
+            assert_eq!(value, host.panel().get_notice(), "{notice:?}");
+        }
     }
 
     fn detail_view(
@@ -1358,6 +1383,7 @@ mod tests {
             name: format!("A longer preset name {index}"),
             state: TrayPresetState::NotApplied,
             enabled: true,
+            revision: 0,
         }));
         host.render(&taller, all_visible(), &presentation, &settings);
         settle();

@@ -1498,6 +1498,12 @@ msgstr "Oczekiwanie na potwierdzenie"
 msgid "The command could not be applied. Try again."
 msgstr "Nie udało się wykonać polecenia. Spróbuj ponownie."
 
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Zmiana została odrzucona. Urządzenie zachowało poprzednią wartość."
+
+msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Zmiana została wysłana, ale urządzenie jej nie potwierdziło. Bieżąca wartość jest nieznana."
+
 msgid "Could not change “{}”. {}."
 msgstr "Nie udało się zmienić „{}”. {}."
 

@@ -588,8 +588,8 @@ impl App {
         self.tray_mode_retry = None;
         if !view.accepts(&request.action) {
             // The same view no longer offers the action (the link closed or the mode became unavailable): refuse
-            // before any frame and show the failure.
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            // before any frame and show that the device kept its previous value.
+            self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
             return false;
         }
         let scale_preferred =
@@ -610,26 +610,31 @@ impl App {
         }
         let Some(index) = index else {
             // The current confirmed list no longer offers this key: refuse before any frame.
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
             return false;
         };
         let Ok(index) = i32::try_from(index) else {
             return false;
         };
-        if self.snapshot().is_none_or(|snapshot| {
-            rows::values(snapshot, "ambientSoundMode", Edit::Option(index)).is_none()
-        }) {
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
-            return false;
-        }
+        let command = {
+            let Some(snapshot) = self.snapshot() else {
+                return false;
+            };
+            let Some(values) = rows::values(snapshot, "ambientSoundMode", Edit::Option(index))
+            else {
+                self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
+                return false;
+            };
+            // The same row edit the Sound modes page performs: rows::values → Command::SetSettings(ambientSoundMode).
+            Command::SetSettings(values)
+        };
         self.set_tray_mode_notice(TrayPanelNotice::None);
         self.tray_mode_pending = Some(TrayPendingMode {
             key: key.clone(),
             request: request.clone(),
-            confirmed: current,
+            command: command.clone(),
         });
-        // The same row edit the Sound modes page performs: rows::values → Command::SetSettings(ambientSoundMode).
-        self.edit("ambientSoundMode", Edit::Option(index));
+        self.send(command);
         true
     }
 
@@ -669,13 +674,20 @@ impl App {
                 // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.
                 self.set_tray_mode_notice(TrayPanelNotice::None);
                 self.tray_mode_retry = None;
-            } else if !still_admitted || !offered || current != pending.confirmed {
-                // The device moved to another value (or the list no longer offers the key): the selection was not
-                // confirmed. The outcome event of the write reports its own failure; this keeps the panel honest
-                // even when the snapshot arrived first.
-                self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            } else if !still_admitted {
+                // The view that admitted the selection is no longer the current target or connection generation.
+                // Its late snapshot cannot describe the new view: drop the old pending without touching the new
+                // target's notice or retry.
+            } else if !offered {
+                // The confirmed list no longer offers the requested key, so the selection cannot be confirmed. The
+                // device may or may not have received the write: its current value is unknown.
+                self.set_tray_mode_notice(TrayPanelNotice::ModeUnconfirmed);
                 self.tray_mode_retry = Some(pending.key);
             } else {
+                // A snapshot reporting another offered mode is not proof about this request: the controller runs
+                // commands in order, so an earlier main-window write (Normal) can publish its confirmed snapshot
+                // while the tray's Transparency write is still waiting. Its own snapshot or its own failure event
+                // settles this pending selection.
                 self.tray_mode_pending = Some(pending);
             }
         } else if self.tray_mode_notice != TrayPanelNotice::None && changed {
@@ -689,15 +701,21 @@ impl App {
     /// A link loss ends the pending selection: its confirmation was lost.
     pub(super) fn tray_mode_lost(&mut self) {
         if let Some(pending) = self.tray_mode_pending.take() {
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            self.set_tray_mode_notice(TrayPanelNotice::ModeUnconfirmed);
             self.tray_mode_retry = Some(pending.key);
         }
     }
 
-    /// The outcome event of a mode write the panel is waiting for reports that it was not applied.
-    pub(super) fn tray_mode_failed(&mut self) {
+    /// The outcome event of the mode write the panel is waiting for reports that it was not applied. `notice` is
+    /// [`TrayPanelNotice::ModeRejected`] when the device refused it before a frame and
+    /// [`TrayPanelNotice::ModeUnconfirmed`] when it may have reached the device.
+    pub(super) fn tray_mode_failed(&mut self, notice: TrayPanelNotice) {
         if let Some(pending) = self.tray_mode_pending.take() {
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            debug_assert!(matches!(
+                notice,
+                TrayPanelNotice::ModeRejected | TrayPanelNotice::ModeUnconfirmed
+            ));
+            self.set_tray_mode_notice(notice);
             self.tray_mode_retry = Some(pending.key);
         }
     }

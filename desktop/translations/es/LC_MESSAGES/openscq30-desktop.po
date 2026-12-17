@@ -1495,6 +1495,12 @@ msgstr "Esperando confirmación"
 msgid "The command could not be applied. Try again."
 msgstr "No se pudo aplicar el comando. Inténtalo de nuevo."
 
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Se rechazó el cambio. El dispositivo mantuvo su valor anterior."
+
+msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "El cambio se envió, pero el dispositivo no lo confirmó. Se desconoce su valor actual."
+
 msgid "Could not change “{}”. {}."
 msgstr "No se pudo cambiar «{}». {}."
 

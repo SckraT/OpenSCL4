@@ -1492,6 +1492,12 @@ msgstr "확인 대기 중"
 msgid "The command could not be applied. Try again."
 msgstr "명령을 적용할 수 없습니다. 다시 시도하세요."
 
+msgid "The change was rejected. The device kept its previous value."
+msgstr "변경이 거부되었습니다. 기기가 이전 값을 유지했습니다."
+
+msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "변경이 전송되었지만 기기가 확인하지 않았습니다. 현재 값은 알 수 없습니다."
+
 msgid "Could not change “{}”. {}."
 msgstr "“{}”을(를) 바꿀 수 없습니다. {}."
 

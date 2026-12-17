@@ -102,6 +102,13 @@ pub(super) struct LibraryBinding {
     /// The enabled fields of the preset being applied, so a partial stop can name the fields the confirmed
     /// snapshot carries instead of re-reading the saved preset.
     pending_values: Option<QuickPresetValues>,
+    /// The saved record's revision when the pending preset application was accepted: a completion that
+    /// arrives after that record was changed or replaced must not mark the new record as applied.
+    pending_preset_revision: Option<u64>,
+    /// Per-record revisions, bumped when a preset is saved, edited, reloaded or deleted. A request admitted from
+    /// an older view carries the old revision, so a replacement under the same name cannot be applied by it.
+    preset_revisions: std::collections::HashMap<(String, String), u64>,
+    preset_revision_clock: u64,
     /// The tray panel's preset progress: the preset waiting to confirm and the last typed failure or partial stop.
     /// It is updated from the existing preset command's completion, so the panel and the presets page share one
     /// application path and one result.
@@ -148,6 +155,9 @@ impl LibraryBinding {
             partial: false,
             preset_confirmed: Vec::new(),
             pending_values: None,
+            pending_preset_revision: None,
+            preset_revisions: std::collections::HashMap::new(),
+            preset_revision_clock: 0,
             tray_presets: TrayPresetProgress::with_clock(notice_clock),
             busy: false,
             pending: None,
@@ -188,6 +198,8 @@ impl LibraryBinding {
         self.partial = false;
         self.preset_confirmed.clear();
         self.pending_values = None;
+        self.pending_preset_revision = None;
+        self.preset_revisions.clear();
         self.tray_presets.reset();
         self.busy = false;
         self.pending = None;
@@ -314,6 +326,11 @@ impl LibraryBinding {
                 let name = preset.key.name.clone();
                 let matches = self.library.preset_matches(model, &name, current);
                 let state = self.preset_state(&name, matches);
+                let revision = self
+                    .preset_revisions
+                    .get(&(preset.key.model.clone(), preset.key.name.clone()))
+                    .copied()
+                    .unwrap_or(0);
                 // The effective-field rule: only fields the modular apply path actually writes count. An action-only
                 // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
                 // `preset_summary` effective fields do for the release window), so the tray offers no write for it.
@@ -326,9 +343,26 @@ impl LibraryBinding {
                     name,
                     state,
                     enabled: self.connection_ready && writes_something,
+                    revision,
                 }
             })
             .collect()
+    }
+
+    /// Marks a saved preset as changed: its old revision no longer describes the record, and the last-applied
+    /// mark cannot survive a change to the record that carries it. Other saved presets keep both.
+    fn preset_changed(&mut self, model: ModelDriver, name: &str) {
+        if self.last_applied.as_deref() == Some(name) {
+            self.last_applied = None;
+        }
+        self.preset_revision_clock = self.preset_revision_clock.wrapping_add(1).max(1);
+        self.preset_revisions.insert(
+            (
+                super::profiles::key_model(model).to_owned(),
+                name.to_owned(),
+            ),
+            self.preset_revision_clock,
+        );
     }
 
     /// Publishes the saved profiles onto the Equalizer page and the saved presets onto the presets page and the
@@ -575,6 +609,12 @@ impl LibraryBinding {
         // The tray panel shows the same application the page does: a preset application, whoever started it, is
         // pending until its typed end, and its result is the one the tray view names.
         let tracked_preset = (area == Area::Presets).then(|| name.clone());
+        let tracked_revision = (area == Area::Presets).then(|| {
+            self.preset_revisions
+                .get(&(super::profiles::key_model(model).to_owned(), name.clone()))
+                .copied()
+                .unwrap_or(0)
+        });
         let generation = self.generation;
         let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
@@ -638,6 +678,7 @@ impl LibraryBinding {
         // A partial stop names the applied fields from this request against the confirmed snapshot the stop
         // carries; nothing is re-read from the store.
         self.pending_values = (area == Area::Presets).then_some(values);
+        self.pending_preset_revision = tracked_revision;
         self.publish(window);
         true
     }
@@ -648,6 +689,7 @@ impl LibraryBinding {
             return;
         };
         let requested = self.pending_values.take();
+        let requested_revision = self.pending_preset_revision.take();
         self.busy = false;
         self.waiting = None;
         let partial = report.area == Area::Presets && partial_application(&report.end);
@@ -693,8 +735,21 @@ impl LibraryBinding {
                 if report.area == Area::Presets
                     && let Some(name) = report.name
                 {
-                    self.last_applied = Some(name.clone());
-                    toast_preset_applied(window, &name);
+                    // The record may have been replaced or removed while its application was in flight. The write
+                    // confirmed the old content, so it is not the applied mark of a different record now using the
+                    // same name.
+                    let unchanged = self.model.is_some_and(|model| {
+                        Some(
+                            self.preset_revisions
+                                .get(&(super::profiles::key_model(model).to_owned(), name.clone()))
+                                .copied()
+                                .unwrap_or(0),
+                        ) == requested_revision
+                    });
+                    if unchanged {
+                        self.last_applied = Some(name.clone());
+                        toast_preset_applied(window, &name);
+                    }
                     self.publish(window);
                 }
             }
@@ -739,6 +794,7 @@ impl LibraryBinding {
         let state = window.global::<AppState>();
         match result {
             Ok(()) => {
+                self.preset_changed(model, name);
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 self.publish(window);
@@ -754,6 +810,7 @@ impl LibraryBinding {
         };
         match self.library.delete_preset(model, name) {
             Ok(_) => {
+                self.preset_changed(model, name);
                 if self.editing.as_deref() == Some(name) {
                     self.editing = None;
                 }
@@ -937,7 +994,10 @@ impl LibraryBinding {
             .library
             .set_preset_field_enabled(model, name, setting_id, enabled)
         {
-            Ok(()) => self.publish(window),
+            Ok(()) => {
+                self.preset_changed(model, name);
+                self.publish(window);
+            }
             Err(error) => self.show_store_error(window, &error),
         }
     }
@@ -949,6 +1009,7 @@ impl LibraryBinding {
         };
         match self.library.reload_preset(model, name, self.current()) {
             Ok(()) => {
+                self.preset_changed(model, name);
                 toast(window, ToastKind::PresetLoaded);
                 self.publish(window);
             }

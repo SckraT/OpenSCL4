@@ -1320,6 +1320,9 @@ mod tests {
         let failed = "The command could not be applied. Try again.";
         let partial =
             "The preset was not applied in full: the device did not confirm every setting.";
+        let rejected = "The change was rejected. The device kept its previous value.";
+        let unconfirmed =
+            "The change was sent, but the device did not confirm it. Its current value is unknown.";
 
         panel.set_notice(1);
         harness.settle();
@@ -1343,6 +1346,22 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(texts.iter().any(|text| text == partial), "{texts:?}");
         assert!(!texts.iter().any(|text| text == failed));
+
+        panel.set_notice(3);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(texts.iter().any(|text| text == rejected), "{texts:?}");
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text == failed || text == unconfirmed)
+        );
+
+        panel.set_notice(4);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(texts.iter().any(|text| text == unconfirmed), "{texts:?}");
+        assert!(!texts.iter().any(|text| text == failed || text == rejected));
 
         panel.set_notice(7);
         harness.settle();
@@ -1597,6 +1616,26 @@ mod tests {
                 .any(|text| text == "Не удалось выполнить команду. Попробуйте ещё раз."),
             "the command notice is worded in Russian: {texts:?}"
         );
+        panel.set_notice(3);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Изменение отклонено. На устройстве осталось прежнее значение."),
+            "the refusal notice is worded in Russian: {texts:?}"
+        );
+        panel.set_notice(4);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "Изменение отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
+            }),
+            "the unconfirmed notice is worded in Russian: {texts:?}"
+        );
+        panel.set_notice(1);
+        harness.settle();
         assert!(
             texts.iter().any(|text| text == "Ожидание"),
             "the pending mark comes from the shared StatusIcon in Russian: {texts:?}"
