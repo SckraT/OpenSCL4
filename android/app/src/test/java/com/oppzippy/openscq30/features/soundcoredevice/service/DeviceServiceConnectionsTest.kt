@@ -230,6 +230,36 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
+    fun coldPresenceWaitsForServiceOwnershipAndClosesExactlyOnce() = runTest {
+        val fixture = fixture(listOf(realA3954()), closedMode = { true })
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+        assertTrue("no owner before service registration", fixture.bridges.created.isEmpty())
+
+        fixture.gate.install(Any(), fixture.connections::submitPresenceOpen)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true)
+        runCurrent()
+        val bridge = fixture.bridges.last()
+        bridge.emitReady()
+        runCurrent()
+        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true)
+        runCurrent()
+        assertTrue(fixture.connections.modularActive)
+        assertEquals(ADDRESS, fixture.connections.modularTargetAddress.value)
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, bridge.subscribeCount)
+
+        fixture.connections.stop()
+        runCurrent()
+        assertFalse(fixture.service.isOpen)
+        assertNull(fixture.connections.modularTargetAddress.value)
+        assertEquals(1, bridge.closeCount)
+        assertEquals(0, bridge.activeRegistrations)
+    }
+
+    @Test
     fun explicitDisconnectReleasesTheModularSessionSubscriptionQueueAndSocket() = runTest {
         val fixture = fixture(listOf(realA3954()), closedMode = { true })
         fixture.connections.select(ADDRESS)

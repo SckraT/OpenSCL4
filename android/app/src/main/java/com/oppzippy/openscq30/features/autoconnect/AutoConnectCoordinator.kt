@@ -109,7 +109,7 @@ class AutoConnectCoordinator private constructor(
         attemptTimeout: Duration = ATTEMPT_TIMEOUT,
         targetResolver: ModularTargetResolver? = null,
         closedMode: () -> Boolean = { false },
-        submitPresenceOpen: (String) -> Boolean = { false },
+        submitPresenceOpen: ((String) -> Unit)? = null,
     ) : this(
         isAutoConnectEnabled = isAutoConnectEnabled,
         associatedAddresses = { emptyList() },
@@ -282,7 +282,7 @@ class AutoConnectCoordinator private constructor(
         private val attemptTimeout: Duration,
         private val targetResolver: ModularTargetResolver?,
         private val closedMode: () -> Boolean,
-        private val submitPresenceOpen: (String) -> Boolean,
+        private val submitPresenceOpen: ((String) -> Unit)?,
     ) {
         private val events = Channel<Event>(Channel.UNLIMITED)
         private val _view = MutableStateFlow(service.sessionView.value)
@@ -491,10 +491,15 @@ class AutoConnectCoordinator private constructor(
         private suspend fun onSystemOpen(address: String) {
             if (!canStart() || !isAutoConnectEnabled()) return
             if (closedMode()) {
-                // A running DeviceService owns the legacy connection this request may have to release: hand
-                // the request to its serialized handover, which re-checks the switches after the release and
-                // asks for the saved-device open itself. Without a service there is no legacy connection.
-                if (!submitPresenceOpen(address)) onSavedDeviceOpen(address, fromSystemEvent = true)
+                // In the app, AutoConnectService also starts DeviceService for this address.
+                // A cold start must wait for that intent: opening before registration would
+                // leave the service without ownership of the session it must later close.
+                if (submitPresenceOpen != null) {
+                    submitPresenceOpen(address)
+                } else {
+                    // Standalone pilot without a DeviceService handover.
+                    onSavedDeviceOpen(address, fromSystemEvent = true)
+                }
             } else if (address == selectedAddress) {
                 startResolvedCampaign(CampaignTarget.DemoA3954, ModularSessionTarget.DemoA3954)
             }

@@ -11,8 +11,8 @@ import javax.inject.Singleton
  * release it and invalidate the pending request on disconnect, a new selection or a stop. The service
  * registers the handover for its lifetime; the coordinator's SystemOpen does not open anything itself
  * when a service took the request — the handover waits for the legacy release, re-checks the closed
- * mode and selection, and then asks the coordinator for the saved-device open. Without a registered
- * service there is no legacy connection to release and the coordinator opens the target directly.
+ * mode and selection, and then asks the coordinator for the saved-device open. On cold start,
+ * the matching service start intent initiates that handover after registration.
  */
 @Singleton
 class LegacyConnectionGate @Inject constructor() {
@@ -42,8 +42,7 @@ class LegacyConnectionGate @Inject constructor() {
      * Hands a presence request for a saved device to the registered service.
      *
      * Returns true when a service took the request (whether it opens the target is decided by its
-     * serialized handover); false when no service is registered and the coordinator should open the
-     * target itself.
+     * serialized handover). When false, the service start intent still carries the address.
      */
     fun submitPresenceOpen(macAddress: String): Boolean {
         val submit = synchronized(lock) { this.submit } ?: return false
