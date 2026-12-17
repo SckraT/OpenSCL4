@@ -415,6 +415,9 @@ component TrayDeviceCard inherits Rectangle {
         padding-bottom: Theme.space-3;
         spacing: Theme.space-2;
         HorizontalLayout {
+            // The art is 80 logical px high; a floor keeps the identity row from being squeezed when the battery
+            // row switches from the Flexbox measurement path, while a longer model name can still grow it.
+            min-height: 80px * Theme.content-scale;
             spacing: Theme.space-3;
             cross-axis-alignment: center;
             if root.device-art.width > 0: Image {
@@ -458,7 +461,16 @@ component TrayDeviceCard inherits Rectangle {
                 }
             }
         }
-        if root.show-battery && root.batteries.length > 0: FlexboxLayout {
+        // At the default scale the compact row is a plain HorizontalLayout: FlexboxLayout's taffy preferred
+        // height stays ~100 logical px here and leaves the battery card with a tall empty area after the tiles.
+        // Above 100 % keep the wrapping FlexboxLayout so a long translation still wraps inside the 376 px panel.
+        if root.show-battery && root.batteries.length > 0 && Theme.content-scale <= 1.0: HorizontalLayout {
+            spacing: 6px * Theme.content-scale;
+            for battery in root.batteries: TrayBatteryTile {
+                battery: battery;
+            }
+        }
+        if root.show-battery && root.batteries.length > 0 && Theme.content-scale > 1.0: FlexboxLayout {
             spacing: 6px * Theme.content-scale;
             for battery in root.batteries: TrayBatteryTile {
                 battery: battery;

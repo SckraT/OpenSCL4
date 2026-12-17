@@ -141,10 +141,12 @@ edge. The bar overlays the right edge (`bar-overlay`) without a gutter and is in
 root `clip: true` follows the same 12 px control radius as the sound-mode tiles. The 16 px side paddings and the
 full-width divider stay the mockup's, and the footer actions use that same side padding so Quit stays clear of the
 rounded edge and its focus ring. A transparent overlay `Rectangle` after the `ScrollArea` draws the 1 px
-`Theme.line` outline in both themes. The device card draws its batteries as compact `TrayBatteryTile`s in a
-`FlexboxLayout` (the main window's `BatteryTile` surface, metric value and 3 px progress bar), each pinned to
-`max(68 px × scale, content.preferred-height)` so the card's spare height cannot make them tall empty tiles; the optional tray
-Airplane Mode switch is applied by W7's shared `apply_airplane_mode_visibility` view helper to the panel and menu of
+`Theme.line` outline in both themes. The device card draws its batteries as compact `TrayBatteryTile`s (the main
+window's `BatteryTile` surface, metric value and 3 px progress bar), each pinned to
+`max(68 px × scale, content.preferred-height)`: a plain `HorizontalLayout` at ≤100 % content scale keeps the 68 px
+row compact, while above 100 % a `FlexboxLayout` wraps long translations; the identity row has an
+`80 px × scale` minimum height so it is not squeezed. The optional tray Airplane Mode switch is applied by W7's
+shared `apply_airplane_mode_visibility` view helper to the panel and menu of
 both launch paths. A pending hidden AirplaneMode stays in `pending-mode` and busy until its accepted command settles
 by its original stamp/key; legacy retries do not confuse a successful confirmation with a failure. A focused
 control, including the shared Button's outward 3 px ring, is scrolled into view by the
