@@ -2138,7 +2138,10 @@ class DriverTest(unittest.TestCase):
         self.assertRegex(result.stdout, rf"verified\s+{report['byStatus']['verified']}\b")
         self.assertRegex(result.stdout, rf"gap\s+{report['byStatus']['gap']}\b")
         self.assertRegex(result.stdout, r"exception\s+0\b")
-        self.assertIn(f"Tracked gaps: {len(report['gaps'])}", result.stdout)
+        if report["gaps"]:
+            self.assertIn(f"Tracked gaps: {len(report['gaps'])}", result.stdout)
+        else:
+            self.assertNotIn("Tracked gaps:", result.stdout)
         self.assertIn("Exceptions used:", result.stdout)
         self.assertIn("AEXC-001", result.stdout)
         self.assertIn("123 capability rows", result.stdout)
