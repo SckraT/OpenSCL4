@@ -1,13 +1,15 @@
 //! The window's one error banner, the command it belongs to and the retry that repeats it.
 //!
 //! The banner is shared by the sound-mode scale and the equalizer page, so it must not mix their results: every
-//! submission gets a [`CommandToken`] with its own id, the open attempt epoch and connection generation it was
-//! admitted for, and the typed request it will repeat. A result only touches the banner of its own token or of an
-//! earlier command of the same area, and a result of another attempt epoch or connection generation is ignored,
-//! so a late completion after a device switch or reconnect cannot replace a current banner or make Retry repeat
-//! another request. A newer success of an area also remembers its id, so an older failure arriving afterwards
-//! cannot bring that area's banner and Retry back. Retry repeats the exact command the shown banner belongs to,
-//! and only while that command's epoch and generation are still the shown ones.
+//! submission gets a [`CommandToken`] with its own banner-action id, its own submission id, the open attempt epoch
+//! and connection generation it was admitted for, and the typed request it will repeat. Retry reuses the banner
+//! action id of the shown failure but takes a fresh submission id, so two Retry clicks in flight remain ordered
+//! independently. A result only touches the banner of its own token or of an earlier banner action of the same
+//! area, and a result of another attempt epoch or connection generation is ignored, so a late completion after a
+//! device switch or reconnect cannot replace a current banner or make Retry repeat another request. The newest
+//! terminal submission per area is remembered, so an older failure arriving after a newer success (or after the
+//! newer failure was dismissed) cannot bring that area's banner and Retry back. Retry repeats the exact command
+//! the shown banner belongs to, and only while that command's epoch and generation are still the shown ones.
 //!
 //! The banner also names *how* a change failed, because the wording differs: a request refused before any frame
 //! (admission, availability or a full queue) leaves the device's previous value in place, while a write that may
@@ -100,10 +102,13 @@ pub(super) enum FailureTone {
 }
 
 /// The identity of one typed request: its banner/retry id, the attempt epoch and connection generation that
-/// admitted it, and what Retry re-submits.
+/// admitted it, the id of this actual submission (fresh for each Retry) and what Retry re-submits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CommandToken {
+    /// The shown banner action this token belongs to; Retry keeps it.
     id: u64,
+    /// One actual submission of the banner action; initial submit and every Retry click get a fresh value.
+    submission: u64,
     epoch: u64,
     generation: u64,
     action: RetryAction,
@@ -132,29 +137,35 @@ struct Shown {
 #[derive(Debug, Default)]
 struct BannerState {
     next_id: u64,
+    next_submission: u64,
     /// The open attempt epoch the window currently shows; a result of another attempt is stale.
     epoch: u64,
     /// The connection generation the window currently shows; a result of another generation is stale.
     generation: u64,
     shown: Option<Shown>,
-    /// The newest successful token id per area of this attempt/generation, so an older late failure cannot
-    /// return the banner a newer success already resolved.
+    /// The newest successful submission id per area of this attempt/generation, so an older late failure
+    /// cannot return the banner a newer success already resolved.
     latest_success: [Option<u64>; 5],
+    /// The newest terminal submission id per area of this attempt/generation (success, shown failure or a
+    /// manually dismissed failure), so an older late failure cannot return the banner a newer result resolved.
+    latest_terminal: [Option<u64>; 5],
 }
 
 impl BannerState {
     /// Starts one typed request and returns the identity its result and retry will use.
     ///
-    /// A retry passes the identity of the banner it repeats instead of starting a new one, so a successful retry
-    /// resolves the banner it was offered for.
+    /// A retry is a new submission of the shown banner action: it keeps the banner id but gets a fresh submission
+    /// id from [`Self::retry`], so ordering its result against other Retry clicks never reuses an id.
     fn submit(&mut self, generation: u64, action: RetryAction) -> CommandToken {
         let token = CommandToken {
             id: self.next_id,
+            submission: self.next_submission,
             epoch: self.epoch,
             generation,
             action,
         };
         self.next_id += 1;
+        self.next_submission += 1;
         token
     }
 
@@ -167,6 +178,7 @@ impl BannerState {
         }
         self.epoch = epoch;
         self.latest_success = [None; 5];
+        self.latest_terminal = [None; 5];
         self.shown.take().is_some()
     }
 
@@ -180,6 +192,7 @@ impl BannerState {
         }
         self.generation = generation;
         self.latest_success = [None; 5];
+        self.latest_terminal = [None; 5];
         if self
             .shown
             .as_ref()
@@ -192,7 +205,16 @@ impl BannerState {
     }
 
     fn dismiss(&mut self) -> bool {
-        self.shown.take().is_some()
+        let Some(shown) = self.shown.take() else {
+            return false;
+        };
+        let slot = shown.token.action.area().slot();
+        self.latest_terminal[slot] = Some(
+            self.latest_terminal[slot].map_or(shown.token.submission, |sub| {
+                shown.token.submission.max(sub)
+            }),
+        );
+        true
     }
 
     /// Shows the typed failure of one request.
@@ -203,7 +225,11 @@ impl BannerState {
         if token.epoch != self.epoch || token.generation != self.generation {
             return false;
         }
-        if self.latest_success[token.action.area().slot()].is_some_and(|id| id >= token.id) {
+        let slot = token.action.area().slot();
+        if self.latest_success[slot].is_some_and(|submission| submission >= token.submission) {
+            return false;
+        }
+        if self.latest_terminal[slot].is_some_and(|submission| submission > token.submission) {
             return false;
         }
         if self
@@ -218,7 +244,10 @@ impl BannerState {
                 token: token.clone(),
                 tone,
             });
+        let submission = token.submission;
         self.shown = Some(Shown { token, tone });
+        self.latest_terminal[slot] =
+            Some(self.latest_terminal[slot].map_or(submission, |latest| submission.max(latest)));
         changed
     }
 
@@ -231,8 +260,14 @@ impl BannerState {
             return false;
         }
         let slot = token.action.area().slot();
-        self.latest_success[slot] =
-            Some(self.latest_success[slot].map_or(token.id, |id| id.max(token.id)));
+        self.latest_success[slot] = Some(
+            self.latest_success[slot]
+                .map_or(token.submission, |latest| token.submission.max(latest)),
+        );
+        self.latest_terminal[slot] = Some(
+            self.latest_terminal[slot]
+                .map_or(token.submission, |latest| token.submission.max(latest)),
+        );
         if self.shown.as_ref().is_some_and(|shown| {
             shown.token.action.area() == token.action.area() && shown.token.id <= token.id
         }) {
@@ -262,12 +297,28 @@ impl BannerState {
     }
 
     /// The command the shown banner's Retry repeats, while the window still shows its generation.
-    fn retry(&self, generation: u64) -> Option<CommandToken> {
+    ///
+    /// Each call is one actual Retry click: it keeps the shown banner's id/action/epoch/generation but takes a
+    /// fresh submission id, and the shown token is updated to it so a retry-path `dismiss_token` still compares
+    /// equal. A later completion of any earlier submission of this banner remains ordered by its own submission.
+    fn retry(&mut self, generation: u64) -> Option<CommandToken> {
         let shown = self.shown.as_ref()?;
-        (shown.token.epoch == self.epoch
-            && shown.token.generation == generation
-            && generation == self.generation)
-            .then(|| shown.token.clone())
+        if shown.token.epoch != self.epoch
+            || shown.token.generation != generation
+            || generation != self.generation
+        {
+            return None;
+        }
+        let submission = self.next_submission;
+        self.next_submission += 1;
+        let token = CommandToken {
+            submission,
+            ..shown.token.clone()
+        };
+        if let Some(shown) = self.shown.as_mut() {
+            shown.token.submission = submission;
+        }
+        Some(token)
     }
 
     /// Clears the shown banner only when it still belongs to the exact command `token` identifies.
@@ -457,6 +508,25 @@ mod tests {
         token
     }
 
+    /// Whether two tokens name the same shown banner action, independent of their submission ids.
+    fn same_banner(left: &CommandToken, right: &CommandToken) -> bool {
+        left.id == right.id
+            && left.epoch == right.epoch
+            && left.generation == right.generation
+            && left.action == right.action
+    }
+
+    /// Asserts that the shown failure banner still names `expected`'s banner action.
+    fn assert_shown(state: &BannerState, expected: &CommandToken) {
+        let shown = state.shown.as_ref().expect("a failure banner is shown");
+        assert!(
+            same_banner(&shown.token, expected),
+            "the shown token {:?} is not the expected banner {:?}",
+            shown.token,
+            expected
+        );
+    }
+
     #[test]
     fn a_finished_command_keeps_its_own_retry_while_another_is_queued() {
         let mut state = BannerState::default();
@@ -465,8 +535,9 @@ mod tests {
         let b = state.submit(1, mode(9));
         // B is queued when A's failure arrives: the banner is A's and Retry must repeat A, not B.
         assert!(state.fail(a.clone(), FailureTone::Refused));
-        assert_eq!(Some(a.clone()), state.retry(1));
-        assert_eq!(Some(mode(3)), state.retry(1).map(|token| token.action()));
+        let retried = state.retry(1).expect("the shown failure offers Retry");
+        assert!(same_banner(&a, &retried));
+        assert_eq!(mode(3), retried.action());
         // A success of the queued B resolves A's older banner of the same area, but only then.
         assert!(state.succeed(b));
         assert_eq!(None, state.retry(1));
@@ -481,7 +552,7 @@ mod tests {
         assert!(state.fail(b.clone(), FailureTone::Refused));
         // A finishes after B already failed: the newer failure keeps the banner and the retry.
         assert!(!state.fail(a, FailureTone::Refused));
-        assert_eq!(Some(b), state.retry(1));
+        assert_shown(&state, &b);
     }
 
     #[test]
@@ -491,19 +562,11 @@ mod tests {
         let eq = failed(&mut state, equalizer(30), FailureTone::Refused);
         let mode_token = state.submit(1, mode(3));
         assert!(!state.succeed(mode_token));
-        assert_eq!(
-            Some(eq.clone()),
-            state.retry(1),
-            "a mode success keeps the EQ banner"
-        );
+        assert_shown(&state, &eq);
 
         let mode = failed(&mut state, mode(3), FailureTone::Refused);
         assert!(!state.succeed(eq.clone()));
-        assert_eq!(
-            Some(mode),
-            state.retry(1),
-            "an EQ result keeps the mode banner"
-        );
+        assert_shown(&state, &mode);
     }
 
     #[test]
@@ -512,7 +575,7 @@ mod tests {
         state.apply_generation(1);
         let old = state.submit(1, mode(3));
         assert!(state.fail(old.clone(), FailureTone::Refused));
-        assert_eq!(Some(old.clone()), state.retry(1));
+        assert_shown(&state, &old);
         // The device reconnected: generation 2 is shown now, and the banner of generation 1 is gone.
         assert!(state.apply_generation(2));
         assert_eq!(None, state.retry(2));
@@ -520,16 +583,21 @@ mod tests {
         assert_eq!(None, state.retry(2));
         let fresh = state.submit(2, mode(4));
         assert!(state.fail(fresh.clone(), FailureTone::Unconfirmed));
-        assert_eq!(Some(fresh), state.retry(2));
+        assert_shown(&state, &fresh);
     }
 
     #[test]
-    fn a_retry_keeps_the_identity_so_its_success_resolves_the_banner() {
+    fn a_retry_keeps_the_banner_identity_with_a_fresh_submission_so_its_success_resolves_the_banner()
+     {
         let mut state = BannerState::default();
         state.apply_generation(1);
         let token = failed(&mut state, mode(3), FailureTone::Refused);
         let retried = state.retry(1).expect("the refused request stays retryable");
-        assert_eq!(token, retried);
+        assert!(same_banner(&token, &retried));
+        assert_ne!(
+            token.submission, retried.submission,
+            "every actual Retry click is a fresh submission"
+        );
         assert!(state.succeed(retried));
         assert_eq!(None, state.retry(1));
     }
@@ -578,7 +646,7 @@ mod tests {
         let mut state = BannerState::default();
         state.apply_generation(1);
         let eq = failed(&mut state, equalizer(30), FailureTone::Refused);
-        assert_eq!(Some(eq.clone()), state.retry(1));
+        assert_shown(&state, &eq);
         // A newer equalizer value was accepted: it resolves the page's older refusal banner.
         assert!(state.clear_area(1, RetryArea::Equalizer));
         assert_eq!(None, state.retry(1));
@@ -586,14 +654,14 @@ mod tests {
         // A mode banner is not the equalizer page's, and the other way round.
         let mode = failed(&mut state, mode(3), FailureTone::Refused);
         assert!(!state.clear_area(1, RetryArea::Equalizer));
-        assert_eq!(Some(mode), state.retry(1));
+        assert_shown(&state, &mode);
         let eq = failed(&mut state, equalizer(40), FailureTone::Refused);
-        assert_eq!(Some(eq.clone()), state.retry(1));
+        assert_shown(&state, &eq);
         assert!(!state.clear_area(1, RetryArea::Mode));
-        assert_eq!(Some(eq.clone()), state.retry(1));
+        assert_shown(&state, &eq);
         // A clear from another generation cannot drop a banner of the shown one.
         assert!(!state.clear_area(2, RetryArea::Equalizer));
-        assert_eq!(Some(eq.clone()), state.retry(1));
+        assert_shown(&state, &eq);
     }
 
     /// The factory-preset chip and the sound-mode page's controls are their areas' requests: a failed preset is
@@ -619,7 +687,7 @@ mod tests {
             preset.action.subject(),
             "the banner names the factory preset it will repeat by a catalog key"
         );
-        assert_eq!(Some(preset.clone()), state.retry(1));
+        assert_shown(&state, &preset);
 
         // A mode tile's request is another area and does not replace the preset banner.
         let mode_selection = failed(
@@ -634,7 +702,7 @@ mod tests {
             crate::messages::SUBJECT_SOUND_MODE,
             mode_selection.action.subject()
         );
-        assert_eq!(Some(mode_selection), state.retry(1));
+        assert_shown(&state, &mode_selection);
         assert_eq!(RetryArea::Equalizer, preset.action.area());
     }
 
@@ -671,11 +739,7 @@ mod tests {
             !state.dismiss_token(&old),
             "the stale token does not dismiss the newer banner"
         );
-        assert_eq!(
-            Some(newer.clone()),
-            state.retry(1),
-            "the newer record's retry stays shown"
-        );
+        assert_shown(&state, &newer);
         assert!(state.dismiss_token(&newer));
         assert_eq!(None, state.retry(1));
 
@@ -695,7 +759,7 @@ mod tests {
             saved_preset_request("Работа", 2),
             FailureTone::Unconfirmed,
         );
-        assert_eq!(Some(next), state.retry(2));
+        assert_shown(&state, &next);
     }
 
     /// S1-02: a newer success of an area remembers its place, so a late failure of an older request cannot
@@ -718,7 +782,7 @@ mod tests {
         let _ = state.succeed(old_success);
         let new_failure = state.submit(1, mode(7));
         assert!(state.fail(new_failure.clone(), FailureTone::Unconfirmed));
-        assert_eq!(Some(new_failure), state.retry(1));
+        assert_shown(&state, &new_failure);
         assert!(state.dismiss());
 
         // Another area's success is not this area's watermark.
@@ -726,7 +790,7 @@ mod tests {
         let newer_mode = state.submit(1, mode(4));
         let _ = state.succeed(newer_mode);
         assert!(state.fail(old_equalizer.clone(), FailureTone::Refused));
-        assert_eq!(Some(old_equalizer), state.retry(1));
+        assert_shown(&state, &old_equalizer);
     }
 
     #[test]
@@ -744,14 +808,15 @@ mod tests {
         assert_eq!(None, state.retry(1));
         let new = state.submit(1, mode(9));
         assert!(state.fail(new.clone(), FailureTone::Unconfirmed));
-        assert_eq!(Some(new.clone()), state.retry(1));
+        assert_shown(&state, &new);
 
         // A stale completion cannot clear the new attempt's banner, dismiss it or become a watermark.
+        let watermark_before = state.latest_terminal[RetryArea::Mode.slot()];
         assert!(!state.succeed(old.clone()));
-        assert_eq!(Some(new.clone()), state.retry(1));
+        assert_shown(&state, &new);
         assert_eq!(
-            None,
-            state.latest_success[RetryArea::Mode.slot()],
+            watermark_before,
+            state.latest_terminal[RetryArea::Mode.slot()],
             "a stale epoch success must not update the watermark"
         );
         assert!(!state.dismiss_token(&old));
@@ -762,7 +827,7 @@ mod tests {
             state.fail(fresh.clone(), FailureTone::Refused),
             "a success of the previous epoch is not a watermark for the new attempt"
         );
-        assert_eq!(Some(fresh), state.retry(1));
+        assert_shown(&state, &fresh);
     }
 
     #[test]
@@ -775,12 +840,73 @@ mod tests {
         let stale = state.submit(1, mode(3));
         let current = state.submit(2, mode(4));
         assert!(state.fail(current.clone(), FailureTone::Refused));
+        let watermark_before = state.latest_terminal[RetryArea::Mode.slot()];
         assert!(!state.succeed(stale));
         assert_eq!(
-            None,
-            state.latest_success[RetryArea::Mode.slot()],
+            watermark_before,
+            state.latest_terminal[RetryArea::Mode.slot()],
             "a stale generation success must not update the watermark"
         );
-        assert_eq!(Some(current), state.retry(2));
+        assert_shown(&state, &current);
+    }
+
+    /// R6-01: Retry reuses the shown banner action id, so the watermark must order actual submissions. A
+    /// second Retry click while the first is in flight is a newer submission; its real failure is not
+    /// suppressed by the first retry's success.
+    #[test]
+    fn a_double_retry_keeps_the_second_real_failure_visible() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let initial = state.submit(1, mode(3));
+        assert!(state.fail(initial.clone(), FailureTone::Refused));
+        let first_retry = state.retry(1).expect("the shown failure offers Retry");
+        let second_retry = state
+            .retry(1)
+            .expect("a second Retry click while the first is in flight");
+        assert_ne!(
+            first_retry, second_retry,
+            "each actual Retry click must be its own submission"
+        );
+        assert_ne!(
+            first_retry.submission, second_retry.submission,
+            "the retry submissions have distinct submission ids"
+        );
+        assert!(
+            state.succeed(first_retry),
+            "the first retry's success resolves the shown banner"
+        );
+        assert!(
+            state.fail(second_retry.clone(), FailureTone::Unconfirmed),
+            "the second retry's real failure must not be suppressed by the first retry's success"
+        );
+        assert!(
+            state.retry(1).is_some(),
+            "the second retry's failure remains retryable"
+        );
+        assert!(
+            !state.fail(initial, FailureTone::Refused),
+            "the original failure's late duplicate is stale after the retry success"
+        );
+    }
+
+    /// P3: dismissing the newer shown failure also retires older failures of that area, while a newer
+    /// request's failure is still shown.
+    #[test]
+    fn dismissing_a_newer_failure_does_not_let_an_older_failure_return() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let older = state.submit(1, mode(3));
+        let newer = state.submit(1, mode(9));
+        assert!(state.fail(newer, FailureTone::Refused));
+        assert!(state.dismiss());
+        assert!(
+            !state.fail(older, FailureTone::Unconfirmed),
+            "an older failure must not return after the newer failure was dismissed"
+        );
+        assert_eq!(None, state.retry(1));
+        let fresh = state.submit(1, mode(4));
+        assert!(state.fail(fresh.clone(), FailureTone::Refused));
+        assert_shown(&state, &fresh);
+        assert_eq!(Some(mode(4)), state.retry(1).map(|token| token.action()));
     }
 }

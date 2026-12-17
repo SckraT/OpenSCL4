@@ -347,6 +347,10 @@ impl Backend {
         // closes a session it only observes and the next attempt cannot start behind a live transport.
         self.lifecycle.close();
         self.session.clear();
+        // The rejected attempt does not go through the next open's reset: retire the banner's epoch now so a
+        // late completion of this attempt cannot show its banner or Retry on the blocked Failed view. The next
+        // reset advances the backend epoch to this same value, keeping the two in step for the next attempt.
+        self.banner.set_epoch(&window, self.epoch + 1);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
         self.modes.reset_for_open(&window);

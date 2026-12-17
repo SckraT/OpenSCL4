@@ -13942,7 +13942,11 @@ mod tests {
         let (_directory, window, events, opener, ledger) = standard_fault_window();
         fail_prepared_preset(&window, &events, &ledger);
         let token = banner_preset_token();
-        assert_eq!(token, banner_preset_token());
+        assert_eq!(
+            token.action(),
+            banner_preset_token().action(),
+            "reading Retry again names the same failed preset action"
+        );
         assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
 
         assert_preset_retry_applied(&window, &events, &ledger);
@@ -14531,16 +14535,15 @@ mod tests {
                 .banner
                 .fail(&window, new_token.clone(), banner::FailureTone::Refused);
         });
-        assert_eq!(
-            Some(new_token.clone()),
-            backend_value(|backend| backend.banner.retry(generation))
-        );
+        let retried = backend_value(|backend| backend.banner.retry(generation))
+            .expect("the new attempt's failure offers Retry");
+        assert_eq!(new_token.action(), retried.action());
+        assert_eq!(new_token.generation(), retried.generation());
         with_backend(|backend| {
             backend.banner.succeed(&window, old_tokens[0].clone());
         });
-        assert_eq!(
-            Some(new_token),
-            backend_value(|backend| backend.banner.retry(generation)),
+        assert!(
+            backend_value(|backend| backend.banner.retry(generation)).is_some(),
             "an old attempt's success does not clear the new attempt's banner"
         );
         with_backend(|backend| backend.banner.dismiss(&window));
@@ -14553,6 +14556,48 @@ mod tests {
             frames_before,
             ledger.mode_frames().len(),
             "Retry after the switch sends no old mode command to the new device"
+        );
+        super::stop();
+    }
+
+    /// R6-03: rejecting an attempt for answering as another model must invalidate its banner tokens too. A
+    /// late completion of that rejected attempt cannot show its banner or Retry on the blocked failed view.
+    #[test]
+    fn a_rejected_model_mismatch_invalidates_the_previous_attempts_banner_tokens() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        opener.answer_as(2, ModelDriver::A3954);
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let previous_generation = backend_value(|backend| backend.generation);
+
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        // The rejected attempt has already started (its own epoch) when a token of its shown generation is
+        // admitted, before the mismatching snapshot is published and rejects the attempt.
+        let old_token = backend_value(|backend| {
+            backend.banner.submit(
+                previous_generation,
+                RetryAction::Mode(SoundModeSetting::NORMAL),
+            )
+        });
+        wait(&window, &events, "the blocked saved record", |window| {
+            card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        with_backend(|backend| {
+            backend
+                .banner
+                .fail(&window, old_token.clone(), banner::FailureTone::Unconfirmed);
+        });
+        assert_eq!(
+            "",
+            window.global::<AppState>().get_error_message().key.as_str(),
+            "a rejected attempt's late completion cannot show a banner"
+        );
+        assert!(
+            backend_value(|backend| backend.banner.retry(previous_generation)).is_none(),
+            "a rejected attempt's token is not retryable"
         );
         super::stop();
     }
