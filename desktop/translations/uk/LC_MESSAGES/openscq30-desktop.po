@@ -1514,8 +1514,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "Пристрій не підтвердив решту налаштувань."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "З’єднання обірвалося до завершення застосування пресета. Уже надіслані зміни могли дійти до пристрою, але не були підтверджені."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "З’єднання обірвалося до завершення застосування пресета. Зміни могли бути надіслані на пристрій, але не були підтверджені."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "Пристрій не підтвердив зміну «{}»."

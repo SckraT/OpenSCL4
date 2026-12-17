@@ -1511,8 +1511,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "Cihaz kalan ayarları onaylamadı."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Zaten gönderilen değişiklikler cihaza ulaşmış olabilir ama onaylanmadı."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Değişiklikler cihaza gönderilmiş olabilir ama onaylanmadı."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "Cihaz “{}” değişikliğini doğrulamadı."

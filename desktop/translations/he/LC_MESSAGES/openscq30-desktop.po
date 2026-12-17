@@ -1511,8 +1511,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "המכשיר לא אישר את ההגדרות הנותרות."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "החיבור אבד לפני שהשלמת החלת הפריסט. השינויים שכבר נשלחו עשויים להגיע למכשיר, אך לא אושרו."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "החיבור אבד לפני שהשלמת החלת הפריסט. ייתכן שהשינויים נשלחו למכשיר, אך לא אושרו."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "ההתקן לא אישר את השינוי ב־״{}״."

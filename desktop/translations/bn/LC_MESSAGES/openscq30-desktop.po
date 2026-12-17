@@ -1511,8 +1511,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "ডিভাইস বাকি সেটিংসগুলো নিশ্চিত করেনি।"
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "প্রিসেট প্রয়োগ শেষ হওয়ার আগে সংযোগ বিচ্ছিন্ন হয়েছে। আগে পাঠানো পরিবর্তনগুলো ডিভাইসে পৌঁছাতে পারে, কিন্তু নিশ্চিত হয়নি।"
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "প্রিসেট প্রয়োগ শেষ হওয়ার আগে সংযোগ বিচ্ছিন্ন হয়েছে। পরিবর্তনগুলো হয়তো ডিভাইসে পাঠানো হয়েছে, কিন্তু নিশ্চিত হয়নি।"
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "ডিভাইসটি «{}» পরিবর্তনটি নিশ্চিত করেনি।"

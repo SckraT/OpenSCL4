@@ -739,7 +739,7 @@ export component TrayPanel inherits Rectangle {
             }
             if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
                 warm: true;
-                text: @tr("The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed.");
+                text: @tr("The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed.");
             }
             if root.notice != 0 && root.preset-unconfirmed != "" && root.preset-stop != TrayPanelPresetStop.none && root.preset-stop != TrayPanelPresetStop.failed: VerticalLayout {
                 spacing: Theme.space-2;

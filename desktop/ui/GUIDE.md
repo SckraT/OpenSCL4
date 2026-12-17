@@ -177,8 +177,8 @@ component tests for that detail are in `desktop/tests/tray_panel.rs`; the host m
   ink on a confirmed primary tile, that the panel actually draws.
 
 Its static sources — W3's five (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
-command did not complete. Try again.”), the sound-mode notice sources for a refusal before a frame and an
-unconfirmed change (“The change was rejected. The device kept its previous value.” and “The device did not confirm
+command did not complete. Try again.”), the sound-mode notice sources for a refusal before transmitting a write frame
+and an unconfirmed change (“The change was rejected. The device kept its previous value.” and “The device did not confirm
 the change. Its current value is unknown.”) and W7's preset-detail lines (the availability, neutral
 not-confirmed, stopped-before-send and unconfirmed-after-send sentences, the fieldless NotConfirmed/Interrupted
 reasons and the confirmed/skipped notes) — are translated in every language document like the window's text. Notice

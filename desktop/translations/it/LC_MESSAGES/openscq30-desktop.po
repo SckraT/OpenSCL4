@@ -1511,8 +1511,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "Il dispositivo non ha confermato le impostazioni rimanenti."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "La connessione è stata persa prima del completamento dell’applicazione del preset. Le modifiche già inviate potrebbero aver raggiunto il dispositivo, ma non sono state confermate."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "La connessione è stata persa prima del completamento dell’applicazione del preset. Le modifiche potrebbero essere state inviate al dispositivo, ma non sono state confermate."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "Il dispositivo non ha confermato la modifica di «{}»."

@@ -1508,8 +1508,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "Perangkat tidak mengonfirmasi pengaturan yang tersisa."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "Koneksi terputus sebelum penerapan preset selesai. Perubahan yang sudah dikirim mungkin sampai ke perangkat, tetapi tidak dikonfirmasi."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Koneksi terputus sebelum penerapan preset selesai. Perubahan mungkin telah dikirim ke perangkat, tetapi tidak dikonfirmasi."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "Perangkat tidak mengonfirmasi perubahan “{}”."

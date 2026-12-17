@@ -1523,8 +1523,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "الجهاز مأكّدش الإعدادات المتبقية."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "الاتصال اتقطع قبل ما تطبيق البرست يخلص. التغييرات اللي اتبعتت ممكن تكون وصلت للجهاز بس ما اتأكدتش."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "الاتصال اتقطع قبل ما تطبيق البرست يخلص. التغييرات ممكن تكون اتبعتت للجهاز بس ما اتأكدتش."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "الجهاز مأكّدش تغيير «{}»."

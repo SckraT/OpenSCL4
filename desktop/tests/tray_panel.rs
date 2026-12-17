@@ -1937,9 +1937,19 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+                text == "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
             }),
             "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|text| !text.contains("already sent") && !text.contains("already-sent")),
+            "fieldless interrupted-may-have-written must not say the changes were already sent: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("may have been sent")),
+            "fieldless interrupted-may-have-written must be hedged: {texts:?}"
         );
 
         // A plain failed preset has no field detail; the generic command notice remains, and the skipped count and

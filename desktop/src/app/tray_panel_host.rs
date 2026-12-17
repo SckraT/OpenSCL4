@@ -1624,11 +1624,11 @@ mod tests {
         let (host, _surface, _, _) = headless_host();
         let expected_en = [
             "The preset stopped before the remaining change was sent.",
-            "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed.",
+            "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed.",
         ];
         let expected_ru = [
             "Пресет остановился до отправки оставшегося изменения.",
-            "Соединение прервалось до завершения применения пресета. Уже отправленные изменения могли дойти до устройства, но не были подтверждены.",
+            "Соединение прервалось до завершения применения пресета. Изменения могли быть отправлены на устройство, но не были подтверждены.",
         ];
         for (language, scale, expected) in [
             ("en", ContentScale::Percent100, &expected_en),
@@ -1665,6 +1665,27 @@ mod tests {
                     texts.iter().any(|text| text == expected[index]),
                     "{language} {scale:?} {reason:?}: missing reason in {texts:?}"
                 );
+                if may_have_written {
+                    let fieldless = texts
+                        .iter()
+                        .find(|text| text.as_str() == expected[index])
+                        .unwrap_or_else(|| panic!("the fieldless reason is missing in {texts:?}"));
+                    assert!(
+                        !fieldless.contains("already sent") && !fieldless.contains("уже отправлен"),
+                        "the fieldless reason must not claim the changes were already sent: {fieldless}"
+                    );
+                    if language == "en" {
+                        assert!(
+                            fieldless.contains("may have been sent"),
+                            "the English fieldless reason must be hedged: {fieldless}"
+                        );
+                    } else {
+                        assert!(
+                            fieldless.contains("могли быть отправлены"),
+                            "the Russian fieldless reason must be hedged: {fieldless}"
+                        );
+                    }
+                }
                 let confirmed = format!(
                     "{}, {}",
                     TrayPresetField::new(SettingId::AmbientSoundMode).label(),
