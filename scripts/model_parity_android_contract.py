@@ -8,6 +8,12 @@ real modular session/bridge:
 
 * a fixture record names its model, capability, exact state variant, byte
   provenance, expected availability/read/write result and evidence boundary;
+* `state.lengthBytes` is always the decoded `01 01` state body length, not the
+  full frame length. A fixture for a model with a committed binary state
+  oracle (A3909, A3951, A3955) must name that file in `state.bytesReference`;
+  the validator independently decodes the complete inbound frame, checks its
+  header, command, full-frame length field and additive checksum, and requires
+  the decoded body length to equal `state.lengthBytes`;
 * expected bytes/results and the fixture origin point at reviewed oracles
   outside the code under test and outside documents owned by the same ticket:
   only legacy `lib/src/devices/` sources, an allowlist of independent protocol
@@ -108,6 +114,16 @@ ORACLE_FIXTURE_PATHS = tuple(
 ) + (
     "docs/model-parity-android-legacy-demo.json",
 )
+STATE_BINARY_ORACLES = {
+    "A3909": "core/data/a3909-state.bin",
+    "A3951": "core/data/a3951-state.bin",
+    "A3955": "core/data/a3955-pilot-state.bin",
+}
+_PINNED_BINARY_ORACLES = frozenset(
+    f"core/data/{name}" for name in ORACLE_CORE_DATA_FILES if name.endswith(".bin")
+)
+_STATE_FRAME_OVERHEAD_BYTES = 10
+_STATE_FRAME_HEADER_AND_COMMAND_SIZE = 9
 
 _ANDROID_MODULE = None
 
@@ -262,7 +278,90 @@ def _check_oracle_reference(
     return None
 
 
-def _validate_state(errors: list[str], state) -> None:
+def _decode_state_frame(frame: bytes) -> tuple[bytes | None, str | None]:
+    """Decode one complete inbound `01 01` state frame.
+
+    The Soundcore frame stores the full frame length (header, command, length
+    field, body and checksum) at bytes 7..9; `state.lengthBytes` is the decoded
+    body length, which excludes those ten overhead bytes.
+    """
+    if len(frame) < _STATE_FRAME_OVERHEAD_BYTES + 1:
+        return None, "is too short to be a complete 01 01 state frame"
+    if frame[:5] != bytes((0x09, 0xFF, 0x00, 0x00, 0x01)):
+        return (
+            None,
+            "does not start with the inbound 09 FF 00 00 01 header of a "
+            "01 01 state frame",
+        )
+    if frame[5:7] != bytes((0x01, 0x01)):
+        return (
+            None,
+            f"is not a 01 01 state frame (command {frame[5]:02X} {frame[6]:02X})",
+        )
+    declared_frame_length = int.from_bytes(frame[7:9], "little")
+    if declared_frame_length != len(frame):
+        return (
+            None,
+            f"declares a {declared_frame_length}-byte frame length but the "
+            f"binary has {len(frame)} bytes",
+        )
+    checksum = sum(frame[:-1]) & 0xFF
+    if checksum != frame[-1]:
+        return (
+            None,
+            f"has an invalid additive checksum (stored {frame[-1]:02X}, "
+            f"computed {checksum:02X})",
+        )
+    return frame[_STATE_FRAME_HEADER_AND_COMMAND_SIZE:-1], None
+
+
+def _validate_bytes_reference(
+    errors: list[str], reference: str, length, root: Path
+) -> None:
+    if (
+        not reference.startswith("core/data/")
+        or "\\" in reference
+        or reference.startswith("/")
+        or ":" in reference
+        or any(part in ("", ".", "..") for part in reference.split("/"))
+    ):
+        errors.append(
+            f"state.bytesReference {reference!r} must be a repository-relative "
+            "core/data/ path without parent traversal"
+        )
+        return
+    if reference not in _PINNED_BINARY_ORACLES:
+        errors.append(
+            f"state.bytesReference {reference!r} must name a pinned BASE binary "
+            "state oracle under core/data/"
+        )
+        return
+    path = Path(root) / reference
+    if not path.is_file():
+        errors.append(f"state.bytesReference {reference!r} does not exist")
+        return
+    try:
+        frame = path.read_bytes()
+    except OSError as error:
+        errors.append(f"state.bytesReference {reference!r} is unreadable: {error}")
+        return
+    body, decode_error = _decode_state_frame(frame)
+    if decode_error:
+        errors.append(f"state.bytesReference {reference!r} {decode_error}")
+        return
+    if (
+        isinstance(length, int)
+        and not isinstance(length, bool)
+        and length != len(body)
+    ):
+        errors.append(
+            f"state.lengthBytes {length} does not match the decoded body length "
+            f"{len(body)} of state.bytesReference {reference!r} "
+            f"({len(frame)}-byte full 01 01 frame)"
+        )
+
+
+def _validate_state(errors: list[str], state, root: Path, model_code) -> None:
     if not isinstance(state, dict):
         errors.append("state must be an object")
         return
@@ -295,7 +394,19 @@ def _validate_state(errors: list[str], state) -> None:
     ):
         errors.append("state.unknownOrAbsent must be a list of non-empty strings")
     if "bytesReference" in state:
-        _require_string(errors, state.get("bytesReference"), "state.bytesReference")
+        reference = state.get("bytesReference")
+        _require_string(errors, reference, "state.bytesReference")
+        if isinstance(reference, str) and reference.strip():
+            _validate_bytes_reference(errors, reference, length, root)
+    expected_reference = STATE_BINARY_ORACLES.get(model_code)
+    if (
+        expected_reference is not None
+        and state.get("bytesReference") != expected_reference
+    ):
+        errors.append(
+            f"state.bytesReference for {model_code} must name "
+            f"{expected_reference!r}, the committed binary state oracle"
+        )
 
 
 def _validate_provenance(errors: list[str], provenance, root: Path, gate) -> None:
@@ -697,7 +808,12 @@ def validate_fixture_record(record, root: Path = ROOT) -> list[str]:
             "and cannot be a virtual-acceptance target"
         )
     gate = _android(root)
-    _validate_state(errors, record.get("state"))
+    _validate_state(
+        errors,
+        record.get("state"),
+        root,
+        model_code if isinstance(model_code, str) else None,
+    )
     _validate_provenance(errors, record.get("provenance"), root, gate)
     _validate_expected(
         errors,

@@ -1533,12 +1533,16 @@ class FixtureContractTest(unittest.TestCase):
             "model": "A3955",
             "capability": "immersiveExperience",
             "state": {
-                "variant": "165-byte measured state; immersive value is not readable",
-                "lengthBytes": 165,
+                "variant": (
+                    "155-byte masked legacy A3955 state body (165-byte 01 01 frame); "
+                    "firmware 01.61; immersive value is not readable"
+                ),
+                "lengthBytes": 155,
                 "firmware": "01.61",
                 "tws": "connected",
                 "flags": {"immersiveExperienceReadable": False},
                 "unknownOrAbsent": ["immersiveExperience actual value is unknown"],
+                "bytesReference": "core/data/a3955-pilot-state.bin",
             },
             "provenance": {
                 "kind": "legacy_reference",
@@ -1548,10 +1552,28 @@ class FixtureContractTest(unittest.TestCase):
                     "revision": "1791f1518581271f95247272c05903b50df616b0",
                     "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs",
                 },
-                "origin": "Legacy OpenSCL4 builder for the existing 12 81 command; no readable field exists.",
-                "masking": "No identifiers are present in the six-byte write command.",
+                "origin": (
+                    "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body "
+                    "of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 "
+                    "in lib/src/devices/soundcore/a3955.rs at legacy revision "
+                    "1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). "
+                    "Write: legacy OpenSCL4 builder set_immersive_experience at the same "
+                    "revision for command 12 81 with a one-byte body; no readable field exists."
+                ),
+                "masking": (
+                    "The legacy test vector's real serial at body offsets 16-31 is replaced "
+                    "with the synthetic model-prefixed value documented in core/data/README.md "
+                    "and the frame checksum is recalculated; no real serial, MAC or peer "
+                    "identifier is published. The state is a 155-byte body inside a 165-byte "
+                    "full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length "
+                    "field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is "
+                    "one byte and contains no identifiers; its full outbound frame is 11 "
+                    "bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, "
+                    "1-byte body, 1-byte checksum)."
+                ),
                 "basis": [
                     "doc:core/data/README.md::A3947 and A3955 state reference",
+                    "source:lib/src/devices/soundcore/a3955.rs::with_packet_from_firmware_1_6_1",
                     "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience",
                 ],
             },
@@ -1570,8 +1592,10 @@ class FixtureContractTest(unittest.TestCase):
                 ],
             },
             "evidenceBoundary": (
-                "Legacy-derived command fixture; the state does not report the immersive "
-                "value, so this is not a hardware capture and cannot confirm a current mode."
+                "Legacy-derived state and command fixture; the state is a masked 155-byte "
+                "body from a 165-byte legacy 01 01 test vector and does not report the "
+                "immersive value, so this is not a hardware capture and cannot confirm a "
+                "current mode."
             ),
             "test": (
                 "test:android/src/modular/parity_tests.rs::"
@@ -1942,6 +1966,199 @@ class FixtureContractTest(unittest.TestCase):
         registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
         self.assertEqual(1, registry["schemaVersion"])
         self.assertIsInstance(registry["fixtures"], list)
+
+    def test_committed_binary_backed_fixture_lengths_match_decoded_frames(self):
+        registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [], self.contract.validate_fixture_registry_data(registry, ROOT)
+        )
+        binary_records = [
+            record
+            for record in registry["fixtures"]
+            if isinstance(record.get("state"), dict)
+            and "bytesReference" in record["state"]
+        ]
+        self.assertEqual(
+            {"A3909": 8, "A3951": 4, "A3955": 4},
+            {
+                model: sum(1 for record in binary_records if record["model"] == model)
+                for model in ("A3909", "A3951", "A3955")
+            },
+        )
+        for record in binary_records:
+            with self.subTest(fixture=record["id"]):
+                state = record["state"]
+                reference = state["bytesReference"]
+                self.assertTrue(reference.startswith("core/data/"), reference)
+                frame = (ROOT / reference).read_bytes()
+                # The inbound 01 01 frame is 5-byte header + 2-byte command +
+                # 2-byte frame length + body + 1-byte checksum.
+                self.assertEqual(len(frame), int.from_bytes(frame[7:9], "little"))
+                self.assertEqual((sum(frame[:-1]) & 0xFF), frame[-1])
+                self.assertEqual(state["lengthBytes"], len(frame) - 10)
+
+    def test_a_deliberately_wrong_fixture_length_fails_validation_on_a_copy(self):
+        registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
+        altered = copy.deepcopy(registry)
+        wrong_ids = []
+        for record in altered["fixtures"]:
+            state = record["state"]
+            if "bytesReference" not in state:
+                continue
+            wrong_ids.append(record["id"])
+            if record["id"] == "a3955.immersiveExperience.ack-disabled":
+                # The reported PR #478 P3 regression: 165 is the full 01 01
+                # frame length, not the 155-byte state body.
+                state["lengthBytes"] = 165
+            else:
+                state["lengthBytes"] += 10
+        self.assertEqual(16, len(wrong_ids))
+        errors = self.contract.validate_fixture_registry_data(altered, ROOT)
+        for fixture_id in wrong_ids:
+            with self.subTest(fixture=fixture_id):
+                matching = [
+                    error
+                    for error in errors
+                    if fixture_id in error and "body length" in error
+                ]
+                self.assertTrue(matching, errors)
+        self.assertTrue(
+            any(
+                "a3955.immersiveExperience.ack-disabled" in error
+                and "155" in error
+                and "165" in error
+                for error in errors
+            ),
+            errors,
+        )
+        # The same altered copy must still be rejected by the record validator.
+        a3955 = next(
+            record
+            for record in altered["fixtures"]
+            if record["id"] == "a3955.immersiveExperience.ack-disabled"
+        )
+        self.assertTrue(
+            any(
+                "body length" in error
+                for error in self.contract.validate_fixture_record(a3955, ROOT)
+            )
+        )
+
+    def test_a3955_fixtures_use_body_length_and_explicit_masking_provenance(self):
+        registry = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
+        records = [
+            record for record in registry["fixtures"] if record["model"] == "A3955"
+        ]
+        self.assertEqual(4, len(records))
+        for record in records:
+            with self.subTest(fixture=record["id"]):
+                state = record["state"]
+                provenance = record["provenance"]
+                self.assertEqual(155, state["lengthBytes"])
+                self.assertEqual(
+                    "core/data/a3955-pilot-state.bin", state["bytesReference"]
+                )
+                self.assertIn("155-byte", state["variant"])
+                self.assertIn("165-byte", state["variant"])
+                self.assertNotIn("165-byte measured", state["variant"])
+                self.assertEqual("01.61", state["firmware"])
+                self.assertEqual("legacy_reference", provenance["kind"])
+                self.assertIn(
+                    "core/data/a3955-pilot-state.bin", provenance["origin"]
+                )
+                self.assertIn(
+                    "with_packet_from_firmware_1_6_1", provenance["origin"]
+                )
+                self.assertIn(
+                    "1791f1518581271f95247272c05903b50df616b0",
+                    provenance["origin"],
+                )
+                self.assertTrue(
+                    any(
+                        reference.endswith(
+                            "::with_packet_from_firmware_1_6_1"
+                        )
+                        for reference in provenance["basis"]
+                    )
+                )
+                masking = provenance["masking"].lower()
+                self.assertIn("synthetic", masking)
+                self.assertIn("serial", masking)
+                self.assertIn("155-byte", masking)
+                self.assertIn("165-byte", masking)
+                self.assertIn("one byte", masking)
+                self.assertIn("11 bytes", masking)
+                for field in (
+                    state["variant"],
+                    provenance["origin"],
+                    provenance["masking"],
+                    record["evidenceBoundary"],
+                ):
+                    self.assertNotIn("six-byte", field.lower())
+                self.assertIn("not a hardware capture", record["evidenceBoundary"])
+                write = record["expected"]["write"]
+                self.assertEqual("12 81", write["command"])
+                self.assertEqual(1, len(write["outboundBody"]))
+                self.assertIn(write["outcome"], ("Accepted", "Unconfirmed"))
+
+    def test_binary_oracle_validation_rejects_bad_references_and_frames(self):
+        for name, reference, expected in (
+            (
+                "missing A3955 binary reference",
+                None,
+                "bytesReference",
+            ),
+            (
+                "unpinned binary oracle",
+                "core/data/a9999-state.bin",
+                "pinned",
+            ),
+            (
+                "parent-relative path",
+                "../core/data/a3955-pilot-state.bin",
+                "repository-relative",
+            ),
+            (
+                "pinned binary is not a state frame",
+                "core/data/a3947-eq-write.bin",
+                "01 01 state frame",
+            ),
+            (
+                "pinned command is not a state frame",
+                "core/data/a3951-ldac.bin",
+                "01 01 state frame",
+            ),
+            (
+                "wrong model binary oracle",
+                "core/data/a3951-state.bin",
+                "body length",
+            ),
+        ):
+            with self.subTest(case=name):
+                record = copy.deepcopy(self.valid_ack_fixture())
+                if reference is None:
+                    record["state"].pop("bytesReference")
+                else:
+                    record["state"]["bytesReference"] = reference
+                errors = self.contract.validate_fixture_record(record, ROOT)
+                self.assertNotEqual([], errors, name)
+                self.assertTrue(
+                    any(expected.lower() in error.lower() for error in errors),
+                    errors,
+                )
+        frame = (ROOT / "core/data/a3955-pilot-state.bin").read_bytes()
+        body, error = self.contract._decode_state_frame(frame)
+        self.assertIsNone(error)
+        self.assertEqual(155, len(body))
+        _, error = self.contract._decode_state_frame(
+            frame[:-1] + bytes([frame[-1] ^ 1])
+        )
+        self.assertIn("checksum", error or "")
+        wrong_length = (
+            frame[:7] + (len(frame) - 1).to_bytes(2, "little") + frame[9:]
+        )
+        _, error = self.contract._decode_state_frame(wrong_length)
+        self.assertIn("frame length", error or "")
 
     def test_a_complete_reconstruction_record_is_accepted(self):
         self.assertEqual(

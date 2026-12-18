@@ -34,8 +34,8 @@
           "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
-        "origin": "The GitHub issue 141 example carried by the legacy parser test; the 16-byte serial was replaced with a synthetic model-prefixed value and the checksum recomputed. No other body byte changed.",
-        "masking": "Serial replaced with a synthetic model-prefixed value; no MAC or source identifiers remain.",
+        "origin": "The GitHub issue 141 example carried by the legacy parser test; the 16-byte serial at body offsets 44-59 was replaced with the synthetic model-prefixed value documented in core/data/README.md and the checksum recomputed. No other body byte changed.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::it_parses_packet_from_github_issue_141",
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
@@ -103,7 +103,7 @@
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
         "origin": "Reconstructed from the A3029 60-byte reference body (synthetic serial, firmware 02.30) in core/data/a3028-a3029-mode-reference.json with the documented seven-byte ExtraFields block 00 00 01 01 01 01 01 appended from the GitHub issue 141 example; the checksum was recomputed.",
-        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
           "doc:core/data/README.md::A3028 and A3029 state reference",
@@ -170,7 +170,7 @@
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
         "origin": "The 60-byte reference body of the legacy A3028 driver test example carried by core/data/a3028-a3029-mode-reference.json, with the synthetic model-prefixed serial and recomputed checksum. It carries no ExtraFields block.",
-        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::opt(ExtraFields::take)",
           "doc:core/data/README.md::A3028 and A3029 state reference",
@@ -222,7 +222,7 @@
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
         "origin": "The 60-byte reference body of the legacy A3028 driver test example carried by core/data/a3028-a3029-mode-reference.json, with the synthetic model-prefixed serial and recomputed checksum. It carries no ExtraFields block.",
-        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::opt(ExtraFields::take)",
           "doc:core/data/README.md::A3028 and A3029 state reference",
@@ -274,8 +274,8 @@
           "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
-        "origin": "The flathub issue 34 example carried by the legacy parser test; the 16-byte serial was replaced with a synthetic model-prefixed value and the checksum recomputed; the ten-byte tail is unchanged.",
-        "masking": "Serial replaced with a synthetic model-prefixed value; no MAC or source identifiers remain.",
+        "origin": "The flathub issue 34 example carried by the legacy parser test; the 16-byte serial at body offsets 44-59 was replaced with the synthetic model-prefixed value documented in core/data/README.md and the checksum recomputed; the ten-byte tail is unchanged.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::it_parses_packet_from_flathub_issue_34",
           "doc:core/data/README.md::A3028 and A3029 state reference",
@@ -328,7 +328,7 @@
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
         "origin": "Derived from the masked GitHub issue 141 example with body byte 63 (the autoPowerOff enable flag) set to 0x02 to exercise the negative branch; checksum recomputed.",
-        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
           "doc:core/data/README.md::A3028 and A3029 state reference"
@@ -380,7 +380,7 @@
           "link": "https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs"
         },
         "origin": "Derived from the reconstructed A3029 67-byte state with body byte 64 (the autoPowerOff duration index) set to 0x04 to exercise the negative branch; checksum recomputed.",
-        "masking": "Synthetic model-prefixed serial; no MAC or source identifiers remain.",
+        "masking": "The 16-byte serial at body offsets 44-59 is the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recomputed; no MAC or source identifiers remain.",
         "basis": [
           "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
           "doc:core/data/README.md::A3028 and A3029 state reference"
@@ -425,7 +425,8 @@
         "unknownOrAbsent": [
           "the left side carries the 0xFF absence marker, so its level is unknown; the right side reports 5/5",
           "the TWS flag is a separate status byte and does not prove the missing left level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -435,7 +436,7 @@
           "revision": "f47d0a77a1018ab880ec8c37680d99ca656fe94a",
           "link": "https://github.com/SckraT/OpenSCL4/blob/f47d0a77a1018ab880ec8c37680d99ca656fe94a/lib/src/devices/soundcore/a3909.rs"
         },
-        "origin": "State frames from the legacy A3909 driver test with_packet_from_issue_264 (upstream issue 264 capture). The 36-byte state body is kept unchanged; only the separate identity serial is replaced with the synthetic masked value from core/data/README.md and the checksum is recomputed.",
+        "origin": "The masked state is committed as core/data/a3909-state.bin: a 46-byte full 01 01 frame carrying the unchanged 36-byte body from the legacy A3909 driver test with_packet_from_issue_264 (upstream issue 264 capture), with the frame checksum recomputed. Only the separate identity serial is replaced with the synthetic masked value from core/data/README.md.",
         "masking": "The state body carries no serial, MAC or peer identifiers. The separate identity response uses the masked synthetic serial documented in core/data/README.md; no hardware identifier is published.",
         "basis": [
           "doc:core/data/README.md::Separate-identity TWS reference",
@@ -493,7 +494,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -563,7 +565,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -633,7 +636,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -701,7 +705,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -768,7 +773,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -833,7 +839,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -903,7 +910,8 @@
         "unknownOrAbsent": [
           "no physical A3909 capture reports a left level; this is a protocol reconstruction from the legacy DualBattery layout, not a hardware capture",
           "the TWS flag is independent of battery presence and does not prove a level"
-        ]
+        ],
+        "bytesReference": "core/data/a3909-state.bin"
       },
       "provenance": {
         "kind": "reconstruction",
@@ -3799,8 +3807,8 @@
       "model": "A3955",
       "capability": "immersiveExperience",
       "state": {
-        "variant": "165-byte measured state; immersive value is not readable",
-        "lengthBytes": 165,
+        "variant": "155-byte masked legacy A3955 state body (165-byte 01 01 frame); firmware 01.61; immersive value is not readable",
+        "lengthBytes": 155,
         "firmware": "01.61",
         "tws": "connected",
         "flags": {
@@ -3808,7 +3816,8 @@
         },
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
-        ]
+        ],
+        "bytesReference": "core/data/a3955-pilot-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3818,10 +3827,11 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "Legacy OpenSCL4 builder for the existing 12 81 command; no readable field exists. The acknowledged choice is Disabled, wire value 0, and the actual current mode stays unknown.",
-        "masking": "No identifiers are present in the six-byte write command.",
+        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is Disabled, wire value 0, and the actual current mode stays unknown.",
+        "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
+          "source:lib/src/devices/soundcore/a3955.rs::with_packet_from_firmware_1_6_1",
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
@@ -3845,7 +3855,7 @@
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
-      "evidenceBoundary": "Legacy-derived command fixture; the state does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. A matching synthetic acknowledgement exercises only the ACK-only Accepted contract.",
+      "evidenceBoundary": "Legacy-derived state and command fixture; the state is a masked 155-byte body from a 165-byte legacy 01 01 test vector and does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. A matching synthetic acknowledgement exercises only the ACK-only Accepted contract.",
       "test": "test:android/src/modular/parity_a3955_tests.rs::three_choices_send_independent_12_81_bodies_and_ack_as_accepted"
     },
     {
@@ -3853,8 +3863,8 @@
       "model": "A3955",
       "capability": "immersiveExperience",
       "state": {
-        "variant": "165-byte measured state; immersive value is not readable",
-        "lengthBytes": 165,
+        "variant": "155-byte masked legacy A3955 state body (165-byte 01 01 frame); firmware 01.61; immersive value is not readable",
+        "lengthBytes": 155,
         "firmware": "01.61",
         "tws": "connected",
         "flags": {
@@ -3862,7 +3872,8 @@
         },
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
-        ]
+        ],
+        "bytesReference": "core/data/a3955-pilot-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3872,10 +3883,11 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "Legacy OpenSCL4 builder for the existing 12 81 command; no readable field exists. The acknowledged choice is GamingMode, wire value 1, and the actual current mode stays unknown.",
-        "masking": "No identifiers are present in the six-byte write command.",
+        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is GamingMode, wire value 1, and the actual current mode stays unknown.",
+        "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
+          "source:lib/src/devices/soundcore/a3955.rs::with_packet_from_firmware_1_6_1",
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
@@ -3899,7 +3911,7 @@
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
-      "evidenceBoundary": "Legacy-derived command fixture; the state does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. A matching synthetic acknowledgement exercises only the ACK-only Accepted contract.",
+      "evidenceBoundary": "Legacy-derived state and command fixture; the state is a masked 155-byte body from a 165-byte legacy 01 01 test vector and does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. A matching synthetic acknowledgement exercises only the ACK-only Accepted contract.",
       "test": "test:android/src/modular/parity_a3955_tests.rs::three_choices_send_independent_12_81_bodies_and_ack_as_accepted"
     },
     {
@@ -3907,8 +3919,8 @@
       "model": "A3955",
       "capability": "immersiveExperience",
       "state": {
-        "variant": "165-byte measured state; immersive value is not readable",
-        "lengthBytes": 165,
+        "variant": "155-byte masked legacy A3955 state body (165-byte 01 01 frame); firmware 01.61; immersive value is not readable",
+        "lengthBytes": 155,
         "firmware": "01.61",
         "tws": "connected",
         "flags": {
@@ -3916,7 +3928,8 @@
         },
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
-        ]
+        ],
+        "bytesReference": "core/data/a3955-pilot-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3926,10 +3939,11 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "Legacy OpenSCL4 builder for the existing 12 81 command; no readable field exists. The acknowledged choice is MovieMode, wire value 2, and the actual current mode stays unknown.",
-        "masking": "No identifiers are present in the six-byte write command.",
+        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is MovieMode, wire value 2, and the actual current mode stays unknown.",
+        "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
+          "source:lib/src/devices/soundcore/a3955.rs::with_packet_from_firmware_1_6_1",
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
@@ -3953,7 +3967,7 @@
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
-      "evidenceBoundary": "Legacy-derived command fixture; the state does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. A matching synthetic acknowledgement exercises only the ACK-only Accepted contract.",
+      "evidenceBoundary": "Legacy-derived state and command fixture; the state is a masked 155-byte body from a 165-byte legacy 01 01 test vector and does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. A matching synthetic acknowledgement exercises only the ACK-only Accepted contract.",
       "test": "test:android/src/modular/parity_a3955_tests.rs::three_choices_send_independent_12_81_bodies_and_ack_as_accepted"
     },
     {
@@ -3961,8 +3975,8 @@
       "model": "A3955",
       "capability": "immersiveExperience",
       "state": {
-        "variant": "165-byte measured state; immersive value is not readable",
-        "lengthBytes": 165,
+        "variant": "155-byte masked legacy A3955 state body (165-byte 01 01 frame); firmware 01.61; immersive value is not readable",
+        "lengthBytes": 155,
         "firmware": "01.61",
         "tws": "connected",
         "flags": {
@@ -3970,7 +3984,8 @@
         },
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
-        ]
+        ],
+        "bytesReference": "core/data/a3955-pilot-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3980,10 +3995,11 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "Legacy OpenSCL4 builder for the existing 12 81 command; no readable field exists. The MovieMode frame, wire value 2, is sent but no matching acknowledgement arrives, so the outcome is Unconfirmed and the actual current mode stays unknown.",
-        "masking": "No identifiers are present in the six-byte write command.",
+        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The MovieMode frame, wire value 2, is sent but no matching acknowledgement arrives, so the outcome is Unconfirmed and the actual current mode stays unknown.",
+        "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
+          "source:lib/src/devices/soundcore/a3955.rs::with_packet_from_firmware_1_6_1",
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
@@ -4007,7 +4023,7 @@
           "source:lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience"
         ]
       },
-      "evidenceBoundary": "Legacy-derived command fixture; the state does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. The withheld synthetic acknowledgement exercises only the ACK-only Unconfirmed contract and never a hardware result.",
+      "evidenceBoundary": "Legacy-derived state and command fixture; the state is a masked 155-byte body from a 165-byte legacy 01 01 test vector and does not report the immersive value, so this is not a hardware capture and cannot confirm a current mode. The withheld synthetic acknowledgement exercises only the ACK-only Unconfirmed contract and never a hardware result.",
       "test": "test:android/src/modular/parity_a3955_tests.rs::an_unacknowledged_action_is_unconfirmed_and_never_retried_automatically"
     }
   ]
