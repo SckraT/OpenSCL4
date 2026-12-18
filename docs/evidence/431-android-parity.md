@@ -890,9 +890,11 @@ A3955/A3909), P2 (EOF после отправленной записи долж�
 P2 (не было end-to-end проверки через реальные сгенерированные Kotlin/UniFFI
 привязки) и P3 (длины/маскирование A3955-фикстур, валидатор длин и
 документация). Все находки закрыты в локальных ветках A/B/C/D и сведены в
-`codex/a61-fixtures-docs`; **итоговый интегрированный SHA — pending**, его
-сообщит капитан после финальной сборки (в этом отчёте он не заявляется). База —
-`fded3733f7a78e7391fc37eff951bbdd5e823848`; проверенные вершины исполнителей:
+проверенную функциональную интеграционную ревизию
+`c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
+`codex/android-471-a61-integration`; последующий docs-only commit выравнивания
+проверяется PR CI на финальном head (self-referential SHA здесь не заявляется).
+База — `fded3733f7a78e7391fc37eff951bbdd5e823848`; проверенные вершины исполнителей:
 A `6f5231b510114a67e5bad1d5c30292dd47aee9be`, B
 `1c7be6c30a7b9587ca47231801fdfa117e41193b`, C
 `dbf2d2c723e05ac88aef095600ad15d875f1c65e`. Rust/Session/Android-код меняли
@@ -937,7 +939,9 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
   `a_new_session_restores_p40i_immersive_acknowledgements`,
   `an_internal_reconnect_restores_p40i_immersive_acknowledgements`,
   `two_sequential_p40i_actions_with_their_own_acks_are_accepted_once`.
-  `separate_identity_family.rs` — 6 новых A3909-тестов:
+  `separate_identity_family.rs` — 6 A3909-тестов (1 новый
+  `a_late_a3909_custom_preset_selection_ack_does_not_confirm_the_next_curve` и
+  5 существующих, остающихся зелёными):
   `a_late_a3909_custom_eq_ack_does_not_confirm_the_next_curve`,
   `a_late_a3909_preset_ack_does_not_confirm_the_next_custom_curve`,
   `a_late_a3909_eq_ack_preserves_the_next_factory_preset_deadline`,
@@ -1123,11 +1127,13 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
   `ModularCommandFailure::Disconnected | ConfirmationInterrupted` вместо точного
   cause; это вне P1–P3 и не менялось (фактический результат после P2-фикса —
   `ConfirmationInterrupted`).
-- **Финальный интегрированный SHA — pending.** Он не заявляется до сообщения
-  капитана; после сборки/прогона на итоговой вершине сведения обновляются.
+- **Ревизия и docs-only commit.** Проверенная функциональная интеграционная
+  ревизия — `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
+  `codex/android-471-a61-integration`; последующий docs-only commit выравнивания
+  проверяется PR CI на финальном head (self-referential SHA не заявляется).
   Аппаратная приёмка #276 не запускалась.
 
-**Проверки D (ветка `codex/a61-fixtures-docs`):** `python -B -m unittest
+**Проверки D:** `python -B -m unittest
 scripts.tests.test_model_parity_android.FixtureContractTest` — **17 OK**;
 `python -B -m unittest discover -s scripts/tests` — **287 OK**;
 `python -B scripts/model_parity_android.py --check` — PASS A0; `--check

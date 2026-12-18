@@ -1072,8 +1072,10 @@ Desktop/CLI. Android-гейт на это не опирается.
 после отправленной записи должен быть typed Unconfirmed), P2 (не хватало e2e
 через реальные сгенерированные Kotlin/UniFFI-привязки) и P3 (длины и
 маскирование A3955-фикстур, валидатор длин, документация). Исправления сведены
-в ветке `codex/a61-fixtures-docs` из проверенных вершин A/B/C; **итоговый
-интегрированный SHA — pending**, его сообщает капитан после финальной сборки.
+из проверенных вершин A/B/C в проверенную функциональную интеграционную
+ревизию `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
+`codex/android-471-a61-integration`; последующий docs-only commit выравнивания
+проверяется PR CI на финальном head (self-referential SHA не заявляется).
 Счётчики матрицы не менялись: **40 моделей, 194 verified, 1131 возможность,
 0 gap, 82 resolved capabilityGaps, 123 AEXC-001, OD-001**; `--check`,
 `--check --strict` и `model_parity_surfaces.py --check` (3403/3403) зелёные.
@@ -1091,8 +1093,10 @@ Desktop/CLI. Android-гейт на это не опирается.
   `ModularCommandFailure::AcknowledgementAmbiguous` /
   `ModularPilotCommandFailure.AcknowledgementAmbiguous` с сообщением «Not
   sent… Reconnect…» (EN/RU), не generic unconfirmed и без retry.
-  Тесты: `ack_ambiguity.rs` (7), новые A3909-тесты в
-  `separate_identity_family.rs` (6), bridge/Kotlin mapping и Robolectric
+  Тесты: `ack_ambiguity.rs` (7), 6 A3909-тестов в
+  `separate_identity_family.rs` (1 новый
+  `a_late_a3909_custom_preset_selection_ack_does_not_confirm_the_next_curve`,
+  5 существующих остаются зелёными), bridge/Kotlin mapping и Robolectric
   сообщение, Kotlin e2e lost-ACK сценарий. RED на базе:
   `a_late_p40i_ack_does_not_confirm_the_next_different_action` получал
   `Ok(Accepted)` вместо `AcknowledgementAmbiguous` (`p1-red.txt`); GREEN:
@@ -1143,7 +1147,9 @@ Desktop/CLI. Android-гейт на это не опирается.
   расширялся; нужно отдельное решение/тесты. Слабая OR-проверка A3028/A3029
   (`Disconnected | ConfirmationInterrupted` в
   `parity_a3028_a3029_tests.rs`) не усиливалась. Физической приёмки, hardware
-  capture или эмулятора в этой части нет; итоговый SHA — pending.
+  capture или эмулятора в этой части нет; проверенная функциональная ревизия —
+  `c11adfc7f95e07e41dbba5d750825241531a2194`, docs-only commit проверяется PR
+  CI на финальном head.
 
 Полные причины, исправления, RED/GREEN-результаты, списки тестов и ограничения —
 в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md#исправления-по-независимому-ревью-codex).
