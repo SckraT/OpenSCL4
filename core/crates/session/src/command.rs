@@ -431,12 +431,13 @@ pub enum CommandError {
     /// The command expired before it could be sent.
     #[error("session command expired in the queue")]
     QueueTimeout,
-    /// An earlier acknowledgement-only write timed out waiting for its acknowledgement.
+    /// An earlier write timed out waiting for its acknowledgement.
     ///
     /// An empty acknowledgement carries no request ID, so after one timed out
     /// on this connection a later acknowledgement for the same command cannot
-    /// be attributed safely. The write is refused before its frame; reconnect
-    /// to get a connection where no earlier acknowledgement can arrive.
+    /// be attributed safely. A later acknowledgement-only write sharing that
+    /// command is refused before its frame; reconnect to get a connection
+    /// where no earlier acknowledgement can arrive.
     #[error(
         "the previous acknowledgement for command {command:02X?} is ambiguous; reconnect before writing again"
     )]
