@@ -883,37 +883,175 @@ UniFFI bindgen, `:app:testX86_64DebugUnitTest` (657, 16 Robolectric),
 `:app:assembleX86_64Debug` — PASS; ktlint/Prettier — PASS; полный AVD —
 **77/77 PASS**; CI на новом SHA — 7/7 (см. PR/Checks #478).
 
-### Повторное ревью PR #478 (Codex): P3 — фикстуры A3955, длины тел и валидатор
+### Исправления по независимому ревью Codex
 
-Независимое ревью Codex PR #478 нашло P3: четыре A3955-записи объявляли
-`lengthBytes: 165` (полную длину кадра) вместо 155-байтного тела, а
-`masking`/`origin` неточно говорили о «шестибайтной команде» и недостаточно
-описывали маскирование входного state; те же формулировки были в
-`core/data/README.md`. Исправлено в `docs/model-parity-android-fixtures.json`,
-`core/data/README.md`, `docs/model-parity-android.md`,
-`scripts/model_parity_android_contract.py` и
-`scripts/tests/test_model_parity_android.py`. Rust/Session/Android-код и
-бинарные oracle-байты не изменялись. Счётчики матрицы сохранены: **40 моделей,
-194 verified, 1131 возможность, 0 gap, 82 resolved capabilityGaps, 123
-AEXC-001, OD-001**.
+Независимое ревью Codex PR #478 выявило P1 (неоднозначность пустого ACK
+A3955/A3909), P2 (EOF после отправленной записи должен быть typed Unconfirmed),
+P2 (не было end-to-end проверки через реальные сгенерированные Kotlin/UniFFI
+привязки) и P3 (длины/маскирование A3955-фикстур, валидатор длин и
+документация). Все находки закрыты в локальных ветках A/B/C/D и сведены в
+`codex/a61-fixtures-docs`; **итоговый интегрированный SHA — pending**, его
+сообщит капитан после финальной сборки (в этом отчёте он не заявляется). База —
+`fded3733f7a78e7391fc37eff951bbdd5e823848`; проверенные вершины исполнителей:
+A `6f5231b510114a67e5bad1d5c30292dd47aee9be`, B
+`1c7be6c30a7b9587ca47231801fdfa117e41193b`, C
+`dbf2d2c723e05ac88aef095600ad15d875f1c65e`. Rust/Session/Android-код меняли
+A/B/C; D менял только fixture/validator/docs и свёл их коммиты. Счётчики матрицы
+сохранены: **40 моделей, 194 verified, 1131 возможность, 0 gap, 82 resolved
+capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
+`model_parity_surfaces.py --check` (3403/3403) — зелёные. Все новые `test:`-ссылки
+в матрице разрешаются валидатором.
+
+#### P1 — пустой ACK не подтверждает следующую запись (A3955 `12 81`, A3909 `02 81`)
+
+- **Причина (RED).** Пустой ACK не несёт request id. После таймаута первой
+  ACK-only записи на текущем соединении (`12 81` A3955 immersive, `02 81` A3909
+  custom EQ) поздний ACK первого кадра мог быть принят как подтверждение
+  следующей записи с тем же opcode — даже с другим значением. Старый
+  `a_late_p40i_ack_is_ignored_and_the_next_queued_action_is_accepted_once`
+  закреплял ложный контракт и был удалён. RED на базе:
+  `ack_ambiguity::a_late_p40i_ack_does_not_confirm_the_next_different_action`
+  получил `Ok(Accepted(...))` при ожидаемом
+  `Err(CommandError::AcknowledgementAmbiguous { command: [18, 129] })`
+  (`p1-red.txt`).
+- **Исправление.** `a3909_eq_ack_ambiguous: bool` заменён на connection-scoped
+  `ambiguous_ack_commands: Vec<[u8; 2]>`; при таймауте Ack-стадии для A3955
+  immersive, A3909 EQ/A3909CustomPreset (общий `02 81`) opcode помечается
+  неоднозначным. Поздний совпадающий ACK игнорируется для любой последующей
+  записи с этим opcode; следующая ACK-only запись с этим opcode после обычного
+  fresh pre-read отклоняется `CommandError::AcknowledgementAmbiguous` **до
+  отправки кадра**. Live A3909 EQ по-прежнему отправляется и ждёт собственный
+  deadline, factory preset читает read-back; несвязанные opcode работают, а
+  новый сеанс/`Input::Opened` (включая internal reconnect) очищает набор.
+- **Android/UI.** `CommandError::AcknowledgementAmbiguous` получил отдельный
+  `ModularCommandFailure::AcknowledgementAmbiguous` (Rust bridge + UniFFI/Kotlin),
+  отдельный `ModularPilotCommandFailure.AcknowledgementAmbiguous` и EN/RU
+  сообщение «Not sent… Reconnect before writing again.» / «Не отправлено…
+  Переподключитесь…», отличное от generic unconfirmed и не предлагающее
+  автоматический retry.
+- **Тесты.** `core/crates/session/tests/ack_ambiguity.rs` — 7 тестов:
+  `a_late_p40i_ack_does_not_confirm_the_next_different_action`,
+  `an_explicit_retry_after_a_lost_p40i_ack_is_refused_without_another_write`,
+  `two_queued_p40i_actions_do_not_write_twice_and_the_queue_continues`,
+  `an_unrelated_p40i_opcode_works_and_the_late_ack_changes_nothing`,
+  `a_new_session_restores_p40i_immersive_acknowledgements`,
+  `an_internal_reconnect_restores_p40i_immersive_acknowledgements`,
+  `two_sequential_p40i_actions_with_their_own_acks_are_accepted_once`.
+  `separate_identity_family.rs` — 6 новых A3909-тестов:
+  `a_late_a3909_custom_eq_ack_does_not_confirm_the_next_curve`,
+  `a_late_a3909_preset_ack_does_not_confirm_the_next_custom_curve`,
+  `a_late_a3909_eq_ack_preserves_the_next_factory_preset_deadline`,
+  `a_late_a3909_custom_preset_selection_ack_does_not_confirm_the_next_curve`,
+  `a_new_session_accepts_a_custom_curve_after_an_ambiguous_ack`,
+  `an_internal_reconnect_clears_the_a3909_acknowledgement_ambiguity`. Плюс
+  `android/src/modular/tests.rs::an_ambiguous_acknowledgement_is_not_collapsed_into_unconfirmed`,
+  `ModularPilotMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage`,
+  `ClosedModeSystemSurfacesRobolectricTest.kt::theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect`
+  и e2e `lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction`.
+  Matrix refs добавлены в A3909 write-settings, A3955 write-settings и A3955
+  capabilityGap `immersiveExperience`; временная ссылка A заменена полным
+  набором реальных тестов.
+- **GREEN (A, независимое подтверждение Spec-ревью).** `ack_ambiguity` 7/7;
+  `a3947_a3955` 46/46; `separate_identity_family` A3909 12/12; полный
+  `openscl4-session` — 872 passed, 0 failed; `cargo fmt --check` и session clippy
+  `-D warnings` — PASS.
+
+#### P2 — EOF после отправленной записи: typed Unconfirmed / ConfirmationInterrupted
+
+- **Причина (RED).** Для уже отправленного кадра разрыв связи (`EOF`/
+  `TransportError::Disconnected`) мог вернуться как голый `Disconnected` без
+  доказательства возможной передачи; старые тесты закрепляли слабые альтернативы
+  `Disconnected | ConfirmationInterrupted`. RED-лог `p2-red.txt`: новый
+  `eof_after_sent_immersive_write_is_unconfirmed_disconnected` на базе не получал
+  `Err(CommandError::Unconfirmed(SessionError::Transport { stage: Receive, error: Disconnected }))`.
+- **Исправление.** `command_error_for` теперь возвращает
+  `CommandError::Unconfirmed(failure)` с точными stage/cause, если запись могла
+  дойти до устройства (`may_have_written`, отправленный peer action, aux write
+  stage); EOF/закрытие **до** отправки остаётся `Disconnected`. ACK, полученный
+  до EOF, сохраняет `Accepted`, а соединение отдельно падает типизированной
+  ошибкой. Internal reconnect сохраняет типизированные terminal-ошибки
+  in-flight команд до очистки состояния и ничего не replay-ит; очередная команда
+  получает `Disconnected`. Android отображает `CommandError::Unconfirmed` в
+  `ModularCommandFailure::ConfirmationInterrupted` с тем же точным cause.
+- **Тесты.** `core/crates/session/tests/a3955_interruption.rs` — 8 тестов:
+  `eof_after_sent_immersive_write_is_unconfirmed_disconnected`,
+  `exact_closed_disconnected_and_io_after_the_sent_write_are_preserved`,
+  `eof_before_the_immersive_write_is_sent_stays_disconnected`,
+  `eof_after_the_acknowledged_write_keeps_accepted_and_fails_only_the_connection`,
+  `a_lost_ack_without_disconnect_is_unconfirmed_timeout_and_the_link_stays_ready`,
+  `closing_the_session_while_awaiting_the_ack_is_unconfirmed_closed`,
+  `internal_reconnect_keeps_the_sent_write_unconfirmed_and_drops_the_queued_command_without_replay`,
+  `internal_reconnect_to_another_device_never_replays_or_confirms_the_old_write`.
+  Два unit-теста в `machine.rs`
+  (`a_disconnected_terminal_failure_keeps_only_transmitted_peer_and_aux_writes_unconfirmed`,
+  `internal_recovery_preserves_the_typed_terminal_error_before_clearing_in_flight_state`),
+  три Android RFCOMM-теста в `android/src/modular/parity_a3955_tests.rs`
+  (`eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted`,
+  `eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection`,
+  `closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed`),
+  обновлённый
+  `catalog_tests.rs::a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_last_confirmed_state`
+  и переименованный
+  `a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_unconfirmed_disconnected`
+  (ссылка матрицы обновлена). Старые слабые OR в A3955-тестах заменены точными
+  `ConfirmationInterrupted` cause; утверждения «не Applied, без повтора,
+  подтверждённый снимок сохранён» сохранены.
+- **GREEN (B).** `cargo test -p openscl4-session` — 875 passed; `parity_a3955_tests`
+  — 10 passed; `openscq30-lib` — все тесты прошли; `fmt --check` и clippy
+  `-D warnings` — PASS; Android-модуль после интеграции — см. ниже 217/217.
+
+#### P2 — Kotlin → UniFFI → Rust bridge end-to-end
+
+- **Причина.** Не было e2e-доказательства через реальные сгенерированные
+  UniFFI-привязки: Rust-мост проверялся in-process, а `AcknowledgementAmbiguous`
+  не имел отдельного Kotlin-типа/сообщения.
+- **Исправление.** Новый `android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt`
+  открывает виртуальный A3955/A3947 через `ModularSessionService.openReal` и
+  сгенерированные привязки; скриптованный platform RFCOMM-connector воспроизводит
+  устройство из закоммиченных masked frame/literals, без production-парсера.
+  Покрыты: `ActionSelect` без значения, литеральные `12 81` тела 00/01/02 в
+  11-байтных кадрах и `Accepted`, invalid value до кадра, потерянный ACK
+  (`ConfirmationInterrupted(Timeout Receive)`), поздний ACK того же/другого
+  значения → `AcknowledgementAmbiguous`, EOF после отправки
+  (`ConfirmationInterrupted(Transport Receive Disconnected)`) и reconnect,
+  проекции widget/notification без вымышленного значения, отсутствие действия у
+  A3947. Добавлены typed `AcknowledgementAmbiguous` в bridge/Kotlin, EN/RU
+  строки и mapping/UI-тесты.
+- **5 Kotlin E2E тестов:**
+  `a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings`,
+  `lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction`,
+  `invalidActionValueIsRejectedBeforeAnyFrame`,
+  `endOfStreamAfterSendIsConfirmationInterruptedAndReconnectRestoresWrites`,
+  `a3947CatalogDoesNotOfferImmersiveExperience`.
+- **GREEN (C, Gradle x86_64Debug).** `A3955ImmersiveExperienceEndToEndTest` —
+  **5/5**; `ModularPilotMappingTest` — **13/13**; все `features.modular.*` unit —
+  **185/185**; `testX86_64DebugUnitTestRobolectric` — **17/17**; cargo
+  `openscq30-android` — **217/217**; `compileX86_64DebugAndroidTestKotlin` —
+  success; UniFFI bindgen и ktlint/fmt — PASS. В raw Windows checkout с CRLF
+  `parity_tests::all_forty_models...` падает на CRLF-vs-LF тексте фикстуры; после
+  нормализации рабочей копии (без committed-изменения) 217/217. Физический
+  эмулятор/instrumentation в этой части не запускались; аппаратная приёмка не
+  заявляется.
+
+#### P3 — фикстуры A3955, длины тел, валидатор и документация
 
 1. **A3955: тело, кадр и происхождение.** Все четыре записи
-   (`ack-disabled`, `ack-gaming`, `ack-movie`, `unconfirmed-movie`) теперь
-   имеют `state.lengthBytes: 155` и
+   (`ack-disabled`, `ack-gaming`, `ack-movie`, `unconfirmed-movie`) теперь имеют
+   `state.lengthBytes: 155` и
    `state.bytesReference: core/data/a3955-pilot-state.bin`; `variant` прямо
    различает 155-байтное тело и 165-байтный полный кадр `01 01`. `origin`
    указывает legacy-источник state `a3955.rs::with_packet_from_firmware_1_6_1`
-   на ревизии `1791f1518581271f95247272c05903b50df616b0`, модель A3955,
-   прошивку `01.61` на обоих наушниках, `kind: legacy_reference` и отдельно
+   на ревизии `1791f1518581271f95247272c05903b50df616b0`, модель A3955, прошивку
+   `01.61` на обоих наушниках, `kind: legacy_reference` и отдельно
    legacy-builder `set_immersive_experience` для команды `12 81`; ссылка на
    state-тест добавлена в `provenance.basis`. `masking` описывает замену
    реального serial в теле по offsets 16–31 на синтетическое model-prefixed
    значение из `core/data/README.md`, пересчёт checksum и отсутствие реальных
-   serial/MAC/peer-идентификаторов. Для исходящей записи зафиксировано:
-   тело `12 81` — **1 байт**, полный кадр — **11 байт** (5-байтный заголовок,
+   serial/MAC/peer-идентификаторов. Для исходящей записи зафиксировано: тело
+   `12 81` — **1 байт**, полный кадр — **11 байт** (5-байтный заголовок,
    2-байтная команда, 2-байтное поле длины `0B 00`, 1-байтное тело, 1-байтная
-   контрольная сумма); синтетический ACK относится только к ACK-only
-   контракту `Accepted`/`Unconfirmed` и не выдаётся за аппаратный результат.
+   контрольная сумма); синтетический ACK относится только к ACK-only контракту
+   `Accepted`/`Unconfirmed` и не выдаётся за аппаратный результат.
 2. **Аудит остальных 55 записей.** Всего 59 записей (21 `legacy_reference`,
    38 `reconstruction`); длины тел и происхождение сверены с oracle:
 
@@ -948,21 +1086,44 @@ AEXC-001, OD-001**.
    Отрицательный тест портит копию реестра: A3955 `ack-disabled` получает
    `lengthBytes: 165` вместо 155, остальные 15 бинарно-подкреплённых записей —
    неверную длину; каждая ошибка содержит id и сообщение о несовпадении длины
-   тела, а исходный реестр остаётся валидным. Тесты сначала падали (RED:
-   `155 != 165`, отсутствовал `_decode_state_frame`, не было 16
-   `bytesReference`), после реализации прошли (GREEN).
-5. **Документация.** `core/data/README.md` теперь прямо различает полные
-   `01 01` кадры 169/165 байт и тела 159/155 байт, объясняет поле длины кадра и
-   trailing bytes, фиксирует masked legacy-derived происхождение без заявления
-   нового hardware capture и описывает 11-байтный полный кадр `12 81` при
-   1-байтном теле; для таблицы separate-identity отмечено, что колонка
-   `Length` — размер файла/кадра, а тело на 10 байт меньше. В
+   тела, а исходный реестр остаётся валидным. RED: `155 != 165`, отсутствовал
+   `_decode_state_frame`, не было 16 `bytesReference`; GREEN — 17 тестов
+   `FixtureContractTest`, полный Python suite 287 OK.
+5. **Документация.** `core/data/README.md` различает полные `01 01` кадры
+   169/165 байт и тела 159/155 байт, объясняет поле длины кадра и trailing bytes,
+   фиксирует masked legacy-derived происхождение без заявления нового hardware
+   capture, описывает 11-байтный полный кадр `12 81` при 1-байтном теле и
+   ACK/EOF-контракт A3955/A3909; для таблицы separate-identity отмечено, что
+   колонка `Length` — размер файла/кадра, а тело на 10 байт меньше. В
    `docs/model-parity-android.md` обновлены формат `state.lengthBytes` /
    `bytesReference`, требования к `origin`/`masking`, правило декодирования
-   бинарных oracle и описание negative-тестов.
+   бинарных oracle, negative-тесты и итоговая сводка ACK/EOF/Kotlin e2e.
 
-**Проверки (ветка `codex/a61-fixtures-docs`):** `python -B -m unittest
-scripts.tests.test_model_parity_android.FixtureContractTest -v` — **17 OK**;
+#### Границы, ограничения и сознательно не изменённое
+
+- **Не hardware.** Все проверки — виртуальные/скриптованные (mock transport,
+  `AndroidRfcommLink` queue, generated bindings); физического захвата, реального
+  RFCOMM-устройства или эмулятора в этой части нет. `3955TEST…`/`3947TEST…` —
+  синтетические значения, не реальные serial.
+- **Вне scope: ResetButtons (`04 82`) и PowerOff (`01 85`) ACK ambiguity.**
+  `leaves_ambiguous_ack` намеренно не расширялся на эти команды. ResetButtons
+  подтверждается ACK (`confirms_with_ack`) и не входит в `leaves_ambiguous_ack`;
+  PowerOff (только A3116, `is_action`) при таймауте возвращает
+  `PowerOffUnconfirmed` без пометки ambiguity. Поздний пустой ACK от прежнего
+  таймаута теоретически всё ещё может быть принят следующей такой же командой.
+  Это не исправлялось; нужны отдельное решение/тесты.
+- **Слабая A3028 OR-проверка не усилена.** В
+  `android/src/modular/parity_a3028_a3029_tests.rs` тест потери подтверждения
+  A3028/A3029 всё ещё принимает
+  `ModularCommandFailure::Disconnected | ConfirmationInterrupted` вместо точного
+  cause; это вне P1–P3 и не менялось (фактический результат после P2-фикса —
+  `ConfirmationInterrupted`).
+- **Финальный интегрированный SHA — pending.** Он не заявляется до сообщения
+  капитана; после сборки/прогона на итоговой вершине сведения обновляются.
+  Аппаратная приёмка #276 не запускалась.
+
+**Проверки D (ветка `codex/a61-fixtures-docs`):** `python -B -m unittest
+scripts.tests.test_model_parity_android.FixtureContractTest` — **17 OK**;
 `python -B -m unittest discover -s scripts/tests` — **287 OK**;
 `python -B scripts/model_parity_android.py --check` — PASS A0; `--check
 --strict` — PASS strict; `python -B scripts/model_parity_surfaces.py --check` —

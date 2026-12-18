@@ -1047,13 +1047,13 @@ A3951 4, A3955 4) ссылаются через `state.bytesReference` на за
 бинарные state-oracle; их `lengthBytes` (36/84/155) совпадает с длиной
 декодированного тела, а полные кадры (46/94/165) учитываются отдельно.
 
-| Тикет | Модели       | Строки |                                                       CapabilityGaps |     Фикстуры | Доказательства                                                                                                                                                                                                                                                                      |
-| ----- | ------------ | -----: | -------------------------------------------------------------------: | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #466  | A3028, A3029 |  4 + 4 |                                               1 + 1 (`autoPowerOff`) |    4 + 3 = 7 | `parity_a3028_a3029_tests.rs`, `ModularA3028A3029AutoPowerOffTest.kt`, `ModularA3028A3029RobolectricTest.kt`; 67-байтный masked legacy-пример A3028, реконструкция A3029, отрицательные 60/70-байтные варианты, `01 86` и свежий `01 01`                                            |
-| #467  | A3909        | 3 read |                                               1 (`batteryLevelLeft`) |            8 | `parity_a3909_tests.rs`, `ModularA3909BatteryTest.kt`, `a3909_battery.rs`, Robolectric-поверхности; исходный disconnected capture с левым `0xFF`, реконструкции обоих/только правого/только левого/отсутствия, переходы без устаревших значений; write-строка уже была verified     |
-| #468  | A3931, A3935 |  4 + 4 |                                                        6 + 6 (жесты) | 18 + 18 = 36 | `parity_a3931_a3935_tests.rs`, `A3931A3935GesturesEndToEndTest.kt`, `a3931_family.rs`; исходный disabled snapshot, enabled/mixed реконструкции, `04 81 → 04 83`, TWS-половина, потерянное подтверждение                                                                             |
-| #469  | A3951        |      4 | 3 (`noiseCancelingMode`, `transparencyMode`, `customNoiseCanceling`) |            4 | `parity_a3951_tests.rs`, `ModularA3951SubmodesTest.kt`, `ModularA3951SubmodesRobolectricTest.kt`, `a3951_submodes.rs` (models/session), CLI-тесты; `06 81` по свежему снимку, ANC Transport/Outdoor/Indoor/Custom 0–10, FullyTransparent/VocalMode, `0xFF`, сохранение EQ и соседей |
-| #470  | A3955        |      4 |                                            1 (`immersiveExperience`) |            4 | `parity_a3955_tests.rs`, `ModularA3955ImmersiveTest.kt`, `a3947_a3955.rs`, `ModularSettingsWriterTest.kt`; `Setting::ActionSelect`, `12 81` тела 0/1/2, ACK→`Accepted`, потеря ACK→`Unconfirmed`, неизвестное текущее значение на всех поверхностях                                 |
+| Тикет | Модели       | Строки |                                                       CapabilityGaps |     Фикстуры | Доказательства                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----- | ------------ | -----: | -------------------------------------------------------------------: | -----------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #466  | A3028, A3029 |  4 + 4 |                                               1 + 1 (`autoPowerOff`) |    4 + 3 = 7 | `parity_a3028_a3029_tests.rs`, `ModularA3028A3029AutoPowerOffTest.kt`, `ModularA3028A3029RobolectricTest.kt`; 67-байтный masked legacy-пример A3028, реконструкция A3029, отрицательные 60/70-байтные варианты, `01 86` и свежий `01 01`                                                                                                                                                                                    |
+| #467  | A3909        | 3 read |                                               1 (`batteryLevelLeft`) |            8 | `parity_a3909_tests.rs`, `ModularA3909BatteryTest.kt`, `a3909_battery.rs`, Robolectric-поверхности; исходный disconnected capture с левым `0xFF`, реконструкции обоих/только правого/только левого/отсутствия, переходы без устаревших значений; write-строка уже была verified; `separate_identity_family.rs` — late ACK `02 81` не подтверждает следующую запись, live deadline и сброс ambiguity новым сеансом/reconnect |
+| #468  | A3931, A3935 |  4 + 4 |                                                        6 + 6 (жесты) | 18 + 18 = 36 | `parity_a3931_a3935_tests.rs`, `A3931A3935GesturesEndToEndTest.kt`, `a3931_family.rs`; исходный disabled snapshot, enabled/mixed реконструкции, `04 81 → 04 83`, TWS-половина, потерянное подтверждение                                                                                                                                                                                                                     |
+| #469  | A3951        |      4 | 3 (`noiseCancelingMode`, `transparencyMode`, `customNoiseCanceling`) |            4 | `parity_a3951_tests.rs`, `ModularA3951SubmodesTest.kt`, `ModularA3951SubmodesRobolectricTest.kt`, `a3951_submodes.rs` (models/session), CLI-тесты; `06 81` по свежему снимку, ANC Transport/Outdoor/Indoor/Custom 0–10, FullyTransparent/VocalMode, `0xFF`, сохранение EQ и соседей                                                                                                                                         |
+| #470  | A3955        |      4 |                                            1 (`immersiveExperience`) |            4 | `parity_a3955_tests.rs`, `ModularA3955ImmersiveTest.kt`, `A3955ImmersiveExperienceEndToEndTest.kt`, `ack_ambiguity.rs`, `a3955_interruption.rs`, `ModularSettingsWriterTest.kt`; `Setting::ActionSelect`, `12 81` тела 0/1/2, ACK→`Accepted`, потеря ACK/EOF→сессия `Unconfirmed`→Android `ConfirmationInterrupted`, поздний ACK→`AcknowledgementAmbiguous` до кадра, неизвестное текущее значение на всех поверхностях     |
 
 `EXC-011` (Desktop/CLI exception для трёх A3951 sub-mode) после #469 технически
 устарел: общая сессионная команда появилась, а общий каталог публикует эти три
@@ -1065,3 +1065,85 @@ Desktop/CLI. Android-гейт на это не опирается.
 Подробный отчёт A6.1 (base/head, конфликты, тесты, CI, AVD/ABI/API, ограничения,
 регрессии S2–S4, #276) — в
 [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+
+## Исправления по независимому ревью Codex
+
+Ревью Codex PR #478 нашло P1 (неоднозначность пустого ACK A3955/A3909), P2 (EOF
+после отправленной записи должен быть typed Unconfirmed), P2 (не хватало e2e
+через реальные сгенерированные Kotlin/UniFFI-привязки) и P3 (длины и
+маскирование A3955-фикстур, валидатор длин, документация). Исправления сведены
+в ветке `codex/a61-fixtures-docs` из проверенных вершин A/B/C; **итоговый
+интегрированный SHA — pending**, его сообщает капитан после финальной сборки.
+Счётчики матрицы не менялись: **40 моделей, 194 verified, 1131 возможность,
+0 gap, 82 resolved capabilityGaps, 123 AEXC-001, OD-001**; `--check`,
+`--check --strict` и `model_parity_surfaces.py --check` (3403/3403) зелёные.
+
+- **P1 — ACK ambiguity.** Причина: пустой ACK не содержит request id, поэтому
+  поздний ACK таймаутнувшей ACK-only записи `12 81` (A3955
+  `immersiveExperience`) или `02 81` (A3909 custom EQ/custom preset selection)
+  мог подтвердить следующую запись с тем же opcode. Исправление: connection-scoped
+  `ambiguous_ack_commands` в `SessionMachine`; совпадающий ACK игнорируется для
+  неоднозначного opcode, а следующая ACK-only запись с ним после fresh pre-read
+  отклоняется `CommandError::AcknowledgementAmbiguous` до отправки кадра.
+  `Input::Opened` (новый сеанс или internal reconnect) очищает набор; live A3909
+  EQ ждёт собственный deadline, factory preset читает read-back, несвязанные
+  opcode работают. Android получает отдельный
+  `ModularCommandFailure::AcknowledgementAmbiguous` /
+  `ModularPilotCommandFailure.AcknowledgementAmbiguous` с сообщением «Not
+  sent… Reconnect…» (EN/RU), не generic unconfirmed и без retry.
+  Тесты: `ack_ambiguity.rs` (7), новые A3909-тесты в
+  `separate_identity_family.rs` (6), bridge/Kotlin mapping и Robolectric
+  сообщение, Kotlin e2e lost-ACK сценарий. RED на базе:
+  `a_late_p40i_ack_does_not_confirm_the_next_different_action` получал
+  `Ok(Accepted)` вместо `AcknowledgementAmbiguous` (`p1-red.txt`); GREEN:
+  `ack_ambiguity` 7/7, `a3947_a3955` 46/46, A3909 `separate_identity_family`
+  12/12, полный `openscl4-session` 872 passed.
+- **P2 — EOF/Unconfirmed.** Причина: разрыв после уже отправленного кадра мог
+  вернуться как голый `Disconnected`, а старые проверки принимали слабые
+  альтернативы. Исправление: `command_error_for` возвращает
+  `CommandError::Unconfirmed(failure)` с точными stage/cause, если запись могла
+  дойти до устройства; EOF до отправки остаётся `Disconnected`; ACK до EOF
+  сохраняет `Accepted`, а соединение падает отдельно; internal reconnect
+  сохраняет типизированные terminal-ошибки и ничего не replay-ит. Android
+  отображает это в `ModularCommandFailure::ConfirmationInterrupted` с точным
+  cause. Тесты: `a3955_interruption.rs` (8), два unit-теста `machine.rs`, три
+  RFCOMM-теста `parity_a3955_tests.rs`, обновлённый
+  `catalog_tests.rs::a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_last_confirmed_state`
+  и переименованный
+  `a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_unconfirmed_disconnected`
+  (ссылка матрицы обновлена). RED: `p2-red.txt`; GREEN B:
+  `openscl4-session` 875 passed, `parity_a3955_tests` 10 passed, fmt/clippy PASS.
+- **P2 — Kotlin/UniFFI e2e.** Новый
+  `A3955ImmersiveExperienceEndToEndTest.kt` (5 тестов) проходит
+  `ModularSessionService.openReal` и сгенерированные привязки со скриптованным
+  platform RFCOMM-connector из закоммиченных masked frame/literal: ActionSelect
+  без значения, `12 81` тела 00/01/02 и `Accepted`, invalid value до кадра,
+  потерянный ACK → `ConfirmationInterrupted(Timeout Receive)`, поздний ACK →
+  `AcknowledgementAmbiguous` без повторной отправки, EOF после отправки →
+  `ConfirmationInterrupted(Transport Receive Disconnected)` и reconnect,
+  проекции widget/notification без вымышленного значения, A3947 без действия.
+  GREEN C (Gradle x86_64Debug): E2E **5/5**, `ModularPilotMappingTest`
+  **13/13**, `features.modular.*` **185/185**, Robolectric **17/17**, cargo
+  `openscq30-android` **217/217**; UniFFI bindgen/ktlint/fmt PASS. Это
+  виртуальный скриптованный RFCOMM-тест, не hardware и не эмулятор.
+- **P3 — фикстуры, валидатор, docs.** Четыре A3955-записи исправлены на
+  `lengthBytes: 155` (тело) с `bytesReference: core/data/a3955-pilot-state.bin`
+  и явным различением 165-байтного полного кадра, 1-байтного тела `12 81` и
+  11-байтного полного outbound-кадра; происхождение/маскирование описывают
+  legacy-источник, ревизию `1791f151…`, firmware `01.61` и замену serial на
+  синтетический. Восемь A3909-записей получили `bytesReference`; A3028/A3029
+  masking уточнён. Все 59 записей (21 `legacy_reference`, 38 `reconstruction`)
+  проверены; `state.bytesReference` валидируется как полный `01 01` кадр
+  (header, command, frame length, checksum) и должен давать ровно
+  `state.lengthBytes`; negative-тест на копии реестра с A3955 165 вместо 155 и
+  другими неверными длинами падает. Оракулы не изменялись.
+- **Границы и не исправленное.** ResetButtons (`04 82`) и PowerOff (`01 85`,
+  A3116) имеют аналогичный риск пустого ACK (поздний ACK может быть принят
+  следующей такой же командой), но `leaves_ambiguous_ack` на них намеренно не
+  расширялся; нужно отдельное решение/тесты. Слабая OR-проверка A3028/A3029
+  (`Disconnected | ConfirmationInterrupted` в
+  `parity_a3028_a3029_tests.rs`) не усиливалась. Физической приёмки, hardware
+  capture или эмулятора в этой части нет; итоговый SHA — pending.
+
+Полные причины, исправления, RED/GREEN-результаты, списки тестов и ограничения —
+в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md#исправления-по-независимому-ревью-codex).

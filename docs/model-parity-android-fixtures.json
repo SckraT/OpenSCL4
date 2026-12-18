@@ -3547,7 +3547,7 @@
           "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
           "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs"
         },
-        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: a NoiseCanceling state changes the noise-canceling submode in one 06 81 body that echoes transparency and custom bytes.",
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: a NoiseCanceling state changes the noise-canceling submode in one 06 81 body that echoes transparency and custom bytes. The byte oracle is core/data/a3951-state.bin (84-byte body in a 94-byte frame); this reconstruction patches only the sound-mode block at body offsets 77-80 and recomputes the frame checksum.",
         "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
         "basis": [
           "doc:core/data/README.md::## Separate-identity TWS reference",
@@ -3621,7 +3621,7 @@
           "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
           "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs"
         },
-        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: changing transparency keeps the reported ambient, noise-canceling and custom bytes in one 06 81 body.",
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: changing transparency keeps the reported ambient, noise-canceling and custom bytes in one 06 81 body. The byte oracle is core/data/a3951-state.bin (84-byte body in a 94-byte frame); this reconstruction patches only the sound-mode block at body offsets 77-80 and recomputes the frame checksum.",
         "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
         "basis": [
           "doc:core/data/README.md::## Separate-identity TWS reference",
@@ -3695,7 +3695,7 @@
           "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
           "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/a3951.rs"
         },
-        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: the 0..10 custom value is the fourth byte of the same 06 81 body and is echoed with the unchanged ambient, noise-canceling and transparency fields.",
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy SoundModesStateModifier: the 0..10 custom value is the fourth byte of the same 06 81 body and is echoed with the unchanged ambient, noise-canceling and transparency fields. The byte oracle is core/data/a3951-state.bin (84-byte body in a 94-byte frame); this reconstruction patches only the sound-mode block at body offsets 77-80 and recomputes the frame checksum.",
         "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
         "basis": [
           "doc:core/data/README.md::## Separate-identity TWS reference",
@@ -3769,7 +3769,7 @@
           "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
           "link": "https://github.com/SckraT/OpenSCL4/blob/6ffbed9c3f25a13d8ee49e5377dcf43092dd2192/lib/src/devices/soundcore/common/structures/sound_modes.rs"
         },
-        "origin": "Reconstructed from the derived A3951 state layout and the legacy CustomNoiseCanceling special case that preserves 0xFF; unrelated sound-mode writes echo that byte instead of substituting a numeric level.",
+        "origin": "Reconstructed from the derived A3951 state layout and the legacy CustomNoiseCanceling special case that preserves 0xFF; unrelated sound-mode writes echo that byte instead of substituting a numeric level. The byte oracle is core/data/a3951-state.bin (84-byte body in a 94-byte frame); this reconstruction patches only the sound-mode block at body offsets 77-80 and recomputes the frame checksum.",
         "masking": "The derived state body carries no serial, MAC or peer data; the four-byte write body contains no identifiers.",
         "basis": [
           "doc:core/data/README.md::## Separate-identity TWS reference",

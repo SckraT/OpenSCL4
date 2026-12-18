@@ -731,7 +731,9 @@ The `Length` column is the size of the complete committed frame or file, not
 the decoded state body length used by Android fixtures. For example,
 [a3909-state.bin](a3909-state.bin) is a 46-byte frame with a 36-byte body and
 [a3951-state.bin](a3951-state.bin) is a 94-byte frame with an 84-byte body;
-the `01 01` body is always ten bytes shorter than its frame.
+a checksummed `01 01` body is ten bytes shorter than its frame. The
+checksum-less A3116 frames are the exception: their nine-byte overhead gives a
+45-byte frame with a 36-byte body.
 
 The LDAC fixtures are the `01 7F` replies the A3930 and A3951 drivers request
 after the state: the A3930 fixture reports the flag off and the A3951 fixture
@@ -809,12 +811,16 @@ The virtual reply is the empty `02 81` acknowledgement from the legacy
 supplies the pre-write state. Its `01 01` body carries the preset id at offsets
 6–7, and the legacy parser derives a zero curve for `FE FE`. A matching ACK
 returns `Accepted` with the last confirmed snapshot for a custom curve queued
-as a quick preset. An ACK timeout on that write returns `Unconfirmed`. After
-any A3909 EQ ACK timeout, the next custom quick preset requires a new
-connection. Live writes still use the normal interval and wait until their
-deadline when the ACK cannot be attributed. A factory preset then starts
-read-back at its own ACK deadline. The two write bodies and the ACK are
-protocol references for the virtual test.
+as a quick preset. An ACK timeout on that write returns `Unconfirmed`. Because an
+empty `02 81` acknowledgement carries no request ID, that timeout leaves the
+command ambiguous on the current connection: the next ACK-only `02 81`
+custom-curve write is refused after its fresh pre-read and before its frame with
+`CommandError::AcknowledgementAmbiguous` until a new session or an internal
+reconnect clears the connection state. A late ACK never confirms a later write,
+including a factory preset. Live writes still use the normal interval and wait
+until their own deadline when the ACK cannot be attributed; a factory preset then
+starts read-back at its own ACK deadline. Unrelated opcodes remain usable. The
+two write bodies and the ACK are protocol references for the virtual test.
 [Session replay](../crates/session/tests/separate_identity_family.rs)
 
 The **HearID variants follow the legacy registrations.** The A3909 state parses
@@ -2096,6 +2102,26 @@ one-byte body and a 1-byte additive checksum. The one-byte body contains no
 identifiers; the state serial masking is described above. The state does not
 report the current immersive experience, so no read-back fixture exists for it.
 
+The `12 81` operation is acknowledgement-only. An empty acknowledgement carries
+no request ID, so a timeout leaves the command ambiguous on the current
+connection: the next `12 81` action (same or different value) is refused after
+its fresh pre-read and before its write frame with
+`CommandError::AcknowledgementAmbiguous`; a late ACK never confirms it, and no
+automatic replay occurs. A new session or an internal reconnect clears the
+ambiguity. If the sent frame is interrupted by EOF/Closed/transport failure
+before the acknowledgement, the session result is `CommandError::Unconfirmed`
+with the exact stage and cause, while an EOF before the frame is sent stays
+`Disconnected`; an already acknowledged action stays `Accepted` and only the
+connection fails. Android maps `Unconfirmed` to
+`ModularCommandFailure::ConfirmationInterrupted` with the exact cause and
+`AcknowledgementAmbiguous` to its own typed refusal whose message says the write
+was not sent and directs reconnect, not retry. The committed state and outbound
+literals are replayed through the generated UniFFI bindings in
+`A3955ImmersiveExperienceEndToEndTest.kt`; this is a scripted virtual RFCOMM
+test, not a hardware run. The same late-ACK and interruption cases are pinned by
+`core/crates/session/tests/ack_ambiguity.rs` and
+`core/crates/session/tests/a3955_interruption.rs`.
+
 The extended sound-mode fields are now decoded from the measured layouts. A byte
 outside the documented set decodes as `None` (for example an out-of-range manual
 or adaptive level), never as the legacy parser's clamped default; an unknown
@@ -2148,7 +2174,9 @@ followed by a fresh state read; without the acknowledgement it reports
 `Unconfirmed`. No captured acknowledgement or post-reset block exists for either
 model, so the acknowledgement form is the shared #137 empty-response contract and
 the post-write button block is assembled from the documented write effect rather
-than a separate capture.
+than a separate capture. The connection-scoped ambiguity refusal above is scoped
+to the acknowledgement-only A3955 and A3909 writes; analogous `04 82` reset and
+`01 85` power-off ambiguity is not changed here.
 
 Both measured states report only the first equalizer channel: the second channel
 block at body offsets 49–58 (A3947) and 50–59 (A3955) begins with the absent

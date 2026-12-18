@@ -3757,7 +3757,13 @@
           "evidence": [
             "test:android/src/modular/parity_tests.rs::a3909_connected_pair_confirms_a_factory_preset_and_acknowledges_the_custom_curve",
             "test:android/src/modular/catalog_tests.rs::a3909_acknowledges_a_custom_equalizer_curve_while_a_factory_preset_confirms_from_state",
-            "test:android/src/modular/catalog_tests.rs::a3909_captured_disconnected_pair_refuses_both_equalizer_rows_before_a_frame"
+            "test:android/src/modular/catalog_tests.rs::a3909_captured_disconnected_pair_refuses_both_equalizer_rows_before_a_frame",
+            "test:core/crates/session/tests/separate_identity_family.rs::a_late_a3909_custom_eq_ack_does_not_confirm_the_next_curve",
+            "test:core/crates/session/tests/separate_identity_family.rs::a_late_a3909_preset_ack_does_not_confirm_the_next_custom_curve",
+            "test:core/crates/session/tests/separate_identity_family.rs::a_late_a3909_eq_ack_preserves_the_next_factory_preset_deadline",
+            "test:core/crates/session/tests/separate_identity_family.rs::a_late_a3909_custom_preset_selection_ack_does_not_confirm_the_next_curve",
+            "test:core/crates/session/tests/separate_identity_family.rs::a_new_session_accepts_a_custom_curve_after_an_ambiguous_ack",
+            "test:core/crates/session/tests/separate_identity_family.rs::an_internal_reconnect_clears_the_a3909_acknowledgement_ambiguity"
           ]
         },
         {
@@ -7317,7 +7323,7 @@
             "test:core/crates/session/tests/a3951_submodes.rs::a3951_transparency_confirms_both_modes_and_preserves_the_absent_custom_marker",
             "test:core/crates/session/tests/a3951_submodes.rs::a3951_custom_level_confirms_zero_and_ten_from_a_fresh_read_back",
             "test:core/crates/session/tests/a3951_submodes.rs::a3951_state_read_timeout_after_ack_is_unconfirmed",
-            "test:core/crates/session/tests/a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_disconnected",
+            "test:core/crates/session/tests/a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_unconfirmed_disconnected",
             "test:core/crates/session/tests/a3951_submodes.rs::a3951_fresh_pre_read_selects_the_transition_and_unknown_readback_is_unconfirmed",
             "test:core/crates/session/tests/a3951_submodes.rs::a3951_unknown_custom_byte_is_not_a_confirmed_ready_state",
             "test:core/crates/session/tests/a3951_submodes.rs::a3951_unknown_custom_pre_read_does_not_confirm_ten_without_a_frame",
@@ -8251,7 +8257,8 @@
             "test:android/src/modular/catalog_tests.rs::a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls",
             "test:android/src/modular/catalog_tests.rs::airplane_mode_refusals_before_a_frame_stay_distinct_from_unconfirmed_writes",
             "test:core/crates/session/tests/a3954_parity.rs::an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls",
-            "test:core/crates/session/tests/a3954_parity.rs::an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame"
+            "test:core/crates/session/tests/a3954_parity.rs::an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame",
+            "test:android/src/modular/catalog_tests.rs::a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_last_confirmed_state"
           ]
         },
         {
@@ -8559,7 +8566,10 @@
           "evidence": [
             "test:android/src/modular/parity_a3955_tests.rs::android_action_rows_offer_a3955_immersive_without_a_selected_value",
             "test:android/src/modular/parity_a3955_tests.rs::shared_catalog_and_desktop_cli_do_not_receive_the_android_action_row",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::composeContentPublishesTheActionWithoutInventingACurrentMode"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::composeContentPublishesTheActionWithoutInventingACurrentMode",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::endOfStreamAfterSendIsConfirmationInterruptedAndReconnectRestoresWrites"
           ]
         },
         {
@@ -8625,7 +8635,30 @@
             "test:android/src/modular/parity_a3955_tests.rs::explicit_acknowledged_actions_keep_the_existing_queue_order",
             "test:core/crates/session/tests/a3947_a3955.rs::a_late_p40i_ack_is_ignored_and_the_next_queued_action_is_accepted_once",
             "test:core/crates/session/tests/a3947_a3955.rs::repeating_a_p40i_immersive_action_is_another_acknowledged_action",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::theGeneratedBindingTranslatesTheActionAsUnknownWithoutEchoingAChoice"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::theGeneratedBindingTranslatesTheActionAsUnknownWithoutEchoingAChoice",
+            "test:core/crates/session/tests/ack_ambiguity.rs::an_explicit_retry_after_a_lost_p40i_ack_is_refused_without_another_write",
+            "test:core/crates/session/tests/ack_ambiguity.rs::two_queued_p40i_actions_do_not_write_twice_and_the_queue_continues",
+            "test:core/crates/session/tests/ack_ambiguity.rs::an_unrelated_p40i_opcode_works_and_the_late_ack_changes_nothing",
+            "test:core/crates/session/tests/ack_ambiguity.rs::a_new_session_restores_p40i_immersive_acknowledgements",
+            "test:core/crates/session/tests/ack_ambiguity.rs::an_internal_reconnect_restores_p40i_immersive_acknowledgements",
+            "test:core/crates/session/tests/ack_ambiguity.rs::two_sequential_p40i_actions_with_their_own_acks_are_accepted_once",
+            "test:core/crates/session/tests/a3955_interruption.rs::eof_after_sent_immersive_write_is_unconfirmed_disconnected",
+            "test:core/crates/session/tests/a3955_interruption.rs::exact_closed_disconnected_and_io_after_the_sent_write_are_preserved",
+            "test:core/crates/session/tests/a3955_interruption.rs::eof_before_the_immersive_write_is_sent_stays_disconnected",
+            "test:core/crates/session/tests/a3955_interruption.rs::eof_after_the_acknowledged_write_keeps_accepted_and_fails_only_the_connection",
+            "test:core/crates/session/tests/a3955_interruption.rs::a_lost_ack_without_disconnect_is_unconfirmed_timeout_and_the_link_stays_ready",
+            "test:core/crates/session/tests/a3955_interruption.rs::closing_the_session_while_awaiting_the_ack_is_unconfirmed_closed",
+            "test:core/crates/session/tests/a3955_interruption.rs::internal_reconnect_keeps_the_sent_write_unconfirmed_and_drops_the_queued_command_without_replay",
+            "test:core/crates/session/tests/a3955_interruption.rs::internal_reconnect_to_another_device_never_replays_or_confirms_the_old_write",
+            "test:android/src/modular/parity_a3955_tests.rs::eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted",
+            "test:android/src/modular/parity_a3955_tests.rs::eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection",
+            "test:android/src/modular/parity_a3955_tests.rs::closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::invalidActionValueIsRejectedBeforeAnyFrame",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::endOfStreamAfterSendIsConfirmationInterruptedAndReconnectRestoresWrites"
           ]
         },
         {
@@ -8698,7 +8731,9 @@
           },
           "evidence": [
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::notificationAndWidgetKeepTheActionAsUnknownChoices"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::notificationAndWidgetKeepTheActionAsUnknownChoices",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction"
           ]
         },
         {
@@ -8772,7 +8807,9 @@
           },
           "evidence": [
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::notificationAndWidgetKeepTheActionAsUnknownChoices"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::notificationAndWidgetKeepTheActionAsUnknownChoices",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction"
           ]
         }
       ],
@@ -8800,7 +8837,31 @@
           "evidence": [
             "test:android/src/modular/parity_a3955_tests.rs::android_action_rows_offer_a3955_immersive_without_a_selected_value",
             "test:android/src/modular/parity_a3955_tests.rs::three_choices_send_independent_12_81_bodies_and_ack_as_accepted",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theA3955ImmersiveActionNeverShowsAChosenModeAsConfirmedOnSystemSurfaces",
+            "test:core/crates/session/tests/ack_ambiguity.rs::a_late_p40i_ack_does_not_confirm_the_next_different_action",
+            "test:core/crates/session/tests/ack_ambiguity.rs::an_explicit_retry_after_a_lost_p40i_ack_is_refused_without_another_write",
+            "test:core/crates/session/tests/ack_ambiguity.rs::two_queued_p40i_actions_do_not_write_twice_and_the_queue_continues",
+            "test:core/crates/session/tests/ack_ambiguity.rs::an_unrelated_p40i_opcode_works_and_the_late_ack_changes_nothing",
+            "test:core/crates/session/tests/ack_ambiguity.rs::a_new_session_restores_p40i_immersive_acknowledgements",
+            "test:core/crates/session/tests/ack_ambiguity.rs::an_internal_reconnect_restores_p40i_immersive_acknowledgements",
+            "test:core/crates/session/tests/ack_ambiguity.rs::two_sequential_p40i_actions_with_their_own_acks_are_accepted_once",
+            "test:core/crates/session/tests/a3955_interruption.rs::eof_after_sent_immersive_write_is_unconfirmed_disconnected",
+            "test:core/crates/session/tests/a3955_interruption.rs::exact_closed_disconnected_and_io_after_the_sent_write_are_preserved",
+            "test:core/crates/session/tests/a3955_interruption.rs::eof_before_the_immersive_write_is_sent_stays_disconnected",
+            "test:core/crates/session/tests/a3955_interruption.rs::eof_after_the_acknowledged_write_keeps_accepted_and_fails_only_the_connection",
+            "test:core/crates/session/tests/a3955_interruption.rs::a_lost_ack_without_disconnect_is_unconfirmed_timeout_and_the_link_stays_ready",
+            "test:core/crates/session/tests/a3955_interruption.rs::closing_the_session_while_awaiting_the_ack_is_unconfirmed_closed",
+            "test:core/crates/session/tests/a3955_interruption.rs::internal_reconnect_keeps_the_sent_write_unconfirmed_and_drops_the_queued_command_without_replay",
+            "test:core/crates/session/tests/a3955_interruption.rs::internal_reconnect_to_another_device_never_replays_or_confirms_the_old_write",
+            "test:android/src/modular/parity_a3955_tests.rs::eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted",
+            "test:android/src/modular/parity_a3955_tests.rs::eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection",
+            "test:android/src/modular/parity_a3955_tests.rs::closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::invalidActionValueIsRejectedBeforeAnyFrame",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::endOfStreamAfterSendIsConfirmationInterruptedAndReconnectRestoresWrites"
           ]
         },
         {
