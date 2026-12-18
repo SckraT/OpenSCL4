@@ -12,6 +12,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
+import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
@@ -194,9 +195,9 @@ class A3955ImmersiveExperienceEndToEndTest {
             val afterTimeout = awaitSettledReady(service, connector)
             assertEquals(baselineRows, catalogRows(afterTimeout.snapshot()))
 
-            // Hold only the first ACK and deliver it while the repeated 12 81 action is being
-            // processed. On the old session the repeat reached the link and accepted this stale
-            // frame; the current contract refuses the repeat before its write frame.
+            // Hold only the first ACK and deliver it while an identical repeated 12 81 action
+            // is being processed. On the old session the repeat reached the link and accepted
+            // this stale frame; the current contract refuses the repeat before its write frame.
             val savedAckLink = connector.activeLink()
                 ?: error("the scripted connector has no active link")
             val lateAckDelivered = AtomicBoolean(false)
@@ -209,12 +210,12 @@ class A3955ImmersiveExperienceEndToEndTest {
                 afterTimeout.sessionToken,
                 afterTimeout.revision,
                 "immersiveExperience",
-                valueJson("GamingMode"),
+                valueJson("MovieMode"),
             )
             lateAck.join(10_000)
             assertTrue("the saved late ACK was delivered to the session", lateAckDelivered.get())
             assertEquals(
-                "the ambiguous repeat is refused before its write frame",
+                "repeating the same value after the lost ACK is refused before its write frame",
                 ModularWriteResult.Failed(ModularCommandFailure.AcknowledgementAmbiguous),
                 refused,
             )
@@ -228,7 +229,7 @@ class A3955ImmersiveExperienceEndToEndTest {
             assertActionSelectWithoutValue(
                 afterRefusal.snapshot().catalog.single { it.settingId == "immersiveExperience" },
             )
-            assertProjectionsKeepActualModeUnknown(afterRefusal.snapshot(), "GamingMode")
+            assertProjectionsKeepActualModeUnknown(afterRefusal.snapshot(), "MovieMode")
             Thread.sleep(150)
             connector.assertImmersiveFrames(MOVIE_FRAME)
             assertEquals(
@@ -236,6 +237,31 @@ class A3955ImmersiveExperienceEndToEndTest {
                 baselineRows,
                 catalogRows(awaitSettledReady(service, connector).snapshot()),
             )
+
+            // A different value of the same 12 81 command is also refused before its frame:
+            // the stale ACK belongs to the command's opcode, not to the requested value.
+            val differentValue = service.writeSetting(
+                afterRefusal.sessionToken,
+                afterRefusal.revision,
+                "immersiveExperience",
+                valueJson("GamingMode"),
+            )
+            assertEquals(
+                "a different value of the ambiguous 12 81 command is refused before its write frame",
+                ModularWriteResult.Failed(ModularCommandFailure.AcknowledgementAmbiguous),
+                differentValue,
+            )
+            connector.assertImmersiveFrames(MOVIE_FRAME)
+            val afterDifferentValue = awaitSettledReady(service, connector)
+            assertEquals(
+                "the refused different value leaves the confirmed state unchanged",
+                baselineRows,
+                catalogRows(afterDifferentValue.snapshot()),
+            )
+            assertActionSelectWithoutValue(
+                afterDifferentValue.snapshot().catalog.single { it.settingId == "immersiveExperience" },
+            )
+            assertProjectionsKeepActualModeUnknown(afterDifferentValue.snapshot(), "GamingMode")
 
             val failure = (refused as ModularWriteResult.Failed).failure
             val typed = failure.toPilotCommandFailure()
@@ -349,8 +375,18 @@ class A3955ImmersiveExperienceEndToEndTest {
             assertTrue("EOF does not trigger an automatic repeat of 12 81", connector.immersiveWrites().size == 1)
             assertProjectionsKeepActualModeUnknown(lastConfirmed, "Disabled")
 
-            service.closeSession()
-            assertTrue(service.currentView().connection is ModularConnection.Closed)
+            val closeFailure = runCatching { service.closeSession() }.exceptionOrNull()
+            assertTrue(
+                "closing the EOF-failed link reports the typed close failure: $closeFailure",
+                closeFailure is ModularServiceException.CloseFailed,
+            )
+            assertEquals(
+                expectedCause,
+                (closeFailure as ModularServiceException.CloseFailed).failure,
+            )
+            assertFalse("closing removes the failed session from the service", service.isOpen())
+            val closedView = service.currentView().connection
+            assertTrue("the terminal failed view is retained, got $closedView", closedView is ModularConnection.Failed)
             assertTrue("closing after EOF closes the virtual socket", connector.closeCount.get() > 0)
 
             val reconnectConnector = ScriptedConnector(A3955_STATE)
