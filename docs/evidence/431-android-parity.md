@@ -890,11 +890,11 @@ A3955/A3909), P2 (EOF после отправленной записи долж�
 P2 (не было end-to-end проверки через реальные сгенерированные Kotlin/UniFFI
 привязки) и P3 (длины/маскирование A3955-фикстур, валидатор длин и
 документация). Все находки закрыты в локальных ветках A/B/C/D и сведены в
-проверенную функциональную интеграционную ревизию
-`c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
-`codex/android-471-a61-integration`; последующие test-only и docs-only коммиты
-выравнивания проверяются PR CI на финальном head (self-referential SHA здесь не
-заявляется).
+проверенную функциональную интеграционную ревизию `c11adfc7f…` на ветке
+`codex/android-471-a61-integration`; последующая A1-доработка области EOF
+выполнена в `16430c9538490deeea59b005e3155107e89755ae` (RED-тесты —
+`347b7a0c9`), а последующие test/docs-only коммиты проверяются PR CI на
+финальном head (self-referential SHA здесь не заявляется).
 База — `fded3733f7a78e7391fc37eff951bbdd5e823848`; проверенные вершины исполнителей:
 A `6f5231b510114a67e5bad1d5c30292dd47aee9be`, B
 `1c7be6c30a7b9587ca47231801fdfa117e41193b`, C
@@ -961,24 +961,40 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
   `openscl4-session` — 872 passed, 0 failed; `cargo fmt --check` и session clippy
   `-D warnings` — PASS.
 
-#### P2 — EOF после отправленной записи: typed Unconfirmed / ConfirmationInterrupted
+#### P2 / A1 — A3955: EOF после возможной отправки → typed Unconfirmed
 
-- **Причина (RED).** Для уже отправленного кадра разрыв связи (`EOF`/
-  `TransportError::Disconnected`) мог вернуться как голый `Disconnected` без
-  доказательства возможной передачи; старые тесты закрепляли слабые альтернативы
-  `Disconnected | ConfirmationInterrupted`. RED-лог `p2-red.txt`: новый
+- **Причина (RED).** Для A3955 Immersive Experience уже отправленный `12 81`
+  при EOF (`TransportError::Disconnected`) до ACK возвращал голый `Disconnected`
+  без доказательства возможной передачи; старые A3955-проверки принимали слабые
+  альтернативы. RED-лог `p2-red.txt`: новый
   `eof_after_sent_immersive_write_is_unconfirmed_disconnected` на базе не получал
   `Err(CommandError::Unconfirmed(SessionError::Transport { stage: Receive, error: Disconnected }))`.
-- **Исправление.** `command_error_for` теперь возвращает
-  `CommandError::Unconfirmed(failure)` с точными stage/cause, если запись могла
-  дойти до устройства (`may_have_written`, отправленный peer action, aux write
-  stage); EOF/закрытие **до** отправки остаётся `Disconnected`. ACK, полученный
-  до EOF, сохраняет `Accepted`, а соединение отдельно падает типизированной
-  ошибкой. Internal reconnect сохраняет типизированные terminal-ошибки
-  in-flight команд до очистки состояния и ничего не replay-ит; очередная команда
-  получает `Disconnected`. Android отображает `CommandError::Unconfirmed` в
+- **Исправление (B, затем сужено по A1).** `ActiveWrite::link_loss_keeps_unconfirmed`
+  выражает явную политику на уровне операции: только A3955 Immersive Experience
+  после возможной передачи (`may_have_written`) сохраняет
+  `CommandError::Unconfirmed(failure)` при `TransportError::Disconnected`.
+  `command_error_for` сначала возвращает исходный `Disconnected` для всех прочих
+  операций; для не-Disconnected сбоев (`Closed`, `Io`, timeout) прежнее правило
+  `may_have_written`/peer/aux сохраняется без изменений. При internal recovery
+  `interrupted_commands` сохраняет typed-ошибку только для существующего
+  частичного preset-контракта и A3955 Immersive Experience; peer, auxiliary и
+  остальные pending-команды, включая очередные незапущенные, завершаются
+  исходным `Disconnected`. ACK до EOF сохраняет `Accepted`, а соединение падает
+  отдельно; автоматического повтора нет. Android отображает `Unconfirmed` в
   `ModularCommandFailure::ConfirmationInterrupted` с тем же точным cause.
-- **Тесты.** `core/crates/session/tests/a3955_interruption.rs` — 8 тестов:
+- **A1 — исправление расширения области (Codex review).** Первоначальная версия B
+  проверяла `may_have_written`/peer/aux раньше `Disconnected` для всего ядра и
+  тем самым меняла публичный контракт A3951, A3954, A3909, D1301, multipoint,
+  auxiliary writes, live EQ, power off, составных и read-back операций. Это
+  закреплялось заменой ожиданий существующих тестов. Доработка `16430c95`
+  восстанавливает исходный контракт остальных операций (состояние до `f569c81bb`
+  плюс A3955-only политика) и не трогает защиту от позднего ACK, поколение
+  соединения, очередь, отсутствие replay, Kotlin/UniFFI e2e и эталоны.
+  **RED A1:** `a1-red-core.txt` — A3951 (`Unconfirmed(Disconnected)` вместо
+  `Disconnected`), A3954 reconnect, A3909 custom EQ, peer pre/post transmit,
+  A3116 power off, machine peer/aux; `a1-red-other.txt` — CLI D1301 partial,
+  CLI pilot reconnect, Desktop pilot recovery и три Android catalog-теста.
+- **Тесты A3955.** `core/crates/session/tests/a3955_interruption.rs` — 8 тестов:
   `eof_after_sent_immersive_write_is_unconfirmed_disconnected`,
   `exact_closed_disconnected_and_io_after_the_sent_write_are_preserved`,
   `eof_before_the_immersive_write_is_sent_stays_disconnected`,
@@ -986,30 +1002,39 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
   `a_lost_ack_without_disconnect_is_unconfirmed_timeout_and_the_link_stays_ready`,
   `closing_the_session_while_awaiting_the_ack_is_unconfirmed_closed`,
   `internal_reconnect_keeps_the_sent_write_unconfirmed_and_drops_the_queued_command_without_replay`,
-  `internal_reconnect_to_another_device_never_replays_or_confirms_the_old_write`.
-  Два unit-теста в `machine.rs`
-  (`a_disconnected_terminal_failure_keeps_only_transmitted_peer_and_aux_writes_unconfirmed`,
-  `internal_recovery_preserves_the_typed_terminal_error_before_clearing_in_flight_state`),
-  три Android RFCOMM-теста в `android/src/modular/parity_a3955_tests.rs`
-  (`eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted`,
-  `eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection`,
-  `closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed`),
-  обновлённый
-  `catalog_tests.rs::a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_last_confirmed_state`
-  и переименованный
-  `a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_unconfirmed_disconnected`
-  (ссылка матрицы обновлена). Старые слабые OR в A3955-тестах заменены точными
+  `internal_reconnect_to_another_device_never_replays_or_confirms_the_old_write`;
+  три Android RFCOMM-теста в `parity_a3955_tests.rs`; A3955 late-ACK тесты и
+  Kotlin e2e остаются зелёными. Старые слабые OR в A3955-тестах заменены точными
   `ConfirmationInterrupted` cause; утверждения «не Applied, без повтора,
   подтверждённый снимок сохранён» сохранены.
-- **GREEN (B).** `cargo test -p openscl4-session` — 875 passed; `parity_a3955_tests`
-  — 10 passed; `openscq30-lib` — все тесты прошли; `fmt --check` и clippy
-  `-D warnings` — PASS; Android-модуль после интеграции — см. ниже 217/217.
-  Follow-up `bbb09eac8` (интегрированный эквивалент `501ae4773`, parent
-  `b050b4b7f`) переименовал reset-тест в
-  `a_reset_ack_then_closed_read_back_send_is_confirmation_interrupted_without_repeat`
-  (ACK получен, затем read-back send `Closed`; без автоматического повтора) и
-  добавил `last_confirmed` assertions в A3955 EOF-тесты; поведение не менялось,
-  ссылка в `docs/evidence/427-android-buttons.md` обновлена.
+- **Тесты A1 (остальные модели и общие границы).** `a3951_submodes.rs` —
+  `a3951_link_loss_before_the_fresh_read_back_is_disconnected` (обрыв после ACK
+  во время контрольного чтения); `reconnect.rs` — исходные A3954 internal/external
+  reconnect-ожидания и новый
+  `a_completed_mode_write_stays_applied_when_the_link_later_fails`;
+  `separate_identity_family.rs` — `an_a3909_custom_curve_eof_after_send_keeps_the_original_disconnected_contract`,
+  `an_a3909_live_curve_eof_after_send_does_not_publish_or_replay` и прежние
+  ambiguous-ACK тесты; `a3062_parity.rs` —
+  `a_peer_action_interrupted_before_its_frame_is_disconnected` и
+  `a_peer_action_eof_after_its_frame_is_disconnected`; `a3116.rs` —
+  `a_power_off_eof_after_send_keeps_the_original_disconnected_contract`;
+  `machine.rs` —
+  `a_disconnected_terminal_failure_keeps_peer_and_aux_on_the_original_contract`,
+  `internal_recovery_clears_peer_and_aux_without_overriding_their_disconnected_contract`.
+  Восстановлены ожидания `catalog_tests.rs`
+  (`a_sleep_audio_action_failure_after_the_enable_flag_is_a_partial_outcome`,
+  `a_link_lost_after_the_write_frame_is_disconnected_and_keeps_the_last_confirmed_state`,
+  `an_interrupted_ldac_write_is_not_repeated_after_fresh_synchronization`),
+  `a3951_submodes.rs`, `reconnect.rs`, `cli/src/session/execute.rs`,
+  `cli/tests/pilot_a3954/disconnect.rs`, `desktop/src/pilot/tests.rs`; ссылки
+  матрицы возвращены к исходным именам. Reset-тест `a_reset_ack_then_closed...`
+  покрывает уже другой случай (ACK получен, затем read-back send `Closed`) и
+  сохранён с точным `ConfirmationInterrupted`.
+- **GREEN.** Полный `openscl4-session` — **888 passed, 0 failed** (включая 8
+  A3955 interruption, A3909 custom/live, peer pre/post, power off, machine
+  recovery); `parity_a3955_tests` — 10 passed; Android catalog — 71 passed;
+  CLI/Desktop regression-тесты — PASS; полный итоговый Rust-прогон и CI — в
+  отчёте PR #478.
 
 #### P2 — Kotlin → UniFFI → Rust bridge end-to-end
 
@@ -1129,11 +1154,10 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
   `ModularCommandFailure::Disconnected | ConfirmationInterrupted` вместо точного
   cause; это вне P1–P3 и не менялось (фактический результат после P2-фикса —
   `ConfirmationInterrupted`).
-- **Ревизия и docs-only commit.** Проверенная функциональная интеграционная
-  ревизия — `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
-  `codex/android-471-a61-integration`; последующие test-only и docs-only коммиты
-  выравнивания проверяются PR CI на финальном head (self-referential SHA не
-  заявляется).
+- **Ревизия и финальные коммиты.** Проверенная функциональная интеграционная
+  ревизия с A1-доработкой — `16430c9538490deeea59b005e3155107e89755ae` на ветке
+  `codex/android-471-a61-integration`; последующие test/docs-only коммиты
+  проверяются PR CI на финальном head (self-referential SHA не заявляется).
   Аппаратная приёмка #276 не запускалась.
 
 **Проверки D:** `python -B -m unittest

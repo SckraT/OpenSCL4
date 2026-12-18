@@ -1073,10 +1073,11 @@ Desktop/CLI. Android-гейт на это не опирается.
 через реальные сгенерированные Kotlin/UniFFI-привязки) и P3 (длины и
 маскирование A3955-фикстур, валидатор длин, документация). Исправления сведены
 из проверенных вершин A/B/C в проверенную функциональную интеграционную
-ревизию `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
-`codex/android-471-a61-integration`; последующие test-only и docs-only коммиты
-выравнивания проверяются PR CI на финальном head (self-referential SHA не
-заявляется).
+ревизию `c11adfc7f95e07e41dbba5d750825241531a2194`; A1-доработка области EOF
+выполнена в `16430c9538490deeea59b005e3155107e89755ae` (RED-тесты —
+`347b7a0c9`) на ветке `codex/android-471-a61-integration`; последующие
+test/docs-only коммиты проверяются PR CI на финальном head (self-referential
+SHA не заявляется).
 Счётчики матрицы не менялись: **40 моделей, 194 verified, 1131 возможность,
 0 gap, 82 resolved capabilityGaps, 123 AEXC-001, OD-001**; `--check`,
 `--check --strict` и `model_parity_surfaces.py --check` (3403/3403) зелёные.
@@ -1103,21 +1104,27 @@ Desktop/CLI. Android-гейт на это не опирается.
   `Ok(Accepted)` вместо `AcknowledgementAmbiguous` (`p1-red.txt`); GREEN:
   `ack_ambiguity` 7/7, `a3947_a3955` 46/46, A3909 `separate_identity_family`
   12/12, полный `openscl4-session` 872 passed.
-- **P2 — EOF/Unconfirmed.** Причина: разрыв после уже отправленного кадра мог
-  вернуться как голый `Disconnected`, а старые проверки принимали слабые
-  альтернативы. Исправление: `command_error_for` возвращает
-  `CommandError::Unconfirmed(failure)` с точными stage/cause, если запись могла
-  дойти до устройства; EOF до отправки остаётся `Disconnected`; ACK до EOF
-  сохраняет `Accepted`, а соединение падает отдельно; internal reconnect
-  сохраняет типизированные terminal-ошибки и ничего не replay-ит. Android
-  отображает это в `ModularCommandFailure::ConfirmationInterrupted` с точным
-  cause. Тесты: `a3955_interruption.rs` (8), два unit-теста `machine.rs`, три
-  RFCOMM-теста `parity_a3955_tests.rs`, обновлённый
-  `catalog_tests.rs::a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_last_confirmed_state`
-  и переименованный
-  `a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_unconfirmed_disconnected`
-  (ссылка матрицы обновлена). RED: `p2-red.txt`; GREEN B:
-  `openscl4-session` 875 passed, `parity_a3955_tests` 10 passed, fmt/clippy PASS.
+- **P2 / A1 — EOF и границы Unconfirmed.** Причина: для A3955 Immersive
+  Experience уже отправленный `12 81` при EOF до ACK возвращал голый
+  `Disconnected`. Исправление: явная операционная политика
+  `ActiveWrite::link_loss_keeps_unconfirmed` (только A3955 Immersive Experience
+  после возможной передачи) даёт `CommandError::Unconfirmed(failure)` с точными
+  stage/cause; `command_error_for` сохраняет исходный `Disconnected` для всех
+  прочих операций, а `interrupted_commands` при internal recovery сохраняет
+  typed error только для частичного preset и A3955 Immersive. Peer, auxiliary,
+  live EQ, read-back, D1301, A3951, A3954, A3909, power off, составные и
+  очередные неотправленные команды сохраняют исходный контракт; EOF до отправки
+  остаётся `Disconnected`, ACK до EOF — `Accepted`, автоповтора нет. Android
+  отображает A3955 `Unconfirmed` в `ModularCommandFailure::ConfirmationInterrupted`
+  с точным cause. A1 RED: `a1-red-core.txt`/`a1-red-other.txt`; GREEN: полный
+  `openscl4-session` 888 passed, `parity_a3955_tests` 10 passed, Android catalog
+  71 passed, CLI/Desktop regression-тесты PASS. Тесты A3955: `a3955_interruption.rs`
+  (8), три RFCOMM-теста `parity_a3955_tests.rs`, late-ACK/Kotlin e2e. Тесты A1:
+  `a3951_submodes.rs::a3951_link_loss_before_the_fresh_read_back_is_disconnected`,
+  `reconnect.rs` (включая `a_completed_mode_write_stays_applied_when_the_link_later_fails`),
+  A3909 custom/live EOF в `separate_identity_family.rs`, peer pre/post в
+  `a3062_parity.rs`, power-off EOF в `a3116.rs`, machine peer/aux и internal
+  recovery, а также восстановленные ожидания CLI/Desktop/catalog-тестов.
 - **P2 — Kotlin/UniFFI e2e.** Новый
   `A3955ImmersiveExperienceEndToEndTest.kt` (5 тестов) проходит
   `ModularSessionService.openReal` и сгенерированные привязки со скриптованным
@@ -1148,9 +1155,9 @@ Desktop/CLI. Android-гейт на это не опирается.
   расширялся; нужно отдельное решение/тесты. Слабая OR-проверка A3028/A3029
   (`Disconnected | ConfirmationInterrupted` в
   `parity_a3028_a3029_tests.rs`) не усиливалась. Физической приёмки, hardware
-  capture или эмулятора в этой части нет; проверенная функциональная ревизия —
-  `c11adfc7f95e07e41dbba5d750825241531a2194`, последующие test-only и docs-only
-  коммиты проверяются PR CI на финальном head.
+  capture или эмулятора в этой части нет; проверенная функциональная ревизия с
+  A1-доработкой — `16430c9538490deeea59b005e3155107e89755ae`, последующие
+  test/docs-only коммиты проверяются PR CI на финальном head.
 
 Полные причины, исправления, RED/GREEN-результаты, списки тестов и ограничения —
 в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md#исправления-по-независимому-ревью-codex).
