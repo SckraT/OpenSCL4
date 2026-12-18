@@ -761,10 +761,10 @@ class OpenSCQ30RootViewModelTest {
         )
 
     private fun confirmedApply(revision: Long): ModularPilotStoredPresetResult = ModularPilotStoredPresetResult(
-            ModularPilotWriteOutcome.AlreadyInState(readySnapshot("A3954")),
-            omittedFields = 0,
-            presetRevision = revision,
-        )
+        ModularPilotWriteOutcome.AlreadyInState(readySnapshot("A3954")),
+        omittedFields = 0,
+        presetRevision = revision,
+    )
 
     private fun showModularWithPresets(name: String, revision: Long) {
         storedPresets.presetsResult = presetsOf(name to revision)
