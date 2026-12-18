@@ -27,9 +27,11 @@ read the whole component you are changing.
 - The view renders `AppState` and asks through `Actions`; it never reaches the device, storage or the shared client
   rules. Availability, grouping, battery, sound-mode scales, equalizer validation, presets and quick-toggle rules
   live in `lib/src/client/` (ADR-0001) and in the desktop backend.
-- The device is the source of truth: a write is followed by a fresh read-back, and the control redraws from the
-  confirmed state. Do not optimistically substitute the clicked value, invent a progress, a capability or a success
-  state, or add a control the backend does not answer.
+- Render confirmed values from the device. For readable writes, show `Applied` only after a fresh matching response.
+  For an ACK-only action, `Accepted` confirms receipt and the actual value stays unknown. For `Unconfirmed`, preserve
+  the last confirmed state and describe the uncertainty. Distinguish refusal before transmission from loss of confirmation.
+- Keep each pending action and retry tied to its request and connection. A window banner can outlive a tray notice.
+  Follow [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) when either changes.
 - Keep callbacks compatible with `desktop/ui/types.slint`; add backend handling and tests when behaviour changes.
 
 ## 3. Translate through the right source
@@ -59,7 +61,8 @@ read the whole component you are changing.
 
 ## 5. Verify and record
 
-1. Add or update the model/backend tests for a behavioural change, and a headless component test in
+1. For shared actions, exercise both handlers and the [tray checks](../openscl4-checks/SKILL.md#windows-tray) where applicable.
+   Add or update the model/backend tests for a behavioural change, and a headless component test in
    `desktop/src/accessibility.rs` for a new accessibility binding or layout invariant.
 2. Run, from the repository root:
    `cargo fmt --all --check`, `cargo test --locked -p openscq30-desktop`,
@@ -71,11 +74,12 @@ read the whole component you are changing.
    `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` for the closed
    pilot, or the same command with `-ReleaseWindow` for the release window's default start, and the same
    with `-Language ru`. Read the checked/selected state in the accessibility tree, not only the screenshots.
-5. Regenerate the committed evidence on the merged tree when a screen changed:
+5. For a changed screen, build the executable from the reviewed source revision. Record the source SHA and executable
+   hash alongside the evidence. Regenerate applicable artifacts on the integrated tree before claiming acceptance, including
    `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, plus the Windows
    gate log `docs/evidence/<issue>-gate-windows.txt`.
 6. Update `UI_KIT.md` when a contract changes, `GUIDE.md` when the procedure changes and `SOURCE.md` when an
-   adapted file changes materially. Run `python3 -m unittest discover -s scripts/tests -v` when documentation,
+   adapted file changes materially. Run `python -m unittest discover -s scripts/tests -v` (`python3` on Linux) when documentation,
    scripts or the skills changed.
 7. Report automated checks separately from real-device acceptance. A virtual device, a UI Automation run, a
    screenshot or a software renderer never proves that hardware applied a write or recovered a link.

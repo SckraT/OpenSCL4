@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Use when writing a PR body."
+description: "Write or update an OpenSCL4 PR body and hand off a reviewed draft with evidence for the tested commit."
 metadata:
     credits:
         skill: show-me
@@ -9,18 +9,26 @@ metadata:
         url: "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
 ---
 
-Use this template for writing the PR body:
+Follow the [handoff rules](../../../docs/agents/agent-workflow.md#handoff). For a correction update the existing PR on its assigned branch. DSH leaves the PR in draft with `Refs #NUMBER` for Codex unless explicitly authorized otherwise. Omit inapplicable template lines and keep private paths and raw logs out of the PR.
 
 ```markdown
 ## Summary
 
-<diagram, diff-sketch, or tree>
+<change, scope and linked issue>
+<base and head SHAs, prerequisite revisions for dependent work>
+<affected operations and consumers, previous and new behavior, scope decision>
 
 ## Evidence
 
 - **Before:** <screenshot/output/failing test run>
   **After:** <screenshot/output/passing test run>
 - <issue criterion> → <entry point and scenario> → <result at SHA> → <command or run link>
+
+## Review and verification
+
+- <reviewed SHA, review axes, findings, fix SHA and retest result for each round>
+- <CI links for this head and any skipped jobs>
+- <inherited evidence with original revision and reason, pending checks and unverified environments>
 
 ## Merge Danger
 
@@ -39,7 +47,7 @@ Skip all preambles and keep prose brief. Use the user's domain language from `GL
 
 ### Summary
 
-Pick the smallest view that makes the key point clear.
+Use a short description for a simple change. When a visual helps, pick the smallest view that makes the key point clear.
 
 - Show logic or an algorithm as pseudocode:
 
@@ -165,6 +173,8 @@ Screenshots are S-tier - when the environment is set up for it and the change is
 Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
 
 Map each required issue criterion to its normal entry point, scenario, result at the checked SHA and a command or run link. Group criteria that share evidence. Label Bluetooth results as virtual device, capture replay or physical hardware. List any required check awaiting a result as **Pending**, with the scenario still to run. [Checks](../openscl4-checks/SKILL.md)
+
+For UI evidence, name the source revision and binary hash. Distinguish headless tests, actual shell input and device runs. For shared behavior, include an unchanged control case. Keep self-review and independent review distinct. Recheck the published head and update pending items after CI finishes.
 
 Use the issue tracker rules to choose closing or reference links for each ticket. [Issue completion](../../../docs/agents/issue-tracker.md#completing-implementation-tickets)
 

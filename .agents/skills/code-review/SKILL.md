@@ -22,14 +22,15 @@ Resolve the base and head to commit SHAs with `git rev-parse --verify`. If PR co
 
 Confirm both commits resolve and the diff is non-empty before assigning reviewers. Run local checks in a clean worktree at the pinned head. Record both SHAs and keep the checkout path local. For a stacked PR also check the integrated diff and whether the prerequisite commits are already included.
 
+For a recheck, also inspect the delta since the last reviewed SHA. Report unpublished local fixes separately. Check the remote head again before attributing CI results.
+
 ### 2. Identify the spec source
 
 Look for the originating spec, in this order:
 
-1. Issue references in the commit messages (`#123`, `Closes #45`, GitLab `!67`, etc.), fetched via the workflow in the tracker doc.
-2. A path the user passed as an argument.
-3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
-4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
+1. The user's assignment, explicit decisions and supplied spec, including any scope restrictions.
+2. The PR body, linked issues and review comments. Follow `Refs` as well as closing links. Read the acceptance criteria and check which tickets the diff implements.
+3. Issue references in the commit messages and matching specs under `docs/`. If no spec can be identified, state that limitation and skip the Spec axis.
 
 ### 3. Identify the standards sources
 
@@ -62,13 +63,14 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 **Standards sub-agent prompt** should include:
 
 - Both pinned SHAs, the review worktree, the full diff command and the commit list.
+- For shared changes, inspect [changed expectations](../../../docs/agents/testing-standards.md#shared-contracts) against the base SHA. Trace an unaffected operation through its callers even when CI passes.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:
 
 - Both pinned SHAs, the review worktree, the diff command and the commit list.
-- The path or fetched contents of the spec.
+- The path or fetched contents of the spec. For each changed public outcome, identify which requirement authorizes it. Include affected models and clients outside the ticket.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
@@ -80,6 +82,7 @@ For protocol, session, bridge, retry or concurrent UI changes, ask an independen
 - Hold a single ACK across a deadline, allow other incoming frames and suppress the next ACK. Verify which operation could actually have received confirmation.
 - Compare EOF before transmission, during confirmation and after completion. Check the exact error and outbound count. Inspect queue progress and both applicable reconnect policies.
 - Skip a snapshot, reverse completion order, switch targets or edit a same-name preset while work is pending. Check identity at dispatch, completion and retry.
+- Exercise [retry across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces). Check which operation owns each visible action after an unrelated success or a newer failure.
 - Trace a claimed Kotlin write through generated bindings. Identify where mocks begin, how bytes were derived and what the tests really establish.
 
 Select applicable cases. Report reproducible failures with a minimal schedule and expected vs observed outcome. Mark static hypotheses and checks that could not run. After fixes, repeat the affected cases and review the new integrated head. If independent execution is unavailable, state that limitation.
