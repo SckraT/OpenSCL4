@@ -513,8 +513,9 @@ impl TrayPanelView {
     ///
     /// A mode already waiting for its own completion refuses the Retry; a non-ready link or an unoffered or
     /// disabled mode also refuses it. A pending preset does not own the failed mode's retry and does not
-    /// block this admission: the session queues the retry behind the preset, while the returned request
-    /// keeps this view's target stamp and the tray panel becomes busy with the mode pending.
+    /// block this admission: the retry is shown as a deferred pending mode, keeping this view's target
+    /// stamp and the tray panel busy until the preset's typed end, when the Backend revalidates it against
+    /// the confirmed state before dispatching anything.
     pub fn admit_mode_retry(&self, key: &str) -> Option<TrayPanelRequest> {
         if self.pending_mode.is_some() {
             return None;

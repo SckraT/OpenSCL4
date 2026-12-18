@@ -312,21 +312,20 @@ impl BannerState {
         if generation != self.generation {
             return false;
         }
-        let slot = area.slot();
-        self.latest_terminal[slot] = Some(
-            self.latest_terminal[slot].map_or(self.next_submission, |latest| {
-                latest.max(self.next_submission)
-            }),
-        );
-        if self
+        let Some(submission) = self
             .shown
             .as_ref()
-            .is_some_and(|shown| shown.token.action.area() == area)
-        {
-            self.shown = None;
-            return true;
-        }
-        false
+            .filter(|shown| shown.token.action.area() == area)
+            .map(|shown| shown.token.submission)
+        else {
+            return false;
+        };
+        let slot = area.slot();
+        let watermark = submission.saturating_add(1);
+        self.latest_terminal[slot] =
+            Some(self.latest_terminal[slot].map_or(watermark, |latest| latest.max(watermark)));
+        self.shown = None;
+        true
     }
 
     /// The command the shown banner's Retry repeats, while the window still shows its generation.
@@ -407,14 +406,15 @@ impl BannerState {
             return false;
         }
         let slot = token.action.area().slot();
-        let watermark = self.next_submission.max(token.submission.saturating_add(1));
+        let watermark = token.submission.saturating_add(1);
         self.latest_terminal[slot] =
             Some(self.latest_terminal[slot].map_or(watermark, |latest| latest.max(watermark)));
-        if self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.token == *token)
-        {
+        if self.shown.as_ref().is_some_and(|shown| {
+            shown.token.id == token.id
+                && shown.token.epoch == token.epoch
+                && shown.token.generation == token.generation
+                && shown.token.action == token.action
+        }) {
             self.shown = None;
             true
         } else {
@@ -444,6 +444,20 @@ impl BannerBinding {
 
     pub(super) fn submit(&self, generation: u64, action: RetryAction) -> CommandToken {
         self.lock().submit(generation, action)
+    }
+
+    /// The action the shown banner retries, without spending a fresh retry submission for a click
+    /// the backend will refuse before dispatching anything.
+    pub(super) fn retry_action(&self, generation: u64) -> Option<RetryAction> {
+        let state = self.lock();
+        let shown = state.shown.as_ref()?;
+        if shown.token.epoch != state.epoch
+            || shown.token.generation != generation
+            || generation != state.generation
+        {
+            return None;
+        }
+        Some(shown.token.action.clone())
     }
 
     /// Starts a new open attempt: every token and shown banner of the previous attempt becomes stale.
@@ -1136,23 +1150,33 @@ mod tests {
         let abandoned = state
             .retry(1)
             .expect("the click that finds the target confirmed");
+        let _noop = state
+            .retry(1)
+            .expect("a second click is stamped but never dispatched");
         assert_ne!(older_in_flight.submission, abandoned.submission);
+        let newer_issued = state.submit(1, mode(4));
+        assert_ne!(abandoned.submission, newer_issued.submission);
         assert!(state.abandon_token(&abandoned));
         assert_eq!(None, state.shown);
         assert_eq!(None, state.retry(1));
         let slot = RetryArea::Mode.slot();
         assert_eq!(
-            Some(state.next_submission),
+            Some(abandoned.submission + 1),
             state.latest_terminal[slot],
-            "abandoning raises the terminal watermark past every older submission"
+            "abandoning raises the terminal watermark past the abandoned retry and its no-op stamp, not past already issued newer commands"
         );
         assert!(
             !state.fail(older_in_flight, FailureTone::Unconfirmed),
             "the older in-flight retry's delayed failure cannot bring back the abandoned banner"
         );
-        let fresh = state.submit(1, mode(4));
+        assert!(
+            state.fail(newer_issued.clone(), FailureTone::Refused),
+            "a newer already-issued command is not suppressed by abandoning the old Retry"
+        );
+        assert_shown(&state, &newer_issued);
+        let fresh = state.submit(1, mode(5));
         assert_eq!(
-            abandoned.submission + 1,
+            newer_issued.submission + 1,
             fresh.submission,
             "the fresh command is the next submission after the abandoned one"
         );
@@ -1161,6 +1185,28 @@ mod tests {
             "a fresh command after abandoning is still allowed to show its own failure"
         );
         assert_shown(&state, &fresh);
+    }
+
+    /// Invalidating a stale shown Mode banner records only its own submission boundary; a newer
+    /// command already issued before the confirmed snapshot changed still shows its own failure.
+    #[test]
+    fn invalidating_a_stale_mode_banner_does_not_suppress_a_newer_issued_command() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let old = state.submit(1, mode(3));
+        assert!(state.fail(old, FailureTone::Refused));
+        let newer = state.submit(1, mode(9));
+        assert!(state.invalidate_area(1, RetryArea::Mode));
+        assert_eq!(None, state.shown);
+        assert_eq!(
+            Some(newer.submission),
+            state.latest_terminal[RetryArea::Mode.slot()]
+        );
+        assert!(
+            state.fail(newer.clone(), FailureTone::Refused),
+            "a newer already-issued command's failure must still be shown"
+        );
+        assert_shown(&state, &newer);
     }
 
     /// Retiring an unoffered tray selection clears only its own banner and stops a late duplicate,

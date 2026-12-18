@@ -159,6 +159,9 @@ struct DeferredModeRetry {
     request_panel: TrayPanelRequest,
     key: String,
     epoch: u64,
+    /// The confirmed mode key when the retry was admitted. A newer preset outcome confirming a
+    /// different mode makes this retry stale even before its ViewChanged snapshot arrives.
+    baseline_mode: Option<String>,
 }
 
 /// What a tray mode command completion changed in the shared mode state.
@@ -451,6 +454,9 @@ impl ModesState {
             // A new connection generation confirms its own strengths: the previous generation's memory cannot
             // be carried into a different link.
             self.strengths = RememberedStrengths::default();
+            // A Retry admitted for the previous link is stale, including one still waiting for a preset.
+            self.retry_in_flight = None;
+            self.deferred_retry = None;
         }
         if self.ready
             && let Some(state) = self.confirmed.as_ref()
@@ -496,7 +502,10 @@ impl ModesState {
 
     /// The stable key of the confirmed mode of the confirmed snapshot, through the shared catalog setting.
     fn confirmed_mode_key(&self) -> Option<String> {
-        let state = self.confirmed.as_ref()?;
+        Self::mode_key(self.confirmed.as_ref()?)
+    }
+
+    fn mode_key(state: &DeviceState) -> Option<String> {
         match catalog::setting(state, &Readout::default(), SettingId::AmbientSoundMode)? {
             Setting::Select { value, .. } => Some(value.to_string()),
             _ => None,
@@ -970,12 +979,14 @@ impl ModesBinding {
                 && state.generation == token.generation()
                 && state.request_availability(request) == ModeRequestAvailability::Ready
             {
+                let baseline_mode = state.confirmed_mode_key();
                 state.deferred_retry = Some(DeferredModeRetry {
                     request,
                     token: token.clone(),
                     request_panel,
                     key,
                     epoch,
+                    baseline_mode,
                 });
                 state.tray_retry = None;
                 state.set_tray_notice(TrayPanelNotice::None);
@@ -1012,6 +1023,9 @@ impl ModesBinding {
                 && state.ready
                 && state.generation == deferred.token.generation()
                 && confirmed.is_some_and(|confirmed| {
+                    ModesState::mode_key(confirmed) == deferred.baseline_mode
+                })
+                && confirmed.is_some_and(|confirmed| {
                     state.request_availability_in(confirmed, deferred.request)
                         == ModeRequestAvailability::Ready
                 });
@@ -1046,6 +1060,24 @@ impl ModesBinding {
                 .deferred_retry
                 .as_ref()
                 .is_some_and(|deferred| deferred.key == key)
+    }
+
+    /// Whether a mode command is already pending, including a deferred main-window Retry. A Retry
+    /// click on a mode banner while this holds sends nothing and must not spend a fresh submission.
+    pub(super) fn retry_waiting(&self) -> bool {
+        let state = self.lock();
+        state.tray_pending.is_some()
+            || state.retry_in_flight.is_some()
+            || state.deferred_retry.is_some()
+    }
+
+    /// Removes a deferred Retry and returns the token of its shown banner so a newer main-window
+    /// mode command can dismiss the old failure instead of letting it resurface.
+    pub(super) fn take_deferred_retry_token(&self) -> Option<CommandToken> {
+        self.lock()
+            .deferred_retry
+            .take()
+            .map(|deferred| deferred.token)
     }
 
     /// Clears the failed tray selection when its tile is no longer offered (for example Airplane Mode was
@@ -1249,10 +1281,19 @@ impl ModesBinding {
             }
             return false;
         };
+        let new_main_command = retry.is_none() && tray.is_none();
         let token = retry.unwrap_or_else(|| {
             self.banner
                 .submit(generation, RetryAction::ModeSelection(request))
         });
+        if new_main_command {
+            let deferred = self.lock().deferred_retry.take();
+            if let Some(deferred) = deferred {
+                // The newer main-window selection is the user's latest intent; the deferred Retry
+                // must not be sent after it or overwrite its confirmed state.
+                self.banner.abandon_token(window, &deferred.token);
+            }
+        }
         match handle.dispatch_in_generation(request.command(), generation) {
             Ok(pending) => {
                 let command = pending.id();

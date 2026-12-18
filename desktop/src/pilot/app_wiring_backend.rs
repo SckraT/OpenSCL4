@@ -157,7 +157,7 @@ impl Backend {
                 {
                     let revision = report.revision;
                     let fresh_confirmed = if report.generation == self.generation {
-                        crate::pilot::commands::describe(&report.end).2
+                        crate::pilot::commands::confirmed_state(&report.end)
                     } else {
                         None
                     };
@@ -783,9 +783,20 @@ impl Backend {
         if window.global::<AppState>().get_connection() != ConnectionView::Connected {
             return;
         }
-        let Some(token) = self.banner.retry(self.generation) else {
+        let Some(action) = self.banner.retry_action(self.generation) else {
             // Without a failed command the window's Retry reopens the shown device, as the release window does.
             self.reopen();
+            return;
+        };
+        if matches!(action, RetryAction::Mode(_) | RetryAction::ModeSelection(_))
+            && self.modes.retry_waiting()
+        {
+            // A mode command is still pending (or a Retry waits behind a pending preset): repeating the
+            // click is a no-op and must not advance the shown banner's submission identity before the
+            // pending command's own typed result arrives.
+            return;
+        }
+        let Some(token) = self.banner.retry(self.generation) else {
             return;
         };
         match token.action() {
@@ -1264,6 +1275,12 @@ impl Backend {
     }
 
     fn submit_mode(&mut self, setting: SoundModeSetting) {
+        if let Some(window) = self.window()
+            && let Some(token) = self.modes.take_deferred_retry_token()
+        {
+            // The main window's new scale choice is newer than a Retry waiting behind a pending preset.
+            self.banner.abandon_token(&window, &token);
+        }
         let Some(handle) = self.session.handle() else {
             return;
         };
