@@ -687,6 +687,9 @@ fn eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupt
         .open_real(target, connector.clone())
         .expect("the real RFCOMM bridge opens over the virtual P40i");
     let ready = super::parity_contract::wait_for_ready(&service);
+    let ModularConnection::Ready { snapshot: baseline } = ready.connection.clone() else {
+        unreachable!("wait_for_ready only returns Ready");
+    };
 
     let result = write_setting(
         &service,
@@ -717,6 +720,29 @@ fn eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupt
         connector.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
         vec![vec![0x02]],
         "the failed RFCOMM session never repeats the action automatically"
+    );
+    let failed = super::parity_contract::wait_for(&service, |view| {
+        matches!(view.connection, ModularConnection::Failed { .. })
+    });
+    let ModularConnection::Failed {
+        failure: connection_failure,
+        last_confirmed,
+    } = failed.connection
+    else {
+        unreachable!("the predicate only accepts Failed");
+    };
+    assert_eq!(
+        connection_failure,
+        ModularSessionFailure::Transport {
+            stage: ModularIoStage::Receive,
+            failure: ModularTransportFailure::Disconnected,
+        },
+        "the failed connection keeps the exact RFCOMM EOF cause"
+    );
+    assert_eq!(
+        last_confirmed,
+        Some(baseline),
+        "the failed view retains the pre-write baseline as last_confirmed unchanged when EOF interrupts the ACK"
     );
     let _ = service.close_session();
 }

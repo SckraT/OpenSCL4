@@ -4659,7 +4659,7 @@ fn non_a3949_one_earbud_without_a_host_keeps_both_sides_and_accepts_writes() {
 }
 
 #[test]
-fn a_lost_reset_ack_is_a_typed_failure_without_an_automatic_repeat() {
+fn a_reset_ack_then_closed_read_back_send_is_confirmation_interrupted_without_repeat() {
     let cut = Arc::new(AtomicBool::new(false));
     let provider = CutLinkAfterWrite {
         inner: VirtualA3949,
@@ -4680,7 +4680,7 @@ fn a_lost_reset_ack_is_a_typed_failure_without_an_automatic_repeat() {
                 },
             },
         },
-        "the reset acknowledgement is lost after the frame was sent, so the result is ConfirmationInterrupted with the exact Closed cause rather than the old Disconnected-or-interrupted alternative: {result:?}"
+        "the reset ACK was received but the following read-back send failed with Closed, so the reset stays unconfirmed as ConfirmationInterrupted with the exact Send/Closed cause rather than Accepted or the old Disconnected-or-interrupted alternative: {result:?}"
     );
     assert_eq!(
         frames.bodies(BUTTON_RESET_COMMAND),
@@ -4701,7 +4701,7 @@ fn a_lost_reset_ack_is_a_typed_failure_without_an_automatic_repeat() {
         ..
     } = failed.connection
     else {
-        panic!("the last confirmed snapshot stays after the lost ACK");
+        panic!("the last confirmed snapshot stays after the interrupted read-back");
     };
     assert!(
         snapshot

@@ -247,7 +247,7 @@ mod tests {
             TransportError::Disconnected,
         );
         let handle = SessionRunner::start(provider, target());
-        ready(&handle).await;
+        let baseline = ready(&handle).await;
         control.arm();
 
         let result = wait(
@@ -278,6 +278,13 @@ mod tests {
                 error: TransportError::Disconnected,
             })
         ));
+        let view = handle.subscribe();
+        let view = view.borrow().clone();
+        assert_eq!(
+            view.last_confirmed.as_ref(),
+            Some(&baseline),
+            "the last confirmed state stays the pre-write baseline when EOF interrupts the ACK"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -294,7 +301,7 @@ mod tests {
                 error,
             );
             let handle = SessionRunner::start(provider, target());
-            ready(&handle).await;
+            let baseline = ready(&handle).await;
             control.arm();
             let result = wait(
                 handle
@@ -324,6 +331,13 @@ mod tests {
                     error,
                 }),
                 "{error:?}: the connection fails with the same exact cause"
+            );
+            let view = handle.subscribe();
+            let view = view.borrow().clone();
+            assert_eq!(
+                view.last_confirmed.as_ref(),
+                Some(&baseline),
+                "{error:?}: the last confirmed state stays the pre-write baseline when the sent write loses its ACK"
             );
         }
     }
