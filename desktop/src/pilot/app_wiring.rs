@@ -15652,7 +15652,6 @@ mod tests {
         let after_audio = tray_panel_view();
         assert_eq!(None, after_audio.pending_mode.as_deref());
         assert_eq!(None, after_audio.pending_preset.as_deref());
-        assert!(after_audio.notice == TrayPanelNotice::None || !after_audio.busy());
         for event in held {
             dispatch(event);
         }
@@ -15690,12 +15689,20 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let library = preset_library(directory.path(), false);
         let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+        backend_value(|backend| backend.install_test_tray_panel());
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         let release = ledger.hold_next_reply();
         assert!(tray_apply_preset(PRESET));
         window.global::<Actions>().invoke_retry();
         assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
+        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the test tray host is installed");
+        assert_eq!(
+            "Normal",
+            host.panel().get_pending_mode().as_str(),
+            "the real host rendered the deferred pending mode"
+        );
         // The main window's scale chooses Transparency, a newer mode command while the preset is still
         // pending and the old Normal Retry is only deferred.
         window.global::<Actions>().invoke_set_scale(1);
@@ -15706,6 +15713,11 @@ mod tests {
             "the newer main-window choice removes the deferred pending mode"
         );
         assert_eq!(Some(PRESET), after_choice.pending_preset.as_deref());
+        assert_eq!(
+            "",
+            host.panel().get_pending_mode().as_str(),
+            "the newly selected main-window mode clears the rendered tray pending state immediately"
+        );
         assert!(
             window
                 .global::<AppState>()

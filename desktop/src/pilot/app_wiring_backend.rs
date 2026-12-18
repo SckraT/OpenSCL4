@@ -804,6 +804,7 @@ impl Backend {
                 let _ =
                     self.modes
                         .retry(&window, app_modes::ModeRequest::SoundMode(setting), token);
+                self.render_tray();
             }
             RetryAction::ModeSelection(request) => {
                 // A failed tray selection repeats through the same pending identity as the original tray
@@ -1164,6 +1165,8 @@ impl Backend {
         };
         // The sound-mode page's tiles and sub-mode rows share this action with the device-setting rows.
         if self.modes.set_option(&window, id, index) {
+            // A main-window mode choice can displace a deferred tray pending mode/banner.
+            self.render_tray();
             return;
         }
         let Ok(selected) = usize::try_from(index) else {
@@ -1275,11 +1278,12 @@ impl Backend {
     }
 
     fn submit_mode(&mut self, setting: SoundModeSetting) {
-        if let Some(window) = self.window()
-            && let Some(token) = self.modes.take_deferred_retry_token()
-        {
-            // The main window's new scale choice is newer than a Retry waiting behind a pending preset.
-            self.banner.abandon_token(&window, &token);
+        if let Some(token) = self.modes.take_deferred_retry_token() {
+            if let Some(window) = self.window() {
+                // The main window's new scale choice is newer than a Retry waiting behind a pending preset.
+                self.banner.abandon_token(&window, &token);
+            }
+            self.render_tray();
         }
         let Some(handle) = self.session.handle() else {
             return;
