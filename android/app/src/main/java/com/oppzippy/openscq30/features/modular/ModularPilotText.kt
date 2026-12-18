@@ -79,6 +79,8 @@ internal fun ModularPilotWriteOutcome.summaryRes(): Int = when (this) {
     is ModularPilotWriteOutcome.Accepted -> R.string.modular_pilot_write_accepted
     is ModularPilotWriteOutcome.Rejected -> R.string.modular_pilot_write_rejected
     is ModularPilotWriteOutcome.Failed -> R.string.modular_pilot_write_failed
+    is ModularPilotWriteOutcome.SleepAudioPartial -> R.string.modular_pilot_write_sleep_audio_partial
+    is ModularPilotWriteOutcome.SleepAudioMismatch -> R.string.modular_pilot_write_sleep_audio_mismatch
     is ModularPilotWriteOutcome.UnsupportedOutcome -> R.string.modular_pilot_write_unsupported
 }
 
@@ -105,17 +107,36 @@ internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
     -> R.string.modular_pilot_rejection_unconfirmed
 
     ModularPilotRejection.UNSUPPORTED_SOUND_MODE -> R.string.modular_pilot_rejection_sound_mode
+
+    ModularPilotRejection.STALE_SESSION -> R.string.modular_pilot_rejection_stale_session
+
+    ModularPilotRejection.STALE_REVISION -> R.string.modular_pilot_rejection_stale_revision
 }
 
 /** Resource of the typed cause of a failed write. */
 @StringRes
 internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
     is ModularPilotCommandFailure.Session -> failure.summaryRes()
+
     is ModularPilotCommandFailure.ReadTimeout -> R.string.modular_pilot_failure_timeout
+
     is ModularPilotCommandFailure.Disconnected -> R.string.modular_pilot_failure_disconnected
+
     is ModularPilotCommandFailure.ConfirmationInterrupted -> R.string.modular_pilot_write_unconfirmed
+
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
+
+    is ModularPilotCommandFailure.AcknowledgementAmbiguous ->
+        R.string.modular_pilot_write_acknowledgement_ambiguous
+
     is ModularPilotCommandFailure.Rejected -> reason.summaryRes()
+
+    is ModularPilotCommandFailure.PresetStopped -> when (reason) {
+        ModularPilotPresetStopReason.ReadBackMismatch -> R.string.modular_preset_stop_read_back_mismatch
+
+        is ModularPilotPresetStopReason.ConfirmationInterrupted ->
+            R.string.modular_preset_stop_interrupted
+    }
 }
 
 /** Resource of why a setting cannot be written in the confirmed state. */
@@ -135,6 +156,13 @@ internal fun ModularPilotAvailabilityReason.summaryRes(): Int = when (this) {
 
     ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED ->
         R.string.modular_pilot_availability_write_not_admitted
+
+    ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS ->
+        R.string.setting_availability_requires_both_earbuds
+
+    ModularPilotAvailabilityReason.NO_READ_BACK -> R.string.setting_availability_no_read_back
+
+    ModularPilotAvailabilityReason.NO_DEVICE_STATE -> R.string.setting_availability_no_device_state
 }
 
 /** Resource of a mode code stored in a persisted surface state. */
@@ -170,6 +198,9 @@ internal fun ModularPilotOperationError.summaryRes(): Int = when (this) {
 
     ModularPilotOperationError.STORED_PRESET_MODEL_MISMATCH ->
         R.string.modular_pilot_error_stored_preset_model_mismatch
+
+    ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE ->
+        R.string.modular_pilot_error_local_storage_unavailable
 }
 
 /** Resource of the 1.x profile migration status line. */
@@ -187,6 +218,14 @@ internal fun LegacyProfileMigrationState.summaryRes(): Int = when (this) {
     }
 
     is LegacyProfileMigrationState.Failed -> R.string.modular_pilot_migration_failed
+}
+
+/** Resource of a typed local profile read-out failure. */
+@StringRes
+internal fun ModularPilotProfileStoreFailure.summaryRes(): Int = when (this) {
+    ModularPilotProfileStoreFailure.UNREADABLE -> R.string.modular_profile_store_unreadable
+    ModularPilotProfileStoreFailure.UNSUPPORTED_VERSION -> R.string.modular_profile_store_unsupported_version
+    ModularPilotProfileStoreFailure.INVALID_DATA -> R.string.modular_profile_store_invalid_data
 }
 
 /** Resource of the typed cause of an unreadable migrated preset library. */

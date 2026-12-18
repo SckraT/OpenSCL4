@@ -5,26 +5,33 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.widget.Toast
+import androidx.core.content.IntentCompat
+import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.lib.wrapper.Value
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The explicit actions of the pilot's system surfaces.
  *
- * The notification and the settings widget send their Disconnect and Retry actions here; the receiver hands
- * them to [AutoConnectCoordinator], the single owner of opening and reconnecting the pilot session. Each
- * request carries the surface revision and session it was built from, the process identity and its own
- * intent data URI, so a PendingIntent of a replaced revision cannot inherit the extras of a newer one. The
- * handler rejects a request of a replaced or previous-process revision before it enters the queue, and the
- * coordinator re-checks the revision when it processes the queued action. The action runs inside a bounded
- * broadcast budget, and the resulting typed state is published through the shared flow.
+ * The notification and the settings widget send their Disconnect, Retry, quick preset and setting write
+ * actions here; the receiver hands them to [AutoConnectCoordinator] or [ModularDeviceService], the single
+ * owner of the pilot session. Each request carries the surface revision, session token, process identity
+ * and, where applicable, the session revision and target setting; the handler rejects a request of a
+ * replaced or previous-process revision before it enters the queue, and the service re-checks the token
+ * and revision when it writes. The resulting typed state is published through the shared flow.
  */
 class ModularPilotActionReceiver : BroadcastReceiver() {
     @EntryPoint
@@ -33,6 +40,10 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         fun coordinator(): AutoConnectCoordinator
 
         fun presenter(): ModularPilotSurfacePresenter
+
+        fun modularDeviceService(): ModularDeviceService
+
+        fun storedQuickPresets(): StoredQuickPresetLibrary
     }
 
     companion object {
@@ -42,38 +53,102 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** The explicit disconnect intent of the notification and the widget. */
-        fun disconnectIntent(context: Context, sequence: Long, sessionGeneration: Long? = null): Intent =
-            intent(context, ModularPilotAction.DISCONNECT, sequence, sessionGeneration)
-
-        /** The retry intent a lost session offers in the notification and the widget. */
-        fun retryIntent(context: Context, sequence: Long, sessionGeneration: Long? = null): Intent =
-            intent(context, ModularPilotAction.RETRY, sequence, sessionGeneration)
-
-        private fun intent(
+        fun disconnectIntent(
             context: Context,
-            action: ModularPilotAction,
             sequence: Long,
-            sessionGeneration: Long?,
-        ): Intent {
-            val request = ModularPilotActionRequest(
-                action = action,
+            sessionGeneration: Long? = null,
+            viewRevision: Long? = null,
+        ): Intent = intent(
+            context,
+            ModularPilotActionRequest(
+                action = ModularPilotAction.DISCONNECT,
                 sequence = sequence,
                 processId = ModularPilotProcess.id,
                 sessionGeneration = sessionGeneration,
-            )
-            return Intent(context, ModularPilotActionReceiver::class.java).apply {
+                viewRevision = viewRevision,
+            ),
+        )
+
+        /** The retry intent a lost session offers in the notification and the widget. */
+        fun retryIntent(
+            context: Context,
+            sequence: Long,
+            sessionGeneration: Long? = null,
+            viewRevision: Long? = null,
+        ): Intent = intent(
+            context,
+            ModularPilotActionRequest(
+                action = ModularPilotAction.RETRY,
+                sequence = sequence,
+                processId = ModularPilotProcess.id,
+                sessionGeneration = sessionGeneration,
+                viewRevision = viewRevision,
+            ),
+        )
+
+        /** The quick preset button of the notification, addressed to the displayed snapshot revision. */
+        fun quickPresetIntent(
+            context: Context,
+            sequence: Long,
+            sessionGeneration: Long?,
+            viewRevision: Long,
+            model: String,
+            presetName: String,
+        ): Intent = intent(
+            context,
+            ModularPilotActionRequest(
+                action = ModularPilotAction.QUICK_PRESET,
+                sequence = sequence,
+                processId = ModularPilotProcess.id,
+                sessionGeneration = sessionGeneration,
+                viewRevision = viewRevision,
+                presetModel = model,
+                presetName = presetName,
+            ),
+        )
+
+        /** A widget setting write, addressed to the displayed snapshot revision and session. */
+        fun settingIntent(
+            context: Context,
+            sequence: Long,
+            sessionGeneration: Long?,
+            viewRevision: Long,
+            settingId: String,
+            value: Value,
+        ): Intent = intent(
+            context,
+            ModularPilotActionRequest(
+                action = ModularPilotAction.SET_SETTING,
+                sequence = sequence,
+                processId = ModularPilotProcess.id,
+                sessionGeneration = sessionGeneration,
+                viewRevision = viewRevision,
+                settingId = settingId,
+                value = value,
+            ),
+        )
+
+        private fun intent(context: Context, request: ModularPilotActionRequest): Intent =
+            Intent(context, ModularPilotActionReceiver::class.java).apply {
                 // PendingIntent equality ignores extras: the data URI makes every revision's action a
                 // distinct intent, so an old notification keeps the request it was built for.
                 data = Uri.parse(request.identityKey())
-                putExtra(ModularPilotActionRequest.EXTRA_ACTION, action.name)
+                putExtra(ModularPilotActionRequest.EXTRA_ACTION, request.action.name)
                 putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, request.sequence)
                 putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, request.processId)
                 putExtra(
                     ModularPilotActionRequest.EXTRA_SESSION_GENERATION,
                     request.sessionGeneration ?: ModularPilotActionRequest.NO_SESSION_GENERATION,
                 )
+                putExtra(
+                    ModularPilotActionRequest.EXTRA_VIEW_REVISION,
+                    request.viewRevision ?: ModularPilotActionRequest.NO_SESSION_GENERATION,
+                )
+                request.settingId?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_ID, it) }
+                request.value?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_VALUE, it) }
+                request.presetModel?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, it) }
+                request.presetName?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, it) }
             }
-        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -81,12 +156,25 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             ModularPilotActionRequest.EXTRA_SESSION_GENERATION,
             ModularPilotActionRequest.NO_SESSION_GENERATION,
         )
+        val viewRevision = intent.getLongExtra(
+            ModularPilotActionRequest.EXTRA_VIEW_REVISION,
+            ModularPilotActionRequest.NO_SESSION_GENERATION,
+        ).takeUnless { it == ModularPilotActionRequest.NO_SESSION_GENERATION }
         val request = ModularPilotActionRequest.fromExtras(
             action = intent.getStringExtra(ModularPilotActionRequest.EXTRA_ACTION),
             sequence = intent.getLongExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, Long.MIN_VALUE)
                 .takeUnless { it == Long.MIN_VALUE },
             processId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID),
             sessionGeneration = generation,
+            viewRevision = viewRevision,
+            settingId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_SETTING_ID),
+            value = IntentCompat.getParcelableExtra(
+                intent,
+                ModularPilotActionRequest.EXTRA_SETTING_VALUE,
+                Value::class.java,
+            ),
+            presetModel = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL),
+            presetName = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME),
         ) ?: return
         val entryPoint = EntryPointAccessors.fromApplication(
             context.applicationContext,
@@ -95,16 +183,56 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         // The surfaces have to keep following the session this action starts or ends.
         entryPoint.presenter().ensureStarted()
         val coordinator = entryPoint.coordinator()
+        val service = entryPoint.modularDeviceService()
+        val storedQuickPresets = entryPoint.storedQuickPresets()
         val handler = ModularPilotActionHandler(
             currentSequence = { coordinator.pilotState.value.sequence },
+            currentViewRevision = { coordinator.pilotState.value.view.revision },
+            currentSessionGeneration = { coordinator.pilotState.value.sessionToken?.generation },
             processId = ModularPilotProcess.id,
             disconnect = { action ->
-                coordinator.disconnectSession(
-                    expectedSession = action.sessionGeneration?.let(::ModularSessionToken),
-                    expectedRevision = action.sequence,
-                )
+                disconnectSurfaceSession(coordinator, action) {
+                    if (DeviceService.isRunning.value) stopClosedModeService(context)
+                }
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
+            quickPreset = { action ->
+                val model = action.presetModel ?: return@ModularPilotActionHandler
+                val name = action.presetName ?: return@ModularPilotActionHandler
+                val token = action.sessionGeneration?.let(::ModularSessionToken)
+                    ?: return@ModularPilotActionHandler
+                val revision = action.viewRevision ?: return@ModularPilotActionHandler
+                val result = try {
+                    storedQuickPresets.apply(service, model, name, token, revision)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                if (result == null || !result.outcome.isAcceptedBySurface()) {
+                    showToast(context, R.string.error_activating_quick_preset)
+                }
+            },
+            setSetting = { action ->
+                val settingId = action.settingId ?: return@ModularPilotActionHandler
+                val value = action.value ?: return@ModularPilotActionHandler
+                val revision = action.viewRevision ?: return@ModularPilotActionHandler
+                val token = action.sessionGeneration?.let(::ModularSessionToken)
+                    ?: return@ModularPilotActionHandler
+                val outcome = try {
+                    service.writeSetting(settingId, value, revision, token).toPilotWriteOutcome()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                if (outcome == null ||
+                    outcome is ModularPilotWriteOutcome.Rejected ||
+                    outcome is ModularPilotWriteOutcome.Failed
+                ) {
+                    showToast(context, R.string.error_changing_settings)
+                }
+            },
         )
         val pendingResult = goAsync()
         scope.launch {
@@ -123,4 +251,50 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    /**
+     * Stops the closed-mode foreground service after a surface Disconnect, the same way the screen's
+     * explicit disconnect does. A standalone pilot session has no device service, so nothing is stopped.
+     */
+    internal fun stopClosedModeService(context: Context) {
+        val application = context.applicationContext
+        // The runtime receiver publishes isRunning=false so a bound screen can unbind.
+        application.sendBroadcast(Intent(DeviceService.ACTION_DISCONNECT).setPackage(application.packageName))
+        application.stopService(Intent(application, DeviceService::class.java))
+    }
+
+    private fun showToast(context: Context, message: Int) {
+        scope.launch {
+            withContext(Dispatchers.Main.immediate) {
+                Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 }
+
+/**
+ * Applies one surface Disconnect request and stops the closed-mode service only when the coordinator
+ * confirms that this request, with its revision and session generation, actually released the session.
+ *
+ * A request of a replaced revision or another session is refused with a typed outcome: the service and
+ * the session that replaced it stay untouched.
+ */
+internal suspend fun disconnectSurfaceSession(
+    coordinator: AutoConnectCoordinator,
+    request: ModularPilotActionRequest,
+    stopClosedModeService: suspend () -> Unit,
+): DisconnectOutcome {
+    val outcome = coordinator.disconnectSession(
+        expectedSession = request.sessionGeneration?.let(::ModularSessionToken),
+        expectedRevision = request.sequence,
+    )
+    if (outcome == DisconnectOutcome.DISCONNECTED) {
+        stopClosedModeService()
+    }
+    return outcome
+}
+
+/** Whether a preset write outcome counts as accepted; an accepted ACK still waits for fresh state. */
+private fun ModularPilotWriteOutcome.isAcceptedBySurface(): Boolean = this is ModularPilotWriteOutcome.Applied ||
+    this is ModularPilotWriteOutcome.AlreadyInState ||
+    this is ModularPilotWriteOutcome.Accepted

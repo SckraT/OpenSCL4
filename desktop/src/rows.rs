@@ -143,7 +143,8 @@ pub fn row(
         Setting::Equalizer { .. }
         | Setting::PresetEqualizerProfileSelect { .. }
         | Setting::ModifiableSelect { .. }
-        | Setting::ImportString { .. } => return None,
+        | Setting::ImportString { .. }
+        | Setting::ActionSelect { .. } => return None,
     }
     Some(row)
 }

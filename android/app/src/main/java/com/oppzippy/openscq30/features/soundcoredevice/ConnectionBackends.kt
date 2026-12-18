@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.android.redactedMacAddress
 import com.oppzippy.openscq30.lib.bindings.AndroidException
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnectionBackend
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnectionWriter
@@ -81,7 +82,7 @@ class AndroidRfcommConnectionBackendImpl(private val context: Context, private v
             return bondedDevices.map {
                 val name: String? = it.name
                 if (name == null) {
-                    Log.w(TAG, "bonded device with mac address ${it.address} has null name")
+                    Log.w(TAG, "bonded device ${redactedMacAddress(it.address)} has null name")
                 }
                 ConnectionDescriptor(
                     name = name ?: context.getString(R.string.unknown),
@@ -133,11 +134,11 @@ class AndroidRfcommConnectionBackendImpl(private val context: Context, private v
         }
         val device = bondedDevices.find { it.address == macAddress }
         if (device == null) {
-            Log.w(TAG, "device with mac address $macAddress not found")
+            Log.w(TAG, "device ${redactedMacAddress(macAddress)} not found")
             throw AndroidException.Unpaired()
         }
 
-        Log.d(TAG, "found device $macAddress")
+        Log.d(TAG, "found device ${redactedMacAddress(macAddress)}")
         val uuid = when (serviceSelectionStrategy) {
             is RfcommServiceSelectionStrategy.Constant -> serviceSelectionStrategy.uuid
 

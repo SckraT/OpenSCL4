@@ -5635,6 +5635,7 @@ dependencies = [
  "macaddr",
  "openscl4-models",
  "openscl4-profiles",
+ "openscl4-protocol",
  "openscl4-session",
  "openscl4-transport",
  "openscl4-transport-mock",

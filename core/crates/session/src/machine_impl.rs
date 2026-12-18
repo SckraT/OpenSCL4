@@ -55,7 +55,7 @@ impl SessionMachine {
             peer_sync: None,
             peer_read_abandoned: false,
             peer_action: None,
-            a3909_eq_ack_ambiguous: false,
+            ambiguous_ack_commands: Vec::new(),
         }
     }
 
@@ -138,7 +138,7 @@ impl SessionMachine {
                 self.peer_read_abandoned = false;
                 // A new connection cannot receive the acknowledgement of a
                 // request sent on the previous one.
-                self.a3909_eq_ack_ambiguous = false;
+                self.ambiguous_ack_commands.clear();
                 // After an identity probe failed in the first framing, the
                 // retried connection starts from the measured state read in the
                 // alternate framing: the identity is already known unavailable.
@@ -422,8 +422,14 @@ impl SessionMachine {
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
+                SessionCommand::SetAirplaneMode(automatic) => {
+                    (WriteTarget::AirplaneMode(automatic), None)
+                }
                 SessionCommand::SetSoundModeStrength(setting) => {
                     (WriteTarget::SoundModeStrength(setting), None)
+                }
+                SessionCommand::SetA3909CustomPreset(setting) => {
+                    (WriteTarget::A3909CustomPreset(setting), None)
                 }
                 SessionCommand::SetManagedSoundMode(write) => {
                     (WriteTarget::ManagedSoundMode(write), None)
@@ -431,6 +437,9 @@ impl SessionMachine {
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetAmbientNoiseCancelingMode(mode) => {
                     (WriteTarget::AmbientNoiseCancelingMode(mode), None)
+                }
+                SessionCommand::SetAmbientCustomNoiseCanceling(level) => {
+                    (WriteTarget::AmbientCustomNoiseCanceling(level), None)
                 }
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
                 SessionCommand::SetButtonAction {
@@ -786,8 +795,8 @@ impl SessionMachine {
         }
 
         if let Some(write) = self.active.clone() {
-            if write.stage == WriteStage::Ack && write.is_a3909_equalizer() {
-                self.a3909_eq_ack_ambiguous = true;
+            if write.stage == WriteStage::Ack && write.leaves_ambiguous_ack() {
+                self.mark_acknowledgement_ambiguous(&write);
             }
             match write.stage {
                 // An action has no readable state to reconcile a missing
@@ -954,7 +963,7 @@ impl SessionMachine {
         self.transition(ConnectionState::Connecting);
         Effect::Release {
             deadline: now + CLOSE_TIMEOUT,
-            interrupted_preset: None,
+            interrupted_commands: Vec::new(),
         }
     }
 
@@ -982,7 +991,7 @@ impl SessionMachine {
                         .and_then(WriteStep::command)
                         == Some(frame.command)
                         && frame.body.is_empty()
-                        && !self.equalizer_ack_is_ambiguous(&write) =>
+                        && !self.acknowledgement_is_ambiguous(&write) =>
                 {
                     self.ack_write(now, write)
                 }
@@ -1296,13 +1305,23 @@ impl SessionMachine {
         }
     }
 
-    pub fn terminal_command_error(&self, id: CommandId) -> CommandError {
-        let failure = match self.view.connection {
-            ConnectionState::Failed(error) => error,
-            _ => SessionError::Closed,
-        };
+    /// The typed failure of an accepted command when the connection ends with
+    /// `failure`.
+    ///
+    /// The established EOF contract reports a lost link as
+    /// [`CommandError::Disconnected`], except for the P40i Immersive
+    /// Experience action: its ACK-only write keeps
+    /// [`CommandError::Unconfirmed`] with the exact failure after a possible
+    /// transmission. For failures other than a disconnected transport, only
+    /// evidence that the operation may have reached the device turns the
+    /// failure into `Unconfirmed`; other causes keep their typed session or
+    /// model failure.
+    fn command_error_for(&self, id: CommandId, failure: SessionError) -> CommandError {
         let write = self.active.clone().filter(|write| write.id == Some(id));
         let may_have_written = write.as_ref().is_some_and(|write| write.may_have_written);
+        let unconfirmed_link_loss = write
+            .as_ref()
+            .is_some_and(ActiveWrite::link_loss_keeps_unconfirmed);
         let aux = self.active_aux.as_ref().filter(|aux| aux.id == id);
         if let Some(partial) = write.and_then(|write| write.interrupted_preset(failure)) {
             return partial;
@@ -1325,7 +1344,8 @@ impl SessionMachine {
                 error: TransportError::Disconnected,
                 ..
             }
-        ) {
+        ) && !unconfirmed_link_loss
+        {
             CommandError::Disconnected
         } else if may_have_written
             || pending_peer
@@ -1337,6 +1357,37 @@ impl SessionMachine {
         } else {
             failure.into()
         }
+    }
+
+    pub fn terminal_command_error(&self, id: CommandId) -> CommandError {
+        let failure = match self.view.connection {
+            ConnectionState::Failed(error) => error,
+            _ => SessionError::Closed,
+        };
+        self.command_error_for(id, failure)
+    }
+
+    /// The typed terminal errors the runner must preserve when internal
+    /// recovery clears in-flight state before completing pending replies.
+    ///
+    /// Only the existing partial-preset contract and the A3955 Immersive
+    /// Experience write contract keep an error other than the runner's
+    /// original `Disconnected` completion. Peer, auxiliary and other write
+    /// operations are still cleared here but complete `Disconnected` as before.
+    fn interrupted_commands(&self, error: SessionError) -> Vec<(CommandId, CommandError)> {
+        let Some(write) = self.active.as_ref() else {
+            return Vec::new();
+        };
+        let Some(id) = write.id else {
+            return Vec::new();
+        };
+        if let Some(partial) = write.clone().interrupted_preset(error) {
+            return vec![(id, partial)];
+        }
+        if write.link_loss_keeps_unconfirmed() {
+            return vec![(id, CommandError::Unconfirmed(error))];
+        }
+        Vec::new()
     }
 
     fn fail(&mut self, now: Duration, error: SessionError) -> Effect {
@@ -1368,10 +1419,8 @@ impl SessionMachine {
         if self.recovery.is_some() && retryable(error) {
             // The deferred live value does not survive a lost connection; applying
             // it again takes a new user action.
-            let interrupted_preset = self
-                .active
-                .take()
-                .and_then(|write| Some((write.id?, write.interrupted_preset(error)?)));
+            let interrupted_commands = self.interrupted_commands(error);
+            self.active = None;
             self.active_aux = None;
             // A probe belongs to the lost connection; its command is completed
             // as disconnected by the runner and never replayed on the new one.
@@ -1382,7 +1431,7 @@ impl SessionMachine {
             self.transition(ConnectionState::Connecting);
             return Effect::Release {
                 deadline: now + CLOSE_TIMEOUT,
-                interrupted_preset,
+                interrupted_commands,
             };
         }
 

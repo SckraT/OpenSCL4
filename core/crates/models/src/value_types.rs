@@ -726,4 +726,5 @@ pub struct A3954SoundModeControls {
     pub(crate) position: u8,
     pub(crate) airplane_mode: u8,
     pub(crate) wind_noise_suppression: bool,
+    pub(crate) wind_noise_detected: bool,
 }

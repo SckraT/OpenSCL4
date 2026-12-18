@@ -90,6 +90,7 @@ fun SoundModesPage(
 @Composable
 internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = false, onSelect: (String) -> Unit) {
     val largeText = LocalDensity.current.fontScale > 1.4f
+    val readOnly = LocalSettingsReadOnly.current
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ambient.setting.options.chunked(if (largeText) 1 else 2).forEach { options ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,7 +112,9 @@ internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = f
                     ) {
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = if (compact) 88.dp else 112.dp)
-                                .selectable(selected, role = Role.RadioButton) { onSelect(option) }
+                                .selectable(selected, enabled = !readOnly, role = Role.RadioButton) {
+                                    onSelect(option)
+                                }
                                 .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 18.dp),
                         ) {
@@ -136,10 +139,17 @@ internal fun SoundModeTiles(ambient: Setting.SelectSetting, compact: Boolean = f
 
 @Composable
 fun SoundControlsPage(settings: List<Pair<String, Setting>>, setSettings: (List<Pair<String, Value>>) -> Unit) {
+    // The shared catalog already omits gesture rows the confirmed state does not
+    // admit (for example the absent A3949 side on one earbud). The page only
+    // groups the rows it receives by their side.
     val hasLeft = settings.any { isSideControl(it.first, ControlSide.LEFT) }
     val hasRight = settings.any { isSideControl(it.first, ControlSide.RIGHT) }
     var rightSelected by rememberSaveable { mutableStateOf(false) }
-    val selectedSide = if (hasRight && (!hasLeft || rightSelected)) ControlSide.RIGHT else ControlSide.LEFT
+    val selectedSide = when {
+        hasRight && !hasLeft -> ControlSide.RIGHT
+        hasRight && rightSelected -> ControlSide.RIGHT
+        else -> ControlSide.LEFT
+    }
     SoundDevicePage(headline = R.string.sound_device_controls_headline) {
         if (hasLeft || hasRight) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -185,9 +195,11 @@ fun SoundControlsPage(settings: List<Pair<String, Setting>>, setSettings: (List<
                     )
                 }
             }
-        }
-        settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
-            SoundSettingEditor(id, setting, setSettings)
+            // With no admitted side rows there is no side block to render; never
+            // fall back to the default selectedSide.
+            settings.filter { (id, _) -> isSideControl(id, selectedSide) }.forEach { (id, setting) ->
+                SoundSettingEditor(id, setting, setSettings)
+            }
         }
         settings.filterNot { (id, _) -> isSideControl(id, ControlSide.LEFT) || isSideControl(id, ControlSide.RIGHT) }
             .forEach { (id, setting) -> SoundSettingEditor(id, setting, setSettings) }
@@ -218,7 +230,11 @@ fun SoundComfortPage(settings: List<Pair<String, Setting>>, setSettings: (List<P
 }
 
 @Composable
-fun SoundConnectionsPage(settings: List<Pair<String, Setting>>, setSettings: (List<Pair<String, Value>>) -> Unit) {
+fun SoundConnectionsPage(
+    settings: List<Pair<String, Setting>>,
+    setSettings: (List<Pair<String, Value>>) -> Unit,
+    additionalContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
     val multipoint = settings.any { it.first == "dualConnections" || it.first == "dualConnectionsDevices" }
     SoundDevicePage(
         headline = if (multipoint) {
@@ -253,6 +269,7 @@ fun SoundConnectionsPage(settings: List<Pair<String, Setting>>, setSettings: (Li
                 }
             }
         }
+        additionalContent?.invoke(this)
         settings.forEach { (id, setting) -> SoundSettingEditor(id, setting, setSettings) }
         if (multipoint) SoundDeviceNote(R.string.sound_device_connections_note)
     }

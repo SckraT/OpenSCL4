@@ -77,6 +77,7 @@ fun DeviceHeroCard(
     batteries: List<DeviceBattery>,
     modifier: Modifier = Modifier,
     macAddress: String? = null,
+    firmware: String? = null,
     oneEarbudBadge: Boolean = false,
     linkBadge: LinkBadge? = null,
     controlBadge: ControlBadge? = null,
@@ -122,6 +123,14 @@ fun DeviceHeroCard(
                             modifier = Modifier.sharedDevicePart(macAddress, "art").size(132.dp),
                         )
                     }
+                }
+                firmware?.let { version ->
+                    Text(
+                        stringResource(R.string.sound_overview_firmware, version),
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                 }
                 when {
                     batteries.isNotEmpty() -> BatteryTiles(batteries)

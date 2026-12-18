@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
@@ -8,6 +9,10 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeer
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
+import com.oppzippy.openscq30.lib.bindings.ModularPresetStopReason
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreFailure
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
@@ -21,6 +26,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +36,7 @@ class ModularPilotMappingTest {
     @Test
     fun readyViewMapsBatteryFirmwareAndMode() {
         val view = ModularSessionView(
+            sessionToken = 2uL,
             revision = 7uL,
             generation = 2uL,
             connection = ModularConnection.Ready(snapshot()),
@@ -67,6 +74,7 @@ class ModularPilotMappingTest {
     @Test
     fun failedConnectionRetainsLastConfirmedSnapshot() {
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 3uL,
             generation = 1uL,
             connection = ModularConnection.Failed(
@@ -92,6 +100,7 @@ class ModularPilotMappingTest {
     @Test
     fun readOnlyConnectionKeepsTheMaskedModel() {
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 1uL,
             generation = 1uL,
             connection = ModularConnection.ReadOnly(
@@ -148,6 +157,7 @@ class ModularPilotMappingTest {
     @Test
     fun readyViewMapsAvailabilityEqualizerAndLdac() {
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 9uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(ldac = true)),
@@ -180,6 +190,7 @@ class ModularPilotMappingTest {
             availability = ModularAvailability.ReadOnly(ModularAvailabilityReason.WRITE_NOT_ADMITTED),
         )
         val view = ModularSessionView(
+            sessionToken = 1uL,
             revision = 10uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(equalizer = equalizer)),
@@ -193,6 +204,46 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun sourcesKeepOnlyTheirOpaqueTokenAndConnectedFlag() {
+        val ready = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 11uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(
+                snapshot(peers = listOf(ModularPeer(7uL, true), ModularPeer(9uL, false))),
+            ),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+
+        assertEquals(
+            listOf(ModularPilotPeer(id = 7L, connected = true), ModularPilotPeer(id = 9L, connected = false)),
+            ready.snapshot.peers,
+        )
+
+        val withoutList = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 12uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(peers = null)),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+        assertNull("an unavailable source list stays distinct from an empty list", withoutList.snapshot.peers)
+
+        val emptyList = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 13uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(peers = emptyList())),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+        assertEquals(listOf<ModularPilotPeer>(), emptyList.snapshot.peers)
+    }
+
+    @Test
+    fun sourceActionsMapToTheBoundaryVocabulary() {
+        assertEquals(ModularPeerAction.FORGET, ModularPilotPeerAction.FORGET.toBinding())
+        assertEquals(ModularPeerAction.CONNECT, ModularPilotPeerAction.CONNECT.toBinding())
+        assertEquals(ModularPeerAction.DISCONNECT, ModularPilotPeerAction.DISCONNECT.toBinding())
+    }
+
+    @Test
     fun aRejectedCommandFailureKeepsItsTypedReason() {
         val failure = ModularCommandFailure.Rejected(ModularRejection.INVALID_VALUE).toPilotCommandFailure()
         assertEquals(
@@ -200,11 +251,62 @@ class ModularPilotMappingTest {
             failure,
         )
     }
+
+    @Test
+    fun acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage() {
+        val failure = ModularCommandFailure.AcknowledgementAmbiguous.toPilotCommandFailure()
+        assertEquals(ModularPilotCommandFailure.AcknowledgementAmbiguous, failure)
+        assertEquals(
+            R.string.modular_pilot_write_acknowledgement_ambiguous,
+            failure.summaryRes(),
+        )
+        assertNotEquals(
+            "an ambiguity refusal is not the generic unconfirmed-write message",
+            R.string.modular_pilot_write_unconfirmed,
+            failure.summaryRes(),
+        )
+    }
+
+    @Test
+    fun aStoppedPresetAndAProfileStoreFailureKeepTheirTypedCause() {
+        val confirmed = snapshot().copy(profileStoreFailure = ModularProfileStoreFailure.UNREADABLE)
+        val view = confirmed.toPilotSnapshot()
+        assertEquals(ModularPilotProfileStoreFailure.UNREADABLE, view.profileStoreFailure)
+
+        val stopped = ModularCommandFailure.PresetStopped(
+            confirmed = snapshot(),
+            reason = ModularPresetStopReason.ReadBackMismatch,
+        ).toPilotCommandFailure()
+        val pilot = stopped as ModularPilotCommandFailure.PresetStopped
+        assertEquals(ModularPilotPresetStopReason.ReadBackMismatch, pilot.reason)
+        assertEquals("A3954", pilot.confirmed.model)
+
+        val interrupted = ModularCommandFailure.PresetStopped(
+            confirmed = snapshot(),
+            reason = ModularPresetStopReason.ConfirmationInterrupted(
+                mayHaveWritten = true,
+                failure = ModularSessionFailure.Closed,
+            ),
+        ).toPilotCommandFailure() as ModularPilotCommandFailure.PresetStopped
+        assertEquals(
+            ModularPilotPresetStopReason.ConfirmationInterrupted(
+                mayHaveWritten = true,
+                failure = ModularPilotFailure.Closed,
+            ),
+            interrupted.reason,
+        )
+        assertEquals(
+            ModularPilotProfileStoreFailure.INVALID_DATA,
+            ModularProfileStoreFailure.INVALID_DATA.toPilotProfileStoreFailure(),
+        )
+    }
+
     private fun snapshot(
         mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
         position: Int = 11,
         ldac: Boolean = false,
         equalizer: ModularEqualizer? = defaultEqualizer(),
+        peers: List<ModularPeer>? = null,
     ) = ModularSnapshot(
         model = "A3954",
         firmware = "04.29",
@@ -219,6 +321,9 @@ class ModularPilotMappingTest {
         ),
         equalizer = equalizer,
         ldac = ModularToggleSetting(enabled = ldac, availability = ModularAvailability.Available),
+        peers = peers,
+        catalog = emptyList(),
+        profileStoreFailure = null,
     )
 
     private fun defaultEqualizer(): ModularEqualizer = ModularEqualizer(

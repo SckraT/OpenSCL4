@@ -92,9 +92,17 @@ class LdacTileService : TileService() {
                 Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
                 return
             }
+            val revision = modular.viewRevision
             scope.launch {
                 val outcome = try {
-                    modularService.setLdac(!modular.enabled, expectedSession = sessionToken)
+                    // The write is bound to the displayed snapshot's revision as well as its session, like the
+                    // standard screen: a tile value of an older revision is refused before any frame.
+                    modularService.writeSetting(
+                        settingId = "ldac",
+                        value = (!modular.enabled).toValue(),
+                        expectedRevision = revision,
+                        expectedSession = sessionToken,
+                    )
                 } catch (_: Exception) {
                     null
                 }

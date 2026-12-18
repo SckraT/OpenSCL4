@@ -12,8 +12,11 @@ mod capture_replay;
 
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
     use std::time::Duration;
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex},
+    };
 
     use async_trait::async_trait;
     use bytes::Bytes;
@@ -33,7 +36,8 @@ mod tests {
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
-    use tokio::sync::mpsc;
+    use openscl4_transport_mock::VirtualA3062;
+    use tokio::sync::{mpsc, watch};
 
     use super::capture_replay::{Exchange, Replay};
 
@@ -972,6 +976,210 @@ mod tests {
             "a forget that never reached the transport is an ordinary error"
         );
         assert_eq!(handle.confirmed_view().await, Err(failure));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_action_interrupted_before_its_frame_is_disconnected() {
+        let InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        } = start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::BeforeTransmission);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::ForgetPeer { id: second })
+            .expect("queue the forget")
+            .wait()
+            .await;
+        assert_eq!(result, Err(CommandError::Disconnected));
+        assert_eq!(
+            *attempted.lock().expect("attempted frames"),
+            vec![FORGET_COMMAND],
+            "the peer frame was attempted once"
+        );
+        assert!(
+            forwarded.lock().expect("forwarded frames").is_empty(),
+            "the peer frame never reached the device"
+        );
+        assert_eq!(
+            handle.confirmed_view().await,
+            Err(SessionError::Transport {
+                stage: IoStage::Send,
+                error: TransportError::Disconnected,
+            })
+        );
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(attempted.lock().expect("attempted frames").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_action_eof_after_its_frame_is_disconnected() {
+        let InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        } = start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::AfterTransmission);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::ForgetPeer { id: second })
+            .expect("queue the forget")
+            .wait()
+            .await;
+        assert_eq!(result, Err(CommandError::Disconnected));
+        assert_eq!(
+            *attempted.lock().expect("attempted frames"),
+            vec![FORGET_COMMAND]
+        );
+        assert_eq!(
+            *forwarded.lock().expect("forwarded frames"),
+            vec![FORGET_COMMAND],
+            "the peer frame reached the device once, then EOF arrived before its acknowledgement"
+        );
+        assert_eq!(
+            handle.confirmed_view().await,
+            Err(SessionError::Transport {
+                stage: IoStage::Receive,
+                error: TransportError::Disconnected,
+            })
+        );
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(attempted.lock().expect("attempted frames").len(), 1);
+    }
+
+    #[derive(Clone, Copy)]
+    enum PeerFaultStage {
+        BeforeTransmission,
+        AfterTransmission,
+    }
+
+    struct InterruptedPeerSession {
+        handle: SessionHandle,
+        attempted: Arc<Mutex<Vec<[u8; 2]>>>,
+        forwarded: Arc<Mutex<Vec<[u8; 2]>>>,
+    }
+
+    fn start_interrupted_peer(command: [u8; 2], stage: PeerFaultStage) -> InterruptedPeerSession {
+        let attempted = Arc::new(Mutex::new(Vec::new()));
+        let forwarded = Arc::new(Mutex::new(Vec::new()));
+        let handle = SessionRunner::start(
+            InterruptedPeerProvider {
+                command,
+                stage,
+                attempted: Arc::clone(&attempted),
+                forwarded: Arc::clone(&forwarded),
+            },
+            ConnectTarget {
+                service: None,
+                mac: RedactedMac::from_octets([0; 6]),
+            },
+        );
+        InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        }
+    }
+
+    struct InterruptedPeerProvider {
+        command: [u8; 2],
+        stage: PeerFaultStage,
+        attempted: Arc<Mutex<Vec<[u8; 2]>>>,
+        forwarded: Arc<Mutex<Vec<[u8; 2]>>>,
+    }
+
+    #[async_trait]
+    impl TransportProvider for InterruptedPeerProvider {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let (tx, rx) = VirtualA3062.connect(target).await?.split();
+            let (tripped, trip) = watch::channel(false);
+            Ok(Box::new(InterruptedPeerLink {
+                tx: InterruptedPeerTx {
+                    inner: tx,
+                    command: self.command,
+                    stage: self.stage,
+                    attempted: Arc::clone(&self.attempted),
+                    forwarded: Arc::clone(&self.forwarded),
+                    tripped,
+                },
+                rx: InterruptedPeerRx { inner: rx, trip },
+            }))
+        }
+    }
+
+    struct InterruptedPeerLink {
+        tx: InterruptedPeerTx,
+        rx: InterruptedPeerRx,
+    }
+
+    impl TransportLink for InterruptedPeerLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            (Box::new(self.tx), Box::new(self.rx))
+        }
+    }
+
+    struct InterruptedPeerTx {
+        inner: Box<dyn LinkTx>,
+        command: [u8; 2],
+        stage: PeerFaultStage,
+        attempted: Arc<Mutex<Vec<[u8; 2]>>>,
+        forwarded: Arc<Mutex<Vec<[u8; 2]>>>,
+        tripped: watch::Sender<bool>,
+    }
+
+    #[async_trait]
+    impl LinkTx for InterruptedPeerTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+            let command: [u8; 2] = data
+                .get(5..7)
+                .and_then(|bytes| bytes.try_into().ok())
+                .expect("outbound command");
+            if command != self.command {
+                return self.inner.send(data).await;
+            }
+            self.attempted
+                .lock()
+                .expect("attempted frames")
+                .push(command);
+            if matches!(self.stage, PeerFaultStage::BeforeTransmission) {
+                self.tripped.send_replace(true);
+                return Err(TransportError::Disconnected);
+            }
+            let result = self.inner.send(data).await;
+            result?;
+            self.forwarded
+                .lock()
+                .expect("forwarded frames")
+                .push(command);
+            self.tripped.send_replace(true);
+            Ok(())
+        }
+
+        async fn close(&mut self) {
+            self.inner.close().await;
+        }
+    }
+
+    struct InterruptedPeerRx {
+        inner: Box<dyn LinkRx>,
+        trip: watch::Receiver<bool>,
+    }
+
+    #[async_trait]
+    impl LinkRx for InterruptedPeerRx {
+        async fn recv(&mut self) -> Result<Bytes, TransportError> {
+            tokio::select! {
+                biased;
+                _ = self.trip.wait_for(|tripped| *tripped) => Err(TransportError::Disconnected),
+                result = self.inner.recv() => result,
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

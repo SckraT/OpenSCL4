@@ -1,15 +1,21 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
+import com.oppzippy.openscq30.lib.bindings.ModularCatalogEntry
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeer
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
@@ -25,6 +31,31 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+/** One catalog write submitted to the fake bridge. */
+internal data class SettingWriteCall(
+    val sessionToken: ULong,
+    val revision: ULong,
+    val settingId: String,
+    val valueJson: String,
+)
+
+/** One remembered-source action submitted through the fake bridge. */
+internal data class PeerWriteCall(
+    val sessionToken: ULong,
+    val revision: ULong,
+    val peerId: ULong,
+    val action: ModularPeerAction,
+)
+
+/** One stored quick preset submitted to the fake bridge with its revision contract. */
+internal data class StoredPresetApplyCall(
+    val sessionToken: ULong,
+    val revision: ULong,
+    val store: String,
+    val model: String,
+    val name: String,
+)
+
 /**
  * A controllable stand-in for the generated UniFFI session service.
  *
@@ -38,6 +69,10 @@ internal class FakeModularSessionBridge(
     internal val generation: Long = 1L,
 ) : ModularSessionBridge {
     var openCount = 0
+        private set
+    var openDemoCount = 0
+        private set
+    var openRealCount = 0
         private set
     var closeCount = 0
         private set
@@ -63,6 +98,9 @@ internal class FakeModularSessionBridge(
     var listener: ModularSessionListener? = null
         private set
 
+    /** Optional shared log of open/close/subscribe calls, set by [FakeModularSessions]. */
+    var events: MutableList<String>? = null
+
     var current: ModularSessionView = closedView(0uL, generation.toULong())
         private set
 
@@ -70,12 +108,32 @@ internal class FakeModularSessionBridge(
     val soundModeWrites = mutableListOf<ModularSoundModeSetting>()
     val quickPresetWrites = mutableListOf<ModularQuickPreset>()
     val ldacWrites = mutableListOf<Boolean>()
+    val settingWrites = mutableListOf<SettingWriteCall>()
+    val peerWrites = mutableListOf<PeerWriteCall>()
+
+    /** Live equalizer publications the screen submitted, in order. */
+    val liveEqualizerWrites = mutableListOf<SettingWriteCall>()
+
+    /** Result the next live equalizer publication returns. */
+    var nextLiveEqualizerResult: ModularLiveEqualizerOutcome = ModularLiveEqualizerOutcome.Queued
 
     /** Stored presets applied by model and name, in order. */
     val storedPresetApplies = mutableListOf<Pair<String, String>>()
+    val storedPresetSaves = mutableListOf<Pair<ULong, String>>()
+    val storedPresetToggles = mutableListOf<Triple<String, String, Boolean>>()
+    val storedPresetDeletes = mutableListOf<Pair<String, String>>()
+
+    /** Every stored preset call with its token/revision, including the refused ones. */
+    val storedPresetApplyCalls = mutableListOf<StoredPresetApplyCall>()
 
     /** Result the next stored-preset application returns. */
     var nextStoredPresetResult: ModularStoredPresetApply? = null
+
+    /** The real RFCOMM targets the bridge was asked to open, in order. */
+    val openRealTargets = mutableListOf<ModularRfcommTarget>()
+
+    /** The connectors passed with those real targets. */
+    val openRealConnectors = mutableListOf<AndroidRfcommConnector>()
 
     /** Overrides the next settings write result; the write still records the request. */
     var nextWriteResult: ModularWriteResult? = null
@@ -171,8 +229,20 @@ internal class FakeModularSessionBridge(
         listener?.onView(view)
     }
 
-    override fun open() {
+    override fun openDemo() {
+        events?.add("openDemo")
         openCount++
+        openDemoCount++
+        openFailure?.let { throw it }
+        current = connectingView(1uL, generation.toULong())
+    }
+
+    override fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector) {
+        events?.add("openReal")
+        openCount++
+        openRealCount++
+        openRealTargets += target
+        openRealConnectors += connector
         openFailure?.let { throw it }
         current = connectingView(1uL, generation.toULong())
     }
@@ -180,6 +250,7 @@ internal class FakeModularSessionBridge(
     override fun currentView(): ModularSessionView = current
 
     override fun subscribe(listener: ModularSessionListener): ModularSessionRegistration {
+        events?.add("subscribe")
         subscribeCount++
         activeRegistrations++
         this.listener = listener
@@ -226,7 +297,26 @@ internal class FakeModularSessionBridge(
         return nextWriteResult ?: confirmedWrite(readyMode(), readyPosition())
     }
 
-    override fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply {
+    override fun applyStoredQuickPreset(
+        sessionToken: ULong,
+        revision: ULong,
+        store: String,
+        model: String,
+        name: String,
+    ): ModularStoredPresetApply {
+        storedPresetApplyCalls += StoredPresetApplyCall(sessionToken, revision, store, model, name)
+        if (revision != current.revision) {
+            return ModularStoredPresetApply(
+                result = ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
+                omittedFields = 0u,
+            )
+        }
+        if (sessionToken != current.sessionToken) {
+            return ModularStoredPresetApply(
+                result = ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
+                omittedFields = 0u,
+            )
+        }
         storedPresetApplies += model to name
         awaitWriteGate()
         return nextStoredPresetResult ?: ModularStoredPresetApply(
@@ -235,10 +325,81 @@ internal class FakeModularSessionBridge(
         )
     }
 
+    override fun saveStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        name: String,
+    ): ModularWriteResult {
+        storedPresetSaves += revision to name
+        awaitWriteGate()
+        return nextWriteResult
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+    }
+
+    override fun toggleStoredQuickPresetField(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+        settingId: String,
+        isEnabled: Boolean,
+    ): ModularWriteResult {
+        storedPresetToggles += Triple(name, settingId, isEnabled)
+        awaitWriteGate()
+        return nextWriteResult
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+    }
+
+    override fun deleteStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        revision: ULong,
+        model: String,
+        name: String,
+    ): ModularWriteResult {
+        storedPresetDeletes += model to name
+        awaitWriteGate()
+        return nextWriteResult
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+    }
+
     override fun setLdac(enabled: Boolean): ModularWriteResult {
         ldacWrites += enabled
         awaitWriteGate()
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), ldac = enabled))
+    }
+
+    override fun writeSetting(
+        sessionToken: ULong,
+        revision: ULong,
+        settingId: String,
+        valueJson: String,
+    ): ModularWriteResult {
+        settingWrites += SettingWriteCall(sessionToken, revision, settingId, valueJson)
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
+    }
+
+    override fun setEqualizerLive(
+        sessionToken: ULong,
+        revision: ULong,
+        valueJson: String,
+    ): ModularLiveEqualizerOutcome {
+        liveEqualizerWrites += SettingWriteCall(sessionToken, revision, "volumeAdjustments", valueJson)
+        return nextLiveEqualizerResult
+    }
+
+    override fun writePeer(
+        sessionToken: ULong,
+        revision: ULong,
+        peerId: ULong,
+        action: ModularPeerAction,
+    ): ModularWriteResult {
+        peerWrites += PeerWriteCall(sessionToken, revision, peerId, action)
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }
 
     private fun awaitWriteGate() {
@@ -256,6 +417,7 @@ internal class FakeModularSessionBridge(
     }
 
     override fun closeSession() {
+        events?.add("close")
         closeStarted = true
         closeCount++
         if (closeGateArmed) {
@@ -277,6 +439,7 @@ internal class FakeModularSessionBridge(
     }
 
     override fun destroy() {
+        events?.add("destroy")
         destroyed = true
     }
 
@@ -334,7 +497,12 @@ internal val DISCONNECTED_FAILURE = ModularSessionFailure.Transport(
     failure = ModularTransportFailure.DISCONNECTED,
 )
 
-internal fun closedView(revision: ULong, generation: ULong = 0uL): ModularSessionView = ModularSessionView(
+internal fun closedView(
+    revision: ULong,
+    generation: ULong = 0uL,
+    sessionToken: ULong = generation,
+): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Closed,
@@ -345,13 +513,20 @@ internal fun failedView(
     failure: ModularSessionFailure,
     lastConfirmed: ModularSnapshot?,
     generation: ULong = 1uL,
+    sessionToken: ULong = generation,
 ): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Failed(failure = failure, lastConfirmed = lastConfirmed),
 )
 
-internal fun connectingView(revision: ULong, generation: ULong = 1uL): ModularSessionView = ModularSessionView(
+internal fun connectingView(
+    revision: ULong,
+    generation: ULong = 1uL,
+    sessionToken: ULong = generation,
+): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Connecting,
@@ -362,7 +537,9 @@ internal fun readyView(
     mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
     model: String = "A3954",
     generation: ULong = 1uL,
+    sessionToken: ULong = generation,
 ): ModularSessionView = ModularSessionView(
+    sessionToken = sessionToken,
     revision = revision,
     generation = generation,
     connection = ModularConnection.Ready(snapshot(mode, model = model)),
@@ -381,6 +558,8 @@ internal fun snapshot(
         ModularAvailability.Unavailable(ModularAvailabilityReason.MODEL_WITHOUT_WRITE)
     },
     modeOptions: List<ModularSoundModeSetting> = if (model == "A3954") defaultModeOptions() else emptyList(),
+    catalog: List<ModularCatalogEntry> = emptyList(),
+    peers: List<ModularPeer>? = null,
 ): ModularSnapshot = ModularSnapshot(
     model = model,
     firmware = if (model == "A3954") "04.29" else null,
@@ -398,6 +577,9 @@ internal fun snapshot(
         availability = equalizerAvailability,
     ),
     ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
+    peers = peers,
+    catalog = catalog,
+    profileStoreFailure = null,
 )
 
 internal fun defaultModeOptions(): List<ModularSoundModeSetting> = listOf(
@@ -416,6 +598,7 @@ internal class FakeModularSessions(
     private val generations: List<Long> = emptyList(),
 ) : () -> ModularSessionBridge {
     val created = mutableListOf<FakeModularSessionBridge>()
+    val events = mutableListOf<String>()
     private var nextOpenFailure: Exception? = null
     private var nextModelIndex = 0
 
@@ -424,6 +607,7 @@ internal class FakeModularSessions(
         generation = generations.getOrNull(nextModelIndex) ?: 1L,
     ).also { bridge ->
         nextModelIndex += 1
+        bridge.events = events
         created += bridge
         nextOpenFailure?.let { failure ->
             bridge.failOpenWith(failure)

@@ -19,7 +19,7 @@ import dagger.hilt.components.SingletonComponent
 class AutoStartReceiver : BroadcastReceiver() {
     companion object {
         /** The actions this receiver handles, matching its intent filter in `AndroidManifest.xml`. */
-        private val HANDLED_ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
+        internal val HANDLED_ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
     }
 
     @EntryPoint
@@ -29,15 +29,26 @@ class AutoStartReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context?, intent: Intent?) {
-        if (context == null || intent?.action !in HANDLED_ACTIONS) return
+        if (context == null) return
         val applicationContext = context.applicationContext
         val preferences = EntryPointAccessors
             .fromApplication<AutoStartHiltEntryPoint>(applicationContext)
             .preferences()
-        if (preferences.autoConnect) {
-            // The previous registrations did not survive this event.
-            observeCompanionPresenceForAutoconnect(applicationContext)
-        }
-        startAutoConnectServiceIfEnabled(applicationContext, preferences)
+        handleAutoStart(applicationContext, intent?.action, preferences)
     }
+}
+
+/**
+ * The testable body of [AutoStartReceiver]: starts the autoconnect service on boot and after a
+ * package replacement, re-registers companion presence when autoconnect is on, and leaves every
+ * other action alone. The notification-permission gate lives in [startAutoConnectServiceIfEnabled].
+ */
+internal fun handleAutoStart(context: Context, action: String?, preferences: Preferences) {
+    if (action !in AutoStartReceiver.HANDLED_ACTIONS) return
+    val applicationContext = context.applicationContext
+    if (preferences.autoConnect) {
+        // The previous registrations did not survive this event.
+        observeCompanionPresenceForAutoconnect(applicationContext)
+    }
+    startAutoConnectServiceIfEnabled(applicationContext, preferences)
 }

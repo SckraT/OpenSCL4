@@ -33,6 +33,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     val autoConnect = preferences.autoConnectFlow
+    val modularSession = preferences.modularSessionFlow
     val theme = preferences.themeFlow
     val dynamicColorEnabled = preferences.dynamicColorFlow
     val earbudsColor = preferences.earbudsColorFlow
@@ -54,6 +55,11 @@ class SettingsViewModel @Inject constructor(
         } else {
             stopAutoConnectService(context)
         }
+    }
+
+    /** The explicit closed-mode opt-in for the modular session of the standard device service. */
+    fun setModularSession(enabled: Boolean) {
+        preferences.modularSession = enabled
     }
 
     fun setTheme(theme: ThemeType?) {

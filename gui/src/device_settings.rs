@@ -197,6 +197,11 @@ impl From<Setting> for SettingVariantUiState {
             },
             Setting::HueColorPicker { hue } => Self::HueColorPicker { hue },
             Setting::Action => Self::Action,
+            // The legacy GUI never receives the Android-only acknowledgement-only
+            // action row; keep the shared enum exhaustive without offering it.
+            Setting::ActionSelect { .. } => Self::Information {
+                translated_value: String::new(),
+            },
             Setting::TimeOfDay {
                 minutes_after_midnight,
             } => Self::TimeOfDay {

@@ -1,23 +1,35 @@
 package com.oppzippy.openscq30.features.modular
 
+import android.content.Context
+import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
+import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommConnectorImpl
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularPeerAction
 import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.lib.wrapper.Value
+import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 /**
  * Owns the modular session object and its single UniFFI subscription.
@@ -36,9 +48,48 @@ import kotlinx.coroutines.withContext
 class ModularDeviceService internal constructor(
     private val dispatcher: CoroutineDispatcher,
     private val createSession: () -> ModularSessionBridge,
+    /** Builds the Android connector of a real session; absent when the service only bears the demo. */
+    private val createConnector: (() -> AndroidRfcommConnector)?,
+    /** The migrated versioned profile store local profile actions operate on, when configured. */
+    private val profileStorePath: String? = null,
 ) {
-    /** Creates the production service that opens the virtual A3954 through the UniFFI bridge. */
-    constructor() : this(Dispatchers.IO, { UniFfiModularSessionBridge(ModularSessionService()) })
+    internal constructor(
+        dispatcher: CoroutineDispatcher,
+        createSession: () -> ModularSessionBridge,
+    ) : this(dispatcher, createSession, createConnector = null, profileStorePath = null)
+
+    /** Creates a service whose local profile commands use [profileStorePath]. */
+    internal constructor(
+        dispatcher: CoroutineDispatcher,
+        createSession: () -> ModularSessionBridge,
+        profileStorePath: String?,
+    ) : this(dispatcher, createSession, createConnector = null, profileStorePath = profileStorePath)
+
+    /**
+     * Creates the production service that opens the explicit virtual A3954 demo through the UniFFI bridge.
+     *
+     * This constructor has no Android context, so a real target cannot be opened with it; the Hilt module
+     * uses [ModularDeviceService] with the application context.
+     */
+    constructor() : this(
+        Dispatchers.IO,
+        { sessionWithProfileStore(null) },
+        createConnector = null,
+        profileStorePath = null,
+    )
+
+    /** Creates the production service with the Android RFCOMM connector of a real target. */
+    constructor(context: Context) : this(
+        Dispatchers.IO,
+        { sessionWithProfileStore(appProfileStorePath(context)) },
+        {
+            AndroidRfcommConnectorImpl(
+                context.applicationContext,
+                CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            )
+        },
+        appProfileStorePath(context),
+    )
 
     private val lock = Any()
     private val lifecycle = Mutex()
@@ -63,6 +114,15 @@ class ModularDeviceService internal constructor(
     val isOpen: Boolean
         get() = synchronized(lock) { session != null }
 
+    /**
+     * Number of listener registrations this service has opened, including registrations of replaced sessions.
+     *
+     * The application-scoped instance keeps this value across screens and Activity recreation, so lifecycle
+     * tests can prove that returning to the screen did not subscribe again. It is diagnostic only.
+     */
+    internal val subscriptionCount: Long
+        get() = synchronized(lock) { nextRegistrationId }
+
     /** The current snapshot of the active registration, if the service owns one. */
     internal val activeSessionView: ModularSessionView?
         get() = synchronized(lock) { session?.let { _sessionView.value } }
@@ -78,17 +138,21 @@ class ModularDeviceService internal constructor(
         get() = synchronized(lock) { session?.let { ModularSessionToken(it.generation) } }
 
     /**
-     * Opens the virtual A3954 session through the bridge and registers its one listener.
+     * Opens the session for [target] through the bridge and registers its one listener.
      *
+     * The target is already resolved by the caller before any socket opens: [ModularSessionTarget.DemoA3954]
+     * is the explicit virtual A3954 demo, [ModularSessionTarget.Rfcomm] is a real Android RFCOMM target.
      * The call waits for a close that is still releasing the previous session, so a re-entered screen can
      * never observe two sessions. Repeated calls while the session is open are a no-op.
      */
-    suspend fun openSession() = withContext(NonCancellable + dispatcher) {
-        lifecycle.withLock {
-            if (synchronized(lock) { session != null }) {
-                return@withLock
+    suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
+        withContext(NonCancellable + dispatcher) {
+            lifecycle.withLock {
+                if (synchronized(lock) { session != null }) {
+                    return@withLock
+                }
+                openLocked(target)
             }
-            openLocked()
         }
     }
 
@@ -143,14 +207,150 @@ class ModularDeviceService internal constructor(
         store: String,
         model: String,
         name: String,
+        expectedRevision: Long,
         expectedSession: ModularSessionToken? = null,
     ): ModularStoredPresetApply = withContext(NonCancellable + dispatcher) {
-        requireActiveSession(expectedSession).bridge.applyStoredQuickPreset(store, model, name)
+        val active = requireActiveSession(expectedSession)
+        active.bridge.applyStoredQuickPreset(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            store = store,
+            model = model,
+            name = name,
+        )
+    }
+
+    /**
+     * Saves the confirmed catalog fields as a stored quick preset bound to the displayed revision.
+     */
+    suspend fun saveStoredQuickPreset(
+        store: String,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.saveStoredQuickPreset(
+            store = store,
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            name = name,
+        )
+    }
+
+    /** Toggles one stored quick-preset field bound to the displayed revision. */
+    suspend fun toggleStoredQuickPresetField(
+        store: String,
+        model: String,
+        name: String,
+        settingId: String,
+        enabled: Boolean,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.toggleStoredQuickPresetField(
+            store = store,
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            model = model,
+            name = name,
+            settingId = settingId,
+            isEnabled = enabled,
+        )
+    }
+
+    /** Deletes one stored quick preset bound to the displayed revision. */
+    suspend fun deleteStoredQuickPreset(
+        store: String,
+        model: String,
+        name: String,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.deleteStoredQuickPreset(
+            store = store,
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            model = model,
+            name = name,
+        )
     }
 
     /** Enables or disables LDAC and returns the session's typed result. */
     suspend fun setLdac(enabled: Boolean, expectedSession: ModularSessionToken? = null): ModularWriteResult =
         writeToActiveSession(expectedSession) { it.setLdac(enabled) }
+
+    /**
+     * Writes one setting of the shared settings catalog bound to the snapshot it was decided from.
+     *
+     * [settingId] is the stable catalog identifier and [value] the shared typed value, serialized
+     * for the Rust adapter. [expectedRevision] is the revision of the displayed snapshot and
+     * [expectedSession] its session token: the Rust service re-checks both before it validates the
+     * value against the confirmed state, so a delayed action cannot write to a replaced session or
+     * to a state that has already moved on. A refusal is the session's typed result, never an
+     * assumption that the requested value was applied.
+     */
+    suspend fun writeSetting(
+        settingId: String,
+        value: Value,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.writeSetting(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            settingId = settingId,
+            valueJson = Json.encodeToString<Value>(value),
+        )
+    }
+
+    /**
+     * Publishes one live equalizer curve bound to the snapshot the bands were displayed from.
+     *
+     * The Rust service validates the same catalog value with the model's band layout, scale, bounds and
+     * custom-curve rule, then hands the measured setting to the session's own live equalizer channel. The
+     * session coalesces rapid positions and orders them against the accepted commands; there is no timer in
+     * Kotlin. [ModularLiveEqualizerOutcome.Queued] is an admission, not a confirmation: the confirmed curve
+     * is the one a later confirmed snapshot reports.
+     */
+    suspend fun setEqualizerLive(
+        value: Value,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularLiveEqualizerOutcome = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.setEqualizerLive(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            valueJson = Json.encodeToString<Value>(value),
+        )
+    }
+
+    /**
+     * Applies one action to a remembered multipoint source of the displayed snapshot.
+     *
+     * [peerId] is the opaque token from that snapshot's source list, never a position, address or name. The
+     * service passes the displayed session token and revision to the bridge, which resolves the token against
+     * the same confirmed list and returns the session's typed result; a stale selection is refused before any
+     * frame.
+     */
+    suspend fun writePeer(
+        peerId: Long,
+        action: ModularPeerAction,
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.writePeer(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+            peerId = peerId.toULong(),
+            action = action,
+        )
+    }
 
     /**
      * Runs one write against the session that is open now.
@@ -226,7 +426,7 @@ class ModularDeviceService internal constructor(
             }
         }
 
-    private fun openLocked() {
+    private fun openLocked(target: ModularSessionTarget) {
         val opened = createSession()
         val generation = synchronized(lock) {
             val generation = nextGeneration
@@ -234,10 +434,25 @@ class ModularDeviceService internal constructor(
             generation
         }
         try {
-            opened.open()
+            when (target) {
+                ModularSessionTarget.DemoA3954 -> opened.openDemo()
+
+                is ModularSessionTarget.Rfcomm -> {
+                    val connector = createConnector?.invoke()
+                        ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
+                    opened.openReal(
+                        ModularRfcommTarget(
+                            macAddress = target.macAddress,
+                            serviceUuid = target.serviceUuid,
+                            ambiguousModel = target.ambiguousModel,
+                        ),
+                        connector,
+                    )
+                }
+            }
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
-                val active = ActiveSession(generation, opened, initial.revision)
+                val active = ActiveSession(generation, opened, initial.revision, initial.sessionToken)
                 session = active
                 val registrationId = nextRegistrationId
                 nextRegistrationId += 1
@@ -322,14 +537,29 @@ class ModularDeviceService internal constructor(
         }
     }
 
-    private class ActiveSession(val generation: Long, val bridge: ModularSessionBridge, var lastRevision: ULong) {
+    private class ActiveSession(
+        val generation: Long,
+        val bridge: ModularSessionBridge,
+        var lastRevision: ULong,
+        val sessionToken: ULong,
+    ) {
         var registrationId: Long = 0
         var registration: ModularSessionRegistration? = null
         var closing: Boolean = false
     }
 
     private companion object {
+        fun sessionWithProfileStore(profileStorePath: String?): ModularSessionBridge {
+            val service = ModularSessionService()
+            if (profileStorePath != null) service.setProfileStore(profileStorePath)
+            return UniFfiModularSessionBridge(service)
+        }
+
+        fun appProfileStorePath(context: Context): String =
+            LegacyProfilePaths.forAppDataDir(File(context.applicationInfo.dataDir)).destination
+
         fun closedView() = ModularSessionView(
+            sessionToken = 0uL,
             revision = 0uL,
             generation = 0uL,
             connection = ModularConnection.Closed,

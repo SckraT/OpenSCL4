@@ -1541,6 +1541,16 @@ mod tests {
     fn the_wave_three_catalog_rows_reach_their_device_pages() {
         let runtime = build_runtime().expect("the session runtime");
         let cases: Vec<(DeviceState, Vec<(SettingGroup, &str)>)> = vec![
+            // The restored A3954 shared-catalog rows (airplane update mode and
+            // wind-noise suppression) reach the same device page the other
+            // A3954 sound controls use.
+            (
+                a3954_state(),
+                vec![
+                    (SettingGroup::SoundModes, "airplaneMode"),
+                    (SettingGroup::SoundModes, "windNoiseSuppression"),
+                ],
+            ),
             // The A3062 registers its own Dolby Audio and side tone flags.
             (
                 confirmed_state(&runtime, VirtualA3062),
@@ -1627,11 +1637,11 @@ mod tests {
             ),
             (
                 confirmed_state_with_service(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
-                vec!["adaptiveNoiseCanceling"],
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
             ),
             (
                 confirmed_state_with_service(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
-                vec!["adaptiveNoiseCanceling"],
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
             ),
             // The extended blocks report the read-only adaptive level and the
             // wind-detection flag their registrations expose.
@@ -1639,6 +1649,7 @@ mod tests {
                 confirmed_state(&runtime, VirtualA3947),
                 vec!["adaptiveNoiseCanceling"],
             ),
+            (a3954_state(), vec!["windNoiseDetected"]),
             (
                 confirmed_state(&runtime, VirtualA3955),
                 vec!["adaptiveNoiseCanceling", "windNoiseDetected"],

@@ -93,12 +93,12 @@ responder, на котором уже стоят и пилотные тесты,
 На A3954 осталось **11 `unknown`** (6 на пилоте, 5 на CLI) и 1 `missing` на каждой
 модульной поверхности:
 
-| Строка                                            | Поверхности            | Причина                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `hostDevice`, `isChargingLeft`, `isChargingRight` | `desktop-pilot`, `cli` | Декодер A3954 в `core/crates/models/src/driver.rs` (`decode_a3954_state`) ставит `host_device: None` и `battery_charging: None`: значения не приходят из состояния, каталог не может их показать. Нужна продуктовая работа (декодировать поля) или исключение владельца. |
-| `airplaneMode`, `windNoiseSuppression`            | `desktop-pilot`, `cli` | В A3954-ядре для них нет модуля/поля настройки: `airplaneMode` — значение `SoundMode`, флаг из `sound_mode_controls` не публикуется каталогом; `wind_noise_suppression` у A3954 не читается. Это legacy-пункты `demoSettings`, а не доступная возможность.               |
-| `twsStatus`                                       | `desktop-pilot`        | На CLI строка доступна (`state.tws_connected`), но пилотное окно не рисует information-строку TWS: флаг используется только для бейджа «1 earbud». Нужна строка в окне или решение владельца.                                                                            |
-| `presetEqualizerProfile`                          | обе                    | Остаётся `missing`: причина уже записана — «No core table exists for `presetEqualizerProfile`». Не менялась.                                                                                                                                                             |
+| Строка                                            | Поверхности            | Причина                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hostDevice`, `isChargingLeft`, `isChargingRight` | `desktop-pilot`, `cli` | Декодер A3954 в `core/crates/models/src/driver.rs` (`decode_a3954_state`) ставит `host_device: None` и `battery_charging: None`: значения не приходят из состояния, каталог не может их показать. Нужна продуктовая работа (декодировать поля) или исключение владельца.                                          |
+| `airplaneMode`, `windNoiseSuppression`            | `desktop-pilot`, `cli` | **Обновление #431:** восстановлены в shared-каталоге и shared/Desktop matrix: `airplaneMode` публикуется из `A3954SoundModeControls.airplane_mode` (новая `SetAirplaneMode`), `windNoiseSuppression` — из control-байта через extended sub-mode путь; клетки переведены в `verified`, исключение EXC-012 удалено. |
+| `twsStatus`                                       | `desktop-pilot`        | На CLI строка доступна (`state.tws_connected`), но пилотное окно не рисует information-строку TWS: флаг используется только для бейджа «1 earbud». Нужна строка в окне или решение владельца.                                                                                                                     |
+| `presetEqualizerProfile`                          | обе                    | Остаётся `missing`: причина уже записана — «No core table exists for `presetEqualizerProfile`». Не менялась.                                                                                                                                                                                                      |
 
 Эти 11 строк **не** превращены в `exception`: owner-approved id для них нет, а
 неопределённость по правилам гейта — `unknown`, не исключение.
@@ -158,8 +158,8 @@ CARGO_TARGET_DIR=... cargo build --locked -p openscq30-desktop --bin openscl4
 
 - `hostDevice`, `isChargingLeft`, `isChargingRight` — декодировать поля A3954 или
   принять исключение владельца.
-- `airplaneMode`, `windNoiseSuppression` — модуль/поле в ядре A3954 или исключение
-  владельца (сейчас это legacy-пункты, а не возможность модульных поверхностей).
+- `airplaneMode`, `windNoiseSuppression` — восстановлены в #431; см. обновлённую
+  матрицу `desktop-pilot`/`cli` выше.
 - `twsStatus` на `desktop-pilot` — information-строка в окне пилота или решение
   владельца, что бейджа «1 earbud» достаточно.
 - `presetEqualizerProfile` — core-таблица пресетов (как и было в отчёте гейта).

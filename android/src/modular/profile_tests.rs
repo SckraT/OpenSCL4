@@ -9,19 +9,32 @@
 
 use std::{
     path::Path,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
+use async_trait::async_trait;
+use bytes::Bytes;
+use openscl4_profiles::ProfileLibrary;
 use openscl4_profiles::{EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore};
+use openscl4_transport::{
+    ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
+};
+use openscl4_transport_mock::VirtualSoundcoreDevice;
+use openscq30_lib::settings::Setting;
 use rusqlite::Connection;
 
 use super::{
     profiles::{
         ModularLegacyMergeOutcome, ModularLegacyMigrationError, ModularProfileStoreError,
         merge_legacy_profile_store, stored_profile_store_summary, stored_quick_preset_names,
+        stored_quick_presets_json,
     },
-    service::ModularSessionService,
+    service::{ModularSessionService, virtual_a3954_target},
     types::{
         ModularCommandFailure, ModularConnection, ModularListenerError, ModularRejection,
         ModularServiceError, ModularSessionView, ModularWriteResult,
@@ -660,7 +673,9 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
 
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     assert_eq!(
         ready_snapshot(&ready).mode,
@@ -670,6 +685,8 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
 
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "SoundcoreA3954".to_owned(),
             PRESET.to_owned(),
@@ -722,7 +739,9 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     assert_eq!(
         ready_snapshot(&ready).mode,
@@ -732,6 +751,8 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
     // After #273 the store carries the public model code; a Room slot still\n    // stores the 1.x model name, and the base-revision store keeps that name too.
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
@@ -741,6 +762,102 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
         panic!("the preset should be confirmed: {:?}", applied.result);
     };
     assert_eq!(snapshot.mode, Some(super::types::ModularSoundMode::Normal));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET)],
+        })
+        .expect("the store is published");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let store_path = paths.destination.display().to_string();
+
+    // The surface action was accepted against this revision.
+    let applied = service
+        .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
+            store_path.clone(),
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("the preset applies at the displayed revision");
+    let ModularWriteResult::Applied {
+        snapshot: applied_snapshot,
+    } = &applied.result
+    else {
+        panic!("the preset should be confirmed: {:?}", applied.result);
+    };
+    // The result returns at the final confirmation; wait for the mirrored view to settle on it
+    // before treating its revision as the one the stale requests must not change.
+    let after_apply = wait_for(&updates, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.mode == applied_snapshot.mode
+                    && snapshot.mode_position == applied_snapshot.mode_position
+                    && snapshot.equalizer == applied_snapshot.equalizer
+        )
+    });
+    assert!(after_apply.revision > ready.revision);
+
+    // The revision changes before the queued preset action reaches the service.
+    let stale = service
+        .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
+            store_path,
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("a stale revision is a typed result");
+    assert_eq!(stale.omitted_fields, 0);
+    assert!(matches!(
+        stale.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        }
+    ));
+    assert_eq!(
+        service.current_view().revision,
+        after_apply.revision,
+        "a stale stored preset action sends no frame and publishes no revision"
+    );
+
+    let wrong_token = service
+        .apply_stored_quick_preset(
+            after_apply.session_token + 1,
+            after_apply.revision,
+            paths.destination.display().to_string(),
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("a stale token is a typed result");
+    assert!(matches!(
+        wrong_token.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleSession,
+        }
+    ));
+    assert_eq!(
+        service.current_view().revision,
+        after_apply.revision,
+        "a stale session token sends no frame and publishes no revision"
+    );
 
     subscription.unsubscribe();
     let _ = service.close_session();
@@ -792,12 +909,14 @@ fn a_stored_strength_sets_the_shared_scale_position() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let mut current = wait_for_ready(&updates);
 
     // The shared client scale owns the position: noise canceling at strength 3
     // is 6 + 3, transparency at strength 3 is 6 - 3.
-    for (name, mode, position) in [
+    for (index, (name, mode, position)) in [
         (
             "Ночной",
             super::types::ModularSoundMode::NoiseCanceling,
@@ -808,9 +927,14 @@ fn a_stored_strength_sets_the_shared_scale_position() {
             super::types::ModularSoundMode::Transparency,
             3_i32,
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let applied = service
             .apply_stored_quick_preset(
+                current.session_token,
+                current.revision,
                 paths.destination.display().to_string(),
                 "A3954".to_owned(),
                 name.to_owned(),
@@ -825,6 +949,17 @@ fn a_stored_strength_sets_the_shared_scale_position() {
         assert_eq!(snapshot.mode, Some(mode));
         assert_eq!(snapshot.mode_position, Some(position));
         assert_eq!(applied.omitted_fields, 0);
+        if index == 0 {
+            // The next write binds to the mirrored view, so wait until it settles on this confirmation.
+            current = wait_for(&updates, |view| {
+                matches!(
+                    &view.connection,
+                    ModularConnection::Ready { snapshot }
+                        if snapshot.mode.as_ref() == Some(&mode)
+                            && snapshot.mode_position == Some(position)
+                )
+            });
+        }
     }
 
     subscription.unsubscribe();
@@ -839,12 +974,16 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let before = ready_snapshot(&ready);
 
     let mismatch = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "SoundcoreA3062".to_owned(),
             PRESET.to_owned(),
@@ -856,6 +995,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     ));
     let missing = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "missing".to_owned(),
@@ -864,6 +1005,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
     let missing_store = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths
                 .directory
                 .path()
@@ -882,6 +1025,8 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
     std::fs::write(&corrupt_store, b"{not a profile store}").expect("the store is corrupt");
     let unreadable = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             corrupt_store.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
@@ -921,11 +1066,15 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
 
     let refused = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "Только детекция".to_owned(),
@@ -1074,12 +1223,16 @@ fn a_strength_without_its_mode_is_a_typed_refusal() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let before = ready_snapshot(&ready);
 
     let refused = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Только сила".to_owned(),
@@ -1134,11 +1287,15 @@ fn a_strength_of_another_mode_is_counted_as_omitted() {
     let service = ModularSessionService::new();
     let (recorder, updates) = Recorder::new();
     let subscription = service.subscribe(recorder);
-    service.open().expect("the virtual A3954 session opens");
-    wait_for_ready(&updates);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
 
     let applied = service
         .apply_stored_quick_preset(
+            ready.session_token,
+            ready.revision,
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Нормальный с чужой силой".to_owned(),
@@ -1195,4 +1352,1128 @@ fn an_unknown_model_key_resolves_only_with_its_own_spelling() {
         .expect("the store is readable"),
         ["Другой"],
     );
+}
+
+fn latest_ready_view(
+    updates: &mpsc::Receiver<ModularSessionView>,
+    after_revision: u64,
+) -> ModularSessionView {
+    wait_for(updates, |view| {
+        view.revision > after_revision && matches!(view.connection, ModularConnection::Ready { .. })
+    })
+}
+
+fn settled_view(service: &ModularSessionService, after_revision: u64) -> ModularSessionView {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    loop {
+        let view = service.current_view();
+        if view.revision > after_revision
+            && matches!(view.connection, ModularConnection::Ready { .. })
+        {
+            std::thread::sleep(Duration::from_millis(100));
+            let settled = service.current_view();
+            assert!(matches!(
+                settled.connection,
+                ModularConnection::Ready { .. }
+            ));
+            return settled;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the session did not become ready"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn local_profiles_save_apply_export_delete_and_keep_revision_consistency() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    service.set_profile_store(store.clone());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let initial_snapshot = ready_snapshot(&ready);
+    let original_curve = initial_snapshot
+        .equalizer
+        .expect("the confirmed state reports a curve")
+        .gains_tenths;
+    assert!(
+        initial_snapshot
+            .catalog
+            .iter()
+            .any(|entry| entry.setting_id.0.to_string() == "customEqualizerProfile"),
+        "a configured profile store publishes the local profile row"
+    );
+
+    let add_profile = r#"{"type":"modifiableSelectCommand","value":{"type":"add","name":"Дом"}}"#;
+    let saved = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".to_owned(),
+            add_profile.to_owned(),
+        )
+        .expect("the local profile save is a typed result");
+    let ModularWriteResult::Applied {
+        snapshot: saved_snapshot,
+    } = saved
+    else {
+        panic!("saving a local profile should be applied: {saved:?}");
+    };
+    assert!(
+        saved_snapshot.catalog.iter().any(|entry| {
+            entry.setting_id.0.to_string() == "customEqualizerProfile"
+                && format!("{:?}", entry.setting.0).contains("Дом")
+        }),
+        "the applied result snapshot carries the saved profile"
+    );
+    let saved_view = latest_ready_view(&updates, ready.revision);
+    assert_eq!(saved_view.revision, ready.revision + 1);
+    let saved_snapshot = ready_snapshot(&saved_view);
+    assert!(
+        saved_snapshot.catalog.iter().any(|entry| {
+            matches!(
+                &entry.setting.0,
+                Setting::ModifiableSelect { setting, .. } if setting.options.iter().any(|option| option == "Дом")
+            )
+        }),
+        "the published local revision lists the saved profile"
+    );
+    assert_eq!(
+        service
+            .write_setting(
+                ready.session_token,
+                ready.revision,
+                "ambientSoundMode".to_owned(),
+                r#"{"type":"string","value":"Normal"}"#.to_owned(),
+            )
+            .expect("the stale write is a typed result"),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        },
+        "a write decided before the local revision is stale"
+    );
+    let curve = serde_json::json!({"type":"i16Vec","value":[0,0,0,0,0,0,0,0]}).to_string();
+    let changed = service
+        .write_setting(
+            saved_view.session_token,
+            saved_view.revision,
+            "volumeAdjustments".to_owned(),
+            curve,
+        )
+        .expect("the equalizer write runs through the session");
+    let ModularWriteResult::Applied {
+        snapshot: changed_snapshot,
+    } = changed
+    else {
+        panic!("the equalizer write should be confirmed: {changed:?}");
+    };
+    assert_eq!(
+        changed_snapshot.equalizer.expect("curve").gains_tenths,
+        vec![0; 10]
+    );
+    let changed_view = latest_ready_view(&updates, saved_view.revision);
+    assert!(
+        changed_view.revision > saved_view.revision,
+        "a device revision stays newer than the local profile revision"
+    );
+    let applied = service
+        .write_setting(
+            changed_view.session_token,
+            changed_view.revision,
+            "customEqualizerProfile".to_owned(),
+            r#"{"type":"string","value":"Дом"}"#.to_owned(),
+        )
+        .expect("applying the saved profile is a session write");
+    let ModularWriteResult::Applied {
+        snapshot: applied_snapshot,
+    } = applied
+    else {
+        panic!("applying the saved profile should be confirmed: {applied:?}");
+    };
+    assert_eq!(
+        applied_snapshot
+            .equalizer
+            .expect("the applied profile reports its curve")
+            .gains_tenths,
+        original_curve
+    );
+    let applied_view = latest_ready_view(&updates, changed_view.revision);
+
+    let selection = service
+        .write_setting(
+            applied_view.session_token,
+            applied_view.revision,
+            "exportCustomEqualizerProfiles".to_owned(),
+            r#"{"type":"stringVec","value":["Дом"]}"#.to_owned(),
+        )
+        .expect("selecting export profiles is a typed local write");
+    assert!(
+        matches!(selection, ModularWriteResult::Applied { .. }),
+        "export selection should be applied: {selection:?}"
+    );
+    let exported_view = latest_ready_view(&updates, applied_view.revision);
+    let exported_snapshot = ready_snapshot(&exported_view);
+    let exported_json = exported_snapshot
+        .catalog
+        .iter()
+        .find_map(|entry| match &entry.setting.0 {
+            Setting::Information { value, .. }
+                if entry.setting_id.0.to_string() == "exportCustomEqualizerProfilesOutput" =>
+            {
+                Some(value.clone())
+            }
+            _ => None,
+        })
+        .expect("the export output row carries the selected profile document");
+    assert!(
+        exported_json.contains("Дом"),
+        "the export output lists the selected profile: {exported_json}"
+    );
+    let invalid_selection = service
+        .write_setting(
+            exported_view.session_token,
+            exported_view.revision,
+            "exportCustomEqualizerProfiles".to_owned(),
+            r#"{"type":"stringVec","value":["Нет такого"]}"#.to_owned(),
+        )
+        .expect("an unknown export name is a typed rejection");
+    assert_eq!(
+        invalid_selection,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue,
+        }
+    );
+
+    let delete_profile =
+        r#"{"type":"modifiableSelectCommand","value":{"type":"remove","name":"Дом"}}"#;
+    let deleted = service
+        .write_setting(
+            exported_view.session_token,
+            exported_view.revision,
+            "customEqualizerProfile".to_owned(),
+            delete_profile.to_owned(),
+        )
+        .expect("deleting a local profile is a typed local write");
+    assert!(
+        matches!(deleted, ModularWriteResult::Applied { .. }),
+        "profile deletion should be applied: {deleted:?}"
+    );
+    let deleted_view = latest_ready_view(&updates, exported_view.revision);
+    let deleted_snapshot = ready_snapshot(&deleted_view);
+    assert!(
+        !deleted_snapshot.catalog.iter().any(|entry| {
+            matches!(
+                &entry.setting.0,
+                Setting::ModifiableSelect { setting, .. } if setting.options.iter().any(|option| option == "Дом")
+            )
+        }),
+        "the deleted profile disappears from the published catalog"
+    );
+    let library = ProfileStore::new(&paths.destination)
+        .load_library()
+        .expect("the store is readable")
+        .expect("the store exists");
+    assert!(library.snapshot.equalizer_profile("A3954", "Дом").is_none());
+    assert!(
+        library
+            .deleted_equalizer_profiles
+            .iter()
+            .any(|key| { key.model == "A3954" && key.name == "Дом" })
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn local_profile_import_validates_the_whole_document_before_writing() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    service.set_profile_store(store.clone());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+
+    let bad = serde_json::json!({
+        "type": "string",
+        "value": "not a profiles document"
+    })
+    .to_string();
+    let rejected = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            bad,
+        )
+        .expect("an invalid import is a typed rejection");
+    assert_eq!(
+        rejected,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue,
+        }
+    );
+    assert!(
+        !paths.destination.exists(),
+        "a rejected import publishes no store"
+    );
+
+    let imported = serde_json::json!({
+        "name": "Импорт",
+        "volumeAdjustments": [-12.0, 0.0, 3.0, -3.0, 0.0, 0.0, 0.0, 0.0]
+    });
+    let document = serde_json::json!({
+        "type": "string",
+        "value": serde_json::to_string(&vec![imported]).expect("document JSON"),
+    })
+    .to_string();
+    let applied = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            document,
+        )
+        .expect("a valid import is a typed local write");
+    assert!(
+        matches!(applied, ModularWriteResult::Applied { .. }),
+        "the valid import should be applied: {applied:?}"
+    );
+    let imported_view = latest_ready_view(&updates, ready.revision);
+    let imported_snapshot = ready_snapshot(&imported_view);
+    assert!(imported_snapshot.catalog.iter().any(|entry| {
+        matches!(
+            &entry.setting.0,
+            Setting::ModifiableSelect { setting, .. }
+                if setting.options.iter().any(|option| option == "Импорт")
+        )
+    }));
+    let library = ProfileStore::new(&paths.destination)
+        .load_library()
+        .expect("the store is readable")
+        .expect("the store exists");
+    assert_eq!(
+        library
+            .snapshot
+            .equalizer_profile("A3954", "Импорт")
+            .expect("the imported profile is stored")
+            .volume_adjustments,
+        vec![-120, 0, 30, -30, 0, 0, 0, 0]
+    );
+
+    let wrong_band_count = serde_json::json!({
+        "type": "string",
+        "value": serde_json::to_string(&vec![serde_json::json!({
+            "name": "Импорт",
+            "volumeAdjustments": [0.0, 0.0],
+        })])
+        .expect("document JSON"),
+    })
+    .to_string();
+    let rejected = service
+        .write_setting(
+            imported_view.session_token,
+            imported_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            wrong_band_count,
+        )
+        .expect("a wrong band count is a typed rejection");
+    assert_eq!(
+        rejected,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue,
+        }
+    );
+    let unchanged = ProfileStore::new(&paths.destination)
+        .load()
+        .expect("the store is readable")
+        .expect("the store exists");
+    assert_eq!(
+        unchanged
+            .equalizer_profile("A3954", "Импорт")
+            .expect("the valid profile stays")
+            .volume_adjustments,
+        vec![-120, 0, 30, -30, 0, 0, 0, 0]
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_live_equalizer_uses_the_displayed_revision_after_a_local_profile_publication() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    service.set_profile_store(store);
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+
+    let add_profile = r#"{"type":"modifiableSelectCommand","value":{"type":"add","name":"Дом"}}"#;
+    let saved = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".to_owned(),
+            add_profile.to_owned(),
+        )
+        .expect("saving a local profile is a typed result");
+    assert!(matches!(saved, ModularWriteResult::Applied { .. }));
+    let saved_view = latest_ready_view(&updates, ready.revision);
+    assert_eq!(saved_view.revision, ready.revision + 1);
+
+    let curve = r#"{"type":"i16Vec","value":[0,0,0,0,0,0,0,0]}"#;
+    assert_eq!(
+        service
+            .set_equalizer_live(ready.session_token, ready.revision, curve.to_owned())
+            .expect("a stale live equalizer publication is a typed outcome"),
+        super::types::ModularLiveEqualizerOutcome::Rejected {
+            reason: ModularRejection::StaleRevision,
+        },
+        "the revision before the local profile publication is stale for live equalizer too"
+    );
+    assert_eq!(
+        service
+            .set_equalizer_live(
+                saved_view.session_token,
+                saved_view.revision,
+                curve.to_owned()
+            )
+            .expect("the current displayed live equalizer publication is admitted"),
+        super::types::ModularLiveEqualizerOutcome::Queued,
+        "the displayed revision of the local publication is admitted"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+
+    let saved = service
+        .save_stored_quick_preset(
+            store.clone(),
+            ready.session_token,
+            ready.revision,
+            "Новый".to_owned(),
+        )
+        .expect("saving a stored quick preset is a typed result");
+    assert!(
+        matches!(saved, ModularWriteResult::Applied { .. }),
+        "saving should be applied: {saved:?}"
+    );
+    let json = stored_quick_presets_json(store.clone(), MODEL.to_owned())
+        .expect("the stored presets are readable");
+    let presets: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+    let fields = presets[0]["fields"].as_array().expect("fields array");
+    assert!(
+        fields
+            .iter()
+            .any(|field| field["settingId"] == "ambientSoundMode")
+    );
+    assert!(
+        fields
+            .iter()
+            .any(|field| field["settingId"] == "volumeAdjustments")
+    );
+    assert!(
+        fields.iter().all(|field| field["isEnabled"] == false),
+        "a newly saved preset starts with every field disabled"
+    );
+    assert!(
+        !fields.iter().any(|field| {
+            matches!(
+                field["settingId"].as_str(),
+                Some(
+                    "importCustomEqualizerProfiles"
+                        | "exportCustomEqualizerProfiles"
+                        | "resetButtonsToDefault"
+                )
+            )
+        }),
+        "actions and local import/export rows are not preset values"
+    );
+
+    let stale = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            ready.session_token,
+            ready.revision - 1,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "ambientSoundMode".to_owned(),
+            true,
+        )
+        .expect("a stale toggle is a typed result");
+    assert_eq!(
+        stale,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        }
+    );
+    let toggled = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            ready.session_token,
+            ready.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "ambientSoundMode".to_owned(),
+            true,
+        )
+        .expect("toggling a field is a typed result");
+    assert!(matches!(toggled, ModularWriteResult::Applied { .. }));
+    let _ = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            ready.session_token,
+            ready.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "volumeAdjustments".to_owned(),
+            true,
+        )
+        .expect("enabling the curve is a typed result");
+    let _ = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            ready.session_token,
+            ready.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "presetEqualizerProfile".to_owned(),
+            true,
+        )
+        .expect("enabling a factory profile is a typed result");
+    let json = stored_quick_presets_json(store.clone(), MODEL.to_owned()).expect("readable");
+    let presets: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+    let fields = presets[0]["fields"].as_array().expect("fields array");
+    let enabled = |id: &str| {
+        fields
+            .iter()
+            .find(|field| field["settingId"] == id)
+            .and_then(|field| field["isEnabled"].as_bool())
+    };
+    assert_eq!(enabled("ambientSoundMode"), Some(true));
+    assert_eq!(
+        enabled("volumeAdjustments"),
+        Some(false),
+        "enabling the factory profile disables the custom curve, as the shared toggle rule does"
+    );
+    assert_eq!(enabled("presetEqualizerProfile"), Some(true));
+    let _ = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            ready.session_token,
+            ready.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "volumeAdjustments".to_owned(),
+            true,
+        )
+        .expect("re-enabling the curve disables the other equalizer field");
+    let _ = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            ready.session_token,
+            ready.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "presetEqualizerProfile".to_owned(),
+            false,
+        )
+        .expect("disabling the factory profile leaves the curve alone");
+
+    // The confirmed mode is NoiseCanceling; change it to Normal, then apply the
+    // stored preset and observe the fresh read-back.
+    let normal = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "ambientSoundMode".to_owned(),
+            r#"{"type":"string","value":"Normal"}"#.to_owned(),
+        )
+        .expect("the mode change runs through the session");
+    assert!(
+        matches!(normal, ModularWriteResult::Applied { .. }),
+        "changing to Normal should confirm: {normal:?}"
+    );
+    let after_normal = settled_view(&service, ready.revision);
+    let applied = service
+        .apply_stored_quick_preset(
+            after_normal.session_token,
+            after_normal.revision,
+            store.clone(),
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+        )
+        .expect("the stored preset applies");
+    let ModularWriteResult::Applied { snapshot } = applied.result else {
+        panic!(
+            "the stored preset should be confirmed: {:?}",
+            applied.result
+        );
+    };
+    assert_eq!(
+        snapshot.mode,
+        Some(super::types::ModularSoundMode::NoiseCanceling)
+    );
+    let after_apply = settled_view(&service, after_normal.revision);
+
+    let saved_again = service
+        .save_stored_quick_preset(
+            store.clone(),
+            after_apply.session_token,
+            after_apply.revision,
+            "Новый".to_owned(),
+        )
+        .expect("saving over the stored preset is a typed result");
+    assert!(
+        matches!(saved_again, ModularWriteResult::Applied { .. }),
+        "saving over an existing preset should be applied: {saved_again:?}"
+    );
+    let json = stored_quick_presets_json(store.clone(), MODEL.to_owned()).expect("readable");
+    let presets: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+    let fields = presets[0]["fields"].as_array().expect("fields array");
+    let enabled = |id: &str| {
+        fields
+            .iter()
+            .find(|field| field["settingId"] == id)
+            .and_then(|field| field["isEnabled"].as_bool())
+    };
+    assert_eq!(
+        enabled("ambientSoundMode"),
+        Some(true),
+        "saving over a preset keeps its enabled flags"
+    );
+    assert_eq!(enabled("volumeAdjustments"), Some(true));
+    assert_eq!(
+        fields
+            .iter()
+            .find(|field| field["settingId"] == "ambientSoundMode")
+            .map(|field| field["value"].clone()),
+        Some(serde_json::json!({"type": "string", "value": "NoiseCanceling"}))
+    );
+
+    let deleted = service
+        .delete_stored_quick_preset(
+            store.clone(),
+            after_apply.session_token,
+            after_apply.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+        )
+        .expect("deleting a stored preset is a typed result");
+    assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
+    assert_eq!(
+        stored_quick_presets_json(store.clone(), MODEL.to_owned()).expect("readable"),
+        "[]"
+    );
+    let library = ProfileStore::new(&paths.destination)
+        .load_library()
+        .expect("readable")
+        .expect("exists");
+    assert!(
+        library
+            .deleted_quick_presets
+            .iter()
+            .any(|key| { key.model == "A3954" && key.name == "Новый" })
+    );
+    let missing = service
+        .toggle_stored_quick_preset_field(
+            store.clone(),
+            after_apply.session_token,
+            after_apply.revision,
+            MODEL.to_owned(),
+            "Новый".to_owned(),
+            "ambientSoundMode".to_owned(),
+            true,
+        )
+        .expect_err("toggling a deleted preset is a typed error");
+    assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
+    let mismatch = service
+        .delete_stored_quick_preset(
+            store,
+            after_apply.session_token,
+            after_apply.revision,
+            "SoundcoreA3062".to_owned(),
+            "Новый".to_owned(),
+        )
+        .expect_err("another model cannot delete the preset");
+    assert!(matches!(
+        mismatch,
+        ModularServiceError::StoredPresetModelMismatch
+    ));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+struct CutAfterWrite<P> {
+    inner: P,
+    command: [u8; 2],
+    cut: Arc<AtomicBool>,
+    error: TransportError,
+}
+
+#[async_trait]
+impl<P: TransportProvider> TransportProvider for CutAfterWrite<P> {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = self.inner.connect(target).await?;
+        Ok(Box::new(CutLink {
+            inner: link,
+            command: self.command,
+            cut: Arc::clone(&self.cut),
+            error: self.error,
+        }))
+    }
+}
+
+struct CutLink {
+    inner: Box<dyn TransportLink>,
+    command: [u8; 2],
+    cut: Arc<AtomicBool>,
+    error: TransportError,
+}
+
+impl TransportLink for CutLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            Box::new(CutTx {
+                inner: tx,
+                command: self.command,
+                cut: Arc::clone(&self.cut),
+                error: self.error,
+            }),
+            Box::new(CutRx {
+                inner: rx,
+                cut: self.cut,
+                error: self.error,
+            }),
+        )
+    }
+}
+
+struct CutTx {
+    inner: Box<dyn LinkTx>,
+    command: [u8; 2],
+    cut: Arc<AtomicBool>,
+    error: TransportError,
+}
+
+#[async_trait]
+impl LinkTx for CutTx {
+    async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+        if self.cut.load(Ordering::SeqCst) {
+            return Err(self.error);
+        }
+        let is_cut_write = data.get(5..7) == Some(self.command.as_slice());
+        let result = self.inner.send(data).await;
+        if is_cut_write {
+            self.cut.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+
+    async fn close(&mut self) {
+        self.inner.close().await;
+    }
+}
+
+struct CutRx {
+    inner: Box<dyn LinkRx>,
+    cut: Arc<AtomicBool>,
+    error: TransportError,
+}
+
+#[async_trait]
+impl LinkRx for CutRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        if self.cut.load(Ordering::SeqCst) {
+            return Err(self.error);
+        }
+        self.inner.recv().await
+    }
+}
+
+type RewriteFn = dyn Fn(&mut [u8]) + Send + Sync;
+
+struct RewriteProvider<P> {
+    inner: P,
+    rewrite: Arc<RewriteFn>,
+}
+
+#[async_trait]
+impl<P: TransportProvider> TransportProvider for RewriteProvider<P> {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = self.inner.connect(target).await?;
+        Ok(Box::new(RewriteLink {
+            inner: link,
+            rewrite: Arc::clone(&self.rewrite),
+        }))
+    }
+}
+
+struct RewriteLink {
+    inner: Box<dyn TransportLink>,
+    rewrite: Arc<RewriteFn>,
+}
+
+impl TransportLink for RewriteLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            tx,
+            Box::new(RewriteRx {
+                inner: rx,
+                rewrite: self.rewrite,
+            }),
+        )
+    }
+}
+
+struct RewriteRx {
+    inner: Box<dyn LinkRx>,
+    rewrite: Arc<RewriteFn>,
+}
+
+#[async_trait]
+impl LinkRx for RewriteRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        let data = self.inner.recv().await?;
+        let mut bytes = data.to_vec();
+        (self.rewrite)(&mut bytes);
+        Ok(Bytes::from(bytes))
+    }
+}
+
+fn rewrite_a3954_state_frame(bytes: &mut [u8], body_offset: usize, value: u8) {
+    if bytes.len() < 10 || bytes.get(5..7) != Some([0x01, 0x01].as_slice()) {
+        return;
+    }
+    let length = usize::from(u16::from_le_bytes([bytes[7], bytes[8]]));
+    if length < 10 || length > bytes.len() || 9 + body_offset >= length - 1 {
+        return;
+    }
+    bytes[9 + body_offset] = value;
+    let checksum = bytes[..length - 1]
+        .iter()
+        .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    bytes[length - 1] = checksum;
+}
+
+#[test]
+fn a_partial_preset_reports_confirmed_fields_and_its_stop_reason() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![super::profiles::test_quick_preset(
+                "A3954",
+                "Стоп",
+                vec![
+                    super::profiles::test_preset_field(
+                        "ambientSoundMode",
+                        PresetValue::String("Normal".to_owned()),
+                        true,
+                    ),
+                    super::profiles::test_preset_field(
+                        "volumeAdjustments",
+                        PresetValue::I16Vec(PRESET_GAINS.to_vec()),
+                        true,
+                    ),
+                ],
+            )],
+        })
+        .expect("the stored preset fixture is written");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_with(
+            CutAfterWrite {
+                inner: VirtualSoundcoreDevice,
+                command: [0x03, 0x87],
+                cut: Arc::new(AtomicBool::new(false)),
+                error: TransportError::Disconnected,
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the virtual session opens");
+    let _ready = wait_for_ready(&updates);
+    let applied = service
+        .apply_stored_quick_preset(
+            _ready.session_token,
+            _ready.revision,
+            paths.destination.display().to_string(),
+            MODEL.to_owned(),
+            "Стоп".to_owned(),
+        )
+        .expect("the interrupted preset returns its typed result");
+    let ModularWriteResult::Failed {
+        failure: ModularCommandFailure::PresetStopped { confirmed, reason },
+    } = applied.result
+    else {
+        panic!(
+            "the partial preset must keep its confirmed fields and stop reason: {:?}",
+            applied.result
+        );
+    };
+    assert_eq!(
+        confirmed.mode,
+        Some(super::types::ModularSoundMode::Normal),
+        "the fields confirmed before the interruption are reported"
+    );
+    assert!(
+        matches!(
+            reason,
+            super::types::ModularPresetStopReason::ConfirmationInterrupted { .. }
+        ),
+        "the stop reason is the interrupted confirmation: {reason:?}"
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_preset_read_back_mismatch_keeps_the_confirmed_snapshot_and_stop_reason() {
+    let active = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&active);
+    let rewrite: Arc<RewriteFn> = Arc::new(move |bytes| {
+        if flag.load(Ordering::SeqCst) {
+            // The read-back reports NoiseCanceling while Normal was requested.
+            rewrite_a3954_state_frame(bytes, 125, 0);
+        }
+    });
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_with(
+            RewriteProvider {
+                inner: VirtualSoundcoreDevice,
+                rewrite,
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the virtual session opens");
+    let _ready = wait_for_ready(&updates);
+    active.store(true, Ordering::SeqCst);
+    let result = service
+        .apply_quick_preset(super::types::ModularQuickPreset {
+            sound_mode: Some(super::types::ModularSoundModeSetting {
+                mode: super::types::ModularSoundMode::Normal,
+                position: 6,
+            }),
+            equalizer: None,
+        })
+        .expect("the mismatching preset returns its typed result");
+    let ModularWriteResult::Failed {
+        failure: ModularCommandFailure::PresetStopped { confirmed, reason },
+    } = result
+    else {
+        panic!("the mismatching preset must be typed with its confirmed state: {result:?}");
+    };
+    assert!(
+        matches!(
+            reason,
+            super::types::ModularPresetStopReason::ReadBackMismatch
+        ),
+        "a mismatched read-back is its own stop reason: {reason:?}"
+    );
+    assert!(confirmed.mode.is_some());
+    assert!(
+        confirmed
+            .catalog
+            .iter()
+            .any(|entry| { entry.setting_id.0.to_string() == "customEqualizerProfile" })
+            || !confirmed.catalog.is_empty()
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn an_unreadable_profile_store_publishes_a_typed_failure_instead_of_an_empty_library() {
+    let paths = Paths::new();
+    std::fs::write(&paths.destination, b"{").expect("the damaged store is written");
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let snapshot = ready_snapshot(&ready);
+    assert_eq!(
+        snapshot.profile_store_failure,
+        Some(super::types::ModularProfileStoreFailure::Unreadable),
+        "a damaged store is a typed read-out failure, not an empty library"
+    );
+    assert!(
+        snapshot
+            .catalog
+            .iter()
+            .all(
+                |entry| entry.setting_id.0.to_string() != "customEqualizerProfile"
+                    && entry.setting_id.0.to_string() != "exportCustomEqualizerProfiles"
+            ),
+        "the failed read-out does not publish rows as if the library were readable"
+    );
+    let import = r#"[{"name":"Профиль","volumeAdjustments":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}]"#;
+    let result = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            serde_json::json!({"type": "string", "value": import}).to_string(),
+        )
+        .expect_err("writing through an unreadable store is refused");
+    assert!(matches!(
+        result,
+        ModularServiceError::ProfileStoreUnavailable
+    ));
+    assert_eq!(
+        std::fs::read(&paths.destination).expect("the damaged store is readable"),
+        b"{",
+        "the damaged store is never overwritten"
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    let raw_key = ProfileKey {
+        model: MODEL.to_owned(),
+        name: PRESET.to_owned(),
+    };
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace_library(&ProfileLibrary {
+            snapshot: ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: raw_key.clone(),
+                    volume_adjustments: vec![9, 9, 9, 9],
+                }],
+                quick_presets: vec![super::profiles::test_quick_preset(
+                    MODEL,
+                    PRESET,
+                    vec![super::profiles::test_preset_field(
+                        "ambientSoundMode",
+                        PresetValue::String("Normal".to_owned()),
+                        true,
+                    )],
+                )],
+            },
+            deleted_equalizer_profiles: Vec::new(),
+            deleted_quick_presets: Vec::new(),
+        })
+        .expect("the raw-key store is written");
+
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let deleted_preset = service
+        .delete_stored_quick_preset(
+            paths.destination.display().to_string(),
+            ready.session_token,
+            ready.revision,
+            "A3954".to_owned(),
+            PRESET.to_owned(),
+        )
+        .expect("the raw-key preset is deleted through its model alias");
+    assert!(matches!(deleted_preset, ModularWriteResult::Applied { .. }));
+    let delete_profile =
+        r#"{"type":"modifiableSelectCommand","value":{"type":"remove","name":"В дороге"}}"#;
+    let deleted_profile = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".to_owned(),
+            delete_profile.to_owned(),
+        )
+        .expect("the raw-key profile is deleted through its model alias");
+    assert!(
+        matches!(deleted_profile, ModularWriteResult::Applied { .. }),
+        "profile deletion should be applied: {deleted_profile:?}"
+    );
+    let library = store.load_library().expect("readable").expect("exists");
+    assert_eq!(library.deleted_equalizer_profiles, vec![raw_key.clone()]);
+    assert_eq!(library.deleted_quick_presets, vec![raw_key]);
+
+    assert_eq!(
+        paths.migrate().expect("the merge runs"),
+        ModularLegacyMergeOutcome { imported: 2 },
+        "only the A3062 records are new; deleted raw-key A3954 records are not resurrected"
+    );
+    let merged = store.load_library().expect("readable").expect("exists");
+    assert!(
+        merged
+            .snapshot
+            .equalizer_profiles
+            .iter()
+            .all(|profile| super::profiles::stored_model_code(&profile.key.model) != "A3954"),
+        "the deleted raw-key profile is not resurrected under either spelling"
+    );
+    assert!(
+        merged
+            .snapshot
+            .quick_presets
+            .iter()
+            .all(|preset| super::profiles::stored_model_code(&preset.key.model) != "A3954"),
+        "the deleted raw-key preset is not resurrected under either spelling"
+    );
+    assert_eq!(
+        merged
+            .snapshot
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| super::profiles::stored_model_code(&profile.key.model) == "A3062")
+            .count(),
+        1
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
 }

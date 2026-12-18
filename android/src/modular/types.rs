@@ -7,13 +7,16 @@
 
 use openscl4_models::{
     EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelError,
-    SoundModeSetting,
+    PostSleepAudio, SleepAudio, SoundModeSetting,
 };
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage,
-    QuickPresetValues, SessionError, SessionView, SoundMode, UnidentifiedReason,
+    CommandError, ConnectionState, DeviceState, DispatchError, IoStage, QuickPresetValues,
+    SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
+use openscq30_lib::client::catalog::Readout;
+
+use super::catalog::{ModularCatalogEntry, catalog_from_state};
 
 /// Battery percentages reported by the device.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -135,6 +138,32 @@ pub struct ModularToggleSetting {
     pub availability: ModularAvailability,
 }
 
+/// One remembered multipoint source of the confirmed connection.
+///
+/// The identity is an opaque token allocated by this bridge for one remembered
+/// peer. It stays the same while the device reorders its list and is never the
+/// peer's address or name; the session resolves the token back to its private
+/// [`openscl4_models::PeerId`] and rejects a token the confirmed list no longer
+/// holds before sending a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularPeer {
+    /// Opaque service-local identity of the remembered peer.
+    pub id: u64,
+    /// Whether the device reports this source as currently connected.
+    pub connected: bool,
+}
+
+/// One user action on a remembered multipoint source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPeerAction {
+    /// Remove the source from the remembered list.
+    Forget,
+    /// Connect the remembered source.
+    Connect,
+    /// Disconnect the remembered source without forgetting it.
+    Disconnect,
+}
+
 /// One quick preset field submitted to the session.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularQuickPreset {
@@ -160,7 +189,22 @@ pub struct ModularEqualizerWrite {
 /// names never cross this boundary. Settings carry the values the shared core
 /// reports together with the write admission the core derives from the same
 /// confirmed state, so a client never keeps its own copy of the rules.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+/// Why the local profile store read-out is unavailable, when the store exists but cannot be read.
+///
+/// A missing store is the empty library of a fresh install, not a failure.
+/// Every existing but unreadable, newer-schema or damaged store keeps its typed
+/// cause on the snapshot instead of looking like an empty library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularProfileStoreFailure {
+    /// The store file could not be opened or parsed.
+    Unreadable,
+    /// The store declares a schema version this client does not know.
+    UnsupportedVersion,
+    /// The store carries invalid profile or preset data.
+    InvalidData,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularSnapshot {
     /// Public model code, for example `A3954`.
     pub model: String,
@@ -185,11 +229,39 @@ pub struct ModularSnapshot {
     pub equalizer: Option<ModularEqualizer>,
     /// Confirmed LDAC flag, when the model reports one.
     pub ldac: Option<ModularToggleSetting>,
+    /// Remembered multipoint sources and their active flags, when the model
+    /// reports the list for the current connection.
+    ///
+    /// `None` distinguishes an unavailable list (the model does not read
+    /// peers, multipoint is off, or a complete list is not confirmed) from a
+    /// confirmed empty list. Entries carry only an opaque service token and
+    /// the active flag; names and addresses never cross this boundary. A
+    /// snapshot carried only by a command outcome leaves this `None`; the
+    /// published session view of the confirmed revision carries the list.
+    pub peers: Option<Vec<ModularPeer>>,
+    /// The state-backed rows of the shared settings catalog for this confirmed
+    /// snapshot.
+    ///
+    /// Every row's value, type, range/options, category and availability were
+    /// read from the same confirmed [`DeviceState`]; a screen shows the catalog
+    /// of the revision it displays and submits writes bound to that revision.
+    /// Targeted reads and local profile operations stay with their child tasks
+    /// and are absent here rather than synthesized.
+    pub catalog: Vec<ModularCatalogEntry>,
+    /// Why the local profile read-out is absent while the configured store exists.
+    pub profile_store_failure: Option<ModularProfileStoreFailure>,
 }
 
 /// One published revision of the session.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularSessionView {
+    /// Opaque token of the service session this revision belongs to.
+    ///
+    /// The token increases with every open and is never reused, so a snapshot
+    /// retains its identity across a close and reopen even though a new
+    /// `SessionRunner` restarts its own generation from one. A write binds to
+    /// this token together with [`Self::revision`].
+    pub session_token: u64,
     /// Revision of the confirmed snapshot; increases with every update.
     pub revision: u64,
     /// Generation of the current connection attempt, starting with one.
@@ -210,7 +282,7 @@ pub enum ModularReadOnlyReason {
 }
 
 /// Typed connection state of the modular session.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularConnection {
     /// The transport, identity or initial state read is in progress.
     Connecting,
@@ -309,7 +381,8 @@ pub enum ModularSessionFailure {
 
 /// Why the session refused a command before sending it.
 ///
-/// Mirrors every typed dispatch rejection of the modular core.
+/// Mirrors every typed dispatch rejection of the modular core and the
+/// boundary's own checks before a command is dispatched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ModularRejection {
     /// The session has not completed its initial state read.
@@ -324,7 +397,9 @@ pub enum ModularRejection {
     UnsupportedSetting,
     /// The confirmed device state makes the requested setting unavailable.
     UnavailableSetting,
-    /// A submitted value is outside the writable range of the setting.
+    /// The submitted value cannot be decoded or does not fit the setting the
+    /// catalog reported: wrong type, out of range or step, an option outside
+    /// the reported options, or the wrong count or bounds of equalizer bands.
     InvalidValue,
     /// The model has no measured confirmation contract for the action.
     UnconfirmedAction,
@@ -336,6 +411,14 @@ pub enum ModularRejection {
     ExpiredInQueue,
     /// The bridge cannot express the requested sound mode as a measured write.
     UnsupportedSoundMode,
+    /// The write was decided from a snapshot of another or an earlier service
+    /// session while this service has a newer session open; the current session
+    /// token does not match. After an explicit close there is no session to
+    /// answer, so the write is [`ModularServiceError::NotOpen`] instead.
+    StaleSession,
+    /// The confirmed state advanced past the revision the write was decided
+    /// from; read the fresh snapshot before writing again.
+    StaleRevision,
 }
 
 impl From<DispatchError> for ModularRejection {
@@ -364,8 +447,41 @@ impl From<DispatchError> for ModularRejection {
     }
 }
 
-/// Typed failure of an accepted command.
+/// Result of publishing one live equalizer position from the displayed curve.
+///
+/// `Queued` is the admission of the shared rule and the session's own live
+/// equalizer publication, not a confirmation of the write: the confirmed curve
+/// is the one a later confirmed snapshot reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularLiveEqualizerOutcome {
+    /// The shared rule admitted the curve and the session queued it; the
+    /// session coalesces rapid positions and writes the latest after its own
+    /// live-equalizer interval and any earlier accepted command.
+    Queued,
+    /// The shared rule refused the curve before any frame was sent.
+    Rejected {
+        /// Why the curve was refused.
+        reason: ModularRejection,
+    },
+}
+
+/// Why a multi-field quick preset stopped after some of its fields were confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPresetStopReason {
+    /// The fresh read-back did not match the field being confirmed.
+    ReadBackMismatch,
+    /// The link or the session failed while a field was being confirmed.
+    ConfirmationInterrupted {
+        /// Whether the unfinished field may have reached the device.
+        may_have_written: bool,
+        /// The session failure that interrupted the confirmation.
+        failure: ModularSessionFailure,
+    },
+}
+
+/// Typed failure of an accepted command.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularCommandFailure {
     /// The session ended with a session failure before the write was attempted.
     Session {
@@ -386,6 +502,13 @@ pub enum ModularCommandFailure {
     },
     /// The device did not confirm the requested value.
     Unconfirmed,
+    /// An earlier acknowledgement for this command is still ambiguous.
+    ///
+    /// The session refused the new write before transmitting its frame: an
+    /// empty acknowledgement carries no request id and may belong to the
+    /// earlier write of the same command. Reconnecting starts a clean
+    /// connection generation without that ambiguity.
+    AcknowledgementAmbiguous,
     /// The session refused the write before transmitting a frame.
     ///
     /// The session re-checks the model and the fresh pre-read after admission;
@@ -394,6 +517,62 @@ pub enum ModularCommandFailure {
         /// Why the write was refused.
         reason: ModularRejection,
     },
+    /// A quick preset stopped after the carried snapshot's fields were confirmed.
+    ///
+    /// The snapshot is the last confirmed device state (every field confirmed
+    /// before the stop); the reason names why the next field stopped.
+    PresetStopped {
+        /// Confirmed snapshot with the fields confirmed before the stop.
+        confirmed: ModularSnapshot,
+        /// Why the preset stopped at the next field.
+        reason: ModularPresetStopReason,
+    },
+}
+
+/// Maps one command failure, keeping a preset's confirmed snapshot and stop reason.
+#[allow(dead_code)]
+pub fn command_failure_with_readout(
+    error: CommandError,
+    readout: &Readout,
+) -> ModularCommandFailure {
+    command_failure_with_readout_and_failure(error, readout, None)
+}
+
+/// Maps one command failure with the profile read-out and its typed failure cause.
+pub fn command_failure_with_readout_and_failure(
+    error: CommandError,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularCommandFailure {
+    match error {
+        CommandError::PresetMismatch {
+            field: _,
+            confirmed,
+        } => ModularCommandFailure::PresetStopped {
+            confirmed: snapshot_from_state_with_readout_and_failure(
+                *confirmed,
+                readout,
+                profile_store_failure,
+            ),
+            reason: ModularPresetStopReason::ReadBackMismatch,
+        },
+        CommandError::PresetInterrupted {
+            error,
+            may_have_written,
+            confirmed,
+        } => ModularCommandFailure::PresetStopped {
+            confirmed: snapshot_from_state_with_readout_and_failure(
+                *confirmed,
+                readout,
+                profile_store_failure,
+            ),
+            reason: ModularPresetStopReason::ConfirmationInterrupted {
+                may_have_written,
+                failure: session_failure(error),
+            },
+        },
+        other => ModularCommandFailure::from(other),
+    }
 }
 
 impl From<CommandError> for ModularCommandFailure {
@@ -413,11 +592,11 @@ impl From<CommandError> for ModularCommandFailure {
             CommandError::Unconfirmed(error) => Self::ConfirmationInterrupted {
                 failure: session_failure(error),
             },
+            CommandError::AcknowledgementAmbiguous { .. } => Self::AcknowledgementAmbiguous,
             CommandError::Session(error) => Self::Session {
                 failure: session_failure(error),
             },
             CommandError::GamingModeMismatch { .. }
-            | CommandError::AcknowledgementAmbiguous { .. }
             | CommandError::ButtonActionMismatch { .. }
             | CommandError::ButtonMismatch { .. }
             | CommandError::AutoPowerOffMismatch { .. }
@@ -456,8 +635,10 @@ impl From<CommandError> for ModularCommandFailure {
             | CommandError::AlarmMismatch { .. }
             | CommandError::AlarmUnavailable { .. }
             | CommandError::ModeMismatch { .. }
+            | CommandError::AirplaneModeMismatch { .. }
             | CommandError::AmbientModeMismatch { .. }
             | CommandError::AmbientNoiseCancelingMismatch { .. }
+            | CommandError::AmbientCustomNoiseCancelingMismatch { .. }
             | CommandError::ExtendedSoundModeMismatch { .. }
             | CommandError::TransparencyModeMismatch { .. }
             | CommandError::AncPersonalizedMismatch { .. }
@@ -467,15 +648,51 @@ impl From<CommandError> for ModularCommandFailure {
     }
 }
 
-/// Result of one accepted sound-mode write.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+/// Post-sleep action of the D1301 sleep-audio choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularPostSleepAudio {
+    /// Pause playback.
+    Pause,
+    /// Play the audio stored on the device.
+    PlayLocal,
+}
+
+impl From<PostSleepAudio> for ModularPostSleepAudio {
+    fn from(action: PostSleepAudio) -> Self {
+        match action {
+            PostSleepAudio::Pause => Self::Pause,
+            PostSleepAudio::PlayLocal => Self::PlayLocal,
+        }
+    }
+}
+
+/// Confirmed D1301 sleep-audio fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularSleepAudio {
+    /// Whether audio switches when the device detects sleep.
+    pub enabled: Option<bool>,
+    /// The action applied when it does.
+    pub action: ModularPostSleepAudio,
+}
+
+impl From<SleepAudio> for ModularSleepAudio {
+    fn from(audio: SleepAudio) -> Self {
+        Self {
+            enabled: audio.enabled,
+            action: audio.action.into(),
+        }
+    }
+}
+
+/// Result of one accepted sound-mode or catalog setting write.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ModularWriteResult {
-    /// A fresh read-back confirmed the requested mode.
+    /// A fresh read-back confirmed the requested value.
     Applied {
         /// Confirmed snapshot that carries the requested mode.
         snapshot: ModularSnapshot,
     },
-    /// The device already reported the requested mode; no frame was sent.
+    /// The device already reported the requested value; no frame was sent.
     AlreadyInState {
         /// Confirmed snapshot that carries the requested mode.
         snapshot: ModularSnapshot,
@@ -495,29 +712,24 @@ pub enum ModularWriteResult {
         /// Why the write did not complete.
         failure: ModularCommandFailure,
     },
+    /// The enable flag changed, but the sleep-audio action command failed
+    /// afterwards. `observed` is the last confirmed sleep-audio state.
+    SleepAudioPartial {
+        /// Last confirmed sleep-audio state after the enable flag step.
+        observed: Option<ModularSleepAudio>,
+        /// Why the post-sleep action command failed.
+        failure: ModularCommandFailure,
+    },
+    /// The two-command sleep-audio write completed, but the fresh state does
+    /// not carry the requested enable flag and action.
+    SleepAudioMismatch {
+        /// Requested post-sleep action, or none for `KeepAudio`.
+        requested: Option<ModularPostSleepAudio>,
+        /// Sleep-audio state the device actually confirms.
+        observed: Option<ModularSleepAudio>,
+    },
     /// The session returned an outcome the sound-mode write cannot produce.
     UnsupportedOutcome,
-}
-
-impl From<CommandOutcome> for ModularWriteResult {
-    fn from(outcome: CommandOutcome) -> Self {
-        match outcome {
-            CommandOutcome::Applied(state) => Self::Applied {
-                snapshot: snapshot_from_state(state),
-            },
-            CommandOutcome::AlreadyInState(state) => Self::AlreadyInState {
-                snapshot: snapshot_from_state(state),
-            },
-            CommandOutcome::Accepted(state) => Self::Accepted {
-                snapshot: snapshot_from_state(state),
-            },
-            // The mode write never produces a targeted read, a preset outcome
-            // or a diagnostic probe result.
-            CommandOutcome::AutoStopTimer(_)
-            | CommandOutcome::Alarms(_)
-            | CommandOutcome::Probe(_) => Self::UnsupportedOutcome,
-        }
-    }
 }
 
 /// Result of applying one quick preset loaded from the migrated profile store.
@@ -525,7 +737,7 @@ impl From<CommandOutcome> for ModularWriteResult {
 /// The pilot projection writes the stored sound mode and equalizer; every other
 /// 1.x field stays in the profile store and is reported as omitted rather than
 /// applied silently or removed.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularStoredPresetApply {
     /// The session's typed result for the projected preset fields.
     pub result: ModularWriteResult,
@@ -534,7 +746,7 @@ pub struct ModularStoredPresetApply {
 }
 
 /// Both writes of the reversible mode cycle.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularModeCycle {
     /// The write that changed the mode.
     pub changed: ModularWriteResult,
@@ -594,12 +806,39 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
     }
 }
 
-/// Maps a confirmed device state onto the boundary snapshot.
+/// Maps a confirmed device state and its targeted report onto the boundary snapshot.
 ///
 /// All setting values and their write admission come from the shared core's
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
+#[allow(dead_code)]
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
+    snapshot_from_state_with_readout(state, &Readout::default())
+}
+
+/// Maps a confirmed state together with the local profile read-out onto the boundary snapshot.
+#[allow(dead_code)]
+pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -> ModularSnapshot {
+    snapshot_from_state_with_readout_and_failure(state, readout, None)
+}
+
+/// Maps a confirmed state, its local profile read-out and the typed read-out failure.
+pub fn snapshot_from_state_with_readout_and_failure(
+    state: DeviceState,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularSnapshot {
+    snapshot_from_state_with_readout_failure_and_peers(state, readout, profile_store_failure, None)
+}
+
+/// Maps a confirmed state, its local profile read-out, typed failure and projected remembered sources.
+pub fn snapshot_from_state_with_readout_failure_and_peers(
+    state: DeviceState,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+    peers: Option<Vec<ModularPeer>>,
+) -> ModularSnapshot {
+    let catalog = catalog_from_state(&state, readout);
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -635,6 +874,9 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
             enabled,
             availability: ldac_availability(state),
         }),
+        peers,
+        catalog,
+        profile_store_failure,
     }
 }
 
@@ -782,6 +1024,11 @@ fn equalizer_setting(write: &ModularEqualizerWrite) -> Result<EqualizerSetting, 
 fn rejection_from_model(error: ModelError) -> ModularRejection {
     match error {
         ModelError::EqualizerUnavailable => ModularRejection::UnavailableSetting,
+        // A fresh pre-read can reveal that the confirmed model or button state
+        // no longer admits the write the displayed snapshot appeared to allow
+        // (for example an A3949 one-earbud host side that changed). This is an
+        // unavailable setting, not a malformed requested value.
+        ModelError::ButtonUnavailable => ModularRejection::UnavailableSetting,
         ModelError::InvalidEqualizerWrite => ModularRejection::InvalidValue,
         ModelError::InvalidSoundModeWrite => ModularRejection::UnsupportedSoundMode,
         ModelError::SoundModeChanged { .. } => ModularRejection::UnconfirmedAction,
@@ -791,9 +1038,76 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
 }
 
 /// Maps one published session revision onto the boundary view.
-pub fn view_from_session(view: &SessionView) -> ModularSessionView {
+///
+/// `revision` is the service's monotonically increasing displayed revision and
+/// `readout` is the local profile and targeted report of the same confirmed
+/// connection. Both are applied together so every catalog row, availability
+/// reason and targeted setting of one snapshot belong to the same displayed
+/// revision.
+#[allow(dead_code)]
+pub fn view_from_session(
+    view: &SessionView,
+    session_token: u64,
+    revision: u64,
+    readout: &Readout,
+) -> ModularSessionView {
+    view_from_session_with_readout_failure_and_peers(
+        view,
+        session_token,
+        revision,
+        readout,
+        None,
+        None,
+    )
+}
+
+/// Maps a published session revision together with the local profile read-out.
+#[allow(dead_code)]
+pub fn view_from_session_with_readout(
+    view: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+) -> ModularSessionView {
+    view_from_session_with_readout_and_failure(view, session_token, readout, None)
+}
+
+/// Maps a published session revision with the local profile read-out and its typed failure cause.
+#[allow(dead_code)]
+pub fn view_from_session_with_readout_and_failure(
+    view: &SessionView,
+    session_token: u64,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+) -> ModularSessionView {
+    view_from_session_with_readout_failure_and_peers(
+        view,
+        session_token,
+        view.revision,
+        readout,
+        profile_store_failure,
+        None,
+    )
+}
+
+/// Maps a published session revision with its read-out, typed failure and projected remembered sources.
+pub fn view_from_session_with_readout_failure_and_peers(
+    view: &SessionView,
+    session_token: u64,
+    revision: u64,
+    readout: &Readout,
+    profile_store_failure: Option<ModularProfileStoreFailure>,
+    peers: Option<Vec<ModularPeer>>,
+) -> ModularSessionView {
     use ModularConnection::{
         Closed, Connecting, Failed, PoweredOff, PoweringOff, ReadOnly, Ready, Reconnecting,
+    };
+    let snapshot = |state| {
+        snapshot_from_state_with_readout_failure_and_peers(
+            state,
+            readout,
+            profile_store_failure,
+            peers.clone(),
+        )
     };
 
     let connection = match view.connection {
@@ -803,30 +1117,31 @@ pub fn view_from_session(view: &SessionView) -> ModularSessionView {
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => Connecting,
         ConnectionState::Ready(state) => Ready {
-            snapshot: snapshot_from_state(state),
+            snapshot: snapshot(state),
         },
         ConnectionState::Reconnecting {
             last_confirmed,
             reason,
         } => Reconnecting {
-            last_confirmed: snapshot_from_state(last_confirmed),
+            last_confirmed: snapshot(last_confirmed),
             failure: session_failure(reason),
         },
         ConnectionState::Unidentified(state) => ReadOnly {
             reason: read_only_reason(state.reason),
             model: state.model.map(|model| model.code().to_owned()),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view.last_confirmed.map(snapshot),
         },
         ConnectionState::PoweringOff => PoweringOff,
         ConnectionState::PoweredOff => PoweredOff,
         ConnectionState::Closed => Closed,
         ConnectionState::Failed(failure) => Failed {
             failure: session_failure(failure),
-            last_confirmed: view.last_confirmed.map(snapshot_from_state),
+            last_confirmed: view.last_confirmed.map(snapshot),
         },
     };
     ModularSessionView {
-        revision: view.revision,
+        session_token,
+        revision,
         generation: view.generation,
         connection,
     }

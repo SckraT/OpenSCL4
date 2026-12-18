@@ -18,6 +18,7 @@ use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 
 use crate::i18n::fl;
 
+use super::labels::localized_option_label;
 use super::{
     A3116_AUTO_POWER_OFF_DURATIONS, A3116_AUTO_POWER_OFF_LABELS, A3947_NOISE_CANCELING_MODES,
     A3955_NOISE_CANCELING_MODES, A3959_MULTI_SCENE_CUSTOM, A3959_MULTI_SCENE_MODES,
@@ -193,7 +194,10 @@ fn optional_select_with_labels(
                 .iter()
                 .map(|option| Cow::Borrowed(*option))
                 .collect(),
-            localized_options: labels.iter().map(|label| (*label).to_owned()).collect(),
+            localized_options: labels
+                .iter()
+                .map(|label| localized_option_label(label))
+                .collect(),
         },
         value: value.map(Cow::Borrowed),
     }
@@ -267,9 +271,31 @@ pub(super) fn select_with_labels(
                 .iter()
                 .map(|option| Cow::Borrowed(*option))
                 .collect(),
-            localized_options: labels.iter().map(|label| (*label).to_owned()).collect(),
+            localized_options: labels
+                .iter()
+                .map(|label| localized_option_label(label))
+                .collect(),
         },
         value: Cow::Owned(value.to_owned()),
+    }
+}
+
+/// A write-only action whose choices are offered without any selected value.
+///
+/// The display labels are localized through the shared Fluent catalog, while
+/// the option codes remain the stable protocol vocabulary the command maps.
+pub(super) fn action_select(options: &[&'static str], labels: &[&'static str]) -> Setting {
+    Setting::ActionSelect {
+        setting: Select {
+            options: options
+                .iter()
+                .map(|option| Cow::Borrowed(*option))
+                .collect(),
+            localized_options: labels
+                .iter()
+                .map(|label| localized_option_label(label))
+                .collect(),
+        },
     }
 }
 
@@ -419,6 +445,9 @@ pub(super) fn limit_high_volume(state: &DeviceState) -> Option<LimitHighVolume> 
 }
 
 pub(super) fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
+    if let Some(value) = state.a3954_wind_noise_suppression() {
+        return Some(value);
+    }
     if let Some(value) = state.managed_sound_mode_value(ManagedSoundModeField::WindNoiseSuppression)
     {
         return Some(value == 1);
@@ -442,6 +471,9 @@ pub(super) fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
 pub(super) fn wind_noise_detected(state: &DeviceState) -> Option<bool> {
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(modes.wind_noise_detected);
+    }
+    if let Some(detected) = state.legacy_wind_noise_detected() {
+        return Some(detected);
     }
     state.extended_wind_noise_detected()
 }
@@ -672,7 +704,7 @@ pub(super) fn auto_power_off_setting(state: &DeviceState) -> Option<Setting> {
     Some(Setting::Select {
         setting: Select {
             options: options.into_iter().map(Cow::Borrowed).collect(),
-            localized_options: localized.into_iter().map(ToOwned::to_owned).collect(),
+            localized_options: localized.into_iter().map(localized_option_label).collect(),
         },
         value: Cow::Borrowed(value),
     })
@@ -721,6 +753,7 @@ pub(super) fn parse_ambient_noise_canceling_mode(
         AmbientNoiseCancelingMode::Transport,
         AmbientNoiseCancelingMode::Outdoor,
         AmbientNoiseCancelingMode::Indoor,
+        AmbientNoiseCancelingMode::Custom,
     ]
     .into_iter()
     .find(|mode| mode.code().eq_ignore_ascii_case(code))

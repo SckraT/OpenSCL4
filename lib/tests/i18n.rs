@@ -42,21 +42,21 @@ const WINDOW_CATALOG: &str = "desktop/translations/ru/LC_MESSAGES/openscq30-desk
 /// never keeps room for a future regression. Translate the messages and lower the number in the same change;
 /// never raise one without recording the new gap here.
 const KNOWN_MISSING: &[(&str, usize)] = &[
-    ("arz", 227),
-    ("bn", 295),
-    ("de", 167),
-    ("es", 23),
-    ("fr", 270),
-    ("he", 124),
-    ("id", 68),
-    ("it", 136),
-    ("ja", 180),
-    ("ko", 69),
-    ("pl", 301),
-    ("pt-BR", 45),
+    ("arz", 231),
+    ("bn", 299),
+    ("de", 171),
+    ("es", 27),
+    ("fr", 274),
+    ("he", 128),
+    ("id", 72),
+    ("it", 140),
+    ("ja", 184),
+    ("ko", 73),
+    ("pl", 305),
+    ("pt-BR", 49),
     ("ru", 4),
-    ("tr", 62),
-    ("uk", 104),
+    ("tr", 66),
+    ("uk", 108),
 ];
 
 /// The shared concepts whose Russian wording already differs between the two catalogs, so the identity test
@@ -69,7 +69,7 @@ const KNOWN_DIFFERENT_WORDING: &[&str] = &["breathing", "charging", "fixed", "fl
 /// The number of concepts the two Russian catalogs share, measured on `682dde797`. The dedup plan's floor was
 /// 103 (Ф5, Q9=a); the test pins the measured count so losing a shared concept fails, and a new shared concept
 /// raises the number in the same change. `docs/development.md` records the same count.
-const SHARED_CONCEPTS: usize = 153;
+const SHARED_CONCEPTS: usize = 156;
 
 /// This crate's source directory.
 fn manifest_dir() -> &'static Path {

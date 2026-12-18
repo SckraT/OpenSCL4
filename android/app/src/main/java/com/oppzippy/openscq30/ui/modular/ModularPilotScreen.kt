@@ -637,6 +637,8 @@ private fun ModularPilotWriteOutcome.confirmedMode(): ModularPilotMode? = when (
 
     is ModularPilotWriteOutcome.Rejected,
     is ModularPilotWriteOutcome.Failed,
+    is ModularPilotWriteOutcome.SleepAudioPartial,
+    is ModularPilotWriteOutcome.SleepAudioMismatch,
     is ModularPilotWriteOutcome.UnsupportedOutcome,
     -> null
 }
@@ -649,6 +651,10 @@ private fun WriteResultRow(label: String, outcome: ModularPilotWriteOutcome) {
             is ModularPilotWriteOutcome.Rejected -> stringResource(outcome.reason.summaryRes())
 
             is ModularPilotWriteOutcome.Failed -> stringResource(outcome.failure.summaryRes())
+
+            is ModularPilotWriteOutcome.SleepAudioPartial -> stringResource(outcome.failure.summaryRes())
+
+            is ModularPilotWriteOutcome.SleepAudioMismatch -> null
 
             is ModularPilotWriteOutcome.Applied -> outcome.snapshot.mode?.let {
                 stringResource(it.summaryRes())

@@ -16,7 +16,9 @@ use openscl4_models::{Alarm, AutoStopTimer, PostSleepAudio, SleepAudio};
 use openscl4_session::{
     CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionHandle,
 };
-use openscq30_lib::client::catalog::{self, Command, LocalWrite, Readout};
+use openscq30_lib::client::catalog::{
+    self, CatalogWriteFailure, Command, LocalWrite, Readout, SleepAudioWriteError,
+};
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
 use crate::{parse, session::profiles::LocalProfiles};
@@ -63,13 +65,7 @@ pub enum WriteOutcome {
 }
 
 /// A command failed at submission or after the session accepted it.
-#[derive(Debug, thiserror::Error)]
-pub enum WriteFailure {
-    #[error(transparent)]
-    Dispatch(#[from] DispatchError),
-    #[error(transparent)]
-    Command(#[from] CommandError),
-}
+pub type WriteFailure = CatalogWriteFailure;
 
 impl From<WriteFailure> for WriteOutcome {
     fn from(failure: WriteFailure) -> Self {
@@ -321,37 +317,20 @@ async fn write_sleep_audio(
     state: &mut DeviceState,
     action: Option<PostSleepAudio>,
 ) -> Result<CommandOutcome, WriteOutcome> {
-    let enabled = action.is_some();
-    // Even an unchanged selection must reach the session's fresh pre-read.
-    let flag = dispatch(handle, SessionCommand::SetAutoSwitchOnceAsleep(enabled)).await?;
-    let flag_changed = matches!(flag, CommandOutcome::Applied(_));
-    refresh_state(handle, state);
-
-    if let Some(action) = action
-        && state.sleep_audio.map(|audio| audio.action) != Some(action)
-    {
-        let result = dispatch(handle, SessionCommand::SetPostSleepAudio(action)).await;
-        refresh_state(handle, state);
-        if let Err(cause) = result {
-            return Err(if flag_changed {
-                WriteOutcome::SleepAudioPartial {
-                    observed: state.sleep_audio,
-                    cause,
-                }
-            } else {
-                cause.into()
-            });
+    match catalog::write_sleep_audio(handle, state, action).await {
+        Ok(outcome) => Ok(outcome),
+        Err(SleepAudioWriteError::Failed(cause)) => Err(WriteOutcome::from(cause)),
+        Err(SleepAudioWriteError::Partial { observed, cause }) => {
+            Err(WriteOutcome::SleepAudioPartial { observed, cause })
         }
+        Err(SleepAudioWriteError::Mismatch {
+            requested,
+            observed,
+        }) => Err(WriteOutcome::SleepAudioMismatch {
+            requested,
+            observed,
+        }),
     }
-    if !state.sleep_audio.is_some_and(|audio| {
-        audio.enabled == Some(enabled) && action.is_none_or(|action| audio.action == action)
-    }) {
-        return Err(WriteOutcome::SleepAudioMismatch {
-            requested: action,
-            observed: state.sleep_audio,
-        });
-    }
-    Ok(CommandOutcome::Applied(*state))
 }
 
 fn unavailable_read_message(
@@ -632,6 +611,64 @@ mod tests {
         );
         assert_eq!(execution.state.wearing_detection, Some(target));
         ensure_applied(&execution).expect("applied");
+    }
+
+    #[tokio::test]
+    async fn a3954_spatial_profile_change_while_disabled_is_confirmed_by_the_cli() {
+        let (provider, frames) = recording(VirtualSoundcoreDevice);
+        let (handle, state) = ready_state(provider).await;
+        let current_mode = state
+            .spatial_audio
+            .expect("the A3954 reports spatial audio")
+            .mode
+            .code();
+        let target = if current_mode == "Movie" {
+            "Gaming"
+        } else {
+            "Movie"
+        };
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::SpatialAudio, Some("false".to_owned())),
+                ExecCommand::Set(SettingId::SpatialAudioMode, Some(target.to_owned())),
+            ],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        assert_eq!(execution.reports.len(), 2);
+        assert!(
+            execution
+                .reports
+                .iter()
+                .all(|report| matches!(report.outcome, WriteOutcome::Applied(_))),
+            "both the disable and the profile change are confirmed: {:?}",
+            execution.reports
+        );
+        let spatial = execution
+            .state
+            .spatial_audio
+            .expect("the fresh state reports spatial audio");
+        assert!(
+            !spatial.enabled,
+            "the profile change keeps spatial audio off"
+        );
+        assert_eq!(spatial.mode.code(), target);
+        let commands = sent_commands(&frames, ModelDriver::A3954);
+        let enable = commands
+            .iter()
+            .position(|(command, _)| *command == [0x10, 0x81])
+            .expect("the composite profile change enables spatial audio first");
+        assert!(
+            commands[enable + 1..]
+                .iter()
+                .any(|(command, _)| *command == [0x03, 0x87]),
+            "the follow-up equalizer write disables spatial audio after the fresh read: {commands:x?}"
+        );
+        handle.close().await.expect("close session");
     }
 
     #[tokio::test]
@@ -999,7 +1036,7 @@ mod tests {
             Readout::default(),
             vec![ExecCommand::Set(
                 SettingId::VolumeAdjustments,
-                Some("10,20,30,40,50,60,70,80".to_owned()),
+                Some("6,3,0,-3,-6,1,-1,-2".to_owned()),
             )],
             None,
         )

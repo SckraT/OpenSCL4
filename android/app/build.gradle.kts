@@ -265,7 +265,12 @@ tasks.withType<Test>().configureEach {
 val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric") {
     description = "Runs the app's Robolectric host-JVM tests."
     group = "verification"
-    filter { includeTestsMatching("*MigratedRoomQuickPresetSlotTest") }
+    filter {
+        includeTestsMatching("*MigratedRoomQuickPresetSlotTest")
+        includeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
+        includeTestsMatching("*ModularA3028A3029RobolectricTest")
+        includeTestsMatching("*ModularA3951SubmodesRobolectricTest")
+    }
 }
 
 afterEvaluate {
@@ -276,7 +281,12 @@ afterEvaluate {
     }
     unitTest.configure {
         dependsOn(robolectricTest)
-        filter { excludeTestsMatching("*MigratedRoomQuickPresetSlotTest") }
+        filter {
+            excludeTestsMatching("*MigratedRoomQuickPresetSlotTest")
+            excludeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
+            excludeTestsMatching("*ModularA3028A3029RobolectricTest")
+            excludeTestsMatching("*ModularA3951SubmodesRobolectricTest")
+        }
     }
 }
 

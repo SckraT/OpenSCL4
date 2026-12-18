@@ -147,6 +147,7 @@ class MigratedProfileStoreTest {
                 slot.deviceModel,
                 slot.name,
                 token,
+                ready.view.revision.toLong(),
             )
             val outcome = applied.outcome
             assertTrue("the migrated preset is confirmed: $outcome", outcome is ModularPilotWriteOutcome.Applied)
@@ -195,6 +196,7 @@ class MigratedProfileStoreTest {
                     "SoundcoreA3062",
                     fixture.preset,
                     requireNotNull(ready.token),
+                    ready.view.revision.toLong(),
                 )
             }.exceptionOrNull()
             assertTrue(

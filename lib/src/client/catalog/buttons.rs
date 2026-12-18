@@ -119,12 +119,22 @@ fn action_id(name: &str) -> Option<u8> {
         .map(|(id, _)| *id)
 }
 
+/// The shared [`DeviceState::button_side_admitted`] predicate decides whether
+/// the confirmed state admits writing a button side. The catalog omits rows the
+/// session would refuse instead of each client guessing them.
+fn button_side_admitted(state: &DeviceState, setting_id: SettingId) -> bool {
+    button_and_gesture(setting_id).is_none_or(|(button, _)| state.button_side_admitted(button))
+}
+
 /// Builds the optional-select setting of one button action.
 pub(super) fn button_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
     // The A3330 call buttons are a second legacy table of the same paired
     // state, so they are read before the layout dispatch.
     if let Some(setting) = call_button_setting(state, setting_id) {
         return Some(setting);
+    }
+    if !button_side_admitted(state, setting_id) {
+        return None;
     }
     let layout = button_layout(state)?;
     match layout {
@@ -207,6 +217,9 @@ pub(super) fn button_command(
     setting_id: SettingId,
     value: &Value,
 ) -> Result<Option<SessionCommand>, CommandTranslationError> {
+    if !button_side_admitted(state, setting_id) {
+        return Err(CommandTranslationError);
+    }
     let Some(layout) = button_layout(state) else {
         return Ok(None);
     };

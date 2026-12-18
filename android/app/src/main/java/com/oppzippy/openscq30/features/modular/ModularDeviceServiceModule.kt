@@ -1,12 +1,17 @@
 package com.oppzippy.openscq30.features.modular
 
+import android.content.Context
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
+import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
+import com.oppzippy.openscq30.features.soundcoredevice.service.LegacyConnectionGate
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +27,8 @@ object ModularDeviceServiceModule {
      */
     @Provides
     @Singleton
-    fun provideModularDeviceService(): ModularDeviceService = ModularDeviceService()
+    fun provideModularDeviceService(@ApplicationContext context: Context): ModularDeviceService =
+        ModularDeviceService(context)
 
     /**
      * The owner of opening and reopening the modular pilot session is application-scoped too: it has to
@@ -31,7 +37,8 @@ object ModularDeviceServiceModule {
      * Its queue must be able to wait while the screen is gone, so it runs on its own scope instead of a
      * view-model scope. The legacy autoconnect path keeps its own coordinator in `AutoConnectService` for the
      * device service it owns, and that service forwards every allowed OS event it acts on into this instance,
-     * so the pilot queue is the production owner of the one modular session.
+     * so this queue is the production owner of the one modular session: the pilot screen's explicit demo
+     * and the standard `DeviceService`'s closed mode select their targets through it before a socket opens.
      */
     @Provides
     @Singleton
@@ -39,11 +46,19 @@ object ModularDeviceServiceModule {
         service: ModularDeviceService,
         preferences: Preferences,
         session: OpenScq30Session,
+        legacyGate: LegacyConnectionGate,
+        @ApplicationContext context: Context,
     ): AutoConnectCoordinator = AutoConnectCoordinator(
         isAutoConnectEnabled = { preferences.autoConnect },
         session = service,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         savedPilotAddress = { savedA3954Address(session.pairedDevices()) },
+        targetResolver = ModularTargetResolver(
+            savedDevices = { session.pairedDevices() },
+            discovery = AndroidRfcommServiceDiscovery(context.applicationContext),
+        ),
+        closedMode = { preferences.modularSession },
+        submitPresenceOpen = { macAddress -> legacyGate.submitPresenceOpen(macAddress) },
     )
 
     /** The Android sink of the one shared pilot surface projection. */

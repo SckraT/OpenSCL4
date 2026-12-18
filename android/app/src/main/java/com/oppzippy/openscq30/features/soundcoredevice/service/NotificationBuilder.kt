@@ -41,7 +41,9 @@ class NotificationBuilder @Inject constructor(private val context: Service) {
                         translateDeviceModel(status.deviceManager.device.model()),
                     )
 
-                    is ConnectionStatus.Connecting -> context.getString(R.string.connecting_to, status.macAddress)
+                    // The address is a connection key, not a representation: show the generic connecting
+                    // state instead of the MAC (#138, #261).
+                    is ConnectionStatus.Connecting -> context.getString(R.string.connecting)
 
                     is ConnectionStatus.Recovering -> context.getString(
                         R.string.reconnecting_to,

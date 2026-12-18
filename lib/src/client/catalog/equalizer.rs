@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use openscl4_models::{A3116_CUSTOM_PRESET_ID, DeviceState, EqualizerSetting, ModelDriver};
+use openscq30_lib::client::equalizer::factory_preset_label;
 use openscq30_lib::settings::{Equalizer, Select, Setting};
 
 use super::{CUSTOM_PRESET_ID, CommandTranslationError, NINE_BAND_HZ, Readout};
@@ -22,11 +23,15 @@ pub fn equalizer_bands(model: ModelDriver) -> Option<&'static [u16]> {
 /// The user-facing equalizer scale of the model: fraction digits, minimum and
 /// maximum.
 ///
-/// The A3116 legacy registration uses whole decibels from -6 to 6; the measured
-/// models expose the shared tenths-of-a-decibel curve.
+/// The A3116 legacy registration uses whole decibels from -6 to 6 and the A3909
+/// legacy registration whole decibels from -12 to 12; the measured models expose
+/// the shared tenths-of-a-decibel curve. Both whole-decibel scales convert their
+/// tenths through [`user_curve`] and [`state_curve`], so the published range,
+/// the validator and the command all describe the same step.
 pub(super) fn equalizer_scale(model: ModelDriver) -> (i16, i16, i16) {
     match model {
         ModelDriver::A3116 => (0, -6, 6),
+        ModelDriver::A3909 => (0, -12, 12),
         _ => (1, -120, 134),
     }
 }
@@ -34,7 +39,7 @@ pub(super) fn equalizer_scale(model: ModelDriver) -> (i16, i16, i16) {
 /// Converts the shared tenths-of-a-decibel curve to the model's legacy scale.
 pub(super) fn user_curve(model: ModelDriver, gains: &[i16]) -> Vec<i16> {
     match model {
-        ModelDriver::A3116 => gains.iter().map(|gain| gain / 10).collect(),
+        ModelDriver::A3116 | ModelDriver::A3909 => gains.iter().map(|gain| gain / 10).collect(),
         _ => gains.to_vec(),
     }
 }
@@ -45,7 +50,9 @@ fn state_curve(model: ModelDriver, gains: &[i16]) -> Result<Vec<i16>, CommandTra
     gains
         .iter()
         .map(|gain| match model {
-            ModelDriver::A3116 => gain.checked_mul(10).ok_or(CommandTranslationError),
+            ModelDriver::A3116 | ModelDriver::A3909 => {
+                gain.checked_mul(10).ok_or(CommandTranslationError)
+            }
             _ => Ok(*gain),
         })
         .collect()
@@ -219,6 +226,10 @@ pub(super) fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Se
         .find(|(_, preset)| preset.preset_id == equalizer.preset_id)
         .map(|(name, _)| *name);
     let options = table.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+    let localized_options = options
+        .iter()
+        .map(|name| factory_preset_label(name).unwrap_or_else(|| (*name).to_owned()))
+        .collect::<Vec<_>>();
     Some(Setting::PresetEqualizerProfileSelect {
         equalizer: Equalizer {
             band_hz: Cow::Borrowed(bands),
@@ -227,7 +238,7 @@ pub(super) fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Se
             max,
         },
         select: Select {
-            localized_options: options.iter().map(|name| (*name).to_owned()).collect(),
+            localized_options,
             options: options
                 .iter()
                 .map(|name| Cow::Owned((*name).to_owned()))

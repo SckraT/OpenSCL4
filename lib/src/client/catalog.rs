@@ -9,12 +9,11 @@
 //! rather than a cached client copy.
 //!
 //! The module lives in `lib/src/client` because the mapping is shared behavior:
-//! the command line's `device` command and the closed desktop pilot
-//! (`openscl4 --desktop-pilot`) both read and write settings through this one
-//! table, so they cannot disagree about a setting id, an option code or the
-//! command a choice sends. The Android Compose pilot does not consume it; its
-//! module talks to the modular session through its own UniFFI projection, so
-//! this module has no Android caller.
+//! the command line's `device` command, the closed desktop pilot
+//! (`openscl4 --desktop-pilot`) and the Android standard modular screen
+//! (`android/src/modular/catalog.rs`) all read and write settings through this
+//! one table, so they cannot disagree about a setting id, an option code, a
+//! range or the command a choice sends.
 //!
 //! The JSON envelope and value types are the ones the CLI contract has always
 //! used ([`Setting`], [`Value`], [`CategoryId`]); what changed is the source of
@@ -23,8 +22,10 @@
 //!
 //! The parity matrix's exceptions stay explicit here, not only in a pull
 //! request. The A3955 `immersiveExperience` is written with an acknowledgement
-//! and has no readable state field, so the catalog has no value to show and
-//! refuses both its read and its write as unsupported. The A3031/A3951 side tone is parsed
+//! and has no readable state field. The shared [`action_rows`] contract offers
+//! it only as a write-only [`Setting::ActionSelect`] choice row for the Android
+//! closed-mode catalog; [`categories`] and [`setting`] keep it out of CLI and
+//! Desktop, which do not expose the action without a separate decision. The A3031/A3951 side tone is parsed
 //! and published read-only by the model drivers, but the legacy registration
 //! has no setting id or write body, so neither client exposes it. Both are
 //! deliberate refusals, not gaps: a caller sees the typed unsupported result
@@ -41,9 +42,9 @@ use std::borrow::Cow;
 
 use openscl4_models::{
     Alarm, AutoStopTimer, DeviceState, EasyChatSetting, ExtendedSoundModeSetting,
-    LEGACY_CUSTOM_PRESET_ID, ManagedSoundModeField, ManagedSoundModeWrite, ModelDriver,
-    NoiseCancelingMode, PostSleepAudio, SoundMode, SoundModeSetting, SpatialAudioWrite,
-    TransparencyMode, TransportationMode,
+    ImmersiveExperience, LEGACY_CUSTOM_PRESET_ID, ManagedSoundModeField, ManagedSoundModeWrite,
+    ModelDriver, NoiseCancelingMode, PostSleepAudio, SoundMode, SoundModeSetting,
+    SpatialAudioWrite, TransparencyMode, TransportationMode,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{CategoryId, Equalizer, Select, Setting, SettingId, Value};
@@ -54,6 +55,8 @@ mod alarms;
 mod buttons;
 mod equalizer;
 mod helpers;
+mod labels;
+mod sleep_audio;
 
 use alarms::{targeted_command, targeted_setting};
 use buttons::{button_command, button_setting, call_button_command, call_button_setting};
@@ -66,7 +69,7 @@ pub use equalizer::{
     equalizer_bands, local_profiles_available, profile_constraints, visible_curve,
 };
 use helpers::{
-    D1202_ADAPTIVE_LEVELS, NAMED_MANUAL_LEVELS, a3959_multi_scene_code,
+    D1202_ADAPTIVE_LEVELS, NAMED_MANUAL_LEVELS, a3959_multi_scene_code, action_select,
     adaptive_noise_canceling_code, ambient_cycle, ambient_sound_mode_command,
     auto_power_off_command, auto_power_off_setting, buttons_enabled, case_feature_command,
     case_features, charging_text, double_press_command, double_press_setting,
@@ -83,6 +86,7 @@ use helpers::{
     wind_noise_detected, wind_noise_suppression,
 };
 pub use helpers::{displayed_option, sleep_audio_code};
+pub use sleep_audio::{CatalogWriteFailure, SleepAudioWriteError, write_sleep_audio};
 
 /// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table
 /// in `openscq30_lib::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
@@ -108,6 +112,8 @@ const ACTION_NAMES: &[(u8, &str)] = &[
     (8, "NoiseCanceling"),
     (9, "GamingMode"),
     (13, "ChangeMode"),
+    // The A3876 legacy button table offers its own Lights action (wire id 14).
+    (14, "Lights"),
 ];
 
 /// The A3959 noise-canceling modes in the legacy enum order.
@@ -344,10 +350,35 @@ pub fn categories(state: &DeviceState, readout: &Readout) -> Vec<(CategoryId, Ve
     categories
 }
 
+/// The ACK-only action rows offered by the Android closed-mode catalog.
+///
+/// These rows are deliberately outside [`categories`] and [`setting`]: CLI and
+/// Desktop do not offer an action whose current value is not readable without a
+/// separate decision. The owner decision of 17 December 2026 admits the P40i
+/// immersive experience as an acknowledgement-only write on Android, with the
+/// current mode unknown. The row carries only the closed set of choices and no
+/// selected value, so no surface can present a choice as the device's state.
+pub fn action_rows(state: &DeviceState) -> Vec<(CategoryId, SettingId, Setting)> {
+    let mut rows = Vec::new();
+    if state.model.capabilities().immersive_experience_write {
+        rows.push((
+            CategoryId::Miscellaneous,
+            SettingId::ImmersiveExperience,
+            action_select(
+                &["Disabled", "GamingMode", "MovieMode"],
+                &["Disabled", "Gaming mode", "Movie mode"],
+            ),
+        ));
+    }
+    rows
+}
+
 const GENERAL_SETTINGS: &[SettingId] = &[SettingId::ResetButtonsToDefault, SettingId::PowerOff];
 const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::AmbientSoundMode,
+    SettingId::AirplaneMode,
     SettingId::NoiseCancelingMode,
+    SettingId::CustomNoiseCanceling,
     SettingId::AdaptiveNoiseCanceling,
     SettingId::TransparencyMode,
     SettingId::ManualNoiseCanceling,
@@ -534,6 +565,13 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             let options = sound_mode_options(state);
             select(&options, state.sound_mode?.code())
         }
+        Id::AirplaneMode => {
+            let options = ["ManualUpdate", "AutomaticUpdate"];
+            select(
+                &options,
+                options.get(usize::from(state.a3954_airplane_mode()?))?,
+            )
+        }
         Id::NoiseCancelingMode if state.a3959_sound_modes().is_some() => select(
             &A3959_NOISE_CANCELING_MODES,
             state.a3959_sound_modes()?.noise_canceling_mode.code(),
@@ -568,6 +606,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             }
             let options = modes.iter().map(|mode| mode.code()).collect::<Vec<_>>();
             select(&options, state.ambient_noise_canceling_mode()?.code())
+        }
+        Id::CustomNoiseCanceling => {
+            let level = state.ambient_custom_noise_canceling()?;
+            i32_range(0, 10, 1, i32::from(level))
         }
         Id::AdaptiveNoiseCanceling => {
             if let Some(level) = state.managed_adaptive_noise_canceling_level() {
@@ -927,6 +969,93 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
     })
 }
 
+/// Whether a typed value is valid for the setting the catalog reported.
+///
+/// The catalog entry publishes the setting's type, range, options and labels; a
+/// client that submits the typed value directly checks it against that same
+/// entry before [`command`] translates it. The rules mirror the CLI's textual
+/// parser: the value must have the reported type, lie in the reported range
+/// and step, be one of the reported options and carry the reported number of
+/// equalizer bands inside the reported gain bounds. A read-only setting
+/// ([`Setting::Information`], or an equalizer the catalog reports as
+/// `read_only`) accepts no value. An [`Setting::Action`] carries no readable
+/// value, so both of its legacy boolean spellings are accepted: the CLI's
+/// trigger `true` and the read placeholder `false` returned by
+/// `Setting::Action.toValue()` in the Kotlin wrapper.
+pub fn value_is_valid(setting: &Setting, value: &Value) -> bool {
+    fn optional_option(setting: &Select, value: &Value) -> bool {
+        match value {
+            Value::OptionalString(None) => true,
+            Value::OptionalString(Some(selected)) | Value::String(selected) => {
+                setting.options.iter().any(|option| option == selected)
+            }
+            _ => false,
+        }
+    }
+
+    fn options_contain_all(setting: &Select, values: &[Cow<'static, str>]) -> bool {
+        values
+            .iter()
+            .all(|selected| setting.options.iter().any(|option| option == selected))
+    }
+
+    match setting {
+        Setting::Toggle { .. } => matches!(value, Value::Bool(_)),
+        Setting::I32Range { setting, .. } => match value {
+            Value::I32(number) => {
+                setting.range.contains(number) && setting.step != 0 && number % setting.step == 0
+            }
+            _ => false,
+        },
+        Setting::Select { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            _ => false,
+        },
+        Setting::OptionalSelect { setting, .. } => optional_option(setting, value),
+        Setting::PresetEqualizerProfileSelect {
+            select: setting, ..
+        } => optional_option(setting, value),
+        Setting::ModifiableSelect { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            Value::ModifiableSelectCommand(_) => true,
+            _ => false,
+        },
+        Setting::MultiSelect { setting, .. } => match value {
+            Value::StringVec(values) => options_contain_all(setting, values),
+            _ => false,
+        },
+        Setting::MultiSelectWithRemove { setting, .. } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            Value::StringVec(values) => options_contain_all(setting, values),
+            Value::MultiSelectWithRemoveCommand(_) => true,
+            _ => false,
+        },
+        Setting::Equalizer {
+            setting, read_only, ..
+        } if !read_only => match value {
+            Value::I16Vec(gains) => {
+                gains.len() == setting.band_hz.len()
+                    && gains
+                        .iter()
+                        .all(|gain| (setting.min..=setting.max).contains(gain))
+            }
+            _ => false,
+        },
+        Setting::Equalizer { .. } => false,
+        Setting::HueColorPicker { .. } => matches!(value, Value::F32(_)),
+        Setting::Information { .. } => false,
+        Setting::ImportString { .. } => matches!(value, Value::String(_)),
+        Setting::Action => matches!(value, Value::Bool(_)),
+        Setting::ActionSelect { setting } => match value {
+            Value::String(selected) => setting.options.iter().any(|option| option == selected),
+            _ => false,
+        },
+        Setting::TimeOfDay { .. } => {
+            matches!(value, Value::I32(minutes) if (0..24 * 60).contains(minutes))
+        }
+    }
+}
+
 /// The command that writes one setting.
 ///
 /// The value has already been validated against the [`Setting`] the catalog
@@ -967,7 +1096,26 @@ pub fn command(
     Ok(Command::Session(match setting_id {
         Id::ResetButtonsToDefault => SessionCommand::ResetButtons,
         Id::PowerOff => SessionCommand::PowerOff,
+        Id::ImmersiveExperience => {
+            if !state.model.capabilities().immersive_experience_write {
+                return Err(CommandTranslationError);
+            }
+            SessionCommand::SetImmersiveExperience(match code_value()?.as_str() {
+                "Disabled" => ImmersiveExperience::Disabled,
+                "GamingMode" => ImmersiveExperience::GamingMode,
+                "MovieMode" => ImmersiveExperience::MovieMode,
+                _ => return Err(CommandTranslationError),
+            })
+        }
         Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?, strengths)?,
+        Id::AirplaneMode => {
+            let automatic = match code_value()?.as_str() {
+                "ManualUpdate" => false,
+                "AutomaticUpdate" => true,
+                _ => return Err(CommandTranslationError),
+            };
+            SessionCommand::SetAirplaneMode(automatic)
+        }
         Id::NoiseCancelingMode => {
             if let Some(options) = managed_noise_canceling_modes(state.model) {
                 SessionCommand::SetManagedSoundMode(ManagedSoundModeWrite {
@@ -988,6 +1136,9 @@ pub fn command(
                 )?)
             }
         }
+        Id::CustomNoiseCanceling => SessionCommand::SetAmbientCustomNoiseCanceling(
+            u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?,
+        ),
         Id::MultiSceneNoiseCanceling => {
             if state
                 .managed_sound_mode_value(ManagedSoundModeField::MultiSceneNoiseCanceling)
@@ -1138,8 +1289,24 @@ pub fn command(
         Id::PresetEqualizerProfile => {
             let name = value
                 .try_as_optional_str()
-                .map_err(|_| CommandTranslationError)?
-                .ok_or(CommandTranslationError)?;
+                .map_err(|_| CommandTranslationError)?;
+            let Some(name) = name else {
+                // The legacy handler treats an absent preset as the custom
+                // preset: it keeps the device's current curve and only selects
+                // its custom preset id. A fresh state then reports no factory
+                // preset; this dedicated target confirms only that custom preset
+                // id (custom gains themselves remain acknowledgement-only).
+                if state.model != ModelDriver::A3909 {
+                    return Err(CommandTranslationError);
+                }
+                let bands = equalizer_bands(state.model).ok_or(CommandTranslationError)?;
+                let current = state.equalizer.ok_or(CommandTranslationError)?;
+                let visible = user_curve(state.model, &current.volume_adjustments[..bands.len()]);
+                let curve = custom_curve(state, &visible)?;
+                return Ok(Command::Session(SessionCommand::SetA3909CustomPreset(
+                    curve,
+                )));
+            };
             let profile = preset_equalizer_profile(state, name).ok_or(CommandTranslationError)?;
             SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(profile),
@@ -1367,11 +1534,14 @@ impl std::error::Error for CommandTranslationError {}
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::ModelDriver;
+    use openscl4_models::{
+        Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimer, HostDevice, ModelDriver, d1301,
+    };
     use openscl4_protocol::FrameDecoder;
 
     use super::*;
-    use crate::settings::{Setting, SettingId};
+    use crate::client::SettingMap;
+    use crate::settings::{Range, Setting, SettingId};
 
     /// A measured virtual state from `core/data`, decoded by its own driver.
     fn measured_state(model: ModelDriver, bytes: &[u8]) -> DeviceState {
@@ -1394,6 +1564,161 @@ mod tests {
                 "/../core/data/a3954-pilot-state.bin"
             )),
         )
+    }
+
+    fn a3949_state() -> DeviceState {
+        measured_state(
+            ModelDriver::A3949,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/a3949-pilot-state.bin"
+            )),
+        )
+    }
+
+    /// A3949's one-earbud write is valid only on the confirmed host side.
+    /// Other models keep both sides available in the same state.
+    #[test]
+    fn one_earbud_side_availability_is_the_shared_catalog_rule() {
+        let readout = Readout::default();
+        let mut a3949 = a3949_state();
+        a3949.tws_connected = Some(false);
+        a3949.host_device = Some(HostDevice::Right);
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_none());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_some());
+        assert!(setting(&a3949, &readout, SettingId::ResetButtonsToDefault).is_some());
+
+        a3949.host_device = Some(HostDevice::Left);
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_some());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_none());
+
+        a3949.host_device = None;
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_none());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_none());
+        assert!(setting(&a3949, &readout, SettingId::ResetButtonsToDefault).is_some());
+
+        a3949.tws_connected = Some(true);
+        a3949.host_device = Some(HostDevice::Right);
+        assert!(setting(&a3949, &readout, SettingId::LeftSinglePress).is_some());
+        assert!(setting(&a3949, &readout, SettingId::RightSinglePress).is_some());
+
+        let mut a3954 = a3954_state();
+        a3954.tws_connected = Some(false);
+        a3954.host_device = None;
+        assert!(
+            setting(&a3954, &readout, SettingId::LeftSinglePress).is_some(),
+            "a non-A3949 one-earbud state does not hide the left side"
+        );
+        assert!(
+            setting(&a3954, &readout, SettingId::RightSinglePress).is_some(),
+            "a non-A3949 one-earbud state does not hide the right side"
+        );
+        let settings = SettingMap::from_iter([
+            (SettingId::LeftSinglePress, Setting::Toggle { value: false }),
+            (
+                SettingId::RightSinglePress,
+                Setting::Toggle { value: false },
+            ),
+        ]);
+        assert_eq!(
+            crate::client::availability::SettingAvailability::Available,
+            crate::client::availability::setting_availability(&settings, "leftSinglePress")
+        );
+        assert_eq!(
+            crate::client::availability::SettingAvailability::Available,
+            crate::client::availability::setting_availability(&settings, "rightSinglePress")
+        );
+    }
+
+    fn d1301_state() -> DeviceState {
+        measured_state(
+            ModelDriver::D1301,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../core/data/d1301-post-sleep-pause.bin"
+            )),
+        )
+    }
+
+    #[test]
+    fn d1301_timer_and_alarm_rows_respect_confirmed_definitions_and_limits() {
+        let state = d1301_state();
+        let timer = AutoStopTimer {
+            enabled: Some(false),
+            duration_minutes: 30,
+            unknown: 1,
+            time_left_seconds: 60,
+        };
+        let alarm = |id| Alarm {
+            id,
+            enabled: false,
+            time: 405,
+            repeat: AlarmRepeat::from_bits_truncate(0),
+            wake_up_tune: AlarmWakeUpTune::Bloom,
+            volume: 50,
+            snooze_duration_in_minutes: 10,
+        };
+        let two_alarms = Readout {
+            auto_stop_timer: Some(timer),
+            alarms: Some(vec![alarm(0), alarm(1)]),
+            ..Readout::default()
+        };
+
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::AutoStopTimerDuration),
+            Some(Setting::I32Range {
+                setting: Range {
+                    range: 1..=i32::from(d1301::AUTO_STOP_TIMER_MAX_MINUTES),
+                    step: 1,
+                },
+                value: 30,
+            }),
+            "the duration preserves minutes and the legacy 1..=240 bounds"
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::CreateAlarm),
+            Some(Setting::Action),
+            "the create action is offered while the list has a free slot"
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::Alarm1Time),
+            Some(Setting::TimeOfDay {
+                minutes_after_midnight: 405
+            })
+        );
+        assert_eq!(
+            setting(&state, &two_alarms, SettingId::Alarm3Time),
+            None,
+            "no row exists for an alarm the confirmed list does not report"
+        );
+
+        let full = Readout {
+            alarms: Some((0..MAX_ALARMS as u8).map(alarm).collect()),
+            ..two_alarms.clone()
+        };
+        assert_eq!(
+            setting(&state, &full, SettingId::CreateAlarm),
+            None,
+            "a full five-alarm list does not offer an action the core would refuse"
+        );
+
+        let unknown_timer = Readout {
+            auto_stop_timer: Some(AutoStopTimer {
+                enabled: None,
+                ..timer
+            }),
+            ..two_alarms
+        };
+        assert_eq!(
+            setting(&state, &unknown_timer, SettingId::AutoStopTimer),
+            None,
+            "an unrecognized timer enable byte is not a confirmed off value"
+        );
+        assert_eq!(
+            setting(&state, &unknown_timer, SettingId::AutoStopTimerDuration),
+            None,
+            "the duration write repeats the enable flag, so it is not offered when that flag is unknown"
+        );
     }
 
     /// The stable codes and the displayed values of a select setting.

@@ -21,7 +21,7 @@ use crate::{CommandError, CommandId, IoStage, PresetFieldMismatch, SessionError,
 use crate::{CommandOutcome, QuickPresetValues, SessionCommand};
 #[cfg(test)]
 use openscl4_models::{
-    DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
+    AutoStopTimerSetting, DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
     DUAL_CONNECTIONS_PEERS_COMMAND, EqualizerSetting, IDENTITY_COMMAND, LDAC_STATE_COMMAND, PeerId,
     STATE_COMMAND,
 };
@@ -110,12 +110,19 @@ pub struct SessionMachine {
     pub peer_read_abandoned: bool,
     /// A forget command whose device response is still awaited.
     pub peer_action: Option<PeerAction>,
-    /// An A3909 equalizer write timed out waiting for an acknowledgement.
+    /// Wire commands whose empty acknowledgement was left outstanding by a
+    /// timed-out write on the current connection.
     ///
-    /// The acknowledgement carries no request ID, so a matching frame that
-    /// arrives after the timeout could belong to an earlier `02 81` write.
-    /// Factory presets share the command with custom curves.
-    pub a3909_eq_ack_ambiguous: bool,
+    /// An empty acknowledgement carries no request ID, so a matching frame that
+    /// arrives after the timeout could belong to an earlier write using the
+    /// same command. The A3909 equalizer command (`02 81`) is shared by factory
+    /// presets and acknowledgement-only custom curves; the P40i immersive
+    /// experience (`12 81`) is also acknowledgement-only. A later
+    /// acknowledgement-only write with one of these commands is refused before
+    /// its frame. The list is connection-scoped: it is bounded by the distinct
+    /// acknowledgement contracts of the current link and cleared when a new
+    /// connection generation opens.
+    pub ambiguous_ack_commands: Vec<[u8; 2]>,
 }
 
 /// Whether the transport reported the end of the link rather than a local fault.
@@ -171,6 +178,14 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
+        WriteTarget::AirplaneMode(requested) => CommandError::AirplaneModeMismatch {
+            requested,
+            observed: state.a3954_airplane_mode().and_then(|value| match value {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            }),
+        },
         WriteTarget::AmbientMode(requested) => {
             let Some(observed) = state.sound_mode else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
@@ -204,6 +219,12 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 observed_ambient: state.sound_mode,
             }
         }
+        WriteTarget::AmbientCustomNoiseCanceling(requested) => {
+            CommandError::AmbientCustomNoiseCancelingMismatch {
+                requested,
+                observed: state.ambient_custom_noise_canceling(),
+            }
+        }
         WriteTarget::Equalizer(requested) => {
             let field = if state.model.equalizer_is_stereo() {
                 PresetFieldMismatch::StereoEqualizer {
@@ -222,6 +243,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 confirmed: Box::new(state),
             }
         }
+        WriteTarget::A3909CustomPreset(_) => CommandError::Model(ModelError::InvalidEqualizerWrite),
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
             observed: state.gaming_mode,
@@ -1513,6 +1535,101 @@ mod tests {
             };
             assert_eq!(machine.terminal_command_error(id), expected);
         }
+    }
+
+    #[test]
+    fn a_disconnected_terminal_failure_keeps_peer_and_aux_on_the_original_contract() {
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Disconnected,
+        };
+        let id = CommandId(1);
+        for sent in [false, true] {
+            let mut machine = SessionMachine::new(ReconnectPolicy::External);
+            machine.peer_action = Some(PeerAction {
+                id,
+                kind: PeerActionKind::Forget {
+                    position: 0,
+                    expected: Vec::new(),
+                },
+                peer: synthetic_peer_id(),
+                sent,
+                deadline: Duration::from_secs(4),
+            });
+            assert!(matches!(
+                machine.input(Duration::ZERO, Input::Failed(failure)),
+                Effect::Stop
+            ));
+            assert_eq!(
+                machine.terminal_command_error(id),
+                CommandError::Disconnected,
+                "a peer action keeps the original Disconnected outcome whether or not its frame was handed to the transport"
+            );
+        }
+        for stage in [AuxStage::ReadCurrent, AuxStage::Ack] {
+            let mut machine = SessionMachine::new(ReconnectPolicy::External);
+            machine.active_aux = Some(ActiveAux {
+                id,
+                request: AuxRequest::SetTimer(AutoStopTimerSetting {
+                    enabled: true,
+                    duration_minutes: 30,
+                }),
+                stage: stage.clone(),
+                expected: None,
+            });
+            assert!(matches!(
+                machine.input(Duration::ZERO, Input::Failed(failure)),
+                Effect::Stop
+            ));
+            assert_eq!(
+                machine.terminal_command_error(id),
+                CommandError::Disconnected,
+                "an auxiliary operation keeps the original Disconnected outcome at {stage:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn internal_recovery_clears_peer_and_aux_without_overriding_their_disconnected_contract() {
+        let mut machine = ready_a3062(ReconnectPolicy::Internal);
+        let peer_id = CommandId(1);
+        let aux_id = CommandId(2);
+        machine.peer_action = Some(PeerAction {
+            id: peer_id,
+            kind: PeerActionKind::Forget {
+                position: 0,
+                expected: Vec::new(),
+            },
+            peer: synthetic_peer_id(),
+            sent: true,
+            deadline: Duration::from_secs(4),
+        });
+        machine.active_aux = Some(ActiveAux {
+            id: aux_id,
+            request: AuxRequest::SetTimer(AutoStopTimerSetting {
+                enabled: true,
+                duration_minutes: 30,
+            }),
+            stage: AuxStage::Ack,
+            expected: None,
+        });
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Disconnected,
+        };
+        let Effect::Release {
+            interrupted_commands,
+            ..
+        } = machine.input(Duration::ZERO, Input::Failed(failure))
+        else {
+            panic!("a retryable disconnect under internal recovery releases the link");
+        };
+        assert!(
+            interrupted_commands.is_empty(),
+            "peer and auxiliary operations keep the original Disconnected completion after internal recovery: {interrupted_commands:?}"
+        );
+        assert!(machine.peer_action.is_none());
+        assert!(machine.active_aux.is_none());
     }
 
     #[test]

@@ -10,6 +10,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Owns the native connection for the service, independently of any bound screen. */
@@ -21,6 +23,7 @@ internal class DeviceConnectionController(
     val connectionStatusFlow = MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection)
     private var connectionJob: Job? = null
     private var sessionStatusJob: Job? = null
+    private val releaseMutex = Mutex()
 
     fun connect(macAddress: String) = connect(macAddress, replaceLost = false)
 
@@ -113,5 +116,44 @@ internal class DeviceConnectionController(
         val current = connectionStatusFlow.value
         connectionStatusFlow.value = ConnectionStatus.Disconnected
         current.deviceManager?.close()
+    }
+
+    /**
+     * Cancels the legacy connection and waits until its native attempt released everything.
+     *
+     * A connect attempt can still be inside the blocking native call when it is cancelled. Joining its job
+     * waits for the attempt's `finally` that closes the manager it may still produce, so another backend
+     * opens its socket only after the legacy path released it. A controller without a legacy session
+     * (the closed mode never used it) keeps its status.
+     */
+    suspend fun release() {
+        // A second caller (for example a presence event while a manual selection already releases the
+        // legacy connection) waits for the same release instead of returning while the native attempt
+        // is still finishing.
+        releaseMutex.withLock {
+            withContext(NonCancellable) {
+                val job = connectionJob
+                val statusJob = sessionStatusJob
+                connectionJob = null
+                sessionStatusJob = null
+                job?.cancel()
+                statusJob?.cancel()
+                val current = connectionStatusFlow.value
+                if (current.holdsLegacySession()) {
+                    connectionStatusFlow.value = ConnectionStatus.Disconnected
+                }
+                var closeFailure: Exception? = null
+                try {
+                    current.deviceManager?.close()
+                } catch (failure: Exception) {
+                    // Keep waiting for the native attempt before reporting: a caller must not open a
+                    // modular socket over a legacy connection whose cleanup is still in flight.
+                    closeFailure = failure
+                }
+                job?.join()
+                statusJob?.join()
+                closeFailure?.let { throw it }
+            }
+        }
     }
 }

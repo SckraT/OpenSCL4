@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.android.AndroidBluetoothProfiles
+import com.oppzippy.openscq30.android.redactedMacAddress
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
@@ -175,9 +176,10 @@ class AutoConnectService : LifecycleService() {
     }
 
     private fun startDeviceService(macAddress: String) {
-        Log.d(TAG, "auto connecting to $macAddress")
+        Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+        serviceIntent.putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
         startForegroundService(serviceIntent)
     }
 }

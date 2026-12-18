@@ -79,6 +79,7 @@ impl Throttle {
                 }
             }
             Setting::Action => (),
+            Setting::ActionSelect { .. } => (),
             Setting::TimeOfDay {
                 minutes_after_midnight,
             } => {

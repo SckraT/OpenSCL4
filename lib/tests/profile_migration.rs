@@ -5,7 +5,8 @@ mod tests {
     use std::{fs, io, path::Path, sync::Barrier, thread};
 
     use openscl4_profiles::{
-        EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError,
+        EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
+        ProfileStoreError, QuickPreset, QuickPresetField,
     };
     use openscq30_lib::storage::{
         ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
@@ -343,6 +344,84 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_merge_keeps_newer_records_and_does_not_resurrect_deleted_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 3 }
+        );
+
+        let store = ProfileStore::new(&destination);
+        let mut library = store.load_library().unwrap().unwrap();
+        // A 2.0 edit of the A3062 profile keeps its fresher value over the 1.x data.
+        library
+            .snapshot
+            .equalizer_profiles
+            .iter_mut()
+            .find(|profile| profile.key.model == "A3062")
+            .unwrap()
+            .volume_adjustments = vec![42];
+        // Delete the A3954 profile and the quick preset from the 2.0 store.
+        let deleted_profile = ProfileKey {
+            model: "A3954".into(),
+            name: PROFILE.into(),
+        };
+        let deleted_preset = ProfileKey {
+            model: "A3954".into(),
+            name: PROFILE.into(),
+        };
+        library
+            .snapshot
+            .equalizer_profiles
+            .retain(|profile| profile.key != deleted_profile);
+        library
+            .snapshot
+            .quick_presets
+            .retain(|preset| preset.key != deleted_preset);
+        library.deleted_equalizer_profiles.push(deleted_profile);
+        library.deleted_quick_presets.push(deleted_preset.clone());
+        store.replace_library(&library).unwrap();
+        let stored = std::fs::read(&destination).unwrap();
+
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 0 }
+        );
+        assert_eq!(
+            std::fs::read(&destination).unwrap(),
+            stored,
+            "a merge that would only resurrect deleted or conflict with newer records leaves the store untouched"
+        );
+        let reopened = store.load_library().unwrap().unwrap();
+        assert!(
+            reopened
+                .snapshot
+                .equalizer_profile("A3954", PROFILE)
+                .is_none(),
+            "a deleted 2.0 profile is not resurrected from the retained 1.x snapshot"
+        );
+        assert!(
+            reopened.snapshot.quick_preset("A3954", PROFILE).is_none(),
+            "a deleted 2.0 preset is not resurrected from the retained 1.x snapshot"
+        );
+        assert_eq!(
+            reopened
+                .snapshot
+                .equalizer_profile("A3062", PROFILE)
+                .unwrap()
+                .volume_adjustments,
+            vec![42],
+            "the fresher 2.0 value wins"
+        );
+        assert_eq!(reopened.deleted_equalizer_profiles.len(), 1);
+        assert_eq!(reopened.deleted_quick_presets.len(), 1);
+    }
+
+    #[test]
     fn a_second_merge_adds_nothing_and_does_not_rewrite_the_store() {
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("database.sqlite");
@@ -433,6 +512,106 @@ mod tests {
             "an unreadable source must not change the active store"
         );
         assert_eq!(store.load().unwrap().unwrap().equalizer_profiles.len(), 1);
+    }
+
+    #[test]
+    fn merge_matches_raw_1_x_model_keys_for_live_and_deleted_records() {
+        let raw_key = ProfileKey {
+            model: MODEL.to_owned(),
+            name: PROFILE.to_owned(),
+        };
+
+        // A raw-key live profile and preset written before the model-code normalization win the
+        // conflict with the normalized legacy keys: they are neither duplicated nor overwritten.
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+        let store = ProfileStore::new(&destination);
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: raw_key.clone(),
+                    volume_adjustments: vec![9],
+                }],
+                quick_presets: vec![QuickPreset {
+                    key: raw_key.clone(),
+                    fields: vec![QuickPresetField {
+                        setting_id: "ambientSoundMode".into(),
+                        value: PresetValue::String("raw".into()),
+                        is_enabled: true,
+                    }],
+                }],
+            })
+            .unwrap();
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 1 },
+            "only the missing A3062 profile is added; raw-key A3954 records are already present"
+        );
+        let merged = store.load().unwrap().unwrap();
+        assert_eq!(merged.equalizer_profiles.len(), 2);
+        assert_eq!(merged.quick_presets.len(), 1);
+        assert_eq!(
+            merged
+                .equalizer_profiles
+                .iter()
+                .find(|profile| profile.key == raw_key)
+                .unwrap()
+                .volume_adjustments,
+            vec![9]
+        );
+        assert!(
+            merged
+                .equalizer_profiles
+                .iter()
+                .all(|profile| !(profile.key.model == "A3954" && profile.key.name == PROFILE)),
+            "the merge must not add a normalized duplicate next to the raw live key"
+        );
+        assert_eq!(
+            merged.quick_presets[0].fields[0].value,
+            PresetValue::String("raw".into())
+        );
+
+        // Deleted raw keys block the normalized legacy records as well.
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+        let store = ProfileStore::new(&destination);
+        store
+            .replace_library(&ProfileLibrary {
+                snapshot: ProfileSnapshot::default(),
+                deleted_equalizer_profiles: vec![raw_key.clone()],
+                deleted_quick_presets: vec![raw_key.clone()],
+            })
+            .unwrap();
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 1 },
+            "only the unrelated A3062 profile is imported; deleted raw-key A3954 records stay deleted"
+        );
+        let reopened = store.load_library().unwrap().unwrap();
+        assert!(
+            reopened
+                .snapshot
+                .equalizer_profiles
+                .iter()
+                .all(|profile| profile.key.model != "A3954"),
+            "a raw-key deletion marker blocks the normalized legacy profile"
+        );
+        assert!(
+            reopened
+                .snapshot
+                .quick_presets
+                .iter()
+                .all(|preset| preset.key.model != "A3954"),
+            "a raw-key deletion marker blocks the normalized legacy preset"
+        );
+        assert_eq!(reopened.deleted_equalizer_profiles, vec![raw_key.clone()]);
+        assert_eq!(reopened.deleted_quick_presets, vec![raw_key]);
     }
 
     fn fixture(path: &Path) -> Connection {

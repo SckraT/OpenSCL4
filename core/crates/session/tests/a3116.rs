@@ -351,6 +351,60 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_power_off_eof_after_send_keeps_the_original_disconnected_contract() {
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let handle = SessionRunner::start(
+            PowerOffDisconnecting {
+                frames: Arc::clone(&frames),
+            },
+            target(),
+        );
+        let confirmed = ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::PowerOff)
+                .expect("queue the power off action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Disconnected),
+            "an A3116 power-off interrupted by EOF keeps its original Disconnected result"
+        );
+        assert_eq!(count(&frames, POWER_OFF), 1);
+        let mut view = handle.subscribe();
+        let failed = tokio::time::timeout(
+            Duration::from_secs(2),
+            view.wait_for(|view| matches!(view.connection, ConnectionState::Failed(_))),
+        )
+        .await
+        .expect("the EOF is observed")
+        .expect("the failed view is published");
+        assert_eq!(
+            failed.connection,
+            ConnectionState::Failed(SessionError::Transport {
+                stage: IoStage::Receive,
+                error: TransportError::Disconnected,
+            })
+        );
+        assert_eq!(
+            failed.last_confirmed,
+            Some(confirmed),
+            "the power-off action is not recorded as a confirmed state change"
+        );
+        drop(failed);
+        drop(view);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(
+            count(&frames, POWER_OFF),
+            1,
+            "the interrupted power-off frame is never retried automatically"
+        );
+        let _ = handle.close().await;
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn power_off_without_a_link_end_terminates_after_a_bounded_wait() {
         // The fixed responder acknowledges `01 85` with an empty ACK and never
         // ends its link: the confirmed power off cannot wait for that end
@@ -935,6 +989,68 @@ mod tests {
                 }
                 return Ok(chunk);
             }
+        }
+    }
+
+    struct PowerOffDisconnecting {
+        frames: Arc<Mutex<Vec<Vec<u8>>>>,
+    }
+
+    #[async_trait]
+    impl TransportProvider for PowerOffDisconnecting {
+        async fn connect(
+            &self,
+            _target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let (link, disconnect) = VirtualA3116.connect_with_disconnect();
+            let (tx, rx) = link.split();
+            Ok(Box::new(PowerOffDisconnectingLink {
+                tx: PowerOffDisconnectingTx {
+                    inner: tx,
+                    frames: Arc::clone(&self.frames),
+                    disconnect,
+                },
+                rx,
+            }))
+        }
+    }
+
+    struct PowerOffDisconnectingLink {
+        tx: PowerOffDisconnectingTx,
+        rx: Box<dyn LinkRx>,
+    }
+
+    impl TransportLink for PowerOffDisconnectingLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            (Box::new(self.tx), self.rx)
+        }
+    }
+
+    struct PowerOffDisconnectingTx {
+        inner: Box<dyn LinkTx>,
+        frames: Arc<Mutex<Vec<Vec<u8>>>>,
+        disconnect: MockDisconnect,
+    }
+
+    #[async_trait]
+    impl LinkTx for PowerOffDisconnectingTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
+            let is_power_off = request.get(5..7) == Some(A3116_POWER_OFF_COMMAND.as_slice());
+            if is_power_off {
+                self.frames
+                    .lock()
+                    .expect("request trace")
+                    .push(request.to_vec());
+            }
+            let result = self.inner.send(request).await;
+            if is_power_off {
+                self.disconnect.disconnect();
+            }
+            result
+        }
+
+        async fn close(&mut self) {
+            self.inner.close().await;
         }
     }
 }
