@@ -176,7 +176,7 @@ Done when the capture shows the state you meant to reach, not merely that a comm
 
 ### Windows tray
 
-For commands shared by the tray and main window, run `cargo test --locked -p openscq30-desktop --lib` and verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
+For commands shared by the tray and main window, use `cargo test --locked -p openscq30-desktop --lib` for a narrow check. A full Desktop package run on the same SHA with the same features already covers these tests. Verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
 
 For Windows shell acceptance, check whether the assigned checkout includes `scripts/tray-panel-check.ps1`. Inspect its parameters and use a build from the reviewed SHA. Run only the requested paths. For example, on a branch with the virtual pilot opener, use a debug build and an isolated evidence directory.
 

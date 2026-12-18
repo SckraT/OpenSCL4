@@ -61,6 +61,10 @@ read the whole component you are changing.
 
 ## 5. Verify and record
 
+Before any UI Automation run, build from the reviewed source revision. Record the source SHA and the executable's
+SHA-256 before launching it. Use that same file for both languages. If the binary changes, repeat the affected runs
+and label evidence with the hash of the binary actually tested.
+
 1. For shared actions, exercise both handlers and the [tray checks](../openscl4-checks/SKILL.md#windows-tray) where applicable.
    Add or update the model/backend tests for a behavioural change, and a headless component test in
    `desktop/src/accessibility.rs` for a new accessibility binding or layout invariant.
@@ -70,12 +74,11 @@ read the whole component you are changing.
    Add `-p openscq30-lib` to the last two when a shared client rule changed.
 3. Run the translation test (`cargo test --locked -p openscq30-desktop --test translations`); it lists every
    missing, empty, unused or mismatched source.
-4. Drive the changed screens through UI Automation in English and Russian:
+4. Drive the changed screens through UI Automation in English and Russian.
    `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` for the closed
    pilot, or the same command with `-ReleaseWindow` for the release window's default start, and the same
    with `-Language ru`. Read the checked/selected state in the accessibility tree, not only the screenshots.
-5. For a changed screen, build the executable from the reviewed source revision. Record the source SHA and executable
-   hash alongside the evidence. Regenerate applicable artifacts on the integrated tree before claiming acceptance, including
+5. For a changed screen, regenerate applicable artifacts on the integrated tree before claiming acceptance, including
    `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, plus the Windows
    gate log `docs/evidence/<issue>-gate-windows.txt`.
 6. Update `UI_KIT.md` when a contract changes, `GUIDE.md` when the procedure changes and `SOURCE.md` when an

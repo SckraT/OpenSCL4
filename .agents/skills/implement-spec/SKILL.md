@@ -13,7 +13,7 @@ disable-model-invocation: true
 ## Implement and integrate
 
 1. Assign each worker a clean worktree, task branch, pinned starting SHA and bounded files. Pass the ticket, acceptance criteria and relevant context by reference. Serialize edits to shared contracts and generated inputs.
-2. Workers follow [the single-ticket procedure](../implement/SKILL.md) through local review. Return the base and head SHAs, tests, changed contracts and unresolved findings to the coordinator. Keep publication with the assigned owner.
+2. Workers follow [review and corrections](../../../docs/agents/agent-workflow.md#review-and-corrections) in their assigned worktree. Return the base and head SHAs, tests, changed contracts and unresolved findings to the coordinator. Keep publication with the assigned owner.
 3. On an assigned integration branch, one integrator checks ancestry and combines each reviewed change once. Resolve overlapping behavior explicitly and rerun affected checks on the combined head. For separate drafts, record the prerequisite revisions and use an isolated checkout for any combined checks.
 4. Re-evaluate the remaining dependencies after each verified result. An open prerequisite PR and an unverified local merge require distinct status in the handoff.
 
