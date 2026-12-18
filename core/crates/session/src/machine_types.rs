@@ -174,7 +174,9 @@ pub enum Effect {
     },
     Release {
         deadline: Duration,
-        interrupted_preset: Option<(CommandId, CommandError)>,
+        /// Typed terminal errors of the in-flight commands that may have
+        /// reached the device, preserved before a reconnect clears their state.
+        interrupted_commands: Vec<(CommandId, CommandError)>,
     },
     RetryAt(Duration),
     Request {

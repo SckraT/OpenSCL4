@@ -593,11 +593,11 @@ impl SessionRunner {
                 }
                 Effect::Release {
                     deadline,
-                    interrupted_preset,
+                    interrupted_commands,
                 } => {
                     last_disconnected = generation;
                     self.publish();
-                    self.finish_disconnected_commands(interrupted_preset);
+                    self.finish_disconnected_commands(interrupted_commands);
                     match active.take() {
                         Some(link) => self.release(link, started + deadline).await,
                         None => Input::Released,
@@ -783,14 +783,14 @@ impl SessionRunner {
 
     fn finish_disconnected_commands(
         &mut self,
-        interrupted_preset: Option<(CommandId, CommandError)>,
+        interrupted_commands: Vec<(CommandId, CommandError)>,
     ) {
         let revision = self.machine.view().revision;
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match &interrupted_preset {
-                Some((preset_id, error)) if id == *preset_id => error.clone(),
-                _ => CommandError::Disconnected,
-            };
+            let error = interrupted_commands
+                .iter()
+                .find_map(|(interrupted, error)| (*interrupted == id).then(|| error.clone()))
+                .unwrap_or(CommandError::Disconnected);
             Self::complete(&self.events, id, reply, Err(error), revision);
         }
         while let Ok(dispatch) = self.commands.try_recv() {

@@ -481,7 +481,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a3951_link_loss_before_the_fresh_read_back_is_disconnected() {
+    async fn a3951_link_loss_before_the_fresh_read_back_is_unconfirmed_disconnected() {
         let base = state_body(A3951_STATE);
         let current = state_with(&base, [0, 0, 1, 0]);
         let exchanges = [
@@ -512,7 +512,11 @@ mod tests {
                     .expect("queue the sub-mode change"),
             )
             .await,
-            Err(CommandError::Disconnected)
+            Err(CommandError::Unconfirmed(SessionError::Transport {
+                stage: IoStage::Receive,
+                error: TransportError::Disconnected,
+            })),
+            "the write was transmitted and acknowledged; a link loss during its read-back leaves it unconfirmed with the exact cause"
         );
         let _ = handle.close().await;
     }

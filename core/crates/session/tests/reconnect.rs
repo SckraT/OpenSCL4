@@ -49,7 +49,11 @@ mod tests {
             handle.dispatch(command),
             Err(DispatchError::NotReady)
         ));
-        assert_eq!(active.wait().await, Err(CommandError::Disconnected));
+        assert_eq!(
+            active.wait().await,
+            Err(CommandError::Unconfirmed(LOST)),
+            "the in-flight write was handed to the transport and may have reached the device, so losing the link during the send is unconfirmed with the exact cause; the old Disconnected expectation ignored that evidence"
+        );
         assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
         let recovered = handle.confirmed_view().await.expect("recovered state");
         assert!(recovered.generation > original.generation);
@@ -120,7 +124,8 @@ mod tests {
                 .expect("accept a write")
                 .wait()
                 .await,
-            Err(CommandError::Disconnected),
+            Err(CommandError::Unconfirmed(LOST)),
+            "a send that may have reached the device before the link was lost is Unconfirmed with the exact cause, not the old bare Disconnected result",
         );
     }
 

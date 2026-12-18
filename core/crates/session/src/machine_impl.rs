@@ -963,7 +963,7 @@ impl SessionMachine {
         self.transition(ConnectionState::Connecting);
         Effect::Release {
             deadline: now + CLOSE_TIMEOUT,
-            interrupted_preset: None,
+            interrupted_commands: Vec::new(),
         }
     }
 
@@ -1305,11 +1305,14 @@ impl SessionMachine {
         }
     }
 
-    pub fn terminal_command_error(&self, id: CommandId) -> CommandError {
-        let failure = match self.view.connection {
-            ConnectionState::Failed(error) => error,
-            _ => SessionError::Closed,
-        };
+    /// The typed failure of an accepted command when the connection ends with
+    /// `failure`.
+    ///
+    /// Only evidence that the operation may have reached the device turns the
+    /// failure into [`CommandError::Unconfirmed`]. A lost link without that
+    /// evidence keeps [`CommandError::Disconnected`]; other causes keep their
+    /// own typed session or model failure.
+    fn command_error_for(&self, id: CommandId, failure: SessionError) -> CommandError {
         let write = self.active.clone().filter(|write| write.id == Some(id));
         let may_have_written = write.as_ref().is_some_and(|write| write.may_have_written);
         let aux = self.active_aux.as_ref().filter(|aux| aux.id == id);
@@ -1328,7 +1331,14 @@ impl SessionMachine {
                         if *pending == id
                 )
             });
-        if matches!(
+        if may_have_written
+            || pending_peer
+            || aux.is_some_and(|aux| {
+                aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent)
+            })
+        {
+            CommandError::Unconfirmed(failure)
+        } else if matches!(
             failure,
             SessionError::Transport {
                 error: TransportError::Disconnected,
@@ -1336,16 +1346,43 @@ impl SessionMachine {
             }
         ) {
             CommandError::Disconnected
-        } else if may_have_written
-            || pending_peer
-            || aux.is_some_and(|aux| {
-                aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent)
-            })
-        {
-            CommandError::Unconfirmed(failure)
         } else {
             failure.into()
         }
+    }
+
+    pub fn terminal_command_error(&self, id: CommandId) -> CommandError {
+        let failure = match self.view.connection {
+            ConnectionState::Failed(error) => error,
+            _ => SessionError::Closed,
+        };
+        self.command_error_for(id, failure)
+    }
+
+    /// The typed terminal errors of the in-flight operations that may have
+    /// reached the device, collected before a reconnect clears their state.
+    fn interrupted_commands(&self, error: SessionError) -> Vec<(CommandId, CommandError)> {
+        let mut ids = Vec::new();
+        let mut push = |id: Option<CommandId>| {
+            if let Some(id) = id
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        };
+        push(self.active.as_ref().and_then(|write| write.id));
+        push(self.active_aux.as_ref().map(|aux| aux.id));
+        push(self.peer_action.as_ref().map(|action| action.id));
+        if let Some(sync) = &self.peer_sync {
+            match &sync.completion {
+                PeerSyncCompletion::Forget { id, .. }
+                | PeerSyncCompletion::PeerAction { id, .. } => push(Some(*id)),
+                _ => {}
+            }
+        }
+        ids.into_iter()
+            .map(|id| (id, self.command_error_for(id, error)))
+            .collect()
     }
 
     fn fail(&mut self, now: Duration, error: SessionError) -> Effect {
@@ -1377,10 +1414,8 @@ impl SessionMachine {
         if self.recovery.is_some() && retryable(error) {
             // The deferred live value does not survive a lost connection; applying
             // it again takes a new user action.
-            let interrupted_preset = self
-                .active
-                .take()
-                .and_then(|write| Some((write.id?, write.interrupted_preset(error)?)));
+            let interrupted_commands = self.interrupted_commands(error);
+            self.active = None;
             self.active_aux = None;
             // A probe belongs to the lost connection; its command is completed
             // as disconnected by the runner and never replayed on the new one.
@@ -1391,7 +1426,7 @@ impl SessionMachine {
             self.transition(ConnectionState::Connecting);
             return Effect::Release {
                 deadline: now + CLOSE_TIMEOUT,
-                interrupted_preset,
+                interrupted_commands,
             };
         }
 
