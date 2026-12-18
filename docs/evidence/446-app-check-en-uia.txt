@@ -5829,21 +5829,21 @@ saved 446-sound-modes-tiles-en.png
   Image name=''
   Text name='Quick presets'
   Text name='DEVICE'
-  Text name='About the device'
-   name='' disabled
-  TabItem name='About the device'
-  Text name='Connections'
-   name='' disabled
-  TabItem name='Connections'
-  Text name='Power and prompts'
-   name='' disabled
-  TabItem name='Power and prompts'
-  Text name='Comfort'
-   name='' disabled
-  TabItem name='Comfort'
-  Text name='Controls'
-   name='' disabled
   TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Comfort'
+  Image name=''
+  Text name='Comfort'
+  TabItem name='Power and prompts'
+  Image name=''
+  Text name='Power and prompts'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
   TabItem name='My devices'
   Image name=''
   Text name='My devices'
@@ -5864,20 +5864,20 @@ saved 446-sound-modes-tiles-en.png
   Text name='Sound mode'
   Button name='Noise Canceling' toggle=On
   Image name=''
+  Image name=''
   Text name='Noise Canceling'
   Button name='Transparency' toggle=Off
   Image name=''
   Text name='Transparency'
   Button name='Normal' toggle=Off
   Image name=''
-   name='' disabled
   Text name='Normal'
   Text name='Noise Canceling Mode'
   Group name='Noise Canceling Mode'
   Button name='Custom' toggle=Off
   Text name='Custom'
-   name='' disabled
-   name='' disabled
+  Button name='Adaptive' toggle=On
+  Text name='Adaptive'
   Text name='Noise canceling strength'
   Text name='5 / 5'
   Slider name='Noise canceling strength' range=5
