@@ -367,8 +367,7 @@ those regressions exercise.
 - PowerShell parser (`System.Management.Automation.Language.Parser::ParseFile`) on `scripts/tray-panel-check.ps1`,
   `scripts/tray-check-helpers.ps1`, `scripts/pilot-app-check.ps1`, `scripts/uia-postconditions.ps1` — 0 errors.
 - Prettier 3.9.10 `--check` on `desktop/ui/GUIDE.md` and this report — OK.
-- Changed source/test files contain no literal machine path; the source assertion matches drive-path shape via a regex
-  without spelling a machine path, and scrub tests use synthetic fixture paths only.
+- New/changed source lines and committed evidence contain no literal machine path; the source assertion matches drive-path shape via a regex without spelling a machine path, and scrub tests use synthetic fixture paths only. Pre-existing template target-directory examples in `pilot-app-check.ps1` comments are unchanged and are not committed evidence.
 
 ### CI (previous c787 iteration)
 
@@ -429,7 +428,8 @@ those regressions exercise.
 
 Total: **574 PASS / 0 FAIL** on the final exe, with the same panel/menu/check scope and measurements as the
 previous matrix (no UI/layout change in this W7 delta; the only T1 W7 slint/doc edits are notice wording in
-`tray_panel.slint`, already covered by W7 tests). All runs used `-ExePath <isolated target>/debug/openscl4.exe
+`tray_panel.slint`, already covered by W7 tests). The seven regular runs report `fits=True`; the focused fault run
+checks the 470×508 crop, transitions and natural Quit without a content-fit assertion. All runs used `-ExePath <isolated target>/debug/openscl4.exe
 -EvidenceSet 446`, outputs under the worktree's `.local/tray-446/r13/final/<run>` and were copied to
 `docs/evidence/446-tray-*-{checks,uia}.txt` and `docs/images/446-tray-*.png` (16 logs, 97 PNGs). One first
 `pilot-en-light` attempt was discarded (89 PASS / 1 FAIL: `Tab moves keyboard focus through every enabled panel
@@ -462,18 +462,18 @@ All four exited normally with `KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`; total **2899
 - `git diff --check` — exit 0; Prettier on `desktop/ui/GUIDE.md` and this report — OK after final edits.
 - `docs/evidence/446-tray-*.txt` — 16 files from the eight final tray runs; `docs/evidence/446-*-app-check-*` — 8
   files from the four final UIA runs; screenshots in `docs/images/446-*.png` (368 total).
-- Final W8 CI statuses for the evidence commit are recorded in PR #463 and GitHub checks (the code/tree revision is
-  `31cc3486d`; W8 changes only `docs/` on top).
+- Final W8 CI statuses for the evidence commit will be recorded in PR #463 and GitHub checks after the push (the
+  code/tree revision is `31cc3486d`; W8 changes only `docs/` on top).
 
 ## Requirement map (#446)
 
 | Requirement                                                                                                                              | Where/how verified                                                                                                                                                                                                                                                                                                                                                                                   | Result                                                                               | Evidence kind                                                       |
 | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
 | Extend `pilot-app-check.ps1` or add an isolated scenario per `desktop/ui/GUIDE.md`; real release demo path and modular `--desktop-pilot` | `scripts/tray-panel-check.ps1` documented in GUIDE; eight runs above on the W7 base                                                                                                                                                                                                                                                                                                                  | PASS                                                                                 | Real Windows UIA + OS input; release demo / pilot virtual transport |
-| Real tray click opens panel; repeated click, Escape and outside click close; child click does not close                                  | All six original runs + one-earbud + fault: taskbar/overflow icon, real Win32 click, panel window/UIA, Escape/outside/titlebar click, child-tile click in mode-capable runs                                                                                                                                                                                                                          | PASS                                                                                 | Real Windows shell/UIA; real mouse/keyboard                         |
-| Native right-click menu; device/battery/mode/preset items; no LDAC; close by Escape; Open item restores main                             | All runs (fault focused run exercises panel only); real `#32768` popup, `MN_GETHMENU`/`GetMenuStringW`, screenshots `*-menu.png`; no LDAC check                                                                                                                                                                                                                                                      | PASS                                                                                 | Real Windows native menu via Win32 API; UIA popup identity          |
+| Real tray click opens panel; repeated click, Escape and outside click close; child click does not close                                  | All seven regular runs (six original + one-earbud): taskbar/overflow icon, real Win32 click, panel window/UIA, Escape/outside/titlebar click, child-tile click in mode-capable runs. The focused fault run checks its panel-only tray click, ignored disabled Normal click, drop/recover and panel Quit (no Escape/outside/titlebar/child-click checks).                                             | PASS                                                                                 | Real Windows shell/UIA; real mouse/keyboard                         |
+| Native right-click menu; device/battery/mode/preset items; no LDAC; close by Escape; Open item restores main                             | All seven regular runs; the focused fault run exercises the panel only (no native-menu checks). Real `#32768` popup, `MN_GETHMENU`/`GetMenuStringW`, screenshots `*-menu.png`; no LDAC check                                                                                                                                                                                                         | PASS                                                                                 | Real Windows native menu via Win32 API; UIA popup identity          |
 | Tab/keyboard activation, visible focus, accessible names/roles/states                                                                    | Every original/one-earbud run: Tab walk, focus screenshots; Space/Enter preset and mode runs as before; A3062 Space mode; A3949 no mode/preset controls                                                                                                                                                                                                                                              | PASS for available controls                                                          | Real Windows UIA + real keyboard                                    |
-| Open button/menu item and second app launch restore main; explicit Quit exits naturally                                                  | All original/one-earbud runs and fault: Open checks, second launch, panel/menu Quit via `Test-TrayQuitOutcome` (alive, invoked, exited while awaited, code 0; forced/non-zero fail)                                                                                                                                                                                                                  | PASS                                                                                 | Real Windows UI/mouse/keyboard + process exit outcome               |
+| Open button/menu item and second app launch restore main; explicit Quit exits naturally                                                  | All seven regular runs cover Open, second launch and panel/menu Quit via `Test-TrayQuitOutcome` (alive, invoked, exited while awaited, code 0; forced/non-zero fail). The focused fault run covers only natural panel Quit/exit-code-0 and its log; no Open/menu/second-launch checks.                                                                                                               | PASS                                                                                 | Real Windows UI/mouse/keyboard + process exit outcome               |
 | Logs confirm one session until exit and transport release after exit                                                                     | Pilot runs: exact `opened,closed` (A3954), `opened,closed,opened,closed` (target switches), fault `opened,closed` plus one drop/reconnect; release runs: one installed transport + lifecycle `opened,released,closed` after natural Quit                                                                                                                                                             | **PASS** (pilot and release; earlier release PARTIAL closed)                         | Pilot log, release lib/lifecycle debug log, process exit            |
 | Battery, modes, hidden-window preset application; fresh main window agrees; no tautological compare                                      | A3954 release/pilot: pre-hide 7/11 → Normal 6 after Open; one-earbud A3949: 1 earbud badge, left 100 %, right dash, unavailable note; A3062 single battery/modes; A3949 no modes                                                                                                                                                                                                                     | PASS for observed scopes                                                             | Real UIA + virtual/demo transport                                   |
 | No LDAC in panel/menu; LDAC stays on supported device page; disabled settings sections apply without restart                             | Panel/menu no LDAC in all runs; A3954 (4 runs) and A3062 positive Overview + Sound and effects LDAC checks + 5 `ldac-page.png`; Settings tray-item controls have no LDAC only in the 4 A3954 Settings-phase runs; disabled sections effect A3954 only; A3949 has no LDAC feature (no positive page check; panel/menu absence checked)                                                                | PASS                                                                                 | Real Windows UIA; native menu API; live Settings interaction        |
@@ -491,7 +491,8 @@ All four exited normally with `KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`; total **2899
    `0d622256c4917ee346c2c27e4c24e6e1fb2b94a4` the first real click opened 470×195 physical while content needed
    470×631/470×546, clipping modes/presets/Open/Quit until a hide/reopen. Fixed in
    `cf9d853c93c413931d9f6b0c6e5e0da0d27f357f` with the first-show layout regression tests; the final W7 base retains
-   that fix. All current runs report `fits=True` at the full heights above with no recovery path.
+   that fix. The seven regular tray runs report `fits=True` at the full heights above with no recovery path;
+   the focused fault run checks its 470×508 crop, transitions and natural Quit without a content-fit assertion.
 2. **Stale pilot Settings assertion after W7 wiring** (W8 test maintenance before this round): `pilot-app-check.ps1`
    asserted the pre-wiring absence of tray-item settings; replaced by positive Battery/Sound mode/Quick presets
    checks with no LDAC. The four UIA regressions rerun on the W7 Settings passed 895/895/337/772 with no failures.
@@ -499,7 +500,7 @@ All four exited normally with `KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`; total **2899
    A3062 positive; A3949 no LDAC feature), clean `panel-open` screenshots (shell `Xaml_WindowedPopupClass`
    `PopupHost` tooltip polled/waited; all six original plus one-earbud `panel-open` overlapping-popup count 0 and
    visually inspected), strict empty preset groups, Settings scope (only 4 A3954 Settings-phase runs),
-   `forcedTermination` removed, no literal machine path in the source assertion (regex shape check), `Wait` up to 8 s
+   `forcedTermination` removed, no literal machine path in the added/changed source assertion (regex shape check), `Wait` up to 8 s
    with one retry for a transient tray-settings save.
 4. **Round-3 overall review (F-P1…F-P5) addressed in the W7-seam commit in this round:**
     - F-P1 blocker one-earbud A3949: W7's `virtual-one-earbud` seam plus the new one-earbud scenario (main badge/left
@@ -510,8 +511,8 @@ All four exited normally with `KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`; total **2899
       Reconnecting/disabled → recover → Ready, pending/refused click, no replay, one session — **closed**;
     - F-P4 report Settings scope corrected (Settings tray-item controls only where the Settings phase runs, i.e. the
       four A3954 runs; A3062/A3949 only panel/menu);
-    - F-P5 test source no longer contains the literal machine path; regex drive-path assertion and synthetic scrub
-      fixtures only.
+    - F-P5 the added/changed test source lines no longer contain a literal machine path; regex drive-path assertion and
+      synthetic scrub fixtures only (pre-existing template target examples in script comments are not evidence).
 5. **One transient settings-save flake** was seen once earlier (presets checkbox save); the wait/retry hardening was
    added and all current tray runs pass. No W7 seam defect was found in the new scenarios.
 6. **One transient tray-run attempt was discarded and rerun.** On the `0aa0e07c4` merge (`3ae7e9d3a`) the first
@@ -537,8 +538,8 @@ never leaves the app`); the immediate repeat passed **90/90**, all other final t
   radio write, hardware one-earbud state, link loss or package artifact was exercised.
 - **Other display scales/monitors and content scales.** Real host is one 2560×1440 @125 % display; 100/150/200 %,
   mixed-DPI transitions, negative second-monitor coordinates, multi-monitor placement are headless/table W2/W3
-  evidence only. App content scale in tray runs is 100 %; existing UIA logs cover 100/110/125 % content scale and
-  800×600/1280×820 main-window geometry on the `ee39cd99a` exe.
+  evidence only. App content scale in tray runs is 100 %; the UIA regressions rerun on the final `A99DDE…` exe
+  cover 100/110/125 % content scale and 800×600/1280×820 main-window geometry (the earlier `ee39cd99a` set is superseded).
 - **One-earbud/fault language coverage.** One-earbud A3949 run is EN light; normal A3949 RU dark remains the
   two-earbud virtual state. Fault/recovery focused run is EN light (script validates EN for its UIA labels); RU fault
   wording was not separately run.
