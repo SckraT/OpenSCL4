@@ -51,7 +51,14 @@ internal class FakeStoredQuickPresetLibrary(
         return namesResult
     }
 
+    /**
+     * Replaces the immediate result of [identities] with a suspending action, so a test can gate two
+     * reads of one model and let them finish in either order.
+     */
+    var identitiesHandler: (suspend (model: String) -> StoredQuickPresetIdentities)? = null
+
     override suspend fun identities(model: String): StoredQuickPresetIdentities {
+        identitiesHandler?.let { return it(model) }
         identitiesResult?.let { return it }
         namesFailure?.let { throw it }
         return when (val names = namesResult) {

@@ -51,6 +51,22 @@ enum class StoredQuickPresetFailure {
 /** One migrated preset name together with the persisted revision of its record. */
 data class StoredQuickPresetIdentity(val name: String, val revision: Long)
 
+/**
+ * The stored record one displayed pilot card was built for.
+ *
+ * The identity is fixed when the card is composed: the model of the library the list was read for, the
+ * record name and its stored revision, and the session and connection generation the list was loaded
+ * for. A callback of an older card keeps this identity, so the screen refuses it instead of applying a
+ * record of another model, another session or another version.
+ */
+data class StoredQuickPresetTarget(
+    val model: String,
+    val name: String,
+    val revision: Long,
+    val sessionToken: ModularSessionToken?,
+    val generation: Long,
+)
+
 /** The migrated quick preset identities of one model, or the typed reason they cannot be read. */
 sealed interface StoredQuickPresetIdentities {
     /** The stored preset identities, in a stable order. */

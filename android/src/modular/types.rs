@@ -798,6 +798,9 @@ pub enum ModularServiceError {
     /// The migrated profile store cannot be read.
     #[error("the stored profile library cannot be read")]
     ProfileStoreUnavailable,
+    /// The migrated profile store cannot assign a new record version.
+    #[error("the stored profile library cannot assign a new record version")]
+    ProfileStoreRevisionExhausted,
     /// The migrated store holds no quick preset with the requested model and name.
     #[error("the stored quick preset cannot be found")]
     StoredPresetNotFound,

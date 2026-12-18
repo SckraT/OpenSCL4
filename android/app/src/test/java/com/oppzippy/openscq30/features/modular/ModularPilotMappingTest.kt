@@ -145,6 +145,10 @@ class ModularPilotMappingTest {
             ModularPilotOperationError.SOUND_MODE_UNSUPPORTED,
             ModularServiceException.SoundModeUnsupported().toPilotOperationError(),
         )
+        assertEquals(
+            ModularPilotOperationError.PROFILE_STORE_REVISION_EXHAUSTED,
+            ModularServiceException.ProfileStoreRevisionExhausted().toPilotOperationError(),
+        )
         val openState = ModularPilotUiState(
             view = ModularPilotView(0, 0, ModularPilotConnection.Ready(snapshot().toPilotSnapshot())),
         )

@@ -75,6 +75,9 @@ enum class LegacyProfileMigrationFailure {
     INVALID_STORE_DATA,
     STORE_IO,
 
+    /** The destination cannot assign a new record version because its revision counter is exhausted. */
+    STORE_REVISION_EXHAUSTED,
+
     /** The migration marker is not valid JSON. */
     MIGRATION_MARKER_INVALID,
 
@@ -561,4 +564,7 @@ internal fun ModularLegacyMigrationException.toMigrationException(): Throwable =
 
     is ModularLegacyMigrationException.StoreIo ->
         legacyProfileMigrationFailure(LegacyProfileMigrationFailure.STORE_IO)
+
+    is ModularLegacyMigrationException.StoreRevisionExhausted ->
+        legacyProfileMigrationFailure(LegacyProfileMigrationFailure.STORE_REVISION_EXHAUSTED)
 }

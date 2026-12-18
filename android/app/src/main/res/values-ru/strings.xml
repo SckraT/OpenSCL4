@@ -168,6 +168,8 @@
     <string name="modular_pilot_error_sound_mode_unavailable">Устройство не сообщает доступный для записи режим</string>
     <string name="modular_pilot_error_sound_mode_unsupported">Сообщённый режим нельзя изменить</string>
     <string name="modular_pilot_error_profile_store_unavailable">Не удалось прочитать хранилище перенесённых профилей</string>
+    <string name="modular_pilot_error_profile_store_revision_exhausted">Хранилище профилей не может назначить новую версию записи</string>
+    <string name="modular_pilot_migration_failure_store_revision_exhausted">Хранилище профилей не может назначить новую версию записи</string>
     <string name="modular_pilot_error_stored_preset_not_found">Перенесённый быстрый пресет не найден</string>
     <string name="modular_pilot_error_stored_preset_model_mismatch">Перенесённый быстрый пресет относится к другой модели</string>
     <string name="modular_write_applied_confirmed">Применено: подтверждено новым состоянием устройства</string>

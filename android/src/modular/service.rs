@@ -1690,6 +1690,9 @@ fn local_write_error(error: ProfileWriteError) -> Result<ModularWriteResult, Mod
             reason: ModularRejection::InvalidValue,
         }),
         ProfileWriteError::StoreUnavailable => Err(ModularServiceError::ProfileStoreUnavailable),
+        ProfileWriteError::RevisionExhausted => {
+            Err(ModularServiceError::ProfileStoreRevisionExhausted)
+        }
         ProfileWriteError::PresetNotFound => Err(ModularServiceError::StoredPresetNotFound),
     }
 }

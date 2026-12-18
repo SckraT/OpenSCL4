@@ -3,10 +3,11 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{self, BufReader},
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
 };
 
 use serde::{Deserialize, Serialize};
@@ -207,7 +208,26 @@ impl VersionedLibrary {
     }
 }
 
+/// Per-file mutation locks shared by every `ProfileStore` in this process.
+///
+/// The key is the store file's canonical path, so two store values pointing at
+/// one file serialize their read-modify-write operations. Entries are kept for
+/// the life of the process, so an operation never removes a lock another
+/// thread holds.
+///
+/// The registry covers the spellings a canonical path resolves: relative
+/// paths, `.` components and symlinked directories. Two names that no
+/// canonicalization resolves to one path — hard links to one file, or a
+/// case-variant name of a file that does not exist yet on a case-insensitive
+/// file system — are outside this contract, as is a second process writing the
+/// same file.
+static MUTATION_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 /// Opens and atomically replaces a versioned profile snapshot at a caller-owned path.
+///
+/// Mutations of one file are serialized between the stores of this process; a
+/// second process writing the same file is outside this contract.
 pub struct ProfileStore {
     path: PathBuf,
 }
@@ -237,6 +257,34 @@ impl ProfileStore {
     /// versions existed keeps every record and reports version `0` for each of
     /// them until one changes.
     pub fn load_versioned_library(&self) -> Result<Option<VersionedLibrary>, ProfileStoreError> {
+        self.load_versioned_library_unlocked()
+    }
+
+    /// Runs one serialized read-modify-write against the store.
+    ///
+    /// The closure receives the latest committed library, or `None` when the
+    /// store does not exist yet. Returning a library publishes it atomically
+    /// under the same per-file lock; returning `None` leaves the store
+    /// unchanged. The lock is held from the read until the publication, so no
+    /// other mutation of the file in this process can interleave between them,
+    /// and every mutation observes the changes committed by earlier ones. The
+    /// closure must not call a mutating method on a store for the same file.
+    pub fn update_library(
+        &self,
+        update: impl FnOnce(Option<&VersionedLibrary>) -> Option<ProfileLibrary>,
+    ) -> Result<(), ProfileStoreError> {
+        self.with_mutation_lock(|| {
+            let existing = self.load_versioned_library_unlocked()?;
+            let Some(library) = update(existing.as_ref()) else {
+                return Ok(());
+            };
+            self.commit_locked(&library, existing.as_ref())
+        })
+    }
+
+    fn load_versioned_library_unlocked(
+        &self,
+    ) -> Result<Option<VersionedLibrary>, ProfileStoreError> {
         let file = match File::open(&self.path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -294,22 +342,24 @@ impl ProfileStore {
 
     /// Validates and syncs a new snapshot before atomically replacing the previous file.
     pub fn replace(&self, snapshot: &ProfileSnapshot) -> Result<(), ProfileStoreError> {
-        // Reading an existing store is part of replacing it: an unreadable or
-        // unknown-format store must surface its cause instead of being treated
-        // as absent and overwritten along with its deletion markers.
-        let existing = self.load_versioned_library()?;
-        let library = ProfileLibrary {
-            snapshot: snapshot.clone(),
-            deleted_equalizer_profiles: existing
-                .as_ref()
-                .map(|versioned| versioned.library.deleted_equalizer_profiles.clone())
-                .unwrap_or_default(),
-            deleted_quick_presets: existing
-                .as_ref()
-                .map(|versioned| versioned.library.deleted_quick_presets.clone())
-                .unwrap_or_default(),
-        };
-        self.commit(&library, existing.as_ref())
+        self.with_mutation_lock(|| {
+            // Reading an existing store is part of replacing it: an unreadable or
+            // unknown-format store must surface its cause instead of being treated
+            // as absent and overwritten along with its deletion markers.
+            let existing = self.load_versioned_library_unlocked()?;
+            let library = ProfileLibrary {
+                snapshot: snapshot.clone(),
+                deleted_equalizer_profiles: existing
+                    .as_ref()
+                    .map(|versioned| versioned.library.deleted_equalizer_profiles.clone())
+                    .unwrap_or_default(),
+                deleted_quick_presets: existing
+                    .as_ref()
+                    .map(|versioned| versioned.library.deleted_quick_presets.clone())
+                    .unwrap_or_default(),
+            };
+            self.commit_locked(&library, existing.as_ref())
+        })
     }
 
     /// Validates and atomically replaces the snapshot and its deletion markers.
@@ -320,11 +370,13 @@ impl ProfileStore {
     /// version of the store. Reading the store is part of replacing it, so an
     /// unreadable or unknown-format store reports its cause and keeps its file.
     pub fn replace_library(&self, library: &ProfileLibrary) -> Result<(), ProfileStoreError> {
-        let existing = self.load_versioned_library()?;
-        self.commit(library, existing.as_ref())
+        self.with_mutation_lock(|| {
+            let existing = self.load_versioned_library_unlocked()?;
+            self.commit_locked(library, existing.as_ref())
+        })
     }
 
-    fn commit(
+    fn commit_locked(
         &self,
         library: &ProfileLibrary,
         existing: Option<&VersionedLibrary>,
@@ -332,7 +384,7 @@ impl ProfileStore {
         let mut library = library.clone();
         normalize_deletions(&mut library);
         validate_deletions(&library)?;
-        let (quick_preset_revisions, revision_clock) = next_revisions(existing, &library.snapshot);
+        let (quick_preset_revisions, revision_clock) = next_revisions(existing, &library.snapshot)?;
         self.stage(&library, &quick_preset_revisions, revision_clock)?
             .persist(&self.path)
             .map_err(|error| error.error)?;
@@ -341,30 +393,55 @@ impl ProfileStore {
 
     /// Installs the snapshot if the store is absent. Returns whether it was installed.
     pub fn create_if_absent(&self, snapshot: &ProfileSnapshot) -> Result<bool, ProfileStoreError> {
-        let library = ProfileLibrary {
-            snapshot: snapshot.clone(),
-            deleted_equalizer_profiles: Vec::new(),
-            deleted_quick_presets: Vec::new(),
-        };
-        // A store that never held a version starts every record at version 0,
-        // exactly like a store written before per-record versions existed.
-        let revisions = library
-            .snapshot
-            .quick_presets
-            .iter()
-            .map(|preset| QuickPresetRevision {
-                key: preset.key.clone(),
-                revision: 0,
-            })
-            .collect::<Vec<_>>();
-        match self
-            .stage(&library, &revisions, 0)?
-            .persist_noclobber(&self.path)
-        {
-            Ok(_) => Ok(true),
-            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(error.error.into()),
-        }
+        self.with_mutation_lock(|| {
+            if self.load_versioned_library_unlocked()?.is_some() {
+                return Ok(false);
+            }
+            let library = ProfileLibrary {
+                snapshot: snapshot.clone(),
+                deleted_equalizer_profiles: Vec::new(),
+                deleted_quick_presets: Vec::new(),
+            };
+            // A store that never held a version starts every record at version 0,
+            // exactly like a store written before per-record versions existed.
+            let revisions = library
+                .snapshot
+                .quick_presets
+                .iter()
+                .map(|preset| QuickPresetRevision {
+                    key: preset.key.clone(),
+                    revision: 0,
+                })
+                .collect::<Vec<_>>();
+            match self
+                .stage(&library, &revisions, 0)?
+                .persist_noclobber(&self.path)
+            {
+                Ok(_) => Ok(true),
+                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+                Err(error) => Err(error.error.into()),
+            }
+        })
+    }
+
+    /// Returns the lock shared by every store instance for this file.
+    fn mutation_lock(&self) -> Arc<Mutex<()>> {
+        let key = canonical_lock_path(&self.path);
+        let mut locks = MUTATION_LOCKS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(locks.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
+    }
+
+    /// Runs one mutation while holding this file's shared lock.
+    ///
+    /// The registry lock is released before the file lock is acquired, so
+    /// mutations of different files proceed independently and no lock ordering
+    /// between files is introduced.
+    fn with_mutation_lock<T>(&self, mutate: impl FnOnce() -> T) -> T {
+        let lock = self.mutation_lock();
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        mutate()
     }
 
     fn stage(
@@ -403,7 +480,7 @@ impl ProfileStore {
 fn next_revisions(
     existing: Option<&VersionedLibrary>,
     snapshot: &ProfileSnapshot,
-) -> (Vec<QuickPresetRevision>, u64) {
+) -> Result<(Vec<QuickPresetRevision>, u64), ProfileStoreError> {
     let mut clock = existing.map_or(0, |versioned| versioned.revision_clock);
     let mut revisions = Vec::with_capacity(snapshot.quick_presets.len());
     for preset in &snapshot.quick_presets {
@@ -420,7 +497,9 @@ fn next_revisions(
                 .and_then(|versioned| versioned.quick_preset_revision(&preset.key))
                 .unwrap_or(0),
             _ => {
-                clock += 1;
+                clock = clock
+                    .checked_add(1)
+                    .ok_or(ProfileStoreError::RevisionExhausted)?;
                 clock
             }
         };
@@ -429,7 +508,7 @@ fn next_revisions(
             revision,
         });
     }
-    (revisions, clock)
+    Ok((revisions, clock))
 }
 
 /// Drops deletion markers whose key is live again and deduplicates the rest.
@@ -467,6 +546,30 @@ fn validate_deletions(library: &ProfileLibrary) -> Result<(), ProfileStoreError>
     Ok(())
 }
 
+/// The canonical path that identifies one stored file to the mutation registry.
+///
+/// A store file that does not exist yet has no canonical path of its own, so
+/// the canonical directory is joined with the file name. This resolves relative
+/// path spellings and symlinked directories for a first write as well, as long
+/// as the parent directory exists; when it does not, the path is kept as it was
+/// given and the write itself reports the missing directory.
+fn canonical_lock_path(path: &Path) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let canonical_parent = parent
+        .canonicalize()
+        .unwrap_or_else(|_| parent.to_path_buf());
+    match path.file_name() {
+        Some(name) => canonical_parent.join(name),
+        None => canonical_parent,
+    }
+}
+
 /// A profile snapshot could not be read or written.
 #[derive(Debug, Error)]
 pub enum ProfileStoreError {
@@ -482,4 +585,6 @@ pub enum ProfileStoreError {
     DuplicateKey,
     #[error("invalid quick preset field")]
     InvalidPresetField,
+    #[error("profile store revision counter is exhausted")]
+    RevisionExhausted,
 }

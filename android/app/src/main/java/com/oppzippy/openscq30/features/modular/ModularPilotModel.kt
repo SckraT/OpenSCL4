@@ -388,6 +388,7 @@ enum class ModularPilotOperationError {
     SOUND_MODE_UNAVAILABLE,
     SOUND_MODE_UNSUPPORTED,
     PROFILE_STORE_UNAVAILABLE,
+    PROFILE_STORE_REVISION_EXHAUSTED,
     STORED_PRESET_NOT_FOUND,
     STORED_PRESET_MODEL_MISMATCH,
     LOCAL_STORAGE_UNAVAILABLE,
@@ -718,6 +719,9 @@ internal fun ModularServiceException.toPilotOperationError(): ModularPilotOperat
 
     is ModularServiceException.ProfileStoreUnavailable ->
         ModularPilotOperationError.PROFILE_STORE_UNAVAILABLE
+
+    is ModularServiceException.ProfileStoreRevisionExhausted ->
+        ModularPilotOperationError.PROFILE_STORE_REVISION_EXHAUSTED
 
     is ModularServiceException.StoredPresetNotFound ->
         ModularPilotOperationError.STORED_PRESET_NOT_FOUND

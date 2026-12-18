@@ -264,6 +264,9 @@ private fun DeviceScreen(
     val modularPendingWrites by viewModel.modularPendingWrites.collectAsState()
     val modularWriteFeedback by viewModel.modularWriteFeedback.collectAsState()
     val modularStoredPresets by viewModel.modularStoredPresets.collectAsState()
+    // The action is built from the list this composition displays: a callback of an older card keeps the
+    // identity of that card instead of reading the state as it is when the click arrives.
+    val displayedStoredPresets = modularStoredPresets
     val modularLegacyProfiles by viewModel.modularLegacyEqualizerProfiles.collectAsState()
     val modularFeaturedSettingSlots by viewModel.modularFeaturedSettingSlots.collectAsState()
     val modularQuickPresetSlots by viewModel.modularQuickPresetSlots.collectAsState()
@@ -295,7 +298,9 @@ private fun DeviceScreen(
                 storedPresetFailure = modularStoredPresets.failure,
                 lastAppliedStoredPreset = modularStoredPresets.lastApplied,
                 storedPresetFeedback = modularStoredPresets.feedback,
-                onApplyStoredPreset = { viewModel.applyModularStoredPreset(it) },
+                onApplyStoredPreset = displayedStoredPresets.storedPresetApplyAction(
+                    viewModel::applyModularStoredPreset,
+                ),
                 onSaveStoredPreset = { viewModel.saveModularStoredPreset(it) },
                 onToggleStoredPresetField = { name, settingId, enabled ->
                     viewModel.toggleModularStoredPresetField(name, settingId, enabled)

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -47,10 +48,14 @@ import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.ModularStoredPresetAction
+import com.oppzippy.openscq30.ui.ModularStoredPresetActionTarget
 import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
 import com.oppzippy.openscq30.ui.ModularStoredPresetsUiState
+import com.oppzippy.openscq30.ui.admitsStoredPresetTarget
 import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
+import com.oppzippy.openscq30.ui.displayedStoredPresetAction
 import com.oppzippy.openscq30.ui.reconciledAppliedMark
+import com.oppzippy.openscq30.ui.storedPresetApplyAction
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import dagger.hilt.android.testing.HiltAndroidTest
 import java.util.Locale
@@ -67,7 +72,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
 
     private data class TestState(
         val writes: MutableList<List<Pair<String, Value>>> = mutableListOf(),
-        val applied: MutableList<String> = mutableListOf(),
+        val applied: MutableList<QuickPreset> = mutableListOf(),
         val saved: MutableList<String> = mutableListOf(),
         val toggled: MutableList<Triple<String, String, Boolean>> = mutableListOf(),
         val deleted: MutableList<String> = mutableListOf(),
@@ -312,7 +317,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         openDeviceAction(getString(R.string.quick_presets))
         waitFor(hasTestTag("sound_preset_Пресет"))
         composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).performScrollTo().performClick()
-        assertEquals(listOf("Пресет"), test.applied)
+        assertEquals(listOf(preset), test.applied)
 
         composeRule.onNodeWithContentDescription(getString(R.string.sound_preset_more, "Пресет")).performClick()
         waitFor(hasText(getString(R.string.sound_preset_edit)))
@@ -342,6 +347,105 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         waitFor(hasText(getString(R.string.sound_preset_delete_title)))
         composeRule.onAllNodesWithText(getString(R.string.delete)).onLast().performClick()
         assertEquals(listOf("Пресет"), test.deleted)
+    }
+
+    @Test
+    fun theApplyActionCarriesTheDisplayedRecordVersion() {
+        val test = TestState()
+        val preset = QuickPreset(
+            name = "Пресет",
+            fields = listOf(
+                QuickPresetField("ambientSoundMode", Value.StringValue("Normal"), true),
+            ),
+            revision = 3L,
+        )
+        show(
+            readyState(profileSnapshot()),
+            test = test,
+            storedPresets = listOf(preset),
+        )
+
+        openDeviceAction(getString(R.string.quick_presets))
+        waitFor(hasTestTag("sound_preset_Пресет"))
+        composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).performScrollTo().performClick()
+        assertEquals(
+            "the action carries the record version the card displayed",
+            listOf(preset),
+            test.applied,
+        )
+    }
+
+    @Test
+    fun anActionOfAnOlderCompositionIsNotAdmittedWhileTheFreshOneCarriesTheDisplayedVersion() {
+        val preset = QuickPreset(
+            name = "Пресет",
+            fields = listOf(
+                QuickPresetField("ambientSoundMode", Value.StringValue("Normal"), true),
+            ),
+            revision = 3L,
+        )
+        val edited = preset.copy(revision = 5L)
+        val state = mutableStateOf(
+            ModularStoredPresetsUiState(model = "A3954", presets = listOf(preset)),
+        )
+        val admitted = mutableListOf<ModularStoredPresetActionTarget>()
+        // Every composition keeps the action it built, exactly like a card that is still on screen: the
+        // screen resolves the name in the list that composition displays, and the action carries the
+        // identity of that record.
+        val composedActions = mutableListOf<(String) -> Unit>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                val displayed = state.value
+                // The production action builder of the root screen. The view model applies the shared
+                // admission rule; this test does not raise the root view model, so it applies the same
+                // rule here.
+                val onApply = displayed.storedPresetApplyAction { target ->
+                    if (state.value.admitsStoredPresetTarget(target)) {
+                        admitted += target
+                    }
+                }
+                val applyDisplayed: (String) -> Unit =
+                    displayed.presets.displayedStoredPresetAction(onApply)
+                SideEffect { composedActions += applyDisplayed }
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(profileSnapshot()),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    storedPresets = displayed.presets,
+                    onApplyStoredPreset = onApply,
+                    onSaveStoredPreset = {},
+                    onToggleStoredPresetField = { _, _, _ -> },
+                    onDeleteStoredPreset = {},
+                    onDismissStoredPresetFeedback = {},
+                    legacyEqualizerProfiles = emptyList(),
+                )
+            }
+        }
+
+        openDeviceAction(getString(R.string.quick_presets))
+        waitFor(hasTestTag("sound_preset_Пресет"))
+        composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).performScrollTo().performClick()
+        assertEquals(listOf(3L), admitted.map { it.revision })
+
+        // The store publishes a new version of the same record and the screen recomposes.
+        state.value = state.value.copy(presets = listOf(edited))
+        composeRule.waitForIdle()
+
+        // The action of the older composition still resolves the version it displayed, so the admission
+        // rule refuses it instead of applying the record the store holds now.
+        composedActions.first()("Пресет")
+        assertEquals(
+            "an action of an older composition is not admitted",
+            listOf(3L),
+            admitted.map { it.revision },
+        )
+
+        composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).performScrollTo().performClick()
+        assertEquals(listOf(3L, 5L), admitted.map { it.revision })
     }
 
     @Test

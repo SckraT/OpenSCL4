@@ -93,6 +93,17 @@ data class ModularPilotUiState(
     val canApplyStoredPreset: Boolean
         get() = isWritable && storedPresets.isNotEmpty()
 
+    /** The identity of each listed migrated preset: the exact record the card was built for. */
+    val storedPresetTargets: List<StoredQuickPresetTarget>
+        get() {
+            val model = snapshot?.model ?: return emptyList()
+            return storedPresets.mapNotNull { name ->
+                storedPresetRevisions[name]?.let { revision ->
+                    StoredQuickPresetTarget(model, name, revision, sessionToken, view.generation)
+                }
+            }
+        }
+
     /** The preset card stays visible to report a store that cannot be read. */
     val showsStoredPresetCard: Boolean
         get() = storedPresets.isNotEmpty() || storedPresetsFailure != null
@@ -129,13 +140,42 @@ class ModularPilotViewModel @Inject constructor(
     /** The model whose migrated presets are loaded, so revisions do not reread the store. */
     private var storedPresetsModel: String? = null
 
+    /** The newest read of the migrated identities; only it may publish its list. */
+    private var storedPresetsLoadGeneration = 0L
+
     init {
         viewModelScope.launch {
             coordinator.pilotState.collect { state ->
                 if (state.sequence > lastSequence) {
                     lastSequence = state.sequence
-                    _uiState.update {
-                        it.copy(view = state.view, sessionToken = state.sessionToken, sequence = state.sequence)
+                    var replaced = false
+                    _uiState.update { current ->
+                        val updated = current.copy(
+                            view = state.view,
+                            sessionToken = state.sessionToken,
+                            sequence = state.sequence,
+                        )
+                        replaced = updated.snapshot?.model != current.snapshot?.model ||
+                            updated.sessionToken != current.sessionToken ||
+                            updated.view.generation != current.view.generation
+                        if (replaced) {
+                            // Another model, device or connection is another library: a card of the
+                            // previous session must not act on the new one, so the list is cleared until
+                            // the read of the new session publishes. The identity and the cleared list are
+                            // published in one update, so no observer sees the new session with the list
+                            // of the previous one.
+                            updated.copy(
+                                storedPresets = emptyList(),
+                                storedPresetRevisions = emptyMap(),
+                                storedPresetsFailure = null,
+                                storedPresetResult = null,
+                            )
+                        } else {
+                            updated
+                        }
+                    }
+                    if (replaced) {
+                        storedPresetsModel = null
                     }
                     (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
                         loadStoredPresets(snapshot.model)
@@ -264,29 +304,52 @@ class ModularPilotViewModel @Inject constructor(
     /**
      * Applies one quick preset migrated from the 1.x profile store.
      *
-     * The slot is resolved by the confirmed model and the stored name; the
-     * session writes the fields its projection expresses and reports how many
-     * stored fields stay untouched. The result is the session's typed outcome,
-     * never the requested values.
+     * The card carries the identity of the record it displayed, so neither the model nor the revision is
+     * looked up again by name and an older callback cannot apply the record the store holds now: a card
+     * of another model, another session or a record version the screen no longer lists is not run at
+     * all. The session writes the fields its projection expresses and reports how many stored fields
+     * stay untouched. The result is the session's typed outcome, never the requested values; a result
+     * that arrives after the model, session or connection was replaced is dropped instead of being
+     * shown on the state the screen shows now.
      */
-    fun applyStoredPreset(name: String) {
+    fun applyStoredPreset(target: StoredQuickPresetTarget) {
         val state = _uiState.value
         val model = state.snapshot?.model ?: return
-        val presetRevision = state.storedPresetRevisions[name] ?: return
+        if (target.model != model ||
+            target.sessionToken != state.sessionToken ||
+            target.generation != state.view.generation ||
+            state.storedPresetRevisions[target.name] != target.revision
+        ) {
+            return
+        }
+        // A null token stays a typed refusal of the action itself, so it is passed on to runAction.
+        val token = state.sessionToken
+        val generation = state.view.generation
+        val name = target.name
+        val presetRevision = target.revision
         val revision = state.view.revision
         runAction(
             perform = { session ->
                 storedPresets.apply(service, model, name, presetRevision, session, revision)
             },
             store = { current, result ->
-                val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
-                if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
-                    // The displayed record version is behind the store: read the identities again so
-                    // the next attempt is formed from the version the store holds now.
-                    storedPresetsModel = null
-                    loadStoredPresets(model)
+                if (current.snapshot?.model != model ||
+                    current.sessionToken != token ||
+                    current.view.generation != generation
+                ) {
+                    // A result of a replaced model, session or connection belongs to a state the screen
+                    // no longer shows: it must touch neither the list nor the feedback of the current one.
+                    current
+                } else {
+                    val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
+                    if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
+                        // The displayed record version is behind the store: read the identities again so
+                        // the next attempt is formed from the version the store holds now.
+                        storedPresetsModel = null
+                        loadStoredPresets(model)
+                    }
+                    current.copy(storedPresetResult = result)
                 }
-                current.copy(storedPresetResult = result)
             },
         )
     }
@@ -295,6 +358,7 @@ class ModularPilotViewModel @Inject constructor(
     private fun loadStoredPresets(model: String) {
         if (storedPresetsModel == model) return
         storedPresetsModel = model
+        val load = ++storedPresetsLoadGeneration
         viewModelScope.launch {
             val result = try {
                 storedPresets.identities(model)
@@ -309,8 +373,8 @@ class ModularPilotViewModel @Inject constructor(
                 )
             }
             _uiState.update { state ->
-                // A replaced connection may have published another model meanwhile.
-                if (state.snapshot?.model != model) return@update state
+                // A newer read of this session, or a replaced connection, published meanwhile.
+                if (load != storedPresetsLoadGeneration || state.snapshot?.model != model) return@update state
                 when (result) {
                     is StoredQuickPresetIdentities.Available -> state.copy(
                         storedPresets = result.identities.map { it.name },

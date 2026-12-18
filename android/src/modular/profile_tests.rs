@@ -8,12 +8,14 @@
 //! a migrated preset.
 
 use std::{
+    fs,
     path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -4002,4 +4004,148 @@ fn a_save_that_is_not_committed_keeps_the_readable_version_and_consumes_no_versi
         )),
         "the previous readable version of the record is intact"
     );
+}
+
+/// Waits until the merge staged its copy of the source database.
+///
+/// The staged file appears after the merge read the destination store and before it opens the source,
+/// so its appearance pins the interleaving: the merge read the destination before the bridge delete
+/// ran. The wait observes that event, so no assertion depends on how long it takes.
+fn await_staged_backup(backup: &Path) {
+    let directory = backup.parent().expect("the backup has a directory");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let staged = fs::read_dir(directory)
+            .expect("the backup directory is readable")
+            .filter_map(Result::ok)
+            .any(|entry| entry.path() != backup);
+        if staged {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the merge staged its copy of the source before reading it"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_bridge_delete_during_migration_is_not_overwritten_by_the_merge() {
+    let paths = Paths::new();
+    let backup_dir = paths.directory.path().join("backup");
+    fs::create_dir(&backup_dir).expect("the backup directory is created");
+    let backup = backup_dir.join("legacy-profiles.sqlite");
+    let store = ProfileStore::new(&paths.destination);
+    let key = ProfileKey {
+        model: "A3954".into(),
+        name: "X".into(),
+    };
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", "X")],
+        })
+        .expect("the destination store is seeded");
+
+    let source = paths.source.display().to_string();
+    let backup_string = backup.display().to_string();
+    let destination = paths.destination.display().to_string();
+    let connection = legacy_fixture(&paths.source);
+    connection
+        .execute_batch("PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE")
+        .expect("the source transaction is held");
+    let worker =
+        thread::spawn(move || merge_legacy_profile_store(source, backup_string, destination));
+    // The merge read the destination store before the bridge delete ran, and the EXCLUSIVE source
+    // transaction keeps it out of its store transaction until COMMIT, so the bridge delete commits
+    // first and the merge transaction observes it.
+    await_staged_backup(&backup);
+    assert!(
+        store
+            .load_library()
+            .expect("readable")
+            .expect("exists")
+            .snapshot
+            .quick_preset("A3954", "X")
+            .is_some(),
+        "the merge has not committed before the bridge delete"
+    );
+    super::profiles::delete_quick_preset(&paths.destination.display().to_string(), MODEL, "X")
+        .expect("the bridge delete is stored");
+    assert_eq!(
+        store
+            .load_library()
+            .expect("readable")
+            .expect("exists")
+            .deleted_quick_presets,
+        vec![key.clone()]
+    );
+    connection
+        .execute_batch("COMMIT")
+        .expect("the source transaction is released");
+    let outcome = worker.join().unwrap().expect("the merge succeeds");
+    assert_eq!(
+        outcome.imported, 4,
+        "all four legacy records are imported into the store"
+    );
+    let after = store.load_library().expect("readable").expect("exists");
+    assert!(
+        after.snapshot.quick_preset("A3954", "X").is_none(),
+        "the record deleted through the bridge is not resurrected"
+    );
+    assert_eq!(after.deleted_quick_presets, vec![key]);
+    assert!(after.snapshot.quick_preset("A3954", PRESET).is_some());
+}
+
+#[test]
+fn an_exhausted_revision_counter_surfaces_a_typed_bridge_error_on_a_write() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+
+    // The store exists with an exhausted revision clock: no record can receive a new version.
+    ProfileStore::new(&paths.destination)
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: Vec::new(),
+        })
+        .expect("the initial store is published");
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&fs::read(&paths.destination).expect("the store is readable"))
+            .expect("the store is JSON");
+    stored["revision_clock"] = serde_json::json!(u64::MAX);
+    fs::write(
+        &paths.destination,
+        serde_json::to_vec(&stored).expect("the store serializes"),
+    )
+    .expect("the exhausted clock is stored");
+    let before = fs::read(&paths.destination).expect("the store is readable");
+
+    let refused = service
+        .save_stored_quick_preset(
+            store,
+            ready.session_token,
+            ready.revision,
+            "Новый".to_owned(),
+        )
+        .expect_err("an exhausted revision counter refuses the write");
+    assert!(
+        matches!(refused, ModularServiceError::ProfileStoreRevisionExhausted),
+        "the typed cause reaches the client instead of a generic store failure: {refused:?}"
+    );
+    assert_eq!(
+        fs::read(&paths.destination).expect("the store is readable"),
+        before,
+        "the refused write leaves the store untouched"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
 }
