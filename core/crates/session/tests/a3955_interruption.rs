@@ -467,18 +467,20 @@ mod tests {
                 .dispatch(SessionCommand::SetImmersiveExperience(
                     ImmersiveExperience::GamingMode,
                 ))
-                .expect("queue a fresh explicit action"),
+                .expect("queue a fresh explicit action after the ambiguous timeout"),
         )
         .await;
         assert_eq!(
             retried,
-            Ok(CommandOutcome::Accepted(baseline)),
-            "a fresh explicit action is accepted normally on the still-ready link"
+            Err(CommandError::AcknowledgementAmbiguous {
+                command: IMMERSIVE_EXPERIENCE_COMMAND,
+            }),
+            "the still-ready link cannot attribute another 12 81 ACK after the lost one: the explicit retry is refused before its write frame"
         );
         assert_eq!(
             control.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
-            vec![vec![0x02], vec![0x01]],
-            "only the explicit retry adds one frame"
+            vec![vec![0x02]],
+            "the refused explicit retry adds no write frame and never replays the first action"
         );
     }
 
