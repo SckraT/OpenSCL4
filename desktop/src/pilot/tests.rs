@@ -2528,11 +2528,14 @@ fn a_dropped_link_recovers_with_the_last_snapshot_and_a_typed_write_result() {
             .global::<PilotMode>()
             .invoke_choose(PilotModeKind::Normal);
 
-        // the interrupted write keeps its typed result and the card keeps the last confirmed snapshot
+        // The mode frame reached the device before the link dropped without an
+        // ACK. The first write is therefore Unconfirmed with the receive cause,
+        // while the card keeps the last confirmed snapshot and cannot write
+        // again until recovery synchronizes a fresh state.
         wait(window, events, "the dropped write", |window| {
             let mode = window.global::<PilotMode>();
             let connection = window.global::<PilotConnection>();
-            mode.get_outcome() == PilotOutcome::Disconnected
+            mode.get_outcome() == PilotOutcome::Unconfirmed
                 && !mode.get_busy()
                 && connection.get_state() == PilotConnectionState::Recovering
         });
@@ -2545,7 +2548,7 @@ fn a_dropped_link_recovers_with_the_last_snapshot_and_a_typed_write_result() {
             );
             assert_eq!(
                 mode.get_outcome_code().as_str(),
-                "CommandError::Disconnected"
+                "CommandError::Unconfirmed(Transport { stage: Receive, error: Disconnected })"
             );
             assert!(
                 !mode.get_available(),
