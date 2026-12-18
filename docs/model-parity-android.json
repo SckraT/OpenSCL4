@@ -8633,7 +8633,7 @@
             "test:android/src/modular/parity_a3955_tests.rs::an_unacknowledged_action_is_unconfirmed_and_never_retried_automatically",
             "test:android/src/modular/parity_a3955_tests.rs::a_link_loss_after_the_action_frame_is_typed_and_never_repeats_the_write",
             "test:android/src/modular/parity_a3955_tests.rs::explicit_acknowledged_actions_keep_the_existing_queue_order",
-            "test:core/crates/session/tests/a3947_a3955.rs::a_late_p40i_ack_is_ignored_and_the_next_queued_action_is_accepted_once",
+            "test:core/crates/session/tests/ack_ambiguity.rs::a_late_p40i_ack_does_not_confirm_the_next_different_action",
             "test:core/crates/session/tests/a3947_a3955.rs::repeating_a_p40i_immersive_action_is_another_acknowledged_action",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3955ImmersiveTest.kt::theGeneratedBindingTranslatesTheActionAsUnknownWithoutEchoingAChoice",
             "test:core/crates/session/tests/ack_ambiguity.rs::an_explicit_retry_after_a_lost_p40i_ack_is_refused_without_another_write",
