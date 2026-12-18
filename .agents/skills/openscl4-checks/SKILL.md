@@ -1,6 +1,6 @@
 ---
 name: openscl4-checks
-description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtures, CLI pilots and vendored skills. Use for changes in these areas, before committing, or when CI fails."
+description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtures, Android parity, UniFFI, CLI pilots and vendored skills. Use for changes in these areas, before committing, or when CI fails."
 ---
 
 # OpenSCL4 checks
@@ -8,6 +8,44 @@ description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtur
 Run the applicable checks from the repository root. The development guide describes the client checks and workflow triggers. [Development guide](../../../docs/development.md#checks)
 
 ## 1. Narrow loop while editing
+
+### Session and parity checks
+
+Use [testing standards](../../../docs/agents/testing-standards.md) to choose the evidence layer. When changing a write, cover fresh pre-read, no-frame refusal, own response, stale response, missing confirmation and the affected disconnect/retry paths. For ACK-only actions, suppress the second ACK and delay only the first one. Run the relevant model, session and bridge suites, including existing regressions for shared behavior.
+
+Run from the root for shared settings, parity data, client adapters or protocol changes. Use `python3` on Linux.
+
+```sh
+python -B scripts/model_parity_surfaces.py --check
+```
+
+On branches containing the Android inventory, also run the following. Inspect [Android CI](../../../.github/workflows/test-android.yml) on the checked revision. A0 checks structure. For A6 acceptance the strict check must pass, even if a partial branch previously reported known gaps. If the task requires A6 and the script is missing, verify the target branch and report the missing prerequisite.
+
+```sh
+python -B scripts/model_parity_android.py --check
+python -B scripts/model_parity_android.py --check --strict
+python -B -m unittest discover -s scripts/tests -p "test_model_parity_android*.py"
+```
+
+### Android bridge and client
+
+Run the Rust boundary, profile and corpus checks on the supported host. From the repository root run
+
+```sh
+cargo test --locked -p openscq30-android -p openscl4-profiles
+cargo test --locked -p openscl4-protocol --test conformance
+```
+
+Use the pinned Android toolchain. From `android/` use `./gradlew` on Linux or `.\gradlew.bat` on Windows. Regenerate and assemble after exported API or binding changes. Run the matching JVM and Robolectric suites for changed client behavior. For affected UI or lifecycle acceptance, run instrumentation separately on an available emulator.
+
+```sh
+./gradlew :app:generate-uniffi-bindings-debug-x86_64
+./gradlew :buildSrc:test :app:testX86_64DebugUnitTest
+./gradlew :app:assembleX86_64Debug
+./gradlew :app:connectedX86_64DebugAndroidTest
+```
+
+For an end-to-end write, identify the Kotlin test that opens the real bridge with a virtual connector and observes the outgoing frame and typed outcome. Report Rust, JVM, Robolectric, emulator and physical results separately. Record the SHA, test counts, skips and ABI/API where applicable. A passing JVM suite cannot certify a phone run.
 
 ### Release clients
 

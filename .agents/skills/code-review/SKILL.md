@@ -1,16 +1,16 @@
 ---
 name: code-review
-description: 'Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo''s documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to "review since X".'
+description: "Review a pinned OpenSCL4 diff against standards and the issue in parallel. Challenge failure paths for protocol, session, bridge and concurrent UI changes. Use for PRs, branch reviews and rechecks."
 ---
 
-Review a pinned diff on two axes.
+Review a pinned diff on two independent axes. For protocol, session, bridge and concurrent UI changes, include the [adversarial pass](#5-adversarial-pass) below.
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
 
 Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
 
-The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
+Use the [OpenSCL4 tracker](../../../docs/agents/issue-tracker.md), [review standards](../../../docs/agents/review-standards.md) and [handoff rules](../../../docs/agents/agent-workflow.md).
 
 ## Process
 
@@ -20,7 +20,7 @@ Use any comparison or refs supplied by the user. For a PR, fill in unspecified e
 
 Resolve the base and head to commit SHAs with `git rev-parse --verify`. If PR commits are missing locally, fetch `refs/heads/<base-name>` and `refs/pull/<number>/head` from `origin` and verify the pinned SHAs. Use `git diff <base-sha>...<head-sha>` for the default merge-base comparison and `git log <base-sha>..<head-sha> --oneline` for the commit list.
 
-Confirm both commits resolve and the diff is non-empty before assigning reviewers. Run local checks in a clean worktree at the pinned head. Record both SHAs and the worktree path with the review inputs.
+Confirm both commits resolve and the diff is non-empty before assigning reviewers. Run local checks in a clean worktree at the pinned head. Record both SHAs and keep the checkout path local. For a stacked PR also check the integrated diff and whether the prerequisite commits are already included.
 
 ### 2. Identify the spec source
 
@@ -73,9 +73,22 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
-### 5. Aggregate
+### 5. Adversarial pass
+
+For protocol, session, bridge, retry or concurrent UI changes, ask an independent reviewer to challenge the integrated behavior using [failure scenarios](../../../docs/agents/testing-standards.md#session-writes). Start from the public interface and follow effects back to the displayed result. In particular:
+
+- Hold a single ACK across a deadline, allow other incoming frames and suppress the next ACK. Verify which operation could actually have received confirmation.
+- Compare EOF before transmission, during confirmation and after completion. Check the exact error and outbound count. Inspect queue progress and both applicable reconnect policies.
+- Skip a snapshot, reverse completion order, switch targets or edit a same-name preset while work is pending. Check identity at dispatch, completion and retry.
+- Trace a claimed Kotlin write through generated bindings. Identify where mocks begin, how bytes were derived and what the tests really establish.
+
+Select applicable cases. Report reproducible failures with a minimal schedule and expected vs observed outcome. Mark static hypotheses and checks that could not run. After fixes, repeat the affected cases and review the new integrated head. If independent execution is unavailable, state that limitation.
+
+### 6. Aggregate
 
 Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
+
+Include adversarial findings under `## Adversarial` when applicable. Cross-reference overlapping findings by ID and distinguish unique defects from per-axis counts. State the tested head and pending checks.
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
 
