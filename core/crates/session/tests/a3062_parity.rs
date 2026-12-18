@@ -980,8 +980,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_peer_action_interrupted_before_its_frame_is_disconnected() {
-        let (handle, attempted, forwarded) =
-            start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::BeforeTransmission);
+        let InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        } = start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::BeforeTransmission);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
 
@@ -1013,8 +1016,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_peer_action_eof_after_its_frame_is_disconnected() {
-        let (handle, attempted, forwarded) =
-            start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::AfterTransmission);
+        let InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        } = start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::AfterTransmission);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
 
@@ -1050,14 +1056,13 @@ mod tests {
         AfterTransmission,
     }
 
-    fn start_interrupted_peer(
-        command: [u8; 2],
-        stage: PeerFaultStage,
-    ) -> (
-        SessionHandle,
-        Arc<Mutex<Vec<[u8; 2]>>>,
-        Arc<Mutex<Vec<[u8; 2]>>>,
-    ) {
+    struct InterruptedPeerSession {
+        handle: SessionHandle,
+        attempted: Arc<Mutex<Vec<[u8; 2]>>>,
+        forwarded: Arc<Mutex<Vec<[u8; 2]>>>,
+    }
+
+    fn start_interrupted_peer(command: [u8; 2], stage: PeerFaultStage) -> InterruptedPeerSession {
         let attempted = Arc::new(Mutex::new(Vec::new()));
         let forwarded = Arc::new(Mutex::new(Vec::new()));
         let handle = SessionRunner::start(
@@ -1072,7 +1077,11 @@ mod tests {
                 mac: RedactedMac::from_octets([0; 6]),
             },
         );
-        (handle, attempted, forwarded)
+        InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        }
     }
 
     struct InterruptedPeerProvider {
