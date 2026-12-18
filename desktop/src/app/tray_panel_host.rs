@@ -1199,9 +1199,9 @@ mod tests {
                     may_have_written: true,
                 },
                 format!(
-                    "The change to “{label}” was sent, but the device did not confirm it. Its current value is unknown."
+                    "The change to “{label}” may have been sent, but the device did not confirm it. Its current value is unknown."
                 ),
-                "only a possibly written interruption may say the change was sent and the value is unknown",
+                "only a possibly written interruption may say the change may have been sent and the value is unknown",
             ),
         ];
         for (reason, expected, message) in cases {
@@ -1226,7 +1226,7 @@ mod tests {
                 }
             ) {
                 assert!(
-                    !texts.iter().any(|text| text.contains("was sent, but")
+                    !texts.iter().any(|text| text.contains("may have been sent")
                         || text.contains("current value is unknown")),
                     "{message}: {texts:?}"
                 );
@@ -1264,10 +1264,8 @@ mod tests {
             "the equalizer pre-write stop must use the stopped-before-sending sentence: {texts:?}"
         );
         assert!(
-            !texts
-                .iter()
-                .any(|text| text.contains("was sent, but")
-                    || text.contains("current value is unknown")),
+            !texts.iter().any(|text| text.contains("may have been sent")
+                || text.contains("current value is unknown")),
             "a stop before the equalizer write must not claim it was sent or leave the value unknown: {texts:?}"
         );
     }
@@ -1626,11 +1624,11 @@ mod tests {
         let (host, _surface, _, _) = headless_host();
         let expected_en = [
             "The preset stopped before the remaining change was sent.",
-            "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed.",
+            "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed.",
         ];
         let expected_ru = [
             "Пресет остановился до отправки оставшегося изменения.",
-            "Соединение прервалось до завершения применения пресета. Уже отправленные изменения могли дойти до устройства, но не были подтверждены.",
+            "Соединение прервалось до завершения применения пресета. Изменения могли быть отправлены на устройство, но не были подтверждены.",
         ];
         for (language, scale, expected) in [
             ("en", ContentScale::Percent100, &expected_en),
@@ -1667,6 +1665,27 @@ mod tests {
                     texts.iter().any(|text| text == expected[index]),
                     "{language} {scale:?} {reason:?}: missing reason in {texts:?}"
                 );
+                if may_have_written {
+                    let fieldless = texts
+                        .iter()
+                        .find(|text| text.as_str() == expected[index])
+                        .unwrap_or_else(|| panic!("the fieldless reason is missing in {texts:?}"));
+                    assert!(
+                        !fieldless.contains("already sent") && !fieldless.contains("уже отправлен"),
+                        "the fieldless reason must not claim the changes were already sent: {fieldless}"
+                    );
+                    if language == "en" {
+                        assert!(
+                            fieldless.contains("may have been sent"),
+                            "the English fieldless reason must be hedged: {fieldless}"
+                        );
+                    } else {
+                        assert!(
+                            fieldless.contains("могли быть отправлены"),
+                            "the Russian fieldless reason must be hedged: {fieldless}"
+                        );
+                    }
+                }
                 let confirmed = format!(
                     "{}, {}",
                     TrayPresetField::new(SettingId::AmbientSoundMode).label(),

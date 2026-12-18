@@ -150,6 +150,24 @@ pub(super) fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>)
     }
 }
 
+/// The confirmed snapshot a typed command completion carries, including the prefix a partial
+/// quick preset or an interrupted preset confirmed before its failing field.
+pub(super) fn confirmed_state(end: &End) -> Option<DeviceState> {
+    match end {
+        End::Outcome(outcome) => match outcome.as_ref() {
+            CommandOutcome::Applied(state)
+            | CommandOutcome::AlreadyInState(state)
+            | CommandOutcome::Accepted(state) => Some(*state),
+            _ => None,
+        },
+        End::Command(
+            CommandError::PresetMismatch { confirmed, .. }
+            | CommandError::PresetInterrupted { confirmed, .. },
+        ) => Some(**confirmed),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +183,52 @@ mod tests {
         assert!(
             confirmed.is_none(),
             "a refused step confirms no state of its own"
+        );
+    }
+
+    /// A partial preset or an interrupted preset is a typed command error, but it still carries the
+    /// confirmed snapshot of every field before the failing one; deferred Retry revalidation reads it.
+    #[test]
+    fn partial_preset_command_errors_carry_their_confirmed_state() {
+        use crate::pilot::test_fixtures::a3954_state;
+        use openscl4_models::{SoundMode, SoundModeSetting};
+        use openscl4_session::{PresetFieldMismatch, SessionError};
+
+        let state = a3954_state();
+        let requested = SoundModeSetting {
+            mode: SoundMode::Normal,
+            position: 6,
+        };
+        let observed = SoundModeSetting {
+            mode: SoundMode::NoiseCanceling,
+            position: 9,
+        };
+        let mismatch = CommandError::PresetMismatch {
+            field: PresetFieldMismatch::SoundMode {
+                requested,
+                observed,
+            },
+            confirmed: Box::new(state),
+        };
+        assert_eq!(
+            Some(state),
+            confirmed_state(&End::Command(mismatch)),
+            "a preset mismatch exposes the snapshot confirmed before its failing field"
+        );
+        let interrupted = CommandError::PresetInterrupted {
+            error: SessionError::Closed,
+            may_have_written: false,
+            confirmed: Box::new(state),
+        };
+        assert_eq!(
+            Some(state),
+            confirmed_state(&End::Command(interrupted)),
+            "an interrupted preset exposes its last confirmed prefix snapshot"
+        );
+        assert_eq!(
+            None,
+            confirmed_state(&End::Command(CommandError::Disconnected)),
+            "a disconnected command confirms no state"
         );
     }
 }

@@ -140,21 +140,21 @@ not an `AppWindow` page: it never references `AppState` or `Actions` (the shared
 Slint unit (`tray_panel_ui`), which exports `TrayPanel`, the four view types, `Theme` and `PaletteChoice`, and bundles
 the same 15 translation documents as the window. Its interface is the tray view contract agreed with the tray model:
 
-| Interface                                                                               | Meaning                                                                                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                                                                                                                                                                                        |
-| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action.                                                                                                                                                          |
-| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                                                                                                                                                                          |
-| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.                                                                                                                                                                      |
-| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                                                                                                                                                                                     |
-| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 generic command failed, 2 partial preset, 3 sound-mode change rejected before a frame (the device kept its previous value), 4 sound-mode change unconfirmed after a possible send (the current value is unknown). Values added later show the generic failure wording. |
-| `preset-confirmed: string`, `preset-unconfirmed: string`                                | W7 additive detail of the saved-preset result that owns the shown notice: the confirmed fields joined in application order and the first unconfirmed field, each named by its localized setting label. Empty when a mode notice or no notice owns the slot.                                                               |
-| `preset-stop: TrayPanelPresetStop`, `preset-unavailable-reason: string`                 | Why the owned preset result stopped: `none`, `not-confirmed`, `failed`, `unavailable`, `interrupted` or `interrupted-may-have-written`. `preset-unavailable-reason` carries the localized availability cause for `unavailable`.                                                                                           |
-| `preset-skipped: int`                                                                   | How many enabled preset fields the application left out; a non-zero value keeps the existing “Settings not applied: {}.” note even after a success.                                                                                                                                                                       |
-| `available-height: length`                                                              | `0px` keeps the natural height of the sections. A positive value caps the panel at that height and scrolls the whole content (header, devices, sections, notice, footer) inside an 8 px bar at the right edge.                                                                                                            |
-| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                                                                                                                                                                                 |
-| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                                                                                                                                                                                        |
-| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                                                                                                                                                                         |
+| Interface                                                                               | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device-name: string`, `device-art: image`                                              | Safe, localized model name and the catalog illustration; the art is drawn only when it has a size.                                                                                                                                                                                                                                                                                                                                                    |
+| `connection: TrayPanelConnection`                                                       | `no-device`, `connecting`, `ready`, `recovering`, `disconnected`, `failed`. Gives the status word and the dot; only `ready` lets the panel send a device action.                                                                                                                                                                                                                                                                                      |
+| `batteries: [TrayPanelBattery]`, `show-battery: bool`                                   | `TrayPanelBattery { slot: int, percent: int, known: bool }`: slot 0 left, 1 right, 2 case, 3 whole device; `percent` is 0…100 only when `known`.                                                                                                                                                                                                                                                                                                      |
+| `modes: [TrayPanelMode]`, `mode-index: int`, `pending-mode: string`, `show-modes: bool` | `TrayPanelMode { key, label, enabled }`. `mode-index` is the confirmed selection (`-1` unknown); `pending-mode` is the key waiting for confirmation.                                                                                                                                                                                                                                                                                                  |
+| `presets: [TrayPanelPreset]`, `pending-preset: string`, `show-presets: bool`            | `TrayPanelPreset { key, name, state, enabled }`: state 0 not applied, 1 matches current settings, 2 applied last and still in effect.                                                                                                                                                                                                                                                                                                                 |
+| `busy: bool`, `notice: int`                                                             | Busy disables the device actions; notice 0 none, 1 generic command failed (the command did not complete — it does not claim whether anything was applied), 2 partial preset, 3 sound-mode change rejected before transmitting a write frame (the device kept its previous value), 4 sound-mode change not confirmed (the current value is unknown; the wording does not claim a frame was sent). Values added later show the generic failure wording. |
+| `preset-confirmed: string`, `preset-unconfirmed: string`                                | W7 additive detail of the saved-preset result that owns the shown notice: the confirmed fields joined in application order and the first unconfirmed field, each named by its localized setting label. Empty when a mode notice or no notice owns the slot.                                                                                                                                                                                           |
+| `preset-stop: TrayPanelPresetStop`, `preset-unavailable-reason: string`                 | Why the owned preset result stopped: `none`, `not-confirmed`, `failed`, `unavailable`, `interrupted` or `interrupted-may-have-written`. `preset-unavailable-reason` carries the localized availability cause for `unavailable`.                                                                                                                                                                                                                       |
+| `preset-skipped: int`                                                                   | How many enabled preset fields the application left out; a non-zero value keeps the existing “Settings not applied: {}.” note even after a success.                                                                                                                                                                                                                                                                                                   |
+| `available-height: length`                                                              | `0px` keeps the natural height of the sections. A positive value caps the panel at that height and scrolls the whole content (header, devices, sections, notice, footer) inside an 8 px bar at the right edge.                                                                                                                                                                                                                                        |
+| `can-connect: bool`, `can-retry: bool`                                                  | Whether the model offers Connect / Retry.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `choose-mode(string)`, `apply-preset(string)`                                           | The stable mode / preset key (never an index) of the chosen entry.                                                                                                                                                                                                                                                                                                                                                                                    |
+| `connect()`, `retry()`, `open()`, `quit()`                                              | The connection, retry and footer actions; the session and transport stay in Rust.                                                                                                                                                                                                                                                                                                                                                                     |
 
 The default size is `376px * Theme.content-scale` wide; with `available-height: 0px` the height is the natural height
 of the sections present. A positive `available-height` — the height W7 takes from the W2 work-area placement — caps
@@ -200,10 +200,11 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   default on) is applied to the W7 tray view for the panel and the native menu in both launch paths. Turning it off
   removes the `AirplaneMode` mode key from the panel and menu, remaps the confirmed `mode-index` by key (to `-1` when
   the confirmed mode was the hidden one) and refuses a stale hidden-key request before admission. A pending hidden
-  mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its already accepted
-  command settles; a successful snapshot for that original key clears the pending without a failure notice even
-  while its tile is hidden, and the confirmed index is then `-1`. Other modes keep their keys, enabled flags and
-  relative order, and the main Sound mode page is not changed.
+  mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its own accepted command
+  reaches its typed completion; that completion clears the pending without a failure notice on success even while
+  its tile is hidden, and the confirmed index is then `-1`. A snapshot alone does not clear the hidden pending
+  selection. Other modes keep their keys, enabled flags and relative order, and the main Sound mode page is not
+  changed.
 - Modes and presets draw only the entries passed, at most three equal columns per row (a `FlexboxLayout` whose
   children have an explicit width and whose preset label has a definite width so its wrapped height is measured).
   Further entries wrap to another row; a long label wraps inside its cell instead of clipping or pushing the action.
@@ -227,32 +228,64 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   hierarchy. The footer uses the same 16 logical px side padding as the card content (with 12 px top/bottom), so
   Quit ends clear of the rounded edge and its focus ring stays inside the panel. There is no panel-local theme switch,
   no LDAC toggle, and no gaming, multipoint or ANC control.
-- A sound-mode notice distinguishes what the device confirmed: notice 3 (`ModeRejected`) says “The change was
-  rejected. The device kept its previous value.” for a refusal before any frame (invalid or stale mode choice, a
-  rejected/unsupported write outcome, or a command that ended in an error); notice 4 (`ModeUnconfirmed`) says “The
-  change was sent, but the device did not confirm it. Its current value is unknown.” for a timeout, a disconnected
-  outcome, a lost confirmation or a snapshot that no longer offers the requested mode. Notice 1 stays the generic
-  command/preset failure and notice 2 the partial preset. Neither notice changes the confirmed mode or sends a repeat;
-  Retry is only the explicit action. A result is matched to the exact submission that caused it — the legacy
-  controller's monotonic submission ID distinguishes value-identical writes queued from two surfaces, and the panel
-  checks its request/generation stamp: another command's snapshot or failure, and a late answer of an older target
-  or connection generation, cannot settle or replace the current pending selection. A snapshot reporting another
-  offered mode is not a result for the pending write; a same-generation snapshot that no longer offers the mode
-  clears pending as unconfirmed with its Retry key.
+- A sound-mode notice distinguishes what the session established: notice 3 (`ModeRejected`) says “The change was
+  rejected. The device kept its previous value.” only for a refusal that ended before transmitting a write frame (an
+  invalid or stale mode choice, a pre-submission refusal, `RejectedBeforeWrite`, `QueueTimeout`, or a synchronous
+  `DispatchError`; a pre-read may already have sent read frames, but no write frame was sent); notice 4
+  (`ModeUnconfirmed`) says “The device did not confirm the change. Its current value is unknown.” for the other
+  failed typed completions of the request — an unconfirmed write, a read-back mismatch, a lost acknowledgement, a
+  timeout, `Disconnected`, or a session end or read timeout before the write was attempted. It deliberately does not
+  say the frame was sent: the typed result `Disconnected` and a session error may arrive before transmission as well
+  as after it. In the modular path a snapshot never settles, drops or fails an unfinished tray selection — not a
+  `Reconnecting` snapshot, a new generation, another offered mode or a list without the key — and never produces
+  `ModeUnconfirmed`; that notice comes only from the request's own failed typed completion. Notice 1 stays the
+  generic command/preset failure (“The command did not complete. Try again.”) and notice 2 the partial preset.
+  Neither notice changes the confirmed mode or sends a repeat; Retry is only the explicit action.
+- The modular tray wait is held until that request's own typed result. Its identity is the admitted request/stamp
+  and key plus the open-attempt epoch, connection generation, session command id and a local operation sequence;
+  only a completion matching all of them settles it, and a late or stale completion of another target, attempt,
+  generation, command, operation or value-identical request is ignored. A newer confirmed snapshot has priority over
+  an outcome: a snapshot replaces the confirmed state, while a successful outcome applies its confirmed state only
+  when its revision is newer than the shown snapshot, so an older outcome never overwrites a newer snapshot. The
+  request's own success clears pending, notice and the retry key; its own failure clears pending, records the key for
+  explicit Retry and shows the notice for its tone (`ModeUnconfirmed`, or `ModeRejected` for a refusal before a write
+  frame). A pre-dispatch refusal (`fail_tray`, for example no session handle or a synchronous `DispatchError`) clears
+  the matching pending and shows `ModeRejected` with the retry key. Only an explicit target/attempt/open reset clears
+  the wait without its own completion: `clear_tray` drops pending, notice, retry and the per-generation memory when
+  the attempt or target changes, and `reset_for_open` resets the page and its notice slot on a rejected open
+  attempt. Once no pending selection exists, a newer confirmed snapshot whose confirmed mode changed clears an older
+  failure notice and its retry key (the notice no longer describes the device state). The legacy release controller
+  still checks snapshot updates for its own pending tray mode and may settle it or set `ModeUnconfirmed` there; that
+  is the legacy path, not this modular W7 panel contract.
+- The main window's Retry belongs to the banner token, not to whichever tray notice currently owns the tray
+  notice slot. A newer successful preset of another area leaves the failed mode's banner active; pressing its
+  Retry repeats the exact `ModeRequest` stored in the token through the same pending tray path, clears the old
+  tray failure, and settles pending, the tray notice and the banner from that command's own typed result. A newer
+  confirmed mode change invalidates the mode area's banner and tray Retry (and records the invalidation so a late
+  result of an older submission cannot restore them); a mode already confirmed, hidden or no longer offered, or
+  a stale connection generation, is dismissed without a frame. A second Retry while the first command is pending
+  sends nothing, and a late result of an older submission cannot replace the newer Retry's confirmation.
+  A pending preset does not own the failed mode's Retry: the click is shown behind it as a deferred pending
+  mode on both surfaces, which stay busy, and a second click sends nothing. The retry is not submitted until
+  the preset's typed end confirms its outcome; it is then revalidated against that confirmed state, so a
+  preset that already confirmed the target or changed the confirmed mode dismisses it without a frame, while
+  an EQ-only success submits exactly one retry write.
+  A new main-window mode command immediately displaces a waiting deferred Retry and its rendered pending state and
+  failure banner, so the newer choice is not overwritten when the preset settles.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability
   cause; `not-confirmed` says only “The device did not confirm the change to “{}”.” (a refusal may come without any
   write); `interrupted` (the pre-write stop) says “The preset stopped before the change to “{}” was sent.”; only
-  `interrupted-may-have-written` says “The change to “{}” was sent, but the device did not confirm it. Its current
-  value is unknown.” None of these claims that the device kept its previous value.
+  `interrupted-may-have-written` says “The change to “{}” may have been sent, but the device did not confirm it. Its
+  current value is unknown.” None of these claims that the device kept its previous value.
   When `preset-unconfirmed` is empty the reason is still drawn as a field-less note: W6 reports an incomplete preset
   without a named field when every reported outcome was Applied but the link was lost before the command completed.
   The field-less `not-confirmed` uses “The device did not confirm the remaining settings.”; field-less
   `interrupted` uses “The preset stopped before the remaining change was sent.”; field-less
-  `interrupted-may-have-written` says the connection was lost and already-sent changes may have reached the device
-  without being confirmed; field-less `unavailable` uses its generic sentence too. `failed` keeps the generic
-  command notice.
+  `interrupted-may-have-written` says the connection was lost before the preset completed and changes may have been
+  sent to the device without being confirmed; field-less `unavailable` uses its generic sentence too. `failed` keeps
+  the generic command notice.
   The host passes empty detail fields and `preset-stop: none` when a sound-mode notice or no notice owns the slot,
   so a stored earlier preset result never reappears there; `preset-skipped` is independent of the notice owner.
 
@@ -405,9 +438,9 @@ Rules:
 - When a page changes its wording, change the source string and its translations together; when a text moves from
   one file to another, the language requirement moves with it.
 - The tray panel's static text lives in `ui/tray_panel.slint`: W3's sources (“Quick controls”, “Reconnecting…”,
-  “Unknown”, “Waiting for confirmation” and “The command could not be applied. Try again.”), the two sound-mode notice
-  sources (“The change was rejected. The device kept its previous value.” and “The change was sent, but the device
-  did not confirm it. Its current value is unknown.”) and W7's preset-detail lines are translated in all 15 documents.
+  “Unknown”, “Waiting for confirmation” and “The command did not complete. Try again.”), the two sound-mode notice
+  sources (“The change was rejected. The device kept its previous value.” and “The device did not confirm the change.
+  Its current value is unknown.”) and W7's preset-detail lines are translated in all 15 documents.
   Its model-supplied `device-name`, `mode.label` and `preset.name` arrive already localized from the shared rules;
   battery captions reuse `Strings`, and the state words reuse the existing “Applied” / “Matches current settings”
   sources.

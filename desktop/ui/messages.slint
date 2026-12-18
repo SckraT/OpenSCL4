@@ -88,7 +88,7 @@ export global Messages {
             return @tr("Could not change “{}”. The device kept its previous value.", MessageParts.subject(message.arg0));
         }
         if message.key == "error.setting-write-unconfirmed" {
-            return @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", MessageParts.subject(message.arg0));
+            return @tr("The change to “{}” was not confirmed. Its current value is unknown.", MessageParts.subject(message.arg0));
         }
 
         // The Add device dialog's failure when the cause has no typed sentence of its own.

@@ -1340,12 +1340,25 @@ mod tests {
         let panel = &harness.panel;
         ready(&harness);
 
-        let failed = "The command could not be applied. Try again.";
+        // The generic notice is also a preset's only notice when its first write ended as an unconfirmed
+        // result: say only that the command did not complete, never that nothing was applied.
+        let failed = "The command did not complete. Try again.";
         let partial =
             "The preset was not applied in full: the device did not confirm every setting.";
+        // Refused is only RejectedBeforeWrite, QueueTimeout or a synchronous DispatchError, so this wording
+        // is guaranteed by the session: no frame was sent and the device's previous value is untouched.
         let rejected = "The change was rejected. The device kept its previous value.";
-        let unconfirmed =
-            "The change was sent, but the device did not confirm it. Its current value is unknown.";
+        // Unconfirmed also covers Disconnected and session errors that may arrive before transmission: the
+        // wording names only the missing confirmation and makes no claim that the change was sent.
+        let unconfirmed = "The device did not confirm the change. Its current value is unknown.";
+        assert!(
+            !unconfirmed.contains("sent"),
+            "the unconfirmed notice must not claim a frame was sent"
+        );
+        assert!(
+            !failed.contains("applied"),
+            "the generic notice must not claim that nothing was applied"
+        );
 
         panel.set_notice(1);
         harness.settle();
@@ -1653,7 +1666,7 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "Изменение отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
+                text == "Устройство не подтвердило изменение. Текущее значение неизвестно."
             }),
             "the unconfirmed notice is worded in Russian: {texts:?}"
         );
@@ -1866,8 +1879,8 @@ mod tests {
         assert!(
             !texts
                 .iter()
-                .any(|text| text.contains("was sent") || text.contains("current value is unknown")),
-            "NotConfirmed may be a refusal without a write: it must not claim the change was sent: {texts:?}"
+                .any(|text| text.contains(" sent") || text.contains("current value is unknown")),
+            "NotConfirmed may be a refusal without a write: it must not claim the change was sent or may have been sent: {texts:?}"
         );
 
         panel.set_preset_stop(TrayPanelPresetStop::Interrupted);
@@ -1883,7 +1896,8 @@ mod tests {
             !texts
                 .iter()
                 .any(|text| text.contains("kept its previous value")
-                    || text.contains("current value is unknown")),
+                    || text.contains("current value is unknown")
+                    || text.contains("may have been sent")),
             "a pre-write interruption must not claim the old value stayed or is unknown: {texts:?}"
         );
 
@@ -1892,7 +1906,7 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "The change to “LDAC” was sent, but the device did not confirm it. Its current value is unknown."
+                text == "The change to “LDAC” may have been sent, but the device did not confirm it. Its current value is unknown."
             }),
             "{texts:?}"
         );
@@ -1923,9 +1937,19 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(
             texts.iter().any(|text| {
-                text == "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
+                text == "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
             }),
             "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|text| !text.contains("already sent") && !text.contains("already-sent")),
+            "fieldless interrupted-may-have-written must not say the changes were already sent: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("may have been sent")),
+            "fieldless interrupted-may-have-written must be hedged: {texts:?}"
         );
 
         // A plain failed preset has no field detail; the generic command notice remains, and the skipped count and
@@ -1938,7 +1962,7 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|text| text == "The command could not be applied. Try again.")
+                .any(|text| text == "The command did not complete. Try again.")
         );
         assert!(texts.iter().any(|text| text == "Settings not applied: 2."));
         assert!(

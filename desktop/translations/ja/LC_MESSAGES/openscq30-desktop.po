@@ -241,8 +241,11 @@ msgstr "Bluetooth の設定"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "「{}」を変更できませんでした。デバイスは以前の値のままです。"
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "「{}」の変更は送信されましたが、デバイスは確認していません。現在の値は不明です。"
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "「{}」の変更は確認されていません。現在の値は不明です。"
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "「{}」の変更は送信された可能性がありますが、デバイスは確認していません。現在の値は不明です。"
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "変更は送信されましたが、デバイスは確認していません。最後に確認されたカーブを表示しています。"
@@ -1489,14 +1492,14 @@ msgstr "不明"
 msgid "Waiting for confirmation"
 msgstr "確認を待っています"
 
-msgid "The command could not be applied. Try again."
-msgstr "コマンドを適用できませんでした。もう一度お試しください。"
+msgid "The command did not complete. Try again."
+msgstr "コマンドは完了しませんでした。もう一度お試しください。"
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "変更は拒否されました。デバイスは以前の値のままです。"
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "変更は送信されましたが、デバイスは確認していません。現在の値は不明です。"
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "デバイスは変更を確認していません。現在の値は不明です。"
 
 msgid "Could not change “{}”. {}."
 msgstr "「{}」を変更できませんでした。{}。"
@@ -1505,8 +1508,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "デバイスは残りの設定を確認しませんでした。"
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "プリセットの適用が完了する前に接続が失われました。送信済みの変更はデバイスに届いた可能性がありますが、確認されていません。"
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "プリセットの適用が完了する前に接続が失われました。変更はデバイスに送信された可能性がありますが、確認されていません。"
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "デバイスは「{}」の変更を確認しませんでした。"

@@ -509,6 +509,28 @@ impl TrayPanelView {
         })
     }
 
+    /// Admits a main-window Retry of the failed sound mode `key` while only a preset is pending.
+    ///
+    /// A mode already waiting for its own completion refuses the Retry; a non-ready link or an unoffered or
+    /// disabled mode also refuses it. A pending preset does not own the failed mode's retry and does not
+    /// block this admission: the retry is shown as a deferred pending mode, keeping this view's target
+    /// stamp and the tray panel busy until the preset's typed end, when the Backend revalidates it against
+    /// the confirmed state before dispatching anything.
+    pub fn admit_mode_retry(&self, key: &str) -> Option<TrayPanelRequest> {
+        if self.pending_mode.is_some() {
+            return None;
+        }
+        let action = TrayPanelAction::ChooseMode(key.to_owned());
+        if !self.offers(&action) {
+            return None;
+        }
+        Some(TrayPanelRequest {
+            action,
+            stamp: self.stamp,
+            preset_revision: 0,
+        })
+    }
+
     /// Whether this view is still the generation that admitted `request` and still offers its action.
     ///
     /// Unlike [`Self::accepts`] this ignores `busy`: the pending command is the request being checked, and a result
@@ -1693,5 +1715,43 @@ mod tests {
             )),
             "AirplaneMode stays selectable while the tray option is on"
         );
+    }
+
+    #[test]
+    fn admit_mode_retry_queues_behind_a_pending_preset_and_refuses_other_pending_or_unoffered_modes()
+     {
+        let mut view = sample_view();
+        view.pending_preset = Some("Work".to_owned());
+        assert!(
+            !view.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())),
+            "a normal tray click stays blocked while the preset is pending"
+        );
+        let request = view
+            .admit_mode_retry("Normal")
+            .expect("the main window's Retry is admitted behind the pending preset");
+        assert_eq!(
+            TrayPanelAction::ChooseMode("Normal".to_owned()),
+            request.action
+        );
+        assert_eq!(view.stamp, request.stamp);
+        assert_eq!(0, request.preset_revision);
+        assert_eq!(
+            None,
+            view.admit_mode_retry("AirplaneMode"),
+            "an unoffered mode is refused before admission"
+        );
+        let mut mode_pending = view.clone();
+        mode_pending.pending_mode = Some("Normal".to_owned());
+        assert_eq!(
+            None,
+            mode_pending.admit_mode_retry("Transparency"),
+            "a pending mode selection refuses a duplicate Retry"
+        );
+        let mut disabled = sample_view();
+        disabled.modes[2].enabled = false;
+        assert_eq!(None, disabled.admit_mode_retry("Normal"));
+        let mut recovering = sample_view();
+        recovering.connection = TrayPanelConnection::Recovering;
+        assert_eq!(None, recovering.admit_mode_retry("Normal"));
     }
 }

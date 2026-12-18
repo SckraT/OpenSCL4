@@ -129,6 +129,24 @@ impl Backend {
             Event::ViewChanged { epoch, view } => {
                 if epoch == self.epoch && view.generation >= self.generation {
                     self.publish(&view);
+                    self.resume_deferred_mode_retry(None);
+                }
+            }
+            Event::ModeFinished { epoch, token, tone } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    let generation = token.generation();
+                    self.modes.finish_direct_retry(&token);
+                    match tone {
+                        None => self.banner.succeed(&window, token),
+                        Some(tone) => {
+                            let applied = self.banner.fail_applied(&window, token, tone);
+                            if applied && generation == self.generation {
+                                self.retire_unoffered_mode_retry();
+                            }
+                        }
+                    }
                 }
             }
             // The library applies a saved profile or preset through the same typed command as the rest of the
@@ -137,7 +155,16 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    let revision = report.revision;
+                    let fresh_confirmed = if report.generation == self.generation {
+                        crate::pilot::commands::confirmed_state(&report.end)
+                    } else {
+                        None
+                    };
                     self.library.apply_report(&window, report);
+                    self.resume_deferred_mode_retry(
+                        fresh_confirmed.as_ref().map(|state| (state, revision)),
+                    );
                     self.publish_overview();
                 }
             }
@@ -204,6 +231,18 @@ impl Backend {
             } => {
                 if epoch == self.epoch && generation == self.generation {
                     tracing::debug!("the tray mode command for {key} finished");
+                    if let Some(window) = self.window() {
+                        // Republish the page from the state the completion settled. When its confirmed
+                        // outcome is newer than the shown snapshot, publish those values through the same
+                        // confirmed path too, so the window and tray show them before the snapshot arrives.
+                        if let Some(confirmed) = self.modes.tray_finished(&window, generation) {
+                            let color = self.preferences.color();
+                            self.devices.confirmed = Some(confirmed);
+                            publish_confirmed(&window, &confirmed, color);
+                            self.devices.publish(&window, color);
+                            self.publish_overview();
+                        }
+                    }
                 }
             }
             // The Add dialog's results. The dialog owns the request token, so a result of a request it already
@@ -304,6 +343,7 @@ impl Backend {
         app_modes::publish_sound_pages(&window, view.last_confirmed.as_ref(), &groups);
         self.publish_overview();
         self.publish_panels();
+        self.retire_unoffered_mode_retry();
         self.banner.apply_generation(&window, view.generation);
     }
 
@@ -335,6 +375,10 @@ impl Backend {
         // closes a session it only observes and the next attempt cannot start behind a live transport.
         self.lifecycle.close();
         self.session.clear();
+        // The rejected attempt does not go through the next open's reset: retire the banner's epoch now so a
+        // late completion of this attempt cannot show its banner or Retry on the blocked Failed view. The next
+        // reset advances the backend epoch to this same value, keeping the two in step for the next attempt.
+        self.banner.set_epoch(&window, self.epoch + 1);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
         self.modes.reset_for_open(&window);
@@ -505,7 +549,7 @@ impl Backend {
         let Some(setting) = scale_setting(position) else {
             return;
         };
-        self.submit_mode(setting, None);
+        self.submit_mode(setting);
     }
 
     /// The Settings page's theme choice: saved, applied to the window and the system title bar, and the device art
@@ -606,6 +650,7 @@ impl Backend {
             return;
         };
         self.preferences.set_tray_item(&window, index, on);
+        self.retire_unoffered_mode_retry();
         self.render_tray();
     }
 
@@ -738,23 +783,42 @@ impl Backend {
         if window.global::<AppState>().get_connection() != ConnectionView::Connected {
             return;
         }
-        let Some(token) = self.banner.retry(self.generation) else {
+        let Some(action) = self.banner.retry_action(self.generation) else {
             // Without a failed command the window's Retry reopens the shown device, as the release window does.
             self.reopen();
             return;
         };
+        if matches!(action, RetryAction::Mode(_) | RetryAction::ModeSelection(_))
+            && self.modes.retry_waiting()
+        {
+            // A mode command is still pending (or a Retry waits behind a pending preset): repeating the
+            // click is a no-op and must not advance the shown banner's submission identity before the
+            // pending command's own typed result arrives.
+            return;
+        }
+        let Some(token) = self.banner.retry(self.generation) else {
+            return;
+        };
         match token.action() {
-            RetryAction::Mode(setting) => self.submit_mode(setting, Some(token)),
+            RetryAction::Mode(setting) => {
+                let _ =
+                    self.modes
+                        .retry(&window, app_modes::ModeRequest::SoundMode(setting), token);
+                self.render_tray();
+            }
             RetryAction::ModeSelection(request) => {
-                // A failure of the tray panel's mode notice repeats through the tray handler, so the retry is
-                // pending and busy exactly like the original click. Another mode's banner failure keeps the
-                // page's own path.
-                let tray_key = self.modes.tray_retry_key();
-                if tray_key.is_some() && request.tray_key() == tray_key.as_deref() {
-                    let _ = self.tray_retry();
+                // A failed tray selection repeats through the same pending identity as the original tray
+                // selection, independently of which command family currently owns the tray notice slot. The
+                // exact request stored in the banner token is submitted; a stale, already-confirmed or no
+                // longer offered mode is dismissed before any frame.
+                if let Some(key) = request.tray_key()
+                    && self.modes.owns_tray_retry(key)
+                {
+                    let _ = self.retry_failed_tray_mode(&window, request, token);
                 } else {
-                    self.modes.retry(&window, request, token);
+                    let _ = self.modes.retry(&window, request, token);
                 }
+                self.render_tray();
             }
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
             RetryAction::FactoryPreset(setting) => self.eq.retry_factory(&window, setting, token),
@@ -769,6 +833,89 @@ impl Backend {
                 super::app_library::LibraryRequest::Profile(name),
                 token,
             ),
+        }
+    }
+
+    /// Repeats a failed tray mode selection from the main window's banner while preserving the exact
+    /// command and tray pending identity. The tray panel's current notice owner does not gate this Retry.
+    fn retry_failed_tray_mode(
+        &mut self,
+        window: &AppWindow,
+        request: app_modes::ModeRequest,
+        token: CommandToken,
+    ) -> bool {
+        let Some(key) = request.tray_key() else {
+            return false;
+        };
+        let view = self.tray_panel_view();
+        if view.pending_mode.is_some() {
+            // This failed mode selection (or another mode command) is already pending: a second Retry is a
+            // no-op and must not start another command.
+            return false;
+        }
+        let Some(panel_request) = view.admit_mode_retry(key) else {
+            self.modes.abandon_retry(window, token, request);
+            return false;
+        };
+        if view.pending_preset.is_some() {
+            // Do not queue behind the preset in the session: show the retry as pending on both surfaces
+            // and revalidate it when the preset's own typed end settles the confirmed state.
+            return self.modes.defer_tray_retry(
+                window,
+                request,
+                token,
+                panel_request,
+                key.to_owned(),
+                self.epoch,
+            );
+        }
+        self.modes.retry_tray_mode(
+            window,
+            request,
+            token,
+            panel_request,
+            key.to_owned(),
+            self.epoch,
+        )
+    }
+
+    /// Revalidates a main-window mode Retry that was clicked while a preset was pending. The preset's
+    /// typed end (or the reconnect snapshot that dropped its pending progress) makes it eligible; a
+    /// still-pending preset leaves it waiting. Both events re-render the tray at their end.
+    fn resume_deferred_mode_retry(&mut self, fresh_confirmed: Option<(&DeviceState, u64)>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.tray_panel_view().pending_preset.is_some() {
+            return;
+        }
+        let _ = self.modes.resume_deferred_retry(&window, fresh_confirmed);
+    }
+
+    /// Clears a failed mode Retry when its tile is no longer offered by the current confirmed state or
+    /// tray settings. A pending command keeps its own typed completion.
+    fn retire_unoffered_mode_retry(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let view = self.tray_panel_view();
+        if view.connection != TrayPanelConnection::Ready {
+            // A reconnecting or disconnected view disables every mode only because the link is not current;
+            // its tiles are still offered once Ready returns, and the mode result owns its pending notice.
+            return;
+        }
+        let offered: Vec<String> = view
+            .modes
+            .into_iter()
+            .filter(|mode| mode.enabled)
+            .map(|mode| mode.key)
+            .collect();
+        if let Some(key) = self
+            .modes
+            .retire_unoffered_tray_retry(|key| offered.iter().any(|candidate| candidate == key))
+        {
+            self.banner
+                .clear_mode_selection(&window, self.generation, &key);
         }
     }
 
@@ -945,6 +1092,9 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
+        // A new attempt epoch invalidates every token of the previous target: its late completion can no
+        // longer show a banner or make Retry repeat the previous device's command on this one.
+        self.banner.set_epoch(&window, self.epoch);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
         self.settings.detach();
@@ -1015,6 +1165,8 @@ impl Backend {
         };
         // The sound-mode page's tiles and sub-mode rows share this action with the device-setting rows.
         if self.modes.set_option(&window, id, index) {
+            // A main-window mode choice can displace a deferred tray pending mode/banner.
+            self.render_tray();
             return;
         }
         let Ok(selected) = usize::try_from(index) else {
@@ -1125,35 +1277,37 @@ impl Backend {
         &mut self.library
     }
 
-    fn submit_mode(&mut self, setting: SoundModeSetting, retry: Option<CommandToken>) {
-        let Some(window) = self.window() else {
-            return;
-        };
+    fn submit_mode(&mut self, setting: SoundModeSetting) {
+        if let Some(token) = self.modes.take_deferred_retry_token() {
+            if let Some(window) = self.window() {
+                // The main window's new scale choice is newer than a Retry waiting behind a pending preset.
+                self.banner.abandon_token(&window, &token);
+            }
+            self.render_tray();
+        }
         let Some(handle) = self.session.handle() else {
             return;
         };
         let generation = self.generation;
-        let token =
-            retry.unwrap_or_else(|| self.banner.submit(generation, RetryAction::Mode(setting)));
+        let token = self.banner.submit(generation, RetryAction::Mode(setting));
         match handle.dispatch_in_generation(SessionCommand::SetSoundMode(setting), generation) {
             Ok(pending) => {
-                let banner = self.banner.clone();
-                let weak = window.as_weak();
+                let dispatch = self.dispatch.clone();
+                let epoch = token.epoch();
                 self.runtime.spawn(async move {
                     let (result, _revision) = pending.wait_with_admission_and_revision().await;
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(window) = weak.upgrade() {
-                            match tone_of_outcome(&result) {
-                                None => banner.succeed(&window, token),
-                                Some(tone) => banner.fail(&window, token, tone),
-                            }
-                        }
+                    dispatch(Event::ModeFinished {
+                        epoch,
+                        token,
+                        tone: tone_of_outcome(&result),
                     });
                 });
             }
             Err(error) => {
-                self.banner
-                    .fail(&window, token, banner::tone_of_dispatch_error(&error));
+                if let Some(window) = self.window() {
+                    self.banner
+                        .fail(&window, token, banner::tone_of_dispatch_error(&error));
+                }
                 tracing::debug!("the pilot refused the sound-mode command: {error:?}");
             }
         }
@@ -1514,9 +1668,16 @@ impl Backend {
             &mut view,
             self.preferences.settings().tray_items.airplane_mode,
         );
-        // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown; a
-        // preset result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
-        view.can_retry |= live && mode_owns_notice && self.modes.tray_retry_key().is_some();
+        // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown and
+        // whose tile is still offered (a hidden Airplane Mode tile has no retryable panel action). A preset
+        // result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
+        view.can_retry |= live
+            && mode_owns_notice
+            && self.modes.tray_retry_key().is_some_and(|key| {
+                view.modes
+                    .iter()
+                    .any(|mode| mode.enabled && mode.key == key)
+            });
         view
     }
 

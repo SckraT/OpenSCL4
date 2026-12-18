@@ -241,8 +241,11 @@ msgstr "Bluetooth-Einstellungen"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "„{}“ konnte nicht geändert werden. Das Gerät hat den bisherigen Wert behalten."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Die Änderung an „{}“ wurde gesendet, aber das Gerät hat sie nicht bestätigt. Der aktuelle Wert ist unbekannt."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "Die Änderung an „{}“ wurde nicht bestätigt. Der aktuelle Wert ist unbekannt."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Die Änderung an „{}“ wurde möglicherweise gesendet, aber das Gerät hat sie nicht bestätigt. Der aktuelle Wert ist unbekannt."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "Die Änderung wurde gesendet, aber das Gerät hat sie nicht bestätigt. Angezeigt wird die zuletzt bestätigte Kurve."
@@ -1492,14 +1495,14 @@ msgstr "Unbekannt"
 msgid "Waiting for confirmation"
 msgstr "Warten auf Bestätigung"
 
-msgid "The command could not be applied. Try again."
-msgstr "Der Befehl konnte nicht angewendet werden. Versuche es erneut."
+msgid "The command did not complete. Try again."
+msgstr "Der Befehl wurde nicht abgeschlossen. Versuche es erneut."
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "Die Änderung wurde abgelehnt. Das Gerät hat den bisherigen Wert behalten."
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Die Änderung wurde gesendet, aber das Gerät hat sie nicht bestätigt. Der aktuelle Wert ist unbekannt."
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Das Gerät hat die Änderung nicht bestätigt. Der aktuelle Wert ist unbekannt."
 
 msgid "Could not change “{}”. {}."
 msgstr "„{}“ konnte nicht geändert werden. {}."
@@ -1508,8 +1511,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "Das Gerät hat die übrigen Einstellungen nicht bestätigt."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "Die Verbindung wurde verloren, bevor die Anwendung des Presets abgeschlossen war. Bereits gesendete Änderungen könnten das Gerät erreicht haben, wurden aber nicht bestätigt."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Die Verbindung wurde verloren, bevor die Anwendung des Presets abgeschlossen war. Änderungen könnten an das Gerät gesendet worden sein, wurden aber nicht bestätigt."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "Das Gerät hat die Änderung an „{}“ nicht bestätigt."

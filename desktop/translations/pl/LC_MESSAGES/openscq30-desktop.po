@@ -241,8 +241,11 @@ msgstr "Ustawienia Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Nie udało się zmienić „{}”. Urządzenie zachowało poprzednią wartość."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Zmiana „{}” została wysłana, ale urządzenie jej nie potwierdziło. Bieżąca wartość jest nieznana."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "Zmiana „{}” nie została potwierdzona. Bieżąca wartość jest nieznana."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Zmiana „{}” mogła zostać wysłana, ale urządzenie jej nie potwierdziło. Bieżąca wartość jest nieznana."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "Zmiana została wysłana, ale urządzenie jej nie potwierdziło. Wyświetlana jest ostatnia potwierdzona krzywa."
@@ -1495,14 +1498,14 @@ msgstr "Nieznany"
 msgid "Waiting for confirmation"
 msgstr "Oczekiwanie na potwierdzenie"
 
-msgid "The command could not be applied. Try again."
-msgstr "Nie udało się wykonać polecenia. Spróbuj ponownie."
+msgid "The command did not complete. Try again."
+msgstr "Polecenie nie zostało ukończone. Spróbuj ponownie."
 
 msgid "The change was rejected. The device kept its previous value."
 msgstr "Zmiana została odrzucona. Urządzenie zachowało poprzednią wartość."
 
-msgid "The change was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Zmiana została wysłana, ale urządzenie jej nie potwierdziło. Bieżąca wartość jest nieznana."
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Urządzenie nie potwierdziło zmiany. Bieżąca wartość jest nieznana."
 
 msgid "Could not change “{}”. {}."
 msgstr "Nie udało się zmienić „{}”. {}."
@@ -1511,8 +1514,8 @@ msgid "The device did not confirm the remaining settings."
 msgstr "Urządzenie nie potwierdziło pozostałych ustawień."
 
 
-msgid "The connection was lost before the preset application completed. Changes already sent may have reached the device but were not confirmed."
-msgstr "Połączenie zostało utracone, zanim zakończono stosowanie presetu. Wysłane już zmiany mogły dotrzeć do urządzenia, ale nie zostały potwierdzone."
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Połączenie zostało utracone, zanim zakończono stosowanie presetu. Zmiany mogły zostać wysłane do urządzenia, ale nie zostały potwierdzone."
 
 msgid "The device did not confirm the change to “{}”."
 msgstr "Urządzenie nie potwierdziło zmiany „{}”."
