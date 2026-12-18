@@ -20,3 +20,23 @@ fun quickPresetNotificationSlots(slotNames: List<String?>): List<QuickPresetNoti
  */
 fun retainExistingQuickPresets(slotNames: List<String?>, existingNames: Set<String>): List<String?> =
     slotNames.map { name -> name?.takeIf { it in existingNames } }
+
+/** One quick preset button together with the version of the stored record it was built from. */
+data class VersionedQuickPresetNotificationSlot(val slotIndex: Int, val name: String, val revision: Long)
+
+/**
+ * Maps the stored quick preset slots to the versioned buttons of the modular device notification.
+ *
+ * A slot whose name has no stored version is dropped instead of drawn: the record cannot be confirmed to exist, and a
+ * button built without its version could not be bound to the record it names. The remaining slots keep their original
+ * index, exactly like [quickPresetNotificationSlots], so a button still looks its preset back up in [slotNames].
+ */
+fun versionedQuickPresetNotificationSlots(
+    slotNames: List<String?>,
+    storedRevisions: Map<String, Long>,
+): List<VersionedQuickPresetNotificationSlot> = slotNames
+    .take(QUICK_PRESET_NOTIFICATION_SLOT_COUNT)
+    .mapIndexedNotNull { index, name ->
+        val revision = name?.let(storedRevisions::get) ?: return@mapIndexedNotNull null
+        VersionedQuickPresetNotificationSlot(index, name, revision)
+    }

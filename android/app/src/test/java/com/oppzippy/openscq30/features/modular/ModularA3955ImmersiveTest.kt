@@ -123,7 +123,7 @@ class ModularA3955ImmersiveTest {
             surface = ready,
             featuredSettingIds = listOf("immersiveExperience"),
             slotNames = emptyList(),
-            existingPresetNames = emptySet(),
+            existingPresets = emptyMap(),
         )
         assertEquals(listOf("immersiveExperience"), content.featuredSettingIds)
 

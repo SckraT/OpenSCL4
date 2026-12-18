@@ -126,6 +126,10 @@ class ModularCatalogTest {
             ModularPilotRejection.STALE_REVISION,
             ModularRejection.STALE_REVISION.toPilotRejection(),
         )
+        assertEquals(
+            ModularPilotRejection.STALE_STORED_PRESET,
+            ModularRejection.STALE_STORED_PRESET.toPilotRejection(),
+        )
     }
 
     @Test

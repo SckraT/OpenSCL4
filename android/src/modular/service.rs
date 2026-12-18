@@ -619,13 +619,24 @@ impl ModularSessionService {
     /// any frame. The dispatch shares the execution right with every other
     /// write, so two submitted writes never interleave.
     ///
-    /// The request carries the session token and the confirmed revision the
-    /// surface was built from. Both are checked again under the write lock
-    /// before the store is read or any frame can leave: a token naming another
-    /// session is [`ModularRejection::StaleSession`], and a revision that is no
-    /// longer the current confirmed revision is
-    /// [`ModularRejection::StaleRevision`], in both cases reported as a typed
-    /// rejection with no omitted fields.
+    /// The request carries the session token, the confirmed revision and the
+    /// version of the stored record the surface was built from. All three are
+    /// checked again under the write lock before any frame can leave: a token
+    /// naming another session is [`ModularRejection::StaleSession`], a revision
+    /// that is no longer the current confirmed revision is
+    /// [`ModularRejection::StaleRevision`], and a record whose version is not
+    /// the one the request was formed from is
+    /// [`ModularRejection::StaleStoredPreset`]. Every one of those refusals is
+    /// reported as a typed rejection with no omitted fields and no frame.
+    ///
+    /// The returned [`ModularStoredPresetApply::preset_revision`] names the
+    /// record version this result belongs to only when the session confirmed
+    /// the write; every other outcome reports `0`, so a caller never reads a
+    /// version out of a refusal.
+    ///
+    /// The record and its version are read once, in the same critical section
+    /// that decides the request, so an accepted request applies exactly the
+    /// version it was validated against and never switches to a newer one.
     pub fn apply_stored_quick_preset(
         &self,
         session_token: u64,
@@ -633,6 +644,7 @@ impl ModularSessionService {
         store: String,
         model: String,
         name: String,
+        preset_revision: u64,
     ) -> Result<ModularStoredPresetApply, ModularServiceError> {
         let runtime = self
             .inner
@@ -664,6 +676,7 @@ impl ModularSessionService {
                     reason: ModularRejection::StaleSession,
                 },
                 omitted_fields: 0,
+                preset_revision: 0,
             });
         }
         let confirmed = {
@@ -675,6 +688,7 @@ impl ModularSessionService {
                         reason: ModularRejection::StaleRevision,
                     },
                     omitted_fields: 0,
+                    preset_revision: 0,
                 });
             }
             match &raw.connection {
@@ -682,9 +696,20 @@ impl ModularSessionService {
                 _ => return Err(ModularServiceError::NotReady),
             }
         };
-        let preset = profiles::stored_quick_preset(&store, &model, &name)
+        let stored = profiles::stored_quick_preset(&store, &model, &name)
             .map_err(|_| ModularServiceError::ProfileStoreUnavailable)?
             .ok_or(ModularServiceError::StoredPresetNotFound)?;
+        if stored.revision != preset_revision {
+            return Ok(ModularStoredPresetApply {
+                result: ModularWriteResult::Rejected {
+                    reason: ModularRejection::StaleStoredPreset,
+                },
+                omitted_fields: 0,
+                preset_revision: 0,
+            });
+        }
+        let validated_revision = stored.revision;
+        let preset = stored.preset;
         if !profiles::models_match(&preset.key.model, confirmed.model.code()) {
             return Err(ModularServiceError::StoredPresetModelMismatch);
         }
@@ -719,9 +744,19 @@ impl ModularSessionService {
             )
         };
         remember_confirmed_strengths(&self.inner, current_token, &handle);
+        // Only a confirmed outcome names the record version it applied. A
+        // refusal or a failure reports `0`, so the version is never read out
+        // of a result that did not apply a record.
+        let applied_revision = match &result {
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. } => {
+                validated_revision
+            }
+            _ => 0,
+        };
         Ok(ModularStoredPresetApply {
             result,
             omitted_fields,
+            preset_revision: applied_revision,
         })
     }
 

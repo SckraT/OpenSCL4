@@ -20,7 +20,7 @@ use std::{collections::HashSet, path::Path};
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_profiles::{
     EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
-    ProfileStoreError, QuickPreset, QuickPresetField,
+    ProfileStoreError, QuickPreset, QuickPresetField, VersionedLibrary,
 };
 use openscq30_lib::{
     client::catalog,
@@ -197,9 +197,90 @@ pub fn stored_quick_preset_names(
     Ok(names)
 }
 
+/// The name and the version of every stored quick preset of one model.
+///
+/// A surface action is bound to the record it was built from: the version
+/// identifies that record, so an action built from an older version of the
+/// record is refused instead of applying the record the store holds now. Every
+/// name resolves to the record [`stored_quick_preset`] resolves for it.
+#[uniffi::export]
+pub fn stored_quick_preset_identities(
+    store: String,
+    model: String,
+) -> Result<Vec<ModularStoredPresetIdentity>, ModularProfileStoreError> {
+    let Some(versioned) = load_versioned(&store)? else {
+        return Ok(Vec::new());
+    };
+    let snapshot = &versioned.library.snapshot;
+    let mut names = snapshot
+        .quick_presets
+        .iter()
+        .filter(|preset| models_match(&preset.key.model, &model))
+        .map(|preset| preset.key.name.as_str())
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    names.dedup();
+    Ok(names
+        .into_iter()
+        .filter_map(|name| {
+            let resolved = resolve_quick_preset(snapshot, &model, name)?;
+            Some(ModularStoredPresetIdentity {
+                name: name.to_owned(),
+                revision: versioned
+                    .quick_preset_revision(&resolved.key)
+                    .unwrap_or_default(),
+            })
+        })
+        .collect())
+}
+
+/// Resolves one stored quick preset of a snapshot by exact name and model.
+///
+/// The first exact model match wins; a name that only matches under the other
+/// model spelling is used when no exact match exists. Both the read of one
+/// record and the listing of every record resolve through this one rule, so a
+/// listed identity always names the record a read of that name returns.
+fn resolve_quick_preset<'a>(
+    snapshot: &'a ProfileSnapshot,
+    model: &str,
+    name: &str,
+) -> Option<&'a QuickPreset> {
+    let mut matching = snapshot
+        .quick_presets
+        .iter()
+        .filter(|preset| preset.key.name == name);
+    let exact = matching.clone().find(|preset| preset.key.model == model);
+    exact.or_else(|| matching.find(|preset| models_match(&preset.key.model, model)))
+}
+
 /// Loads the active snapshot of a migrated store.
 fn load_snapshot(store: &str) -> Result<Option<ProfileSnapshot>, ModularProfileStoreError> {
     ProfileStore::new(store).load().map_err(Into::into)
+}
+
+/// Loads the active library of a migrated store with the version of every record.
+fn load_versioned(store: &str) -> Result<Option<VersionedLibrary>, ModularProfileStoreError> {
+    ProfileStore::new(store)
+        .load_versioned_library()
+        .map_err(Into::into)
+}
+
+/// One stored quick preset together with the version of its record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredQuickPreset {
+    /// The committed record.
+    pub preset: QuickPreset,
+    /// The version of that record in the committed store.
+    pub revision: u64,
+}
+
+/// The name and the version of one stored quick preset of a model.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularStoredPresetIdentity {
+    /// The stored name.
+    pub name: String,
+    /// The version of that record in the committed store.
+    pub revision: u64,
 }
 
 /// Loads the active snapshot of a store that must already exist.
@@ -254,29 +335,27 @@ pub fn models_match(stored: &str, requested: &str) -> bool {
 
 /// Loads one stored quick preset resolved by model and exact name.
 ///
-/// The first exact model match wins; a name that only matches under the other
-/// model spelling is used when no exact match exists.
+/// The record is resolved by the shared rule of [`resolve_quick_preset`], so a
+/// name listed by [`stored_quick_preset_identities`] reads back the record that
+/// listing names.
 pub fn stored_quick_preset(
     store: &str,
     model: &str,
     name: &str,
-) -> Result<Option<QuickPreset>, ModularProfileStoreError> {
-    let Some(snapshot) = load_snapshot(store)? else {
+) -> Result<Option<StoredQuickPreset>, ModularProfileStoreError> {
+    let Some(versioned) = load_versioned(store)? else {
         return Ok(None);
     };
-    let mut matching = snapshot
-        .quick_presets
-        .iter()
-        .filter(|preset| preset.key.name == name);
-    let exact = matching
-        .clone()
-        .find(|preset| preset.key.model == model)
-        .cloned();
-    Ok(exact.or_else(|| {
-        matching
-            .find(|preset| models_match(&preset.key.model, model))
-            .cloned()
-    }))
+    Ok(
+        resolve_quick_preset(&versioned.library.snapshot, model, name).map(|preset| {
+            StoredQuickPreset {
+                revision: versioned
+                    .quick_preset_revision(&preset.key)
+                    .unwrap_or_default(),
+                preset: preset.clone(),
+            }
+        }),
+    )
 }
 
 /// The session request of a stored quick preset, and how many enabled fields stay in the store.
@@ -467,21 +546,33 @@ pub(super) fn import_equalizer_profiles(
 }
 
 /// Reads every stored quick preset of one model as JSON for the profile editor.
+///
+/// Every entry carries the version of its record, so the client can bind an
+/// action to the record it displayed instead of to the name alone.
 #[uniffi::export]
 pub fn stored_quick_presets_json(
     store: String,
     model: String,
 ) -> Result<String, ModularProfileStoreError> {
-    let Some(snapshot) = load_snapshot(&store)? else {
+    let Some(versioned) = load_versioned(&store)? else {
         return Ok("[]".to_owned());
     };
-    let mut presets = snapshot
+    let mut presets = versioned
+        .library
+        .snapshot
         .quick_presets
         .iter()
         .filter(|preset| models_match(&preset.key.model, &model))
         .map(|preset| {
-            serde_json::to_value(&preset.fields)
-                .map(|fields| serde_json::json!({ "name": preset.key.name, "fields": fields }))
+            serde_json::to_value(&preset.fields).map(|fields| {
+                serde_json::json!({
+                    "name": preset.key.name,
+                    "fields": fields,
+                    "revision": versioned
+                        .quick_preset_revision(&preset.key)
+                        .unwrap_or_default(),
+                })
+            })
         })
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| ModularProfileStoreError::InvalidData)?;

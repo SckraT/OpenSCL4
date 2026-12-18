@@ -315,6 +315,7 @@ enum class ModularPilotRejection {
     UNSUPPORTED_SOUND_MODE,
     STALE_SESSION,
     STALE_REVISION,
+    STALE_STORED_PRESET,
 }
 
 /** Typed failure of an accepted command. */
@@ -358,12 +359,23 @@ data class ModularPilotCycle(val changed: ModularPilotWriteOutcome, val restored
  * [omittedFields] counts the preset's enabled 1.x fields that stay in the profile
  * store but are outside the pilot's sound-mode and equalizer projection.
  */
-data class ModularPilotStoredPresetResult(val outcome: ModularPilotWriteOutcome, val omittedFields: Int)
+data class ModularPilotStoredPresetResult(
+    val outcome: ModularPilotWriteOutcome,
+    val omittedFields: Int,
+    /**
+     * The version of the stored record the outcome belongs to.
+     *
+     * Only a confirmed outcome (Applied or AlreadyInState) names the version the session applied;
+     * every other outcome reports 0, so a version is never read out of a refusal or a failure.
+     */
+    val presetRevision: Long,
+)
 
 internal fun ModularStoredPresetApply.toPilotStoredPresetResult(): ModularPilotStoredPresetResult =
     ModularPilotStoredPresetResult(
         outcome = result.toPilotWriteOutcome(),
         omittedFields = omittedFields.toInt(),
+        presetRevision = presetRevision.toLong(),
     )
 
 /** Typed lifecycle failure of a pilot operation. */
@@ -650,6 +662,7 @@ internal fun ModularRejection.toPilotRejection(): ModularPilotRejection = when (
     ModularRejection.UNSUPPORTED_SOUND_MODE -> ModularPilotRejection.UNSUPPORTED_SOUND_MODE
     ModularRejection.STALE_SESSION -> ModularPilotRejection.STALE_SESSION
     ModularRejection.STALE_REVISION -> ModularPilotRejection.STALE_REVISION
+    ModularRejection.STALE_STORED_PRESET -> ModularPilotRejection.STALE_STORED_PRESET
 }
 
 internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandFailure = when (this) {

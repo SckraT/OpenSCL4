@@ -65,6 +65,9 @@ class ModularPilotStoredPresetsTest {
     fun applyingAMigratedPresetUsesTheConfirmedModelAndName() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary(
             namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
+            identitiesResult = StoredQuickPresetIdentities.Available(
+                listOf(StoredQuickPresetIdentity("В дороге", 12L)),
+            ),
             result = ModularPilotStoredPresetResult(
                 outcome = ModularPilotWriteOutcome.Applied(
                     snapshot(
@@ -73,6 +76,7 @@ class ModularPilotStoredPresetsTest {
                     ).toPilotSnapshot(),
                 ),
                 omittedFields = 2,
+                presetRevision = 12L,
             ),
         )
         val viewModel = viewModel(storedPresets)
@@ -83,6 +87,11 @@ class ModularPilotStoredPresetsTest {
         val state = awaitState(viewModel) { it.storedPresetResult != null }
 
         assertEquals(listOf("A3954" to "В дороге"), storedPresets.applied)
+        assertEquals(
+            "the application carries the revision of the listed record",
+            listOf(12L),
+            storedPresets.appliedPresetRevisions,
+        )
         assertEquals(2, state.storedPresetResult?.omittedFields)
         assertTrue(state.storedPresetResult?.outcome is ModularPilotWriteOutcome.Applied)
         assertEquals(
@@ -99,6 +108,7 @@ class ModularPilotStoredPresetsTest {
             result = ModularPilotStoredPresetResult(
                 outcome = ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
                 omittedFields = 1,
+                presetRevision = 0L,
             ),
         )
         val viewModel = viewModel(storedPresets)

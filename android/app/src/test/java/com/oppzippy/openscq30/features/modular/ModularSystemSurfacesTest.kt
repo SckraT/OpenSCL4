@@ -6,7 +6,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
-import com.oppzippy.openscq30.features.soundcoredevice.service.QuickPresetNotificationSlot
+import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularCatalogEntry
@@ -273,6 +273,7 @@ class ModularSystemSurfacesTest {
             viewRevision = 8L,
             presetModel = "A3954",
             presetName = "travel",
+            presetRevision = 3L,
         )
         val write = ModularPilotActionRequest(
             action = ModularPilotAction.SET_SETTING,
@@ -419,6 +420,17 @@ class ModularSystemSurfacesTest {
                 settingId = "ldac",
             ),
         )
+        assertNull(
+            ModularPilotActionRequest.fromExtras(
+                action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+                sequence = 1L,
+                processId = "p",
+                sessionGeneration = 3L,
+                viewRevision = 2L,
+                presetModel = "A3954",
+                presetName = "travel",
+            ),
+        )
         val preset = ModularPilotActionRequest.fromExtras(
             action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
             sequence = 1L,
@@ -427,15 +439,21 @@ class ModularSystemSurfacesTest {
             viewRevision = 2L,
             presetModel = "A3954",
             presetName = "travel",
+            presetRevision = 4L,
         )
         assertNotNull(preset)
         assertEquals(ModularPilotAction.QUICK_PRESET, preset?.action)
         assertEquals(2L, preset?.viewRevision)
+        assertEquals(4L, preset?.presetRevision)
 
         val base = preset!!
         assertTrue(
             "a different preset name needs its own PendingIntent identity",
             base.identityKey() != base.copy(presetName = "night").identityKey(),
+        )
+        assertTrue(
+            "a different stored preset revision needs its own PendingIntent identity",
+            base.identityKey() != base.copy(presetRevision = 5L).identityKey(),
         )
         val write = ModularPilotActionRequest(
             action = ModularPilotAction.SET_SETTING,
@@ -638,19 +656,27 @@ class ModularSystemSurfacesTest {
             surface = ready,
             featuredSettingIds = listOf("batteryLevel"),
             slotNames = listOf("travel", null, "gone"),
-            existingPresetNames = setOf("travel", "gone"),
+            existingPresets = mapOf("travel" to 7L, "gone" to 8L),
         )
 
         assertEquals(listOf("batteryLevel"), content.featuredSettingIds)
-        assertEquals(listOf(QuickPresetNotificationSlot(0, "travel")), content.quickPresets)
+        assertEquals(
+            listOf(VersionedQuickPresetNotificationSlot(0, "travel", 7L)),
+            content.quickPresets,
+        )
+        assertEquals(
+            "the slot carries the stored revision read while building the notification",
+            7L,
+            content.quickPresets.single().revision,
+        )
         assertEquals(
             "a slot naming a removed preset is dropped while the later slot keeps its index",
-            listOf(QuickPresetNotificationSlot(1, "travel")),
+            listOf(VersionedQuickPresetNotificationSlot(1, "travel", 9L)),
             modularNotificationContent(
                 surface = ready,
                 featuredSettingIds = emptyList(),
                 slotNames = listOf("gone", "travel"),
-                existingPresetNames = setOf("travel"),
+                existingPresets = mapOf("travel" to 9L),
             ).quickPresets,
         )
         assertTrue(
@@ -659,7 +685,7 @@ class ModularSystemSurfacesTest {
                 surface = ready.copy(writable = false),
                 featuredSettingIds = listOf("batteryLevel"),
                 slotNames = listOf("travel"),
-                existingPresetNames = setOf("travel"),
+                existingPresets = mapOf("travel" to 7L),
             ).quickPresets.isEmpty(),
         )
         assertTrue(
@@ -668,7 +694,7 @@ class ModularSystemSurfacesTest {
                 surface = ModularPilotSurface.Connecting("A3954"),
                 featuredSettingIds = emptyList(),
                 slotNames = listOf("travel"),
-                existingPresetNames = setOf("travel"),
+                existingPresets = mapOf("travel" to 7L),
             ).quickPresets.isEmpty(),
         )
         assertTrue(
@@ -677,7 +703,7 @@ class ModularSystemSurfacesTest {
                 surface = ready,
                 featuredSettingIds = listOf("batteryLevel"),
                 slotNames = listOf("travel"),
-                existingPresetNames = null,
+                existingPresets = null,
             ).quickPresets.isEmpty(),
         )
     }
@@ -753,6 +779,7 @@ class ModularSystemSurfacesTest {
             store = "store",
             model = "A3954",
             name = "travel",
+            presetRevision = 42L,
             expectedRevision = shownRevision,
             expectedSession = token,
         ).toPilotStoredPresetResult()
@@ -761,6 +788,7 @@ class ModularSystemSurfacesTest {
             stale.outcome,
         )
         assertEquals(0, stale.omittedFields)
+        assertEquals(0L, stale.presetRevision)
         assertTrue("a stale stored preset sends no frame", bridge.storedPresetApplies.isEmpty())
         assertEquals(1, bridge.storedPresetApplyCalls.size)
         assertEquals(shownRevision.toULong(), bridge.storedPresetApplyCalls.single().revision)
@@ -770,10 +798,59 @@ class ModularSystemSurfacesTest {
             store = "store",
             model = "A3954",
             name = "travel",
+            presetRevision = 42L,
             expectedRevision = fresh.view.revision,
             expectedSession = requireNotNull(fresh.sessionToken),
         ).toPilotStoredPresetResult()
         assertTrue(applied.outcome is ModularPilotWriteOutcome.Applied)
+        assertEquals(42L, applied.presetRevision)
+        assertEquals(listOf("A3954" to "travel"), bridge.storedPresetApplies)
+        coordinator.disconnectSession()
+        runCurrent()
+    }
+
+    @Test
+    fun aStoredPresetWhoseRecordRevisionChangedIsRejectedWithoutAFrame() = runTest {
+        val bridge = FakeModularSessionBridge()
+        bridge.storedPresetRevisions["A3954" to "travel"] = 2uL
+        val service = ModularDeviceService(StandardTestDispatcher(testScheduler)) { bridge }
+        val coordinator = AutoConnectCoordinator(
+            session = service,
+            isAutoConnectEnabled = { true },
+            scope = backgroundScope,
+        )
+        coordinator.requestSessionOpen()
+        runCurrent()
+        bridge.emitReady()
+        runCurrent()
+        val shown = coordinator.pilotState.value
+        val stale = service.applyStoredQuickPreset(
+            store = "store",
+            model = "A3954",
+            name = "travel",
+            presetRevision = 1L,
+            expectedRevision = shown.view.revision,
+            expectedSession = requireNotNull(shown.sessionToken),
+        ).toPilotStoredPresetResult()
+
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            stale.outcome,
+        )
+        assertEquals(0L, stale.presetRevision)
+        assertEquals(1uL, bridge.storedPresetApplyCalls.single().presetRevision)
+        assertTrue("a stale stored version sends no frame", bridge.storedPresetApplies.isEmpty())
+
+        val applied = service.applyStoredQuickPreset(
+            store = "store",
+            model = "A3954",
+            name = "travel",
+            presetRevision = 2L,
+            expectedRevision = shown.view.revision,
+            expectedSession = requireNotNull(shown.sessionToken),
+        ).toPilotStoredPresetResult()
+        assertTrue(applied.outcome is ModularPilotWriteOutcome.Applied)
+        assertEquals(2L, applied.presetRevision)
         assertEquals(listOf("A3954" to "travel"), bridge.storedPresetApplies)
         coordinator.disconnectSession()
         runCurrent()
@@ -824,7 +901,7 @@ class ModularSystemSurfacesTest {
             surface = surface,
             featuredSettingIds = listOf("spatialAudio"),
             slotNames = listOf("travel"),
-            existingPresetNames = setOf("travel"),
+            existingPresets = mapOf("travel" to 5L),
         )
         assertFalse(content.toString().contains("AA:BB:CC:DD:EE:FF"))
         assertFalse(content.toString().contains("DEMO0000000"))

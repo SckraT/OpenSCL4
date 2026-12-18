@@ -10,9 +10,8 @@ import androidx.core.app.NotificationCompat
 import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.features.soundcoredevice.service.QuickPresetNotificationSlot
-import com.oppzippy.openscq30.features.soundcoredevice.service.quickPresetNotificationSlots
-import com.oppzippy.openscq30.features.soundcoredevice.service.retainExistingQuickPresets
+import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
+import com.oppzippy.openscq30.features.soundcoredevice.service.versionedQuickPresetNotificationSlots
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.bindings.translateValue
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -171,6 +170,7 @@ internal object ModularDeviceNotification {
                             revision.viewRevision,
                             model,
                             slot.name,
+                            slot.revision,
                         ),
                         PendingIntent.FLAG_IMMUTABLE,
                     ),
@@ -183,7 +183,7 @@ internal object ModularDeviceNotification {
     /** The configured notification slots of the model whose snapshot is displayed. */
     data class Content(
         val featuredSettingIds: List<String?> = emptyList(),
-        val quickPresets: List<QuickPresetNotificationSlot> = emptyList(),
+        val quickPresets: List<VersionedQuickPresetNotificationSlot> = emptyList(),
     )
 
     private fun ModularPilotSurface.modelLabelForPresets(): String? = when (this) {
@@ -245,9 +245,10 @@ internal object ModularDeviceNotification {
  * Resolves the configured notification slots of one displayed surface without touching Android state.
  *
  * A quick preset button is offered only on a fresh, writable Ready snapshot: during recovery or on a
- * read-only identity a tap would not be admitted, so the button is not drawn. A slot naming a preset
- * that no longer exists is dropped while the remaining slots keep their original index. When the
- * preset library cannot be read, existence cannot be confirmed, so no preset button is offered.
+ * read-only identity a tap would not be admitted, so the button is not drawn. Each button carries the
+ * stored revision of the record it was built from. A slot naming a preset that no longer exists is
+ * dropped while the remaining slots keep their original index. When the preset library cannot be read,
+ * existence cannot be confirmed, so no preset button is offered.
  * Featured setting ids stay part of the content for every surface that still shows confirmed
  * values.
  */
@@ -255,15 +256,15 @@ internal fun modularNotificationContent(
     surface: ModularPilotSurface,
     featuredSettingIds: List<String?>,
     slotNames: List<String?>,
-    existingPresetNames: Set<String>?,
+    existingPresets: Map<String, Long>?,
 ): ModularDeviceNotification.Content {
     val presetsAllowed = surface is ModularPilotSurface.Ready && surface.writable
-    if (!presetsAllowed || existingPresetNames == null) {
+    if (!presetsAllowed || existingPresets == null) {
         return ModularDeviceNotification.Content(featuredSettingIds = featuredSettingIds)
     }
-    val existing = retainExistingQuickPresets(slotNames, existingPresetNames)
+    val quickPresets = versionedQuickPresetNotificationSlots(slotNames, existingPresets)
     return ModularDeviceNotification.Content(
         featuredSettingIds = featuredSettingIds,
-        quickPresets = quickPresetNotificationSlots(existing),
+        quickPresets = quickPresets,
     )
 }

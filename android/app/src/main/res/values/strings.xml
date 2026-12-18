@@ -213,6 +213,7 @@
     <string name="modular_pilot_rejection_sound_mode">The sound mode cannot be written</string>
     <string name="modular_pilot_rejection_stale_session">The action belongs to a previous session</string>
     <string name="modular_pilot_rejection_stale_revision">The device state changed; read the fresh snapshot</string>
+    <string name="modular_pilot_rejection_stale_stored_preset">The stored preset changed; review it and try again</string>
     <string name="modular_pilot_change_and_restore">Change mode and restore</string>
     <string name="modular_pilot_close_session">Close session</string>
     <string name="modular_pilot_open_session">Open session</string>

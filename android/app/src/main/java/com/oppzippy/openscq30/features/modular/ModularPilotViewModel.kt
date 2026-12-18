@@ -33,6 +33,8 @@ data class ModularPilotUiState(
     val quickPresetResult: ModularPilotWriteOutcome? = null,
     /** Quick presets migrated from the 1.x profile store for the connected model. */
     val storedPresets: List<String> = emptyList(),
+    /** The stored revision of each listed migrated preset. */
+    val storedPresetRevisions: Map<String, Long> = emptyMap(),
     /** Why the migrated preset library cannot be read; null while it reads normally. */
     val storedPresetsFailure: StoredQuickPresetFailure? = null,
     /** The session's typed result of applying one migrated quick preset. */
@@ -268,27 +270,40 @@ class ModularPilotViewModel @Inject constructor(
      * never the requested values.
      */
     fun applyStoredPreset(name: String) {
-        val model = _uiState.value.snapshot?.model ?: return
-        val revision = _uiState.value.view.revision
+        val state = _uiState.value
+        val model = state.snapshot?.model ?: return
+        val presetRevision = state.storedPresetRevisions[name] ?: return
+        val revision = state.view.revision
         runAction(
-            perform = { session -> storedPresets.apply(service, model, name, session, revision) },
-            store = { state, result -> state.copy(storedPresetResult = result) },
+            perform = { session ->
+                storedPresets.apply(service, model, name, presetRevision, session, revision)
+            },
+            store = { current, result ->
+                val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
+                if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
+                    // The displayed record version is behind the store: read the identities again so
+                    // the next attempt is formed from the version the store holds now.
+                    storedPresetsModel = null
+                    loadStoredPresets(model)
+                }
+                current.copy(storedPresetResult = result)
+            },
         )
     }
 
-    /** Loads the migrated preset names of one model once per confirmed model and store update. */
+    /** Loads the migrated preset names and record revisions once per confirmed model and store update. */
     private fun loadStoredPresets(model: String) {
         if (storedPresetsModel == model) return
         storedPresetsModel = model
         viewModelScope.launch {
             val result = try {
-                storedPresets.names(model)
+                storedPresets.identities(model)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
                 // The list is not silently empty: an unreadable store keeps its
                 // typed reason so the screen can report it next to the migration.
-                StoredQuickPresetNames.Failed(
+                StoredQuickPresetIdentities.Failed(
                     (failure as? ModularProfileStoreException)?.toStoreFailure()
                         ?: StoredQuickPresetFailure.UNEXPECTED,
                 )
@@ -297,13 +312,15 @@ class ModularPilotViewModel @Inject constructor(
                 // A replaced connection may have published another model meanwhile.
                 if (state.snapshot?.model != model) return@update state
                 when (result) {
-                    is StoredQuickPresetNames.Available -> state.copy(
-                        storedPresets = result.names,
+                    is StoredQuickPresetIdentities.Available -> state.copy(
+                        storedPresets = result.identities.map { it.name },
+                        storedPresetRevisions = result.identities.associate { it.name to it.revision },
                         storedPresetsFailure = null,
                     )
 
-                    is StoredQuickPresetNames.Failed -> state.copy(
+                    is StoredQuickPresetIdentities.Failed -> state.copy(
                         storedPresets = emptyList(),
+                        storedPresetRevisions = emptyMap(),
                         storedPresetsFailure = result.failure,
                     )
                 }

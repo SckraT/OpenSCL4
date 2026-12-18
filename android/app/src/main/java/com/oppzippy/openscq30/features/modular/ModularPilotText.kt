@@ -111,6 +111,8 @@ internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
     ModularPilotRejection.STALE_SESSION -> R.string.modular_pilot_rejection_stale_session
 
     ModularPilotRejection.STALE_REVISION -> R.string.modular_pilot_rejection_stale_revision
+
+    ModularPilotRejection.STALE_STORED_PRESET -> R.string.modular_pilot_rejection_stale_stored_preset
 }
 
 /** Resource of the typed cause of a failed write. */

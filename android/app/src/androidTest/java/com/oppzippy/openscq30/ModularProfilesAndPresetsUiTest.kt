@@ -48,11 +48,14 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.ModularStoredPresetAction
 import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
+import com.oppzippy.openscq30.ui.ModularStoredPresetsUiState
 import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
+import com.oppzippy.openscq30.ui.reconciledAppliedMark
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import dagger.hilt.android.testing.HiltAndroidTest
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -342,6 +345,82 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun editingTheAppliedPresetRemovesItsAppliedMarkInCompose() {
+        val state = mutableStateOf(
+            ModularStoredPresetsUiState(
+                model = "A3954",
+                presets = listOf(
+                    QuickPreset(
+                        name = "Пресет",
+                        fields = listOf(
+                            QuickPresetField("ambientSoundMode", Value.StringValue("Normal"), true),
+                        ),
+                        revision = 3L,
+                    ),
+                ),
+                lastApplied = "Пресет",
+                lastAppliedRevision = 3L,
+            ),
+        )
+        val toggled = mutableListOf<Triple<String, String, Boolean>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(profileSnapshot()),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    storedPresets = state.value.presets,
+                    lastAppliedStoredPreset = state.value.lastApplied,
+                    onApplyStoredPreset = {},
+                    onSaveStoredPreset = {},
+                    onToggleStoredPresetField = { name, settingId, enabled ->
+                        toggled += Triple(name, settingId, enabled)
+                        // The edited record publishes a new version. The reloaded state is reconciled
+                        // by the production rule, so this check cannot pass on a clearing the screen
+                        // does not perform itself.
+                        val reloaded = listOf(
+                            QuickPreset(
+                                name = name,
+                                fields = listOf(
+                                    QuickPresetField(settingId, Value.StringValue("Normal"), enabled),
+                                ),
+                                revision = 4L,
+                            ),
+                        )
+                        state.value = state.value.copy(presets = reloaded).reconciledAppliedMark(reloaded)
+                    },
+                    onDeleteStoredPreset = {},
+                    onDismissStoredPresetFeedback = {},
+                    legacyEqualizerProfiles = emptyList(),
+                )
+            }
+        }
+        openDeviceAction(getString(R.string.quick_presets))
+        waitFor(hasTestTag("sound_preset_Пресет"))
+        composeRule.onNodeWithText(getString(R.string.sound_preset_applied)).assertExists()
+
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_preset_more, "Пресет")).performClick()
+        waitFor(hasText(getString(R.string.sound_preset_edit)))
+        composeRule.onNodeWithText(getString(R.string.sound_preset_edit)).performClick()
+        waitFor(hasTestTag("sound_preset_editor"))
+        composeRule.onNode(isToggleable() and hasText(translateSettingId("ambientSoundMode"))).performClick()
+        assertEquals(listOf(Triple("Пресет", "ambientSoundMode", false)), toggled)
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        waitFor(hasTestTag("sound_preset_Пресет"))
+
+        composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).assertExists()
+        assertFalse(
+            "the applied mark disappears after the applied preset is edited",
+            composeRule.onAllNodes(hasText(getString(R.string.sound_preset_applied)))
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
     fun stoppedPresetCardShowsReadBackMismatchReasonConfirmedFieldsAndOmittedCount() {
         val snapshot = profileSnapshot().copy(
             mode = ModularPilotMode.NORMAL,
@@ -362,6 +441,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                 ),
             ),
             omittedFields = 3,
+            presetRevision = 0L,
         )
         show(
             readyState(snapshot),
@@ -402,6 +482,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                 ),
             ),
             omittedFields = 0,
+            presetRevision = 0L,
         )
         show(
             readyState(snapshot),

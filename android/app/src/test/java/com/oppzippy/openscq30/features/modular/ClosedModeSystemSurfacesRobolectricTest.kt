@@ -4,11 +4,14 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Looper
+import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectService
@@ -23,6 +26,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
@@ -35,6 +39,7 @@ import com.oppzippy.openscq30.ui.theme.ThemeType
 import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
 import com.oppzippy.openscq30.widget.toWidgetState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -632,6 +637,345 @@ class ClosedModeSystemSurfacesRobolectricTest {
             context.getSharedPreferences("whats-new", Context.MODE_PRIVATE)
                 .getBoolean("version2BreakingChangesMessageShown", false),
         )
+    }
+
+    @Test
+    fun quickPresetIntentIdentityAndParcelExtrasKeepTheirStoredRevision() {
+        val oldIntent = ModularPilotActionReceiver.quickPresetIntent(
+            context,
+            sequence = 7L,
+            sessionGeneration = 3L,
+            viewRevision = 9L,
+            model = "A3954",
+            presetName = "Поездка",
+            presetRevision = 4L,
+        )
+        val sameIntent = ModularPilotActionReceiver.quickPresetIntent(
+            context,
+            sequence = 7L,
+            sessionGeneration = 3L,
+            viewRevision = 9L,
+            model = "A3954",
+            presetName = "Поездка",
+            presetRevision = 4L,
+        )
+        val newerIntent = ModularPilotActionReceiver.quickPresetIntent(
+            context,
+            sequence = 7L,
+            sessionGeneration = 3L,
+            viewRevision = 9L,
+            model = "A3954",
+            presetName = "Поездка",
+            presetRevision = 5L,
+        )
+        assertTrue("the same stored revision keeps the intent identity", oldIntent.filterEquals(sameIntent))
+        assertFalse(
+            "another stored revision gets a distinct intent identity",
+            oldIntent.filterEquals(newerIntent),
+        )
+
+        val oldPending = PendingIntent.getBroadcast(context, 100, oldIntent, PendingIntent.FLAG_IMMUTABLE)
+        val newPending = PendingIntent.getBroadcast(context, 100, newerIntent, PendingIntent.FLAG_IMMUTABLE)
+        assertEquals(100, shadowOf(oldPending).requestCode)
+        assertTrue(
+            "the slot action pending intent stays immutable",
+            shadowOf(oldPending).flags and PendingIntent.FLAG_IMMUTABLE != 0,
+        )
+        assertEquals(
+            "the old pending intent keeps the stored revision it was built for",
+            4L,
+            shadowOf(oldPending).savedIntent
+                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+        )
+        assertEquals(
+            5L,
+            shadowOf(newPending).savedIntent
+                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+        )
+
+        val content = ModularDeviceNotification.Content(
+            quickPresets = listOf(
+                VersionedQuickPresetNotificationSlot(0, "Поездка", 1L),
+                VersionedQuickPresetNotificationSlot(1, "Ночь", 2L),
+            ),
+        )
+        val notification = requireNotNull(
+            ModularDeviceNotification.build(
+                context,
+                readySurface(),
+                ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+                content,
+            ),
+        )
+        val actions = notification.actions.orEmpty()
+        val first = actions.first { it.title.toString() == "Поездка" }
+        val second = actions.first { it.title.toString() == "Ночь" }
+        assertEquals(100, shadowOf(first.actionIntent).requestCode)
+        assertEquals(101, shadowOf(second.actionIntent).requestCode)
+        assertEquals(
+            1L,
+            shadowOf(first.actionIntent).savedIntent
+                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+        )
+        assertEquals(
+            2L,
+            shadowOf(second.actionIntent).savedIntent
+                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+        )
+
+        val parceled = parcelRoundTrip(oldIntent)
+        val parsed = ModularPilotActionReceiver.requestFromIntent(parceled)
+        assertNotNull("a versioned quick preset intent survives a Parcel round-trip", parsed)
+        assertEquals(4L, parsed?.presetRevision)
+        assertEquals("Поездка", parsed?.presetName)
+
+        val sentinel = parcelRoundTrip(
+            Intent(oldIntent).putExtra(
+                ModularPilotActionRequest.EXTRA_PRESET_REVISION,
+                ModularPilotActionRequest.NO_SESSION_GENERATION,
+            ),
+        )
+        assertNull(
+            "the sentinel revision is not a stored record version",
+            ModularPilotActionReceiver.requestFromIntent(sentinel),
+        )
+        val missingIntent = Intent(oldIntent).apply {
+            removeExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION)
+        }
+        val missing = parcelRoundTrip(missingIntent)
+        assertNull(
+            "an old notification without the version extra is refused",
+            ModularPilotActionReceiver.requestFromIntent(missing),
+        )
+
+        // A record of a store written before record versions existed carries version 0, which is a
+        // real version and not the absent sentinel.
+        val zeroVersionIntent = ModularPilotActionReceiver.quickPresetIntent(
+            context,
+            sequence = 7L,
+            sessionGeneration = 3L,
+            viewRevision = 9L,
+            model = "A3954",
+            presetName = "Поездка",
+            presetRevision = 0L,
+        )
+        val zeroVersion = ModularPilotActionReceiver.requestFromIntent(parcelRoundTrip(zeroVersionIntent))
+        assertNotNull("a record of version 0 still forms a complete request", zeroVersion)
+        assertEquals(0L, zeroVersion?.presetRevision)
+
+        val disconnect = ModularPilotActionReceiver.disconnectIntent(context, sequence = 7L)
+        val parceledDisconnect = parcelRoundTrip(disconnect)
+        val parsedDisconnect = ModularPilotActionReceiver.requestFromIntent(parceledDisconnect)
+        assertNotNull(parsedDisconnect)
+        assertNull("the absent session generation sentinel survives the parcel", parsedDisconnect?.sessionGeneration)
+        assertNull("the absent view revision sentinel survives the parcel", parsedDisconnect?.viewRevision)
+        assertEquals(7L, parsedDisconnect?.sequence)
+    }
+
+    /**
+     * R11: an old notification button after the record was edited.
+     *
+     * The broadcast entry point is substituted: `ModularPilotActionHandler` and
+     * `applySurfaceQuickPreset` stand in for `ModularPilotActionReceiver.onReceive`, which needs a
+     * Hilt-injected component this host-JVM check deliberately runs without. Everything below the
+     * entry point is production code, and the intent is the one the real notification builder made.
+     */
+    @Test
+    fun anOldNotificationButtonAfterAnEditIsRefusedWithoutAWriteFrame() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        val service = ModularDeviceService(Dispatchers.Unconfined) { bridge }
+        try {
+            service.openSession()
+            bridge.emitReady()
+            val published = service.publishedSession.value
+            val token = requireNotNull(published.token)
+            val revision = ModularPilotSurfaceRevision(
+                sequence = 7L,
+                sessionToken = token,
+                viewRevision = published.view.revision.toLong(),
+            )
+            val content = ModularDeviceNotification.Content(
+                quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 1L)),
+            )
+            val notification = requireNotNull(
+                ModularDeviceNotification.build(context, readySurface(), revision, content),
+            )
+            val action = notification.actions.orEmpty().first { it.title.toString() == "Поездка" }
+            val oldRequest = requireNotNull(
+                ModularPilotActionReceiver.requestFromIntent(shadowOf(action.actionIntent).savedIntent),
+            )
+            assertEquals(1L, oldRequest.presetRevision)
+
+            // The record is edited after the notification was built; the old button still carries 1.
+            bridge.storedPresetRevisions["A3954" to "Поездка"] = 2uL
+            val library = FakeStoredQuickPresetLibrary().apply {
+                applyHandler = { model, name, presetRevision ->
+                    service.applyStoredQuickPreset(
+                        store = "store",
+                        model = model,
+                        name = name,
+                        presetRevision = presetRevision,
+                        expectedRevision = published.view.revision.toLong(),
+                        expectedSession = token,
+                    ).toPilotStoredPresetResult()
+                }
+            }
+            var applied: ModularPilotStoredPresetResult? = null
+            val handler = ModularPilotActionHandler(
+                currentSequence = { revision.sequence },
+                processId = oldRequest.processId,
+                disconnect = {},
+                retry = {},
+                quickPreset = { request ->
+                    applied = applySurfaceQuickPreset(request, library, service)
+                },
+                currentViewRevision = { revision.viewRevision },
+                currentSessionGeneration = { token.generation },
+                timeoutMillis = 1_000L,
+            )
+
+            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(oldRequest))
+            val result = requireNotNull(applied)
+            assertEquals(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                result.outcome,
+            )
+            assertEquals(0L, result.presetRevision)
+            assertEquals(
+                "the old notification command carries the version it was built for to the bridge",
+                1uL,
+                bridge.storedPresetApplyCalls.single().presetRevision,
+            )
+            assertTrue(
+                "the stale notification sends no write frame",
+                bridge.storedPresetApplies.isEmpty(),
+            )
+
+            // An old-format intent without any version extra is refused before even reaching the bridge.
+            val oldFormat = Intent(context, ModularPilotActionReceiver::class.java).apply {
+                data = Uri.parse(
+                    "openscl4://modular-pilot/action/QUICK_PRESET/7/${oldRequest.processId}/" +
+                        "${token.generation}/${revision.viewRevision}/preset/A3954/Поездка",
+                )
+                putExtra(ModularPilotActionRequest.EXTRA_ACTION, ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME)
+                putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, 7L)
+                putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, oldRequest.processId)
+                putExtra(ModularPilotActionRequest.EXTRA_SESSION_GENERATION, token.generation)
+                putExtra(ModularPilotActionRequest.EXTRA_VIEW_REVISION, revision.viewRevision)
+                putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, "A3954")
+                putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, "Поездка")
+            }
+            val oldFormatRequest = ModularPilotActionReceiver.requestFromIntent(oldFormat)
+            assertNull("an old-format notification is not a complete request", oldFormatRequest)
+            assertTrue(
+                "the refused old-format notification never reaches the bridge",
+                bridge.storedPresetApplyCalls.size == 1,
+            )
+        } finally {
+            service.closeSession()
+        }
+    }
+
+    /**
+     * R12: a delayed old notification button after the record was recreated under the same name.
+     *
+     * The broadcast entry point is substituted the same way as in R11: the handler and the surface
+     * apply function stand in for the injected receiver, while the notification, its intent and the
+     * whole version check below the entry point are the production ones.
+     */
+    @Test
+    fun aDelayedOldNotificationButtonAfterARecreateIsRefusedWithoutAWriteFrame() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        val service = ModularDeviceService(Dispatchers.Unconfined) { bridge }
+        try {
+            service.openSession()
+            bridge.emitReady()
+            val published = service.publishedSession.value
+            val token = requireNotNull(published.token)
+            val revision = ModularPilotSurfaceRevision(
+                sequence = 7L,
+                sessionToken = token,
+                viewRevision = published.view.revision.toLong(),
+            )
+            val content = ModularDeviceNotification.Content(
+                quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 1L)),
+            )
+            val notification = requireNotNull(
+                ModularDeviceNotification.build(context, readySurface(), revision, content),
+            )
+            val action = notification.actions.orEmpty().first { it.title.toString() == "Поездка" }
+            val capturedIntent = shadowOf(action.actionIntent).savedIntent
+            val request = requireNotNull(ModularPilotActionReceiver.requestFromIntent(capturedIntent))
+            assertEquals(1L, request.presetRevision)
+
+            val library = FakeStoredQuickPresetLibrary().apply {
+                applyHandler = { model, name, presetRevision ->
+                    service.applyStoredQuickPreset(
+                        store = "store",
+                        model = model,
+                        name = name,
+                        presetRevision = presetRevision,
+                        expectedRevision = published.view.revision.toLong(),
+                        expectedSession = token,
+                    ).toPilotStoredPresetResult()
+                }
+            }
+            var applied: ModularPilotStoredPresetResult? = null
+            val handler = ModularPilotActionHandler(
+                currentSequence = { revision.sequence },
+                processId = request.processId,
+                disconnect = {},
+                retry = {},
+                quickPreset = { queued ->
+                    applied = applySurfaceQuickPreset(queued, library, service)
+                },
+                currentViewRevision = { revision.viewRevision },
+                currentSessionGeneration = { token.generation },
+                timeoutMillis = 1_000L,
+            )
+
+            // Execution is delayed after goAsync(): the record changes, then is deleted and recreated.
+            bridge.storedPresetRevisions["A3954" to "Поездка"] = 2uL
+            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
+            assertTrue(
+                "an edited record refuses the delayed old button without a frame",
+                bridge.storedPresetApplies.isEmpty(),
+            )
+            assertEquals(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                requireNotNull(applied).outcome,
+            )
+            assertEquals(0L, requireNotNull(applied).presetRevision)
+
+            // The record is recreated under the same name with a third version; the delayed button still
+            // carries version 1 and stays refused.
+            bridge.storedPresetRevisions["A3954" to "Поездка"] = 3uL
+            applied = null
+            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
+            assertEquals(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                requireNotNull(applied).outcome,
+            )
+            assertEquals(0L, requireNotNull(applied).presetRevision)
+            assertTrue("neither delayed attempt sent a write frame", bridge.storedPresetApplies.isEmpty())
+            assertEquals(
+                listOf(1uL, 1uL),
+                bridge.storedPresetApplyCalls.map { it.presetRevision },
+            )
+        } finally {
+            service.closeSession()
+        }
+    }
+
+    private fun parcelRoundTrip(intent: Intent): Intent {
+        val parcel = Parcel.obtain()
+        try {
+            intent.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            return Intent.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
     }
 
     private fun readySurface(): ModularPilotSurface.Ready = ModularPilotSurface.Ready(

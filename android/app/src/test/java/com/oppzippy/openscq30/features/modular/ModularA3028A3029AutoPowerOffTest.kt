@@ -168,7 +168,7 @@ class ModularA3028A3029AutoPowerOffTest {
                     surface = surface,
                     featuredSettingIds = listOf("autoPowerOff"),
                     slotNames = emptyList(),
-                    existingPresetNames = emptySet(),
+                    existingPresets = emptyMap(),
                 )
                 assertEquals(listOf("autoPowerOff"), notification.featuredSettingIds)
             } finally {
@@ -235,7 +235,7 @@ class ModularA3028A3029AutoPowerOffTest {
                     surface = surface,
                     featuredSettingIds = listOf("autoPowerOff"),
                     slotNames = emptyList(),
-                    existingPresetNames = emptySet(),
+                    existingPresets = emptyMap(),
                 )
                 assertEquals(
                     "$code/$variant: the configured featured id is kept for the renderer to filter",

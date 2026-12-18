@@ -13,11 +13,15 @@ import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
+import com.oppzippy.openscq30.features.modular.ModularPilotRejection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
@@ -31,6 +35,7 @@ import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlo
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
+import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -42,6 +47,7 @@ import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -749,11 +755,30 @@ class OpenSCQ30RootViewModelTest {
         )
     }
 
+    private fun presetsOf(vararg presets: Pair<String, Long>): StoredQuickPresetsState =
+        StoredQuickPresetsState.Available(
+            presets.map { (name, revision) -> QuickPreset(name, emptyList(), revision) },
+        )
+
+    private fun confirmedApply(revision: Long): ModularPilotStoredPresetResult =
+        ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.AlreadyInState(readySnapshot("A3954")),
+            omittedFields = 0,
+            presetRevision = revision,
+        )
+
+    private fun showModularWithPresets(name: String, revision: Long) {
+        storedPresets.presetsResult = presetsOf(name to revision)
+        showModularReady()
+    }
+
     @Test
     fun appliedPresetMarkClearsOnANewGenerationOrSessionOfTheSameModel() {
-        showModularReady()
+        storedPresets.result = confirmedApply(4L)
+        showModularWithPresets("В дороге", 4L)
         viewModel.applyModularStoredPreset("В дороге")
         assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(4L, viewModel.modularStoredPresets.value.lastAppliedRevision)
 
         // Same model and token, but a new connection generation: the old device's mark must clear.
         modularState.value = stateOf(
@@ -764,9 +789,11 @@ class OpenSCQ30RootViewModelTest {
             generation = 2,
         )
         assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
 
         viewModel.applyModularStoredPreset("В дороге")
         assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(4L, viewModel.modularStoredPresets.value.lastAppliedRevision)
         // Same model with a new session token (another device of the same model) clears it too.
         modularState.value = stateOf(
             sequence = 4,
@@ -776,6 +803,297 @@ class OpenSCQ30RootViewModelTest {
             generation = 1,
         )
         assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+    }
+
+    @Test
+    fun applyingAPresetMissingFromTheDisplayedListDoesNothing() {
+        storedPresets.presetsResult = presetsOf("Другая" to 1L)
+        showModularReady()
+
+        viewModel.applyModularStoredPreset("Нет в списке")
+        assertTrue("a preset absent from the displayed list is not applied", storedPresets.applied.isEmpty())
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun editingTheAppliedPresetClearsItsMarkAfterTheReload() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        showModularWithPresets("Поездка", 1L)
+        viewModel.applyModularStoredPreset("Поездка")
+        assertEquals("Поездка", viewModel.modularStoredPresets.value.lastApplied)
+
+        // Editing the applied record publishes a new stored revision; the reloaded list must clear the mark.
+        storedPresets.presetsResult = presetsOf("Поездка" to 2L)
+        viewModel.toggleModularStoredPresetField("Поездка", "ambientSoundMode", true)
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals(2L, state.presets.single().revision)
+        assertNull(state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+    }
+
+    @Test
+    fun editingAnotherPresetKeepsTheAppliedMark() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L, "Ночь" to 5L)
+        showModularReady()
+        viewModel.applyModularStoredPreset("Поездка")
+
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L, "Ночь" to 6L)
+        viewModel.toggleModularStoredPresetField("Ночь", "ambientSoundMode", true)
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals("Поездка", state.lastApplied)
+        assertEquals(1L, state.lastAppliedRevision)
+        assertEquals(
+            mapOf("Поездка" to 1L, "Ночь" to 6L),
+            state.presets.associate { it.name to it.revision },
+        )
+    }
+
+    @Test
+    fun recreatingADeletedAppliedPresetDoesNotRestoreTheOldMark() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        showModularWithPresets("Поездка", 1L)
+        viewModel.applyModularStoredPreset("Поездка")
+
+        storedPresets.presetsResult = StoredQuickPresetsState.Available(emptyList())
+        viewModel.deleteModularStoredPreset("Поездка")
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+
+        storedPresets.presetsResult = presetsOf("Поездка" to 3L)
+        viewModel.saveModularStoredPreset("Поездка")
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals(3L, state.presets.single().revision)
+        assertNull("a recreated record keeps no old applied mark", state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+    }
+
+    @Test
+    fun aLateResultOfTheOldVersionDoesNotMarkTheEditedPreset() = runBlocking {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        val applyStarted = CompletableDeferred<Unit>()
+        val applyResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ ->
+            applyStarted.complete(Unit)
+            applyResult.await()
+        }
+        showModularReady()
+        viewModel.applyModularStoredPreset("Поездка")
+        applyStarted.await()
+
+        // The record changes while the old application is in flight.
+        storedPresets.presetsResult = presetsOf("Поездка" to 2L)
+        storedPresets.emitStoreUpdate()
+        assertEquals(2L, viewModel.modularStoredPresets.value.presets.single().revision)
+
+        // The late success belongs to the old version and must not mark the new record.
+        applyResult.complete(confirmedApply(1L))
+
+        val state = viewModel.modularStoredPresets.value
+        assertNull(state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+        assertEquals(2L, state.presets.single().revision)
+    }
+
+    @Test
+    fun aConfirmedResultOfAnotherVersionDoesNotMarkTheAppliedPreset() {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        storedPresets.result = confirmedApply(2L)
+        showModularReady()
+
+        viewModel.applyModularStoredPreset("Поездка")
+
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+    }
+
+    @Test
+    fun outOfOrderResultsDoNotLetAnOlderAttemptOverwriteANewerOne() = runBlocking {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        val firstStarted = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val secondResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                1 -> {
+                    secondStarted.complete(Unit)
+                    secondResult.await()
+                }
+
+                else -> error("unexpected extra application")
+            }
+        }
+        showModularReady()
+        viewModel.applyModularStoredPreset("Поездка")
+        firstStarted.await()
+        viewModel.applyModularStoredPreset("Поездка")
+        secondStarted.await()
+
+        // The newer attempt completes first with a typed refusal.
+        val refusal = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        secondResult.complete(refusal)
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("Поездка", ModularStoredPresetAction.APPLY, refusal),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+
+        // The older attempt arrives later with success; it must not mark or replace the newer feedback.
+        firstResult.complete(confirmedApply(1L))
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("Поездка", ModularStoredPresetAction.APPLY, refusal),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+        assertEquals(listOf(1L, 1L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun anOlderAttemptStillInFlightKeepsANewerConfirmedResultFromMarking() = runBlocking {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        val firstStarted = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val secondResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                1 -> {
+                    secondStarted.complete(Unit)
+                    secondResult.await()
+                }
+
+                else -> error("unexpected extra application")
+            }
+        }
+        showModularReady()
+        viewModel.applyModularStoredPreset("Поездка")
+        firstStarted.await()
+        viewModel.applyModularStoredPreset("Поездка")
+        secondStarted.await()
+
+        // The newer attempt reports a confirmed no-op that publishes no device revision, so the older
+        // attempt can still be admitted after it and leave the device holding its own values. No mark
+        // may name the newer record while that older attempt is in flight.
+        secondResult.complete(confirmedApply(1L))
+        assertNull(
+            "an older attempt in flight keeps the newer result from marking",
+            viewModel.modularStoredPresets.value.lastApplied,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        // The older attempt reports afterwards; it is not allowed to mark either.
+        firstResult.complete(confirmedApply(1L))
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(listOf(1L, 1L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun anOlderReloadCannotPublishAListTheStoreNoLongerHolds() = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<StoredQuickPresetsState>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val secondResult = CompletableDeferred<StoredQuickPresetsState>()
+        var call = 0
+        storedPresets.presetsHandler = { _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                else -> {
+                    secondStarted.complete(Unit)
+                    secondResult.await()
+                }
+            }
+        }
+        showModularReady()
+        firstStarted.await()
+        storedPresets.emitStoreUpdate()
+        secondStarted.await()
+
+        // The newer reload finishes first with the edited record; the older one still holds the
+        // version the store no longer confirms and must not publish it afterwards.
+        secondResult.complete(presetsOf("Поездка" to 2L))
+        firstResult.complete(presetsOf("Поездка" to 1L))
+
+        assertEquals(2L, viewModel.modularStoredPresets.value.presets.single().revision)
+    }
+
+    @Test
+    fun aStaleStoredPresetRefusalReloadsTheListSoTheNextAttemptUsesTheCurrentVersion() = runBlocking {
+        var call = 0
+        storedPresets.presetsHandler = { _ ->
+            when (call++) {
+                0 -> presetsOf("Поездка" to 1L)
+                else -> presetsOf("Поездка" to 2L)
+            }
+        }
+        storedPresets.result = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        showModularReady()
+        assertEquals(1L, viewModel.modularStoredPresets.value.presets.single().revision)
+
+        // The record changed on another surface: the attempt formed from version 1 is refused.
+        viewModel.applyModularStoredPreset("Поездка")
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(
+            "the refused attempt reloads the version the store holds now",
+            2L,
+            viewModel.modularStoredPresets.value.presets.single().revision,
+        )
+
+        // The next attempt is formed from the current version and applies.
+        storedPresets.result = confirmedApply(2L)
+        viewModel.applyModularStoredPreset("Поездка")
+        assertEquals("Поездка", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(2L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(listOf(1L, 2L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun aFailedSaveKeepsTheLastReadableVersionAndItsMark() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        showModularWithPresets("Поездка", 1L)
+        viewModel.applyModularStoredPreset("Поездка")
+
+        storedPresets.writeFailure = IllegalStateException("disk full")
+        viewModel.saveModularStoredPreset("Поездка")
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals(
+            "the previous readable version stays available after a failed save",
+            listOf("Поездка" to 1L),
+            state.presets.map { it.name to it.revision },
+        )
+        assertEquals("Поездка", state.lastApplied)
+        assertEquals(1L, state.lastAppliedRevision)
+        assertTrue(state.feedback is ModularStoredPresetFeedback.Failure)
     }
 
     @Test
