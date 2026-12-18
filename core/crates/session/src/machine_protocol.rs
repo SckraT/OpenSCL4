@@ -485,10 +485,10 @@ impl SessionMachine {
                     debug_assert!(false, "a resolved write must start with a frame");
                     return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
                 };
-                // A submitted A3909 custom EQ write needs an attributable ACK.
-                // A live value can still be sent and holds its slot until the
-                // deadline when matching ACKs are ambiguous.
-                if self.equalizer_ack_is_ambiguous(&write)
+                // A submitted acknowledgement-only write needs an attributable
+                // ACK. A live equalizer value can still be sent and holds its
+                // slot until the deadline when matching ACKs are ambiguous.
+                if self.acknowledgement_is_ambiguous(&write)
                     && write.target.is_ack_only(write.model)
                     && let Some(id) = write.id
                 {
@@ -506,9 +506,31 @@ impl SessionMachine {
         }
     }
 
-    /// Old A3909 EQ ACKs cannot advance any later EQ write on this connection.
-    pub(super) fn equalizer_ack_is_ambiguous(&self, write: &ActiveWrite) -> bool {
-        self.a3909_eq_ack_ambiguous && write.is_a3909_equalizer()
+    /// The wire command of the write request currently awaiting an ACK.
+    fn pending_ack_command(write: &ActiveWrite) -> Option<[u8; 2]> {
+        write
+            .requests
+            .get(write.next_request)
+            .and_then(WriteStep::command)
+    }
+
+    /// Whether the write's pending acknowledgement shares a command whose
+    /// earlier empty acknowledgement timed out on this connection.
+    ///
+    /// Old empty ACKs cannot advance any later write on this connection.
+    pub(super) fn acknowledgement_is_ambiguous(&self, write: &ActiveWrite) -> bool {
+        Self::pending_ack_command(write)
+            .is_some_and(|command| self.ambiguous_ack_commands.contains(&command))
+    }
+
+    /// Records the write's pending command as leaving an unattributed empty
+    /// acknowledgement on this connection.
+    pub(super) fn mark_acknowledgement_ambiguous(&mut self, write: &ActiveWrite) {
+        if let Some(command) = Self::pending_ack_command(write)
+            && !self.ambiguous_ack_commands.contains(&command)
+        {
+            self.ambiguous_ack_commands.push(command);
+        }
     }
 
     /// Handles the acknowledgement of the request currently awaiting one.

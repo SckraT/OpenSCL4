@@ -1075,6 +1075,64 @@ mod tests {
         handle.close().await.expect("close the scripted link");
     }
 
+    /// The custom-preset selection shares the `02 81` command and is confirmed
+    /// by reading the custom preset id. Its own late ACK must not confirm a
+    /// later custom curve after the selection timed out waiting for that ACK.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_a3909_custom_preset_selection_ack_does_not_confirm_the_next_curve() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                None,
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        let initial = ready(&handle).await;
+
+        let selection = wait(
+            handle
+                .dispatch(SessionCommand::SetA3909CustomPreset(
+                    A3909_FLAT_CUSTOM_CURVE,
+                ))
+                .expect("queue the custom preset selection"),
+        )
+        .await;
+        assert_eq!(
+            selection,
+            Ok(CommandOutcome::Applied(initial)),
+            "the fresh read-back confirms only the custom preset id"
+        );
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+                    .expect("queue the next custom curve")
+            )
+            .await,
+            Err(CommandError::AcknowledgementAmbiguous {
+                command: A3909_EQUALIZER_COMMAND
+            })
+        );
+        assert_eq!(
+            equalizer_send_count(&frames),
+            1,
+            "the later custom curve is refused before its frame"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
     /// A new connection cannot receive the acknowledgement of a request sent on
     /// the old one, so a fresh session accepts a custom curve with its own ACK.
     #[tokio::test(start_paused = true)]

@@ -55,7 +55,7 @@ impl SessionMachine {
             peer_sync: None,
             peer_read_abandoned: false,
             peer_action: None,
-            a3909_eq_ack_ambiguous: false,
+            ambiguous_ack_commands: Vec::new(),
         }
     }
 
@@ -138,7 +138,7 @@ impl SessionMachine {
                 self.peer_read_abandoned = false;
                 // A new connection cannot receive the acknowledgement of a
                 // request sent on the previous one.
-                self.a3909_eq_ack_ambiguous = false;
+                self.ambiguous_ack_commands.clear();
                 // After an identity probe failed in the first framing, the
                 // retried connection starts from the measured state read in the
                 // alternate framing: the identity is already known unavailable.
@@ -795,8 +795,8 @@ impl SessionMachine {
         }
 
         if let Some(write) = self.active.clone() {
-            if write.stage == WriteStage::Ack && write.is_a3909_equalizer() {
-                self.a3909_eq_ack_ambiguous = true;
+            if write.stage == WriteStage::Ack && write.leaves_ambiguous_ack() {
+                self.mark_acknowledgement_ambiguous(&write);
             }
             match write.stage {
                 // An action has no readable state to reconcile a missing
@@ -991,7 +991,7 @@ impl SessionMachine {
                         .and_then(WriteStep::command)
                         == Some(frame.command)
                         && frame.body.is_empty()
-                        && !self.equalizer_ack_is_ambiguous(&write) =>
+                        && !self.acknowledgement_is_ambiguous(&write) =>
                 {
                     self.ack_write(now, write)
                 }

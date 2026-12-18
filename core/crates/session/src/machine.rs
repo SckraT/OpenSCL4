@@ -110,12 +110,19 @@ pub struct SessionMachine {
     pub peer_read_abandoned: bool,
     /// A forget command whose device response is still awaited.
     pub peer_action: Option<PeerAction>,
-    /// An A3909 equalizer write timed out waiting for an acknowledgement.
+    /// Wire commands whose empty acknowledgement was left outstanding by a
+    /// timed-out write on the current connection.
     ///
-    /// The acknowledgement carries no request ID, so a matching frame that
-    /// arrives after the timeout could belong to an earlier `02 81` write.
-    /// Factory presets share the command with custom curves.
-    pub a3909_eq_ack_ambiguous: bool,
+    /// An empty acknowledgement carries no request ID, so a matching frame that
+    /// arrives after the timeout could belong to an earlier write using the
+    /// same command. The A3909 equalizer command (`02 81`) is shared by factory
+    /// presets and acknowledgement-only custom curves; the P40i immersive
+    /// experience (`12 81`) is also acknowledgement-only. A later
+    /// acknowledgement-only write with one of these commands is refused before
+    /// its frame. The list is connection-scoped: it is bounded by the distinct
+    /// acknowledgement contracts of the current link and cleared when a new
+    /// connection generation opens.
+    pub ambiguous_ack_commands: Vec<[u8; 2]>,
 }
 
 /// Whether the transport reported the end of the link rather than a local fault.

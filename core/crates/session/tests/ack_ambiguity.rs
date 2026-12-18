@@ -273,7 +273,7 @@ mod tests {
         let baseline = ready(&handle).await;
         assert_eq!(
             wait(handle.dispatch(movie()).expect("queue movie mode")).await,
-            Ok(CommandOutcome::Accepted(baseline.clone())),
+            Ok(CommandOutcome::Accepted(baseline)),
             "a new session accepts its own acknowledgement"
         );
         assert_eq!(fresh.immersive_sends(), vec![vec![0x02]]);
@@ -324,7 +324,7 @@ mod tests {
                     .expect("queue movie after reconnect")
             )
             .await,
-            Ok(CommandOutcome::Accepted(baseline.clone())),
+            Ok(CommandOutcome::Accepted(baseline)),
             "the replacement generation accepts its own acknowledgement"
         );
         assert_eq!(
@@ -346,11 +346,11 @@ mod tests {
 
         assert_eq!(
             wait(handle.dispatch(movie()).expect("queue movie mode")).await,
-            Ok(CommandOutcome::Accepted(baseline.clone()))
+            Ok(CommandOutcome::Accepted(baseline))
         );
         assert_eq!(
             wait(handle.dispatch(gaming()).expect("queue gaming mode")).await,
-            Ok(CommandOutcome::Accepted(baseline.clone()))
+            Ok(CommandOutcome::Accepted(baseline))
         );
         assert_eq!(provider.immersive_sends(), vec![vec![0x02], vec![0x01]]);
         tokio::time::sleep(Duration::from_secs(5)).await;

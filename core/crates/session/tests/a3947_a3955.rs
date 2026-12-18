@@ -12,16 +12,8 @@ mod capture_replay;
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::VecDeque,
-        sync::{
-            Arc, Mutex,
-            atomic::{AtomicBool, Ordering},
-        },
-        time::Duration,
-    };
+    use std::collections::VecDeque;
 
-    use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
         A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND,
@@ -37,10 +29,7 @@ mod tests {
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
         PresetFieldMismatch, SessionCommand, SessionHandle, SessionRunner,
     };
-    use openscl4_transport::{
-        ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
-        TransportProvider,
-    };
+    use openscl4_transport::{ConnectTarget, RedactedMac};
     use openscl4_transport_mock::{VirtualA3947, VirtualA3955};
 
     use super::capture_replay::Replay;
@@ -474,147 +463,6 @@ mod tests {
             matches!(result, Err(CommandError::Unconfirmed(_))),
             "{result:?}"
         );
-        handle.close().await.expect("close virtual link");
-    }
-
-    /// A virtual P40i whose first `12 81` acknowledgement arrives after the
-    /// confirmation deadline while recording every outbound frame.
-    struct LateFirstImmersiveAck {
-        frames: Arc<Mutex<Vec<Vec<u8>>>>,
-        delay_first_ack: Arc<AtomicBool>,
-    }
-
-    impl LateFirstImmersiveAck {
-        fn new() -> Self {
-            Self {
-                frames: Arc::new(Mutex::new(Vec::new())),
-                delay_first_ack: Arc::new(AtomicBool::new(true)),
-            }
-        }
-    }
-
-    #[async_trait]
-    impl TransportProvider for LateFirstImmersiveAck {
-        async fn connect(
-            &self,
-            target: &ConnectTarget,
-        ) -> Result<Box<dyn TransportLink>, TransportError> {
-            let inner = VirtualA3955.connect(target).await?;
-            Ok(Box::new(LateAckLink {
-                inner,
-                frames: Arc::clone(&self.frames),
-                delay_first_ack: Arc::clone(&self.delay_first_ack),
-            }))
-        }
-    }
-
-    struct LateAckLink {
-        inner: Box<dyn TransportLink>,
-        frames: Arc<Mutex<Vec<Vec<u8>>>>,
-        delay_first_ack: Arc<AtomicBool>,
-    }
-
-    impl TransportLink for LateAckLink {
-        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
-            let (tx, rx) = self.inner.split();
-            (
-                Box::new(LateAckTx {
-                    inner: tx,
-                    frames: self.frames,
-                }),
-                Box::new(LateAckRx {
-                    inner: rx,
-                    delay_first_ack: self.delay_first_ack,
-                }),
-            )
-        }
-    }
-
-    struct LateAckTx {
-        inner: Box<dyn LinkTx>,
-        frames: Arc<Mutex<Vec<Vec<u8>>>>,
-    }
-
-    #[async_trait]
-    impl LinkTx for LateAckTx {
-        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
-            self.frames
-                .lock()
-                .expect("the frame recorder is never poisoned")
-                .push(data.to_vec());
-            self.inner.send(data).await
-        }
-
-        async fn close(&mut self) {
-            self.inner.close().await;
-        }
-    }
-
-    struct LateAckRx {
-        inner: Box<dyn LinkRx>,
-        delay_first_ack: Arc<AtomicBool>,
-    }
-
-    #[async_trait]
-    impl LinkRx for LateAckRx {
-        async fn recv(&mut self) -> Result<Bytes, TransportError> {
-            let data = self.inner.recv().await?;
-            if data.get(5..7) == Some(IMMERSIVE_EXPERIENCE_COMMAND.as_slice())
-                && self.delay_first_ack.swap(false, Ordering::SeqCst)
-            {
-                // The device's acknowledgement arrives 500 ms after the
-                // session's 1500 ms confirmation deadline.
-                tokio::time::sleep(Duration::from_millis(2000)).await;
-            }
-            Ok(data)
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_late_p40i_ack_is_ignored_and_the_next_queued_action_is_accepted_once() {
-        let provider = LateFirstImmersiveAck::new();
-        let frames = Arc::clone(&provider.frames);
-        let handle = SessionRunner::start(provider, target());
-        let baseline = ready(&handle).await;
-
-        let first = handle
-            .dispatch(SessionCommand::SetImmersiveExperience(
-                ImmersiveExperience::MovieMode,
-            ))
-            .expect("queue movie mode");
-        let second = handle
-            .dispatch(SessionCommand::SetImmersiveExperience(
-                ImmersiveExperience::GamingMode,
-            ))
-            .expect("queue gaming mode behind the pending action");
-
-        let first_result = wait(first).await;
-        assert!(
-            matches!(first_result, Err(CommandError::Unconfirmed(_))),
-            "the first action's ACK misses the deadline: {first_result:?}"
-        );
-        let second_result = wait(second).await;
-        assert!(
-            matches!(second_result, Ok(CommandOutcome::Accepted(state)) if state == baseline),
-            "the queued explicit action is accepted only by its own ACK: {second_result:?}"
-        );
-
-        // The late ACK of the first action has arrived by now; it must not be
-        // replayed as a confirmation, trigger an automatic retry, or change
-        // the confirmed unknown state.
-        let recorded = frames
-            .lock()
-            .expect("the frame recorder is never poisoned")
-            .iter()
-            .filter(|frame| frame.get(5..7) == Some(IMMERSIVE_EXPERIENCE_COMMAND.as_slice()))
-            .map(|frame| frame[9..frame.len() - 1].to_vec())
-            .collect::<Vec<_>>();
-        assert_eq!(recorded, vec![vec![0x02], vec![0x01]]);
-        let view = handle.confirmed_view().await.expect("confirmed view");
-        let ConnectionState::Ready(state) = view.connection else {
-            panic!("the link stays usable after a late ACK");
-        };
-        assert_eq!(state, baseline, "the actual immersive mode remains unknown");
         handle.close().await.expect("close virtual link");
     }
 

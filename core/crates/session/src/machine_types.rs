@@ -411,8 +411,21 @@ pub struct ActiveWrite {
 }
 
 impl ActiveWrite {
-    pub fn is_a3909_equalizer(&self) -> bool {
-        self.model == ModelDriver::A3909 && matches!(self.target, WriteTarget::Equalizer(_))
+    /// Whether a timed-out acknowledgement for this write cannot be attributed
+    /// to a later write sharing its command on the same connection.
+    ///
+    /// Every A3909 equalizer write shares `02 81`, whose custom curves are
+    /// accepted only by an empty acknowledgement; factory presets and the
+    /// restored custom-preset selection use the same command and leave that
+    /// acknowledgement outstanding when they time out. The P40i immersive
+    /// experience (`12 81`) has the same acknowledgement-only contract.
+    pub fn leaves_ambiguous_ack(&self) -> bool {
+        self.target.is_ack_only(self.model)
+            || (self.model == ModelDriver::A3909
+                && matches!(
+                    self.target,
+                    WriteTarget::Equalizer(_) | WriteTarget::A3909CustomPreset(_)
+                ))
     }
 
     /// The values the write's read-back must report.
