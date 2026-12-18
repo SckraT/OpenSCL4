@@ -129,17 +129,22 @@ impl Backend {
             Event::ViewChanged { epoch, view } => {
                 if epoch == self.epoch && view.generation >= self.generation {
                     self.publish(&view);
+                    self.resume_deferred_mode_retry(None);
                 }
             }
             Event::ModeFinished { epoch, token, tone } => {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    let generation = token.generation();
+                    self.modes.finish_direct_retry(&token);
                     match tone {
                         None => self.banner.succeed(&window, token),
                         Some(tone) => {
-                            self.banner.fail(&window, token, tone);
-                            self.retire_unoffered_mode_retry();
+                            let applied = self.banner.fail_applied(&window, token, tone);
+                            if applied && generation == self.generation {
+                                self.retire_unoffered_mode_retry();
+                            }
                         }
                     }
                 }
@@ -150,7 +155,16 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    let revision = report.revision;
+                    let fresh_confirmed = if report.generation == self.generation {
+                        crate::pilot::commands::describe(&report.end).2
+                    } else {
+                        None
+                    };
                     self.library.apply_report(&window, report);
+                    self.resume_deferred_mode_retry(
+                        fresh_confirmed.as_ref().map(|state| (state, revision)),
+                    );
                     self.publish_overview();
                 }
             }
@@ -792,6 +806,7 @@ impl Backend {
                 } else {
                     let _ = self.modes.retry(&window, request, token);
                 }
+                self.render_tray();
             }
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
             RetryAction::FactoryPreset(setting) => self.eq.retry_factory(&window, setting, token),
@@ -821,15 +836,27 @@ impl Backend {
             return false;
         };
         let view = self.tray_panel_view();
-        if view.busy() {
-            // A tray mode pending selection already blocks a duplicate. A pending preset does not own the
-            // failed mode command; the session accepts the exact Retry, which stays ordered after it.
-            return self.modes.retry(window, request, token);
+        if view.pending_mode.is_some() {
+            // This failed mode selection (or another mode command) is already pending: a second Retry is a
+            // no-op and must not start another command.
+            return false;
         }
-        let Some(panel_request) = view.admit(TrayPanelAction::ChooseMode(key.to_owned())) else {
+        let Some(panel_request) = view.admit_mode_retry(key) else {
             self.modes.abandon_retry(window, token, request);
             return false;
         };
+        if view.pending_preset.is_some() {
+            // Do not queue behind the preset in the session: show the retry as pending on both surfaces
+            // and revalidate it when the preset's own typed end settles the confirmed state.
+            return self.modes.defer_tray_retry(
+                window,
+                request,
+                token,
+                panel_request,
+                key.to_owned(),
+                self.epoch,
+            );
+        }
         self.modes.retry_tray_mode(
             window,
             request,
@@ -838,6 +865,19 @@ impl Backend {
             key.to_owned(),
             self.epoch,
         )
+    }
+
+    /// Revalidates a main-window mode Retry that was clicked while a preset was pending. The preset's
+    /// typed end (or the reconnect snapshot that dropped its pending progress) makes it eligible; a
+    /// still-pending preset leaves it waiting. Both events re-render the tray at their end.
+    fn resume_deferred_mode_retry(&mut self, fresh_confirmed: Option<(&DeviceState, u64)>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.tray_panel_view().pending_preset.is_some() {
+            return;
+        }
+        let _ = self.modes.resume_deferred_retry(&window, fresh_confirmed);
     }
 
     /// Clears a failed mode Retry when its tile is no longer offered by the current confirmed state or
@@ -858,11 +898,12 @@ impl Backend {
             .filter(|mode| mode.enabled)
             .map(|mode| mode.key)
             .collect();
-        if self
+        if let Some(key) = self
             .modes
             .retire_unoffered_tray_retry(|key| offered.iter().any(|candidate| candidate == key))
         {
-            self.banner.clear_mode(&window, self.generation);
+            self.banner
+                .clear_mode_selection(&window, self.generation, &key);
         }
     }
 

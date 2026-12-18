@@ -372,6 +372,55 @@ impl BannerState {
             false
         }
     }
+
+    /// Retires the shown banner only when it retries the failed tray mode selection `key`. A newer
+    /// mode banner of another key (or another area) stays; the retired token's late duplicate cannot
+    /// return, while fresh submissions keep their ids above the recorded watermark.
+    fn clear_mode_selection(&mut self, generation: u64, key: &str) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        let Some(shown) = self.shown.as_ref() else {
+            return false;
+        };
+        let matches = matches!(
+            shown.token.action(),
+            RetryAction::ModeSelection(request) if request.tray_key() == Some(key)
+        );
+        if !matches {
+            return false;
+        }
+        let submission = shown.token.submission;
+        let slot = RetryArea::Mode.slot();
+        let watermark = submission.saturating_add(1);
+        self.latest_terminal[slot] =
+            Some(self.latest_terminal[slot].map_or(watermark, |latest| latest.max(watermark)));
+        self.shown = None;
+        true
+    }
+
+    /// Abandons the request `token` repeats without sending it: the shown banner is dropped and the
+    /// area's terminal watermark passes this retry, so a late result of an older in-flight submission
+    /// cannot bring the abandoned banner back. The next command's fresh submission remains allowed.
+    fn abandon_token(&mut self, token: &CommandToken) -> bool {
+        if token.epoch != self.epoch || token.generation != self.generation {
+            return false;
+        }
+        let slot = token.action.area().slot();
+        let watermark = self.next_submission.max(token.submission.saturating_add(1));
+        self.latest_terminal[slot] =
+            Some(self.latest_terminal[slot].map_or(watermark, |latest| latest.max(watermark)));
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.token == *token)
+        {
+            self.shown = None;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// The window's banner, shared by the actions that submit typed requests.
@@ -415,10 +464,22 @@ impl BannerBinding {
 
     /// Shows a typed failure in the window's existing banner.
     pub(super) fn fail(&self, window: &AppWindow, token: CommandToken, tone: FailureTone) {
+        let _ = self.fail_applied(window, token, tone);
+    }
+
+    /// Resolves the banner of an unconfirmed write and reports whether that result was applied.
+    pub(super) fn fail_applied(
+        &self,
+        window: &AppWindow,
+        token: CommandToken,
+        tone: FailureTone,
+    ) -> bool {
         let mut state = self.lock();
-        if state.fail(token, tone) {
+        let applied = state.fail(token, tone);
+        if applied {
             publish(window, &state);
         }
+        applied
     }
 
     /// Resolves the banner of a request the session confirmed.
@@ -445,6 +506,14 @@ impl BannerBinding {
         }
     }
 
+    /// Retires only a Mode banner that retries the given failed tray selection `key`.
+    pub(super) fn clear_mode_selection(&self, window: &AppWindow, generation: u64, key: &str) {
+        let mut state = self.lock();
+        if state.clear_mode_selection(generation, key) {
+            publish(window, &state);
+        }
+    }
+
     pub(super) fn dismiss(&self, window: &AppWindow) {
         let mut state = self.lock();
         if state.dismiss() {
@@ -466,6 +535,14 @@ impl BannerBinding {
     pub(super) fn dismiss_token(&self, window: &AppWindow, token: &CommandToken) {
         let mut state = self.lock();
         if state.dismiss_token(token) {
+            publish(window, &state);
+        }
+    }
+
+    /// Dismisses a stale request without repeating it and raises the area's terminal watermark.
+    pub(super) fn abandon_token(&self, window: &AppWindow, token: &CommandToken) {
+        let mut state = self.lock();
+        if state.abandon_token(token) {
             publish(window, &state);
         }
     }
@@ -1045,5 +1122,86 @@ mod tests {
         assert_eq!(None, state.retry(1));
         assert!(state.fail(r2.clone(), FailureTone::Unconfirmed));
         assert_shown(&state, &r2);
+    }
+
+    /// Abandoning a stale Retry raises the area's terminal watermark past older in-flight submissions,
+    /// so their delayed failure cannot return the dismissed banner; a fresh command is still allowed.
+    #[test]
+    fn abandoning_a_retry_rejects_a_late_failure_of_an_older_in_flight_submission() {
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let initial = state.submit(1, mode(3));
+        assert!(state.fail(initial, FailureTone::Refused));
+        let older_in_flight = state.retry(1).expect("the first Retry is in flight");
+        let abandoned = state
+            .retry(1)
+            .expect("the click that finds the target confirmed");
+        assert_ne!(older_in_flight.submission, abandoned.submission);
+        assert!(state.abandon_token(&abandoned));
+        assert_eq!(None, state.shown);
+        assert_eq!(None, state.retry(1));
+        let slot = RetryArea::Mode.slot();
+        assert_eq!(
+            Some(state.next_submission),
+            state.latest_terminal[slot],
+            "abandoning raises the terminal watermark past every older submission"
+        );
+        assert!(
+            !state.fail(older_in_flight, FailureTone::Unconfirmed),
+            "the older in-flight retry's delayed failure cannot bring back the abandoned banner"
+        );
+        let fresh = state.submit(1, mode(4));
+        assert_eq!(
+            abandoned.submission + 1,
+            fresh.submission,
+            "the fresh command is the next submission after the abandoned one"
+        );
+        assert!(
+            state.fail(fresh.clone(), FailureTone::Refused),
+            "a fresh command after abandoning is still allowed to show its own failure"
+        );
+        assert_shown(&state, &fresh);
+    }
+
+    /// Retiring an unoffered tray selection clears only its own banner and stops a late duplicate,
+    /// while another newer mode banner (or a fresh command afterward) is left untouched.
+    #[test]
+    fn retiring_an_unoffered_tray_selection_only_clears_its_own_mode_banner() {
+        use super::super::app_modes::ModeRequest;
+        use openscl4_models::SoundMode;
+
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let old = state.submit(
+            1,
+            RetryAction::ModeSelection(ModeRequest::Ambient(SoundMode::Normal)),
+        );
+        assert!(state.fail(old.clone(), FailureTone::Refused));
+        assert!(state.clear_mode_selection(1, "Normal"));
+        assert_eq!(None, state.shown);
+        assert!(
+            !state.fail(old, FailureTone::Unconfirmed),
+            "a late duplicate of the retired tray failure cannot return"
+        );
+        let fresh = state.submit(1, mode(4));
+        assert!(state.fail(fresh.clone(), FailureTone::Refused));
+        assert_shown(&state, &fresh);
+
+        let mut state = BannerState::default();
+        state.apply_generation(1);
+        let _older = state.submit(
+            1,
+            RetryAction::ModeSelection(ModeRequest::Ambient(SoundMode::Normal)),
+        );
+        let newer = state.submit(
+            1,
+            RetryAction::ModeSelection(ModeRequest::Ambient(SoundMode::Transparency)),
+        );
+        assert!(state.fail(newer.clone(), FailureTone::Refused));
+        assert!(
+            !state.clear_mode_selection(1, "Normal"),
+            "retiring the old key must not clear a newer banner of another mode selection"
+        );
+        assert_shown(&state, &newer);
     }
 }

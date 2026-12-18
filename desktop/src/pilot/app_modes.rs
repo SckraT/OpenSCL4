@@ -149,6 +149,18 @@ struct TrayPendingMode {
     operation: u64,
 }
 
+/// A main-window mode Retry admitted while only a preset is pending. It shows as the panel's pending
+/// mode and keeps both surfaces busy, but is not sent to the session until the preset settles, so an
+/// already-confirmed target (or a newer confirmed mode) can still dismiss it without a duplicate write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DeferredModeRetry {
+    request: ModeRequest,
+    token: CommandToken,
+    request_panel: TrayPanelRequest,
+    key: String,
+    epoch: u64,
+}
+
 /// What a tray mode command completion changed in the shared mode state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TrayCompletion {
@@ -214,6 +226,8 @@ pub(super) struct ModesState {
     strengths: RememberedStrengths,
     /// The tray panel's pending mode selection and the result notice of the last one.
     tray_pending: Option<TrayPendingMode>,
+    /// A main-window mode Retry waiting for the preset that was pending when it was clicked.
+    deferred_retry: Option<DeferredModeRetry>,
     tray_notice: TrayPanelNotice,
     /// The confirmed mode key of the last snapshot, so a mode changed elsewhere clears an older failure notice.
     tray_seen: Option<String>,
@@ -225,8 +239,9 @@ pub(super) struct ModesState {
     notice_clock: TrayNoticeClock,
     /// Local tray mode submission sequence; monotonic across resets so an old completion never aliases a new one.
     next_operation: u64,
-    /// Operation of a main-window mode retry that is in flight without a tray pending selection.
-    retry_in_flight: Option<u64>,
+    /// The token of a main-window mode retry in flight without a tray pending selection, guarded until
+    /// its typed completion is handled on the window's event loop.
+    retry_in_flight: Option<CommandToken>,
 }
 
 impl ModesState {
@@ -243,6 +258,16 @@ impl ModesState {
         let Some(state) = self.confirmed.as_ref() else {
             return ModeRequestAvailability::Unavailable;
         };
+        self.request_availability_in(state, request)
+    }
+
+    /// The availability of `request` against a session-confirmed state, whether that is the last shown
+    /// snapshot or a newer confirmed outcome reported by the command that just completed.
+    fn request_availability_in(
+        &self,
+        state: &DeviceState,
+        request: ModeRequest,
+    ) -> ModeRequestAvailability {
         match request {
             ModeRequest::Ambient(mode) => self.sound_mode_availability(state, mode.code()),
             ModeRequest::SoundMode(setting) => {
@@ -254,53 +279,70 @@ impl ModesState {
                     _ => ModeRequestAvailability::Ready,
                 }
             }
-            ModeRequest::NoiseCanceling(mode) => {
-                if !state
-                    .model
-                    .capabilities()
-                    .ambient_noise_canceling_mode_write
-                    || !state.model.ambient_noise_canceling_modes().contains(&mode)
-                {
-                    ModeRequestAvailability::Unavailable
-                } else if state.ambient_noise_canceling_mode() == Some(mode) {
-                    ModeRequestAvailability::AlreadyConfirmed
-                } else {
-                    ModeRequestAvailability::Ready
-                }
-            }
-            ModeRequest::Transparency(mode) => {
-                if !state.model.capabilities().ambient_transparency_mode_write
-                    || !state.model.ambient_transparency_modes().contains(&mode)
-                {
-                    ModeRequestAvailability::Unavailable
-                } else if state.ambient_transparency_mode() == Some(mode) {
-                    ModeRequestAvailability::AlreadyConfirmed
-                } else {
-                    ModeRequestAvailability::Ready
-                }
-            }
+            ModeRequest::NoiseCanceling(mode) => self.submode_availability(
+                state,
+                SoundMode::NoiseCanceling,
+                SettingId::NoiseCancelingMode,
+                mode.code(),
+            ),
+            ModeRequest::Transparency(mode) => self.submode_availability(
+                state,
+                SoundMode::Transparency,
+                SettingId::TransparencyMode,
+                mode.code(),
+            ),
         }
     }
 
-    /// Whether the shared ambient setting still offers `key`, and whether it is already confirmed.
+    /// The shared ambient selection setting's availability for stable option `key`.
     fn sound_mode_availability(&self, state: &DeviceState, key: &str) -> ModeRequestAvailability {
+        self.select_availability(state, SettingId::AmbientSoundMode, key)
+    }
+
+    /// Whether `Code` is still one of the shared catalog select's options. A missing setting, missing
+    /// capability, missing current sub-mode or removed option makes a repeat unavailable; the catalog
+    /// itself owns which values are offered.
+    fn select_availability(
+        &self,
+        state: &DeviceState,
+        id: SettingId,
+        code: &str,
+    ) -> ModeRequestAvailability {
         let Some(Setting::Select { setting, value }) =
-            catalog::setting(state, &Readout::default(), SettingId::AmbientSoundMode)
+            catalog::setting(state, &Readout::default(), id)
         else {
             return ModeRequestAvailability::Unavailable;
         };
-        if !setting.options.iter().any(|option| option == key) {
+        if !setting.options.iter().any(|option| option == code) {
             return ModeRequestAvailability::Unavailable;
         }
-        if value.as_ref() == key {
+        if value.as_ref() == code {
             ModeRequestAvailability::AlreadyConfirmed
         } else {
             ModeRequestAvailability::Ready
         }
     }
 
+    /// A sub-mode row exists only under its confirmed parent mode; an absent parent or current value
+    /// also means the shared catalog setting itself is unavailable.
+    fn submode_availability(
+        &self,
+        state: &DeviceState,
+        parent: SoundMode,
+        id: SettingId,
+        code: &str,
+    ) -> ModeRequestAvailability {
+        if state.sound_mode != Some(parent) {
+            return ModeRequestAvailability::Unavailable;
+        }
+        self.select_availability(state, id, code)
+    }
+
     fn retry_availability(&self, request: ModeRequest, generation: u64) -> ModeRequestAvailability {
-        if self.tray_pending.is_some() || self.retry_in_flight.is_some() {
+        if self.tray_pending.is_some()
+            || self.retry_in_flight.is_some()
+            || self.deferred_retry.is_some()
+        {
             return ModeRequestAvailability::Pending;
         }
         if !self.ready || self.generation != generation {
@@ -311,19 +353,27 @@ impl ModesState {
 
     /// Clears the failed tray selection when its tile is no longer offered. A pending selection is left
     /// to its own typed completion.
-    fn retire_unoffered_tray_retry(&mut self, offered: impl Fn(&str) -> bool) -> bool {
+    fn retire_unoffered_tray_retry(&mut self, offered: impl Fn(&str) -> bool) -> Option<String> {
         if self.tray_pending.is_some() {
-            return false;
+            return None;
         }
-        let Some(key) = self.tray_retry.as_ref() else {
-            return false;
-        };
+        let key = self.tray_retry.as_ref()?;
         if offered(key) {
-            return false;
+            return None;
         }
-        self.tray_retry = None;
+        let key = self.tray_retry.take()?;
         self.set_tray_notice(TrayPanelNotice::None);
-        true
+        Some(key)
+    }
+
+    /// Clears a direct-mode retry guard after the event loop resolved that exact submission's banner.
+    fn finish_direct_retry(&mut self, token: &CommandToken) -> bool {
+        if self.retry_in_flight.as_ref() == Some(token) {
+            self.retry_in_flight = None;
+            true
+        } else {
+            false
+        }
     }
 
     /// Whether `pending` is still the exact pending selection this completion belongs to.
@@ -411,6 +461,11 @@ impl ModesState {
         let changed = self.tray_seen != current;
         self.tray_seen = current.clone();
         let invalidate_mode_retry = self.tray_pending.is_none() && changed;
+        if invalidate_mode_retry {
+            // A newer confirmed mode supersedes the failed mode and any Retry waiting behind the
+            // preset that confirmed it.
+            self.deferred_retry = None;
+        }
         // A snapshot never settles, drops or reports failure for an unfinished request: the link leaving Ready,
         // a changed generation, another command's confirmed mode and a list without the key are all snapshots
         // that may arrive before this request's own typed terminal result. Only that result (or an explicit
@@ -427,6 +482,7 @@ impl ModesState {
     /// Drops the tray panel's pending selection, notice, retry, strength memory and shown revision.
     fn clear_tray(&mut self) {
         self.tray_pending = None;
+        self.deferred_retry = None;
         self.set_tray_notice(TrayPanelNotice::None);
         self.tray_seen = None;
         self.tray_retry = None;
@@ -890,6 +946,94 @@ impl ModesBinding {
         }
     }
 
+    /// Records a main-window Retry while only a preset is pending. The retry shows as the tray's
+    /// pending mode and keeps both surfaces busy, but its command is not dispatched until that preset
+    /// reaches its typed end and the retry is revalidated against the then confirmed state.
+    pub(super) fn defer_tray_retry(
+        &self,
+        window: &AppWindow,
+        request: ModeRequest,
+        token: CommandToken,
+        request_panel: TrayPanelRequest,
+        key: String,
+        epoch: u64,
+    ) -> bool {
+        let ready = {
+            let mut state = self.lock();
+            if state.tray_pending.is_some()
+                || state.retry_in_flight.is_some()
+                || state.deferred_retry.is_some()
+            {
+                return false;
+            }
+            if state.ready
+                && state.generation == token.generation()
+                && state.request_availability(request) == ModeRequestAvailability::Ready
+            {
+                state.deferred_retry = Some(DeferredModeRetry {
+                    request,
+                    token: token.clone(),
+                    request_panel,
+                    key,
+                    epoch,
+                });
+                state.tray_retry = None;
+                state.set_tray_notice(TrayPanelNotice::None);
+                true
+            } else {
+                false
+            }
+        };
+        if !ready {
+            self.abandon_retry(window, token, request);
+        }
+        ready
+    }
+
+    /// Dispatches a deferred main-window Retry once the preset that preceded it settled and the
+    /// request is still ready against the confirmed state. An already-confirmed or unavailable target
+    /// is abandoned without a frame; a connection or generation change also abandons it.
+    pub(super) fn resume_deferred_retry(
+        &self,
+        window: &AppWindow,
+        fresh_confirmed: Option<(&DeviceState, u64)>,
+    ) -> bool {
+        let (deferred, ready) = {
+            let mut state = self.lock();
+            let Some(deferred) = state.deferred_retry.clone() else {
+                return false;
+            };
+            let confirmed = match fresh_confirmed {
+                Some((confirmed, revision)) if revision > state.view_revision => Some(confirmed),
+                _ => state.confirmed.as_ref(),
+            };
+            let ready = state.tray_pending.is_none()
+                && state.retry_in_flight.is_none()
+                && state.ready
+                && state.generation == deferred.token.generation()
+                && confirmed.is_some_and(|confirmed| {
+                    state.request_availability_in(confirmed, deferred.request)
+                        == ModeRequestAvailability::Ready
+                });
+            state.deferred_retry = None;
+            (deferred, ready)
+        };
+        if !ready {
+            self.abandon_retry(window, deferred.token, deferred.request);
+            return false;
+        }
+        self.submit_for(
+            window,
+            deferred.request,
+            Some(deferred.token),
+            Some(TrayModeSubmission {
+                request: deferred.request_panel,
+                key: deferred.key,
+                epoch: deferred.epoch,
+            }),
+        )
+    }
+
     /// Whether the failed tray mode `key` is still the selection the main window's mode banner describes.
     pub(super) fn owns_tray_retry(&self, key: &str) -> bool {
         let state = self.lock();
@@ -898,11 +1042,18 @@ impl ModesBinding {
                 .tray_pending
                 .as_ref()
                 .is_some_and(|pending| pending.key == key)
+            || state
+                .deferred_retry
+                .as_ref()
+                .is_some_and(|deferred| deferred.key == key)
     }
 
     /// Clears the failed tray selection when its tile is no longer offered (for example Airplane Mode was
     /// hidden in the tray settings). A pending selection is left to its own typed completion.
-    pub(super) fn retire_unoffered_tray_retry(&self, offered: impl Fn(&str) -> bool) -> bool {
+    pub(super) fn retire_unoffered_tray_retry(
+        &self,
+        offered: impl Fn(&str) -> bool,
+    ) -> Option<String> {
         self.lock().retire_unoffered_tray_retry(offered)
     }
 
@@ -924,7 +1075,12 @@ impl ModesBinding {
                 state.set_tray_notice(TrayPanelNotice::None);
             }
         }
-        self.banner.dismiss_token(window, &token);
+        self.banner.abandon_token(window, &token);
+    }
+
+    /// Clears the direct-mode retry guard when its own typed completion is processed on the UI thread.
+    pub(super) fn finish_direct_retry(&self, token: &CommandToken) -> bool {
+        self.lock().finish_direct_retry(token)
     }
 
     /// The tray panel's pending mode key, the notice of its last mode selection and that notice's sequence from
@@ -935,7 +1091,13 @@ impl ModesBinding {
             state
                 .tray_pending
                 .as_ref()
-                .map(|pending| pending.key.clone()),
+                .map(|pending| pending.key.clone())
+                .or_else(|| {
+                    state
+                        .deferred_retry
+                        .as_ref()
+                        .map(|deferred| deferred.key.clone())
+                }),
             state.tray_notice,
             state.tray_notice_sequence,
         )
@@ -981,7 +1143,7 @@ impl ModesBinding {
         };
         let mode_request = {
             let mut state = self.lock();
-            if state.tray_pending.is_some() {
+            if state.tray_pending.is_some() || state.deferred_retry.is_some() {
                 return false;
             }
             // A new selection supersedes the failed one: Retry repeats only the last failed tray selection.
@@ -1111,27 +1273,16 @@ impl ModesBinding {
                     state.tray_retry = None;
                     pending
                 });
-                let direct_retry = if retrying && tray_submission.is_none() {
+                if retrying && tray_submission.is_none() {
                     let mut state = self.lock();
-                    let operation = state.next_operation;
-                    state.next_operation += 1;
-                    state.retry_in_flight = Some(operation);
-                    Some((Arc::clone(&self.state), operation))
-                } else {
-                    None
-                };
+                    state.retry_in_flight = Some(token.clone());
+                }
                 let dispatch = Arc::clone(&self.dispatch);
                 let tray_state = tray_submission.map(|pending| (Arc::clone(&self.state), pending));
                 self.runtime.spawn(async move {
                     let (result, revision) = pending.wait_with_admission_and_revision().await;
                     let tone = super::banner::tone_of_outcome(&result);
                     let epoch = token.epoch();
-                    if let Some((state, operation)) = &direct_retry {
-                        let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
-                        if state.retry_in_flight == Some(*operation) {
-                            state.retry_in_flight = None;
-                        }
-                    }
                     let mut finished = tray_state.is_none();
                     let mut stale_for_newer = false;
                     if let Some((state, tray_pending)) = &tray_state {
@@ -1560,6 +1711,20 @@ mod tests {
         let mut modes = ModesState::default();
         modes.apply_view(&view);
         assert!(!modes.scale());
+        assert_eq!(
+            ModeRequestAvailability::Ready,
+            modes.request_availability(ModeRequest::NoiseCanceling(
+                AmbientNoiseCancelingMode::Outdoor
+            )),
+            "the shared NoiseCancelingMode setting offers a different sub-mode"
+        );
+        assert_eq!(
+            ModeRequestAvailability::AlreadyConfirmed,
+            modes.request_availability(ModeRequest::NoiseCanceling(
+                AmbientNoiseCancelingMode::Transport
+            )),
+            "the confirmed Transport sub-mode is already satisfied"
+        );
         let rows = modes.rows();
         assert_eq!(1, rows.len(), "the confirmed mode is noise canceling");
         assert_eq!("noiseCancelingMode", rows[0].id.as_str());
@@ -1572,6 +1737,16 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(0, rows[0].index, "the confirmed Transport sub-mode");
+        let mut wrong_parent = state;
+        wrong_parent.sound_mode = Some(SoundMode::Normal);
+        modes.confirmed = Some(wrong_parent);
+        assert_eq!(
+            ModeRequestAvailability::Unavailable,
+            modes.request_availability(ModeRequest::NoiseCanceling(
+                AmbientNoiseCancelingMode::Outdoor
+            )),
+            "a sub-mode Retry requires its confirmed parent mode"
+        );
         handle.close().await.expect("close the virtual link");
     }
 
@@ -3361,13 +3536,65 @@ mod tests {
 
         modes.set_tray_notice(TrayPanelNotice::ModeUnconfirmed);
         modes.tray_retry = Some("AirplaneMode".to_owned());
-        assert!(
-            !modes.retire_unoffered_tray_retry(|key| key == "AirplaneMode"),
+        assert_eq!(
+            None,
+            modes.retire_unoffered_tray_retry(|key| key == "AirplaneMode"),
             "an offered tile keeps its Retry"
         );
         assert_eq!(Some("AirplaneMode"), modes.tray_retry.as_deref());
-        assert!(modes.retire_unoffered_tray_retry(|_| false));
+        assert_eq!(
+            Some("AirplaneMode".to_owned()),
+            modes.retire_unoffered_tray_retry(|_| false)
+        );
         assert_eq!(None, modes.tray_retry);
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
+    }
+
+    /// Sub-mode availability asks the shared catalog settings, so a capability without a confirmed
+    /// current sub-mode is unavailable instead of being rewritten into its own protocol table here.
+    #[test]
+    fn submode_retries_use_the_shared_catalog_and_require_the_confirmed_parent_and_value() {
+        let mut modes = ModesState::default();
+        let mut crafted = a3954_state();
+        crafted.model = ModelDriver::A3931;
+        crafted.sound_mode = Some(SoundMode::NoiseCanceling);
+        assert!(
+            crafted
+                .model
+                .capabilities()
+                .ambient_noise_canceling_mode_write
+        );
+        assert_eq!(None, crafted.ambient_noise_canceling_mode());
+        assert_eq!(None, crafted.ambient_transparency_mode());
+        modes.apply_view(&ready(crafted));
+        assert_eq!(
+            ModeRequestAvailability::Unavailable,
+            modes.request_availability(ModeRequest::NoiseCanceling(
+                AmbientNoiseCancelingMode::Outdoor
+            )),
+            "the shared NoiseCancelingMode setting is absent without a confirmed current value"
+        );
+        assert_eq!(
+            ModeRequestAvailability::Unavailable,
+            modes.request_availability(ModeRequest::Transparency(
+                openscl4_models::TransparencyMode::FullyTransparent
+            )),
+            "the shared TransparencyMode setting is absent without a confirmed current value"
+        );
+        let mut wrong_parent = crafted;
+        wrong_parent.sound_mode = Some(SoundMode::Normal);
+        modes.apply_view(&ready(wrong_parent));
+        assert_eq!(
+            ModeRequestAvailability::Unavailable,
+            modes.request_availability(ModeRequest::NoiseCanceling(
+                AmbientNoiseCancelingMode::Outdoor
+            ))
+        );
+        assert_eq!(
+            ModeRequestAvailability::Unavailable,
+            modes.request_availability(ModeRequest::Transparency(
+                openscl4_models::TransparencyMode::FullyTransparent
+            ))
+        );
     }
 }

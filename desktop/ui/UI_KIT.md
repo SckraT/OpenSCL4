@@ -265,6 +265,11 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   result of an older submission cannot restore them); a mode already confirmed, hidden or no longer offered, or
   a stale connection generation, is dismissed without a frame. A second Retry while the first command is pending
   sends nothing, and a late result of an older submission cannot replace the newer Retry's confirmation.
+  A pending preset does not own the failed mode's Retry: the click is shown behind it as a deferred pending
+  mode on both surfaces, which stay busy, and a second click sends nothing. The retry is not submitted until
+  the preset's typed end confirms its outcome; it is then revalidated against that confirmed state, so a
+  preset that already confirmed the target or changed the confirmed mode dismisses it without a frame, while
+  an EQ-only success submits exactly one retry write.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability

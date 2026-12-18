@@ -15258,10 +15258,10 @@ mod tests {
                         .is_empty()
             },
         );
-        with_backend(|backend| {
-            backend
-                .banner
-                .fail(&window, older, banner::FailureTone::Unconfirmed);
+        dispatch(Event::ModeFinished {
+            epoch: current_epoch(),
+            token: older,
+            tone: Some(banner::FailureTone::Unconfirmed),
         });
         assert!(
             window
@@ -15280,6 +15280,282 @@ mod tests {
             "the confirmed mode is not rolled back"
         );
         assert_eq!(2, ledger.mode_frames().len());
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    /// A direct main-window mode Retry (the positioned scale's `RetryAction::Mode`) keeps its guard
+    /// until the window's event loop handles that command's typed completion: a second click arriving
+    /// after the device succeeded but before the UI handled `ModeFinished` sends no duplicate write.
+    #[test]
+    fn a_direct_mode_retry_guard_holds_until_the_event_loop_handles_mode_finished() {
+        let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
+        ledger.swallow_next_mode_write.store(true, SeqCst);
+        window.global::<Actions>().invoke_set_scale(6);
+        wait(
+            &window,
+            &events,
+            "the failed main-window scale selection",
+            |window| {
+                window.global::<AppState>().get_error_message().key.as_str()
+                    == crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED
+            },
+        );
+        assert_eq!(1, ledger.mode_frames().len());
+        let retry_is_mode = backend_value(|backend| {
+            backend
+                .banner
+                .retry(backend.generation)
+                .is_some_and(|token| matches!(token.action(), RetryAction::Mode(_)))
+        });
+        assert!(
+            retry_is_mode,
+            "the main scale banner's Retry is a Mode retry"
+        );
+        while let Ok(event) = events.try_recv() {
+            dispatch(event);
+        }
+
+        // The first Retry reaches the fast virtual device, which succeeds. Hold every event of that
+        // completion before it is dispatched to the window, so the UI still shows the old failure.
+        window.global::<Actions>().invoke_retry();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut held = Vec::new();
+        let mut saw_mode_finished = false;
+        while !saw_mode_finished {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .expect("the first direct Retry's typed completion reaches the event queue");
+            saw_mode_finished = matches!(&event, Event::ModeFinished { tone: None, .. });
+            held.push(event);
+        }
+        assert_eq!(2, ledger.mode_frames().len());
+        assert!(
+            window.global::<AppState>().get_error_message().key.as_str()
+                == crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+            "the UI has not handled the success yet and still shows the old failure banner"
+        );
+
+        // A user click in that window must not send a second command while the first Retry is
+        // still the pending UI operation.
+        window.global::<Actions>().invoke_retry();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "the Retry guard holds until ModeFinished is handled"
+        );
+
+        for event in held {
+            dispatch(event);
+        }
+        wait(
+            &window,
+            &events,
+            "the first direct Retry's confirmation on both surfaces",
+            |window| {
+                window.global::<AppState>().get_scale_position() == 6
+                    && window
+                        .global::<AppState>()
+                        .get_error_message()
+                        .key
+                        .is_empty()
+                    && !tray_panel_view().busy()
+                    && tray_panel_view()
+                        .mode_index
+                        .is_some_and(|index| tray_panel_view().modes[index].key == "Normal")
+            },
+        );
+        assert_eq!(2, ledger.mode_frames().len());
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    /// A main-window mode Retry clicked while only an equalizer-only preset is pending is admitted
+    /// as a real tray pending mode behind it: both surfaces show pending and stay busy, a second
+    /// click sends nothing, and the retry's own typed success clears both pending selections.
+    #[test]
+    fn a_main_window_mode_retry_queues_behind_a_pending_preset_as_the_trays_pending_mode() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let library = preset_library(directory.path(), false);
+        let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+        fail_tray_mode(&window, &events, &ledger, "Normal");
+        assert_eq!(1, ledger.mode_frames().len());
+        let release = ledger.hold_next_reply();
+        assert!(tray_apply_preset(PRESET));
+        let preset_pending = tray_panel_view();
+        assert_eq!(
+            Some(PRESET),
+            preset_pending.pending_preset.as_deref(),
+            "the preset is waiting for its held reply"
+        );
+        assert_eq!(None, preset_pending.pending_mode.as_deref());
+        assert!(preset_pending.busy());
+
+        window.global::<Actions>().invoke_retry();
+        let pending = tray_panel_view();
+        assert_eq!(
+            Some("Normal"),
+            pending.pending_mode.as_deref(),
+            "the Retry is queued as a tray pending mode behind the preset"
+        );
+        assert_eq!(
+            Some(PRESET),
+            pending.pending_preset.as_deref(),
+            "the earlier preset stays pending too"
+        );
+        assert!(pending.busy());
+        assert_eq!(
+            1,
+            ledger.mode_frames().len(),
+            "the preset's pending reply blocks the queue before the retry write"
+        );
+        window.global::<Actions>().invoke_retry();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(1, ledger.mode_frames().len());
+        release
+            .send(())
+            .expect("the held preset reply is released for both queued commands");
+        wait(
+            &window,
+            &events,
+            "the preset and the queued mode Retry settled on both surfaces",
+            |window| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none()
+                    && view.pending_preset.is_none()
+                    && !view.busy()
+                    && view
+                        .mode_index
+                        .is_some_and(|index| view.modes[index].key == "Normal")
+                    && window
+                        .global::<AppState>()
+                        .get_error_message()
+                        .key
+                        .is_empty()
+                    && preset_marks(window)
+                        .iter()
+                        .any(|(name, mark)| name == PRESET && *mark == 2)
+            },
+        );
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "the failed mode, then exactly one confirmed retry write"
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    /// A pending preset that itself confirms the failed target mode must not make the queued main
+    /// Retry write the mode again: the session's fresh read sees the preset's confirmed state.
+    #[test]
+    fn a_mode_retry_queued_behind_a_preset_confirming_its_target_sends_no_duplicate_mode_write() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let library = preset_library(directory.path(), true);
+        let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+        fail_tray_mode(&window, &events, &ledger, "Normal");
+        assert_eq!(1, ledger.mode_frames().len());
+        let release = ledger.hold_next_reply();
+        assert!(tray_apply_preset(PRESET));
+        window.global::<Actions>().invoke_retry();
+        let pending = tray_panel_view();
+        assert_eq!(Some("Normal"), pending.pending_mode.as_deref());
+        assert_eq!(Some(PRESET), pending.pending_preset.as_deref());
+        release.send(()).expect("the held preset reply is released");
+        wait(
+            &window,
+            &events,
+            "the mode-confirming preset and the queued retry settled",
+            |window| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none()
+                    && view.pending_preset.is_none()
+                    && !view.busy()
+                    && view
+                        .mode_index
+                        .is_some_and(|index| view.modes[index].key == "Normal")
+                    && window
+                        .global::<AppState>()
+                        .get_error_message()
+                        .key
+                        .is_empty()
+                    && preset_marks(window)
+                        .iter()
+                        .any(|(name, mark)| name == PRESET && *mark == 2)
+            },
+        );
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "the preset's one mode write; the queued retry sees the confirmed target and sends no duplicate"
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    /// A Retry deferred while a preset is pending still runs after that preset fails its own typed
+    /// write: the deferred command is submitted only then and its success clears the mode surfaces.
+    #[test]
+    fn a_deferred_mode_retry_runs_after_the_pending_preset_fails() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let library = preset_library(directory.path(), true);
+        let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+        fail_tray_mode(&window, &events, &ledger, "Normal");
+        assert_eq!(1, ledger.mode_frames().len());
+        ledger.swallow_next_mode_write.store(true, SeqCst);
+        assert!(tray_apply_preset(PRESET));
+        assert_eq!(
+            Some(PRESET),
+            tray_panel_view().pending_preset.as_deref(),
+            "the preset is waiting for the unconfirmed mode write to time out"
+        );
+        window.global::<Actions>().invoke_retry();
+        let deferred = tray_panel_view();
+        assert_eq!(Some("Normal"), deferred.pending_mode.as_deref());
+        assert_eq!(Some(PRESET), deferred.pending_preset.as_deref());
+        assert!(deferred.busy());
+        assert_eq!(
+            2,
+            ledger.mode_frames().len(),
+            "only the preset's swallowed write was sent; the deferred Retry waits for its typed end"
+        );
+        wait(
+            &window,
+            &events,
+            "the failed preset and then the deferred mode Retry settled",
+            |_window| {
+                let view = tray_panel_view();
+                view.pending_mode.is_none()
+                    && view.pending_preset.is_none()
+                    && !view.busy()
+                    && view
+                        .mode_index
+                        .is_some_and(|index| view.modes[index].key == "Normal")
+            },
+        );
+        assert_eq!(
+            3,
+            ledger.mode_frames().len(),
+            "the failed mode, the failed preset write, then one confirmed retry write"
+        );
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+            window.global::<AppState>().get_error_message().key.as_str(),
+            "the newer preset failure keeps its own banner after the older mode Retry succeeds"
+        );
+        let shown = backend_value(|backend| {
+            backend
+                .banner
+                .retry(backend.generation)
+                .map(|token| token.action().clone())
+        })
+        .expect("the newer preset failure still offers Retry");
+        assert!(
+            matches!(shown, RetryAction::Preset(_)),
+            "the remaining Retry repeats the newer preset failure, not the older mode"
+        );
         assert_eq!(1, opener.opens());
         super::stop();
     }
