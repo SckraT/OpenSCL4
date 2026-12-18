@@ -882,3 +882,89 @@ scripts/tests` — 283 OK; `--check`, `--check --strict` exit 0;
 UniFFI bindgen, `:app:testX86_64DebugUnitTest` (657, 16 Robolectric),
 `:app:assembleX86_64Debug` — PASS; ktlint/Prettier — PASS; полный AVD —
 **77/77 PASS**; CI на новом SHA — 7/7 (см. PR/Checks #478).
+
+### Повторное ревью PR #478 (Codex): P3 — фикстуры A3955, длины тел и валидатор
+
+Независимое ревью Codex PR #478 нашло P3: четыре A3955-записи объявляли
+`lengthBytes: 165` (полную длину кадра) вместо 155-байтного тела, а
+`masking`/`origin` неточно говорили о «шестибайтной команде» и недостаточно
+описывали маскирование входного state; те же формулировки были в
+`core/data/README.md`. Исправлено в `docs/model-parity-android-fixtures.json`,
+`core/data/README.md`, `docs/model-parity-android.md`,
+`scripts/model_parity_android_contract.py` и
+`scripts/tests/test_model_parity_android.py`. Rust/Session/Android-код и
+бинарные oracle-байты не изменялись. Счётчики матрицы сохранены: **40 моделей,
+194 verified, 1131 возможность, 0 gap, 82 resolved capabilityGaps, 123
+AEXC-001, OD-001**.
+
+1. **A3955: тело, кадр и происхождение.** Все четыре записи
+   (`ack-disabled`, `ack-gaming`, `ack-movie`, `unconfirmed-movie`) теперь
+   имеют `state.lengthBytes: 155` и
+   `state.bytesReference: core/data/a3955-pilot-state.bin`; `variant` прямо
+   различает 155-байтное тело и 165-байтный полный кадр `01 01`. `origin`
+   указывает legacy-источник state `a3955.rs::with_packet_from_firmware_1_6_1`
+   на ревизии `1791f1518581271f95247272c05903b50df616b0`, модель A3955,
+   прошивку `01.61` на обоих наушниках, `kind: legacy_reference` и отдельно
+   legacy-builder `set_immersive_experience` для команды `12 81`; ссылка на
+   state-тест добавлена в `provenance.basis`. `masking` описывает замену
+   реального serial в теле по offsets 16–31 на синтетическое model-prefixed
+   значение из `core/data/README.md`, пересчёт checksum и отсутствие реальных
+   serial/MAC/peer-идентификаторов. Для исходящей записи зафиксировано:
+   тело `12 81` — **1 байт**, полный кадр — **11 байт** (5-байтный заголовок,
+   2-байтная команда, 2-байтное поле длины `0B 00`, 1-байтное тело, 1-байтная
+   контрольная сумма); синтетический ACK относится только к ACK-only
+   контракту `Accepted`/`Unconfirmed` и не выдаётся за аппаратный результат.
+2. **Аудит остальных 55 записей.** Всего 59 записей (21 `legacy_reference`,
+   38 `reconstruction`); длины тел и происхождение сверены с oracle:
+
+    | Модели       | Записей | `lengthBytes` (тело)   | Полный кадр / независимый источник                                                                                                                                                                                                      |
+    | ------------ | ------: | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | A3028, A3029 |       7 | 67 × 4, 60 × 2, 70 × 1 | 60/67-байтные тела: 70/77-байтные кадры в `core/data/a3028-a3029-mode-reference.json` и legacy-тесте issue 141; 70-байтное тело — raw body legacy-теста flathub issue 34; синтетический serial в offsets 44–59 и пересчитанный checksum |
+    | A3909        |       8 | 36                     | `core/data/a3909-state.bin`: 46-байтный полный `01 01` кадр; 8 записей получили `state.bytesReference`, captured state сохраняет 36-байтное тело, identity serial синтетический                                                         |
+    | A3931, A3935 |      36 | 44                     | `core/data/a3931-a3935-state-reference.json`: `stateLength: 44` и 54-байтный полный кадр `inbound.state`; disabled — legacy reference, enabled/mixed — явные реконструкции с синтетическими флагами, faker MAC/серийник не публикуются  |
+    | A3951        |       4 | 84                     | `core/data/a3951-state.bin`: 94-байтный полный `01 01` кадр; реконструкции патчат offsets 77–80 производного layout, физического захвата нет                                                                                            |
+    | A3955        |       4 | 155                    | `core/data/a3955-pilot-state.bin`: 165-байтный полный `01 01` кадр; masked legacy test vector, не новый hardware capture                                                                                                                |
+
+    Для A3028/A3029 `masking` уточнён: 16-байтный serial в offsets 44–59 заменён
+    синтетическим model-prefixed значением из `core/data/README.md`, checksum
+    пересчитан, MAC/исходные идентификаторы не публикуются. `unknownOrAbsent`,
+    `evidenceBoundary` и `kind` остальных записей подтверждают границу
+    legacy/reconstruction и не заявляют новый аппаратный захват.
+
+3. **Валидатор длин и бинарных oracle.** В
+   `scripts/model_parity_android_contract.py` добавлены `_decode_state_frame` и
+   `_validate_bytes_reference`: для `state.bytesReference` проверяются
+   repository-relative путь из pinned BASE allowlist (`core/data/*.bin`),
+   заголовок `09 FF 00 00 01`, команда `01 01`, поле полной длины кадра,
+   аддитивная контрольная сумма и точное равенство декодированной длины тела
+   значению `state.lengthBytes`. Для A3909/A3951/A3955 наличие правильного
+   `bytesReference` обязательно. Неверная ссылка, не-state кадр, повреждённый
+   checksum или неверная длина отклоняются; oracle-байты не подгоняются.
+4. **TDD и автоматические negative-тесты.** В `FixtureContractTest` добавлены
+   `test_committed_binary_backed_fixture_lengths_match_decoded_frames`,
+   `test_a_deliberately_wrong_fixture_length_fails_validation_on_a_copy`,
+   `test_a3955_fixtures_use_body_length_and_explicit_masking_provenance` и
+   `test_binary_oracle_validation_rejects_bad_references_and_frames`.
+   Отрицательный тест портит копию реестра: A3955 `ack-disabled` получает
+   `lengthBytes: 165` вместо 155, остальные 15 бинарно-подкреплённых записей —
+   неверную длину; каждая ошибка содержит id и сообщение о несовпадении длины
+   тела, а исходный реестр остаётся валидным. Тесты сначала падали (RED:
+   `155 != 165`, отсутствовал `_decode_state_frame`, не было 16
+   `bytesReference`), после реализации прошли (GREEN).
+5. **Документация.** `core/data/README.md` теперь прямо различает полные
+   `01 01` кадры 169/165 байт и тела 159/155 байт, объясняет поле длины кадра и
+   trailing bytes, фиксирует masked legacy-derived происхождение без заявления
+   нового hardware capture и описывает 11-байтный полный кадр `12 81` при
+   1-байтном теле; для таблицы separate-identity отмечено, что колонка
+   `Length` — размер файла/кадра, а тело на 10 байт меньше. В
+   `docs/model-parity-android.md` обновлены формат `state.lengthBytes` /
+   `bytesReference`, требования к `origin`/`masking`, правило декодирования
+   бинарных oracle и описание negative-тестов.
+
+**Проверки (ветка `codex/a61-fixtures-docs`):** `python -B -m unittest
+scripts.tests.test_model_parity_android.FixtureContractTest -v` — **17 OK**;
+`python -B -m unittest discover -s scripts/tests` — **287 OK**;
+`python -B scripts/model_parity_android.py --check` — PASS A0; `--check
+--strict` — PASS strict; `python -B scripts/model_parity_surfaces.py --check` —
+PASS 3403/3403; `prettier@3.9.10 --check` по изменённым Markdown — PASS;
+`python -B -m py_compile` изменённых Python-файлов — PASS.

@@ -727,6 +727,12 @@ documented additive checksums.
 | [a3951-state.bin](a3951-state.bin)       | 94     | `8c5f1a0874cbc571263e85c3793c3f82c7d6e731bb7a5c27d692d3a7eedb61dd` |
 | [a3951-ldac.bin](a3951-ldac.bin)         | 11     | `d660ad97957993b54ac99d654d17977abfcdc27d3f170c5ed57dd24a35d68d0d` |
 
+The `Length` column is the size of the complete committed frame or file, not
+the decoded state body length used by Android fixtures. For example,
+[a3909-state.bin](a3909-state.bin) is a 46-byte frame with a 36-byte body and
+[a3951-state.bin](a3951-state.bin) is a 94-byte frame with an 84-byte body;
+the `01 01` body is always ten bytes shorter than its frame.
+
 The LDAC fixtures are the `01 7F` replies the A3930 and A3951 drivers request
 after the state: the A3930 fixture reports the flag off and the A3951 fixture
 reports it on. The A3909 and A3926 drivers do not read LDAC.
@@ -2032,16 +2038,24 @@ body comes from
 (`with_packet_from_firmware_1_6_1`, the packet from upstream issue 159) and
 reports firmware `01.61` on both earbuds.
 
-Both legacy test vectors carry a trailing tail the legacy parser tolerates and
-does not map to any field: one byte for A3947 and twelve bytes for A3955. The
-published fixtures are the **complete measured responses**, so the confirmed
-layout is exactly 159 bytes for A3947 and 155 bytes for A3955 and the retained
-tail keeps the layout measured on the device. A response that only carries the
-parsed prefix is therefore rejected, and an unverified extra tail stays
-read-only instead of being admitted as the measured layout. The original test
-vectors keep a real device serial at body offsets 16–31. The fixtures substitute
-the synthetic model-specific `3947TEST00000000` and `3955TEST00000000` values at
-the same offsets and recalculate the trailing checksum.
+The two committed files are complete `01 01` frames: a 169-byte frame carrying
+a 159-byte A3947 state body, and a 165-byte frame carrying a 155-byte A3955
+state body. The two-byte little-endian frame-length field at bytes 7–8 stores
+the **full frame length** (`169` / `165`), including the 5-byte inbound header,
+2-byte command, 2-byte length field and 1-byte checksum; the decoded state
+body is ten bytes smaller (`159` / `155`). The legacy parser maps fields through
+body offsets 157 for A3947 and 142 for A3955 and tolerates the retained trailing
+bytes (one for A3947 and twelve for A3955), which are part of the committed
+bodies. A response that only carries the parsed prefix is therefore rejected,
+and an unverified extra tail stays read-only instead of being admitted as the
+committed layout.
+
+The unmodified legacy test vectors in the legacy source keep a real device
+serial at body offsets 16–31. Both committed fixtures replace that entire
+16-byte field with the synthetic model-prefixed `3947TEST00000000` or
+`3955TEST00000000` value and recalculate the trailing checksum. They are masked
+legacy-derived references, not new hardware captures, and publish no real
+serial, MAC or peer identifier.
 
 | Fixture                                        | SHA-256                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------ |
@@ -2076,8 +2090,11 @@ state above. The A3947 gaming write is the one-byte `10 85` body from
 [its flag module](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3947/modules/flag.rs),
 and the P40i immersive-experience write is the one-byte `12 81` body from
 [its outbound builder](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs).
-The state does not report the current immersive experience, so no read-back
-fixture exists for it.
+The full outbound `12 81` frame is 11 bytes: the 5-byte outbound header
+`08 EE 00 00 00`, the 2-byte command, the 2-byte frame-length field `0B 00`, the
+one-byte body and a 1-byte additive checksum. The one-byte body contains no
+identifiers; the state serial masking is described above. The state does not
+report the current immersive experience, so no read-back fixture exists for it.
 
 The extended sound-mode fields are now decoded from the measured layouts. A byte
 outside the documented set decodes as `None` (for example an out-of-range manual
