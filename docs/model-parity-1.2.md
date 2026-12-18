@@ -1055,9 +1055,10 @@ A3955 — цикл ambient-режима, EQ и расширенный звуко
 подтверждение приёма, потому что legacy-драйвер распознаёт подтверждение той же
 командой `12 81`. При потере ACK после отправленного `12 81` сессия возвращает
 `Unconfirmed` с точным stage/cause (в Android — `ConfirmationInterrupted`), а
-поздний ACK и следующая ACK-only запись `12 81` на этом соединении отклоняются
-`AcknowledgementAmbiguous` до кадра; новый сеанс или internal reconnect сбрасывает
-ограничение. EOF до отправки остаётся `Disconnected`, а ACK до EOF сохраняет
+поздний ACK игнорируется и не подтверждает запись; следующая ACK-only запись
+`12 81` на этом соединении отклоняется `AcknowledgementAmbiguous` до кадра;
+новый сеанс или internal reconnect сбрасывает ограничение. EOF до отправки
+остаётся `Disconnected`, а ACK до EOF сохраняет
 `Accepted`. Это закреплено в `core/crates/session/tests/ack_ambiguity.rs` и
 `core/crates/session/tests/a3955_interruption.rs`. При отключённых наушниках
 legacy-модуль EQ недоступен, и ядро

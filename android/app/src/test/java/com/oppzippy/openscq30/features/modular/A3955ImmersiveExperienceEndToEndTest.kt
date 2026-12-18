@@ -58,10 +58,10 @@ import org.junit.Test
  * Provenance of the device side:
  * - `A3955_STATE` is the complete masked frame of `core/data/a3955-pilot-state.bin`
  *   (165-byte frame, 155-byte body; firmware `01.61`, synthetic serial
- *   `3955TEST000000`).
+ *   `3955TEST00000000`).
  * - `A3947_STATE` is the complete masked frame of `core/data/a3947-pilot-state.bin`
  *   (169-byte frame, 159-byte body; firmware `05.88`, synthetic serial
- *   `3947TEST000000`).
+ *   `3947TEST00000000`).
  * - `A3954_PEER_PAGE_1`/`2` are the fixed masked pages the Rust virtual A3955
  *   serves for the enabled multipoint field of that same state (`core/data/a3954-peers-page-*.bin`).
  * - `ACK_IMMERSIVE` is the independently derived empty-body inbound `12 81`

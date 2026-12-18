@@ -892,8 +892,9 @@ P2 (не было end-to-end проверки через реальные сге
 документация). Все находки закрыты в локальных ветках A/B/C/D и сведены в
 проверенную функциональную интеграционную ревизию
 `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
-`codex/android-471-a61-integration`; последующий docs-only commit выравнивания
-проверяется PR CI на финальном head (self-referential SHA здесь не заявляется).
+`codex/android-471-a61-integration`; последующие test-only и docs-only коммиты
+выравнивания проверяются PR CI на финальном head (self-referential SHA здесь не
+заявляется).
 База — `fded3733f7a78e7391fc37eff951bbdd5e823848`; проверенные вершины исполнителей:
 A `6f5231b510114a67e5bad1d5c30292dd47aee9be`, B
 `1c7be6c30a7b9587ca47231801fdfa117e41193b`, C
@@ -1003,7 +1004,8 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
 - **GREEN (B).** `cargo test -p openscl4-session` — 875 passed; `parity_a3955_tests`
   — 10 passed; `openscq30-lib` — все тесты прошли; `fmt --check` и clippy
   `-D warnings` — PASS; Android-модуль после интеграции — см. ниже 217/217.
-  Follow-up `501ae4773` (parent `1c7be6c30`) переименовал reset-тест в
+  Follow-up `bbb09eac8` (интегрированный эквивалент `501ae4773`, parent
+  `b050b4b7f`) переименовал reset-тест в
   `a_reset_ack_then_closed_read_back_send_is_confirmation_interrupted_without_repeat`
   (ACK получен, затем read-back send `Closed`; без автоматического повтора) и
   добавил `last_confirmed` assertions в A3955 EOF-тесты; поведение не менялось,
@@ -1129,8 +1131,9 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
   `ConfirmationInterrupted`).
 - **Ревизия и docs-only commit.** Проверенная функциональная интеграционная
   ревизия — `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
-  `codex/android-471-a61-integration`; последующий docs-only commit выравнивания
-  проверяется PR CI на финальном head (self-referential SHA не заявляется).
+  `codex/android-471-a61-integration`; последующие test-only и docs-only коммиты
+  выравнивания проверяются PR CI на финальном head (self-referential SHA не
+  заявляется).
   Аппаратная приёмка #276 не запускалась.
 
 **Проверки D:** `python -B -m unittest

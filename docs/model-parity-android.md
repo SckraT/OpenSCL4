@@ -1074,8 +1074,9 @@ Desktop/CLI. Android-гейт на это не опирается.
 маскирование A3955-фикстур, валидатор длин, документация). Исправления сведены
 из проверенных вершин A/B/C в проверенную функциональную интеграционную
 ревизию `c11adfc7f95e07e41dbba5d750825241531a2194` на ветке
-`codex/android-471-a61-integration`; последующий docs-only commit выравнивания
-проверяется PR CI на финальном head (self-referential SHA не заявляется).
+`codex/android-471-a61-integration`; последующие test-only и docs-only коммиты
+выравнивания проверяются PR CI на финальном head (self-referential SHA не
+заявляется).
 Счётчики матрицы не менялись: **40 моделей, 194 verified, 1131 возможность,
 0 gap, 82 resolved capabilityGaps, 123 AEXC-001, OD-001**; `--check`,
 `--check --strict` и `model_parity_surfaces.py --check` (3403/3403) зелёные.
@@ -1148,8 +1149,8 @@ Desktop/CLI. Android-гейт на это не опирается.
   (`Disconnected | ConfirmationInterrupted` в
   `parity_a3028_a3029_tests.rs`) не усиливалась. Физической приёмки, hardware
   capture или эмулятора в этой части нет; проверенная функциональная ревизия —
-  `c11adfc7f95e07e41dbba5d750825241531a2194`, docs-only commit проверяется PR
-  CI на финальном head.
+  `c11adfc7f95e07e41dbba5d750825241531a2194`, последующие test-only и docs-only
+  коммиты проверяются PR CI на финальном head.
 
 Полные причины, исправления, RED/GREEN-результаты, списки тестов и ограничения —
 в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md#исправления-по-независимому-ревью-codex).
