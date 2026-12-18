@@ -1538,7 +1538,7 @@ mod tests {
     }
 
     #[test]
-    fn a_disconnected_terminal_failure_keeps_only_transmitted_peer_and_aux_writes_unconfirmed() {
+    fn a_disconnected_terminal_failure_keeps_peer_and_aux_on_the_original_contract() {
         let failure = SessionError::Transport {
             stage: IoStage::Receive,
             error: TransportError::Disconnected,
@@ -1560,21 +1560,13 @@ mod tests {
                 machine.input(Duration::ZERO, Input::Failed(failure)),
                 Effect::Stop
             ));
-            let expected = if sent {
-                CommandError::Unconfirmed(failure)
-            } else {
-                CommandError::Disconnected
-            };
             assert_eq!(
                 machine.terminal_command_error(id),
-                expected,
-                "only a forget frame handed to the transport makes Disconnected an unconfirmed action"
+                CommandError::Disconnected,
+                "a peer action keeps the original Disconnected outcome whether or not its frame was handed to the transport"
             );
         }
-        for (stage, expected) in [
-            (AuxStage::ReadCurrent, CommandError::Disconnected),
-            (AuxStage::Ack, CommandError::Unconfirmed(failure)),
-        ] {
+        for stage in [AuxStage::ReadCurrent, AuxStage::Ack] {
             let mut machine = SessionMachine::new(ReconnectPolicy::External);
             machine.active_aux = Some(ActiveAux {
                 id,
@@ -1582,7 +1574,7 @@ mod tests {
                     enabled: true,
                     duration_minutes: 30,
                 }),
-                stage,
+                stage: stage.clone(),
                 expected: None,
             });
             assert!(matches!(
@@ -1591,14 +1583,14 @@ mod tests {
             ));
             assert_eq!(
                 machine.terminal_command_error(id),
-                expected,
-                "only the aux write stage proves possible transmission; a read-only stage stays Disconnected"
+                CommandError::Disconnected,
+                "an auxiliary operation keeps the original Disconnected outcome at {stage:?}"
             );
         }
     }
 
     #[test]
-    fn internal_recovery_preserves_the_typed_terminal_error_before_clearing_in_flight_state() {
+    fn internal_recovery_clears_peer_and_aux_without_overriding_their_disconnected_contract() {
         let mut machine = ready_a3062(ReconnectPolicy::Internal);
         let peer_id = CommandId(1);
         let aux_id = CommandId(2);
@@ -1633,12 +1625,8 @@ mod tests {
             panic!("a retryable disconnect under internal recovery releases the link");
         };
         assert!(
-            interrupted_commands.contains(&(peer_id, CommandError::Unconfirmed(failure))),
-            "the sent forget keeps its typed Unconfirmed(Disconnected) before recovery clears it: {interrupted_commands:?}"
-        );
-        assert!(
-            interrupted_commands.contains(&(aux_id, CommandError::Unconfirmed(failure))),
-            "the aux write stage keeps its typed Unconfirmed(Disconnected) before recovery clears it: {interrupted_commands:?}"
+            interrupted_commands.is_empty(),
+            "peer and auxiliary operations keep the original Disconnected completion after internal recovery: {interrupted_commands:?}"
         );
         assert!(machine.peer_action.is_none());
         assert!(machine.active_aux.is_none());

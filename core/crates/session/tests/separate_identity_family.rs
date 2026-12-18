@@ -904,6 +904,100 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn an_a3909_custom_curve_eof_after_send_keeps_the_original_disconnected_contract() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![Reply::now(state.clone()), Reply::now(state)],
+            vec![None],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider.clone(), target());
+        let initial = ready(&handle).await;
+
+        let pending = handle
+            .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+            .expect("queue the A3909 custom curve");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(equalizer_send_count(&frames), 1);
+        provider.fail_connection();
+
+        assert_eq!(wait(pending).await, Err(CommandError::Disconnected));
+        let view = handle.subscribe();
+        let view = view.borrow();
+        assert_eq!(
+            view.connection,
+            ConnectionState::Failed(SessionError::Transport {
+                stage: IoStage::Receive,
+                error: TransportError::Disconnected,
+            })
+        );
+        assert_eq!(
+            view.last_confirmed,
+            Some(initial),
+            "the sent A3909 custom curve is not published as confirmed by the failed link"
+        );
+        drop(view);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(
+            equalizer_send_count(&frames),
+            1,
+            "the A3909 custom curve is never replayed automatically after EOF"
+        );
+        let _ = handle.close().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_a3909_live_curve_eof_after_send_does_not_publish_or_replay() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![Reply::now(state.clone()), Reply::now(state)],
+            vec![None],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider.clone(), target());
+        let initial = ready(&handle).await;
+
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the A3909 live curve");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(equalizer_send_count(&frames), 1);
+        provider.fail_connection();
+
+        let mut view = handle.subscribe();
+        let failed = tokio::time::timeout(
+            Duration::from_secs(2),
+            view.wait_for(|view| matches!(view.connection, ConnectionState::Failed(_))),
+        )
+        .await
+        .expect("the EOF is observed")
+        .expect("the view is published");
+        assert_eq!(
+            failed.connection,
+            ConnectionState::Failed(SessionError::Transport {
+                stage: IoStage::Receive,
+                error: TransportError::Disconnected,
+            })
+        );
+        assert_eq!(
+            failed.last_confirmed,
+            Some(initial),
+            "the coalesced live value never becomes a confirmed device state"
+        );
+        drop(failed);
+        drop(view);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(
+            equalizer_send_count(&frames),
+            1,
+            "the live value is not replayed automatically after EOF"
+        );
+        let _ = handle.close().await;
+    }
+
     /// The empty `02 81` acknowledgement carries no request ID. An
     /// acknowledgement that arrives after the first custom write timed out must
     /// not confirm a later custom curve of the same command.

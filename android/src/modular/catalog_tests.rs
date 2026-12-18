@@ -1217,14 +1217,9 @@ fn a_sleep_audio_action_failure_after_the_enable_flag_is_a_partial_outcome() {
                 enabled: Some(true),
                 action: ModularPostSleepAudio::Pause,
             }),
-            failure: ModularCommandFailure::ConfirmationInterrupted {
-                failure: ModularSessionFailure::Transport {
-                    stage: ModularIoStage::Send,
-                    failure: ModularTransportFailure::Disconnected,
-                },
-            },
+            failure: ModularCommandFailure::Disconnected,
         },
-        "the confirmed enable flag is retained with the action failure, never reported as applied; the action frame was handed to the transport before the link was lost, so its failure is ConfirmationInterrupted with the exact cause instead of the old bare Disconnected result"
+        "the confirmed enable flag is retained with the action failure, never reported as applied"
     );
     assert_eq!(
         frames.bodies(AUTO_SWITCH_ONCE_ASLEEP_COMMAND),
@@ -1465,8 +1460,7 @@ fn airplane_mode_refusals_before_a_frame_stay_distinct_from_unconfirmed_writes()
 }
 
 #[test]
-fn a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_last_confirmed_state()
- {
+fn a_link_lost_after_the_write_frame_is_disconnected_and_keeps_the_last_confirmed_state() {
     let cut = Arc::new(AtomicBool::new(false));
     let provider = CutLinkAfterWrite {
         inner: VirtualSoundcoreDevice,
@@ -1491,14 +1485,9 @@ fn a_link_lost_after_the_write_frame_is_confirmation_interrupted_and_keeps_the_l
     assert_eq!(
         result,
         ModularWriteResult::Failed {
-            failure: ModularCommandFailure::ConfirmationInterrupted {
-                failure: ModularSessionFailure::Transport {
-                    stage: ModularIoStage::Send,
-                    failure: ModularTransportFailure::Disconnected,
-                },
-            },
+            failure: ModularCommandFailure::Disconnected,
         },
-        "a link lost after the write frame is ConfirmationInterrupted with the exact cause, not the old bare Disconnected result and never Applied"
+        "a link lost after the write frame is Disconnected, not Applied"
     );
     assert_eq!(
         frames.bodies(LDAC_WRITE),
@@ -5046,14 +5035,9 @@ fn an_interrupted_ldac_write_is_not_repeated_after_fresh_synchronization() {
     assert_eq!(
         result,
         ModularWriteResult::Failed {
-            failure: ModularCommandFailure::ConfirmationInterrupted {
-                failure: ModularSessionFailure::Transport {
-                    stage: ModularIoStage::Send,
-                    failure: ModularTransportFailure::Disconnected,
-                },
-            },
+            failure: ModularCommandFailure::Disconnected,
         },
-        "the lost link is not a confirmed LDAC write; the interrupted write was transmitted, so the old bare Disconnected expectation is replaced by ConfirmationInterrupted with the exact cause"
+        "the lost link is not a confirmed LDAC write"
     );
     assert_eq!(
         first_frames.with_command(LDAC_WRITE).len(),

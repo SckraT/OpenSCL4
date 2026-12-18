@@ -10,15 +10,17 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
+    use openscl4_models::SOUND_MODE_COMMAND;
     use openscl4_session::{
-        CommandError, ConnectionState, DispatchError, IoStage, ReconnectPolicy, SessionCommand,
-        SessionError, SessionHandle, SessionRunner, SoundModeSetting,
+        CommandError, CommandOutcome, ConnectionState, DispatchError, IoStage, ReconnectPolicy,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundModeSetting,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
     use openscl4_transport_mock::VirtualSoundcoreDevice;
+    use tokio::sync::watch;
     use tokio::time::{Instant, sleep};
 
     #[tokio::test(start_paused = true)]
@@ -49,11 +51,7 @@ mod tests {
             handle.dispatch(command),
             Err(DispatchError::NotReady)
         ));
-        assert_eq!(
-            active.wait().await,
-            Err(CommandError::Unconfirmed(LOST)),
-            "the in-flight write was handed to the transport and may have reached the device, so losing the link during the send is unconfirmed with the exact cause; the old Disconnected expectation ignored that evidence"
-        );
+        assert_eq!(active.wait().await, Err(CommandError::Disconnected));
         assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
         let recovered = handle.confirmed_view().await.expect("recovered state");
         assert!(recovered.generation > original.generation);
@@ -124,9 +122,155 @@ mod tests {
                 .expect("accept a write")
                 .wait()
                 .await,
-            Err(CommandError::Unconfirmed(LOST)),
-            "a send that may have reached the device before the link was lost is Unconfirmed with the exact cause, not the old bare Disconnected result",
+            Err(CommandError::Disconnected),
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_completed_mode_write_stays_applied_when_the_link_later_fails() {
+        let provider = ControllableSoundcore::new();
+        let handle = SessionRunner::start(
+            provider.clone(),
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0; 6]),
+                service: None,
+            },
+        );
+        handle.confirmed_view().await.expect("initial state");
+
+        let result = handle
+            .dispatch(SessionCommand::SetSoundMode(SoundModeSetting::NORMAL))
+            .expect("accept the mode write")
+            .wait()
+            .await;
+        let Ok(CommandOutcome::Applied(applied)) = result else {
+            panic!(
+                "the mode write is confirmed from read-back before the later failure: {result:?}"
+            );
+        };
+        assert_eq!(provider.mode_writes(), 1);
+
+        provider.disconnect();
+        let mut view = handle.subscribe();
+        let failed = tokio::time::timeout(
+            Duration::from_secs(2),
+            view.wait_for(|view| matches!(view.connection, ConnectionState::Failed(_))),
+        )
+        .await
+        .expect("the later link failure is observed")
+        .expect("the failed view is published");
+        assert_eq!(
+            failed.connection,
+            ConnectionState::Failed(SessionError::Transport {
+                stage: IoStage::Receive,
+                error: TransportError::Disconnected,
+            })
+        );
+        assert_eq!(
+            failed.last_confirmed,
+            Some(applied),
+            "the completed write remains the last confirmed state after the later link loss"
+        );
+        drop(failed);
+        drop(view);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(
+            provider.mode_writes(),
+            1,
+            "the already completed write is never repeated after the later link loss"
+        );
+        let _ = handle.close().await;
+    }
+
+    #[derive(Clone)]
+    struct ControllableSoundcore {
+        trip: Arc<watch::Sender<bool>>,
+        mode_writes: Arc<Mutex<usize>>,
+    }
+
+    impl ControllableSoundcore {
+        fn new() -> Self {
+            let (trip, _) = watch::channel(false);
+            Self {
+                trip: Arc::new(trip),
+                mode_writes: Arc::new(Mutex::new(0)),
+            }
+        }
+
+        fn disconnect(&self) {
+            self.trip.send_replace(true);
+        }
+
+        fn mode_writes(&self) -> usize {
+            *self.mode_writes.lock().expect("mode write count")
+        }
+    }
+
+    #[async_trait]
+    impl TransportProvider for ControllableSoundcore {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let link = VirtualSoundcoreDevice.connect(target).await?;
+            let (tx, rx) = link.split();
+            Ok(Box::new(ControllableLink {
+                tx: ControllableTx {
+                    inner: tx,
+                    mode_writes: Arc::clone(&self.mode_writes),
+                },
+                rx: ControllableRx {
+                    inner: rx,
+                    trip: self.trip.subscribe(),
+                },
+            }))
+        }
+    }
+
+    struct ControllableLink {
+        tx: ControllableTx,
+        rx: ControllableRx,
+    }
+
+    impl TransportLink for ControllableLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            (Box::new(self.tx), Box::new(self.rx))
+        }
+    }
+
+    struct ControllableTx {
+        inner: Box<dyn LinkTx>,
+        mode_writes: Arc<Mutex<usize>>,
+    }
+
+    #[async_trait]
+    impl LinkTx for ControllableTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+            if data.get(5..7) == Some(SOUND_MODE_COMMAND.as_slice()) {
+                *self.mode_writes.lock().expect("mode write count") += 1;
+            }
+            self.inner.send(data).await
+        }
+
+        async fn close(&mut self) {
+            self.inner.close().await;
+        }
+    }
+
+    struct ControllableRx {
+        inner: Box<dyn LinkRx>,
+        trip: watch::Receiver<bool>,
+    }
+
+    #[async_trait]
+    impl LinkRx for ControllableRx {
+        async fn recv(&mut self) -> Result<Bytes, TransportError> {
+            tokio::select! {
+                biased;
+                _ = self.trip.wait_for(|tripped| *tripped) => Err(TransportError::Disconnected),
+                result = self.inner.recv() => result,
+            }
+        }
     }
 
     #[derive(Clone, Copy)]

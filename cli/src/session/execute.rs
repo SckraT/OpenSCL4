@@ -552,9 +552,7 @@ mod tests {
         A3116_EQUALIZER_PRESET_COMMAND, AutoPowerOff, EqualizerSetting, ModelDriver,
         SOUND_MODE_COMMAND, SoundMode, SoundModeSetting,
     };
-    use openscl4_session::{
-        CommandError, ConnectionState, IoStage, SessionCommand, SessionError, SessionRunner,
-    };
+    use openscl4_session::{CommandError, ConnectionState, SessionCommand, SessionRunner};
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
@@ -1742,9 +1740,6 @@ mod tests {
             execution.reports[0].outcome,
             WriteOutcome::Applied(_)
         ));
-        // The post-sleep action frame reached the transport before the link
-        // reported Disconnected. Its confirmation is therefore Unconfirmed
-        // with that cause; the enable flag confirmed before it stays partial.
         assert!(matches!(
             execution.reports[1].outcome,
             WriteOutcome::SleepAudioPartial {
@@ -1752,10 +1747,7 @@ mod tests {
                     enabled: Some(true),
                     action: PostSleepAudio::Pause,
                 }),
-                cause: WriteFailure::Command(CommandError::Unconfirmed(SessionError::Transport {
-                    stage: IoStage::Send,
-                    error: TransportError::Disconnected,
-                },)),
+                cause: WriteFailure::Command(CommandError::Disconnected),
             }
         ));
         assert_eq!(

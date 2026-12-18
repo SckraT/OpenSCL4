@@ -69,16 +69,7 @@ async fn reconnects_explicitly_through_legacy_after_a_disconnected_write() {
             SoundModeSetting::NOISE_CANCELING,
         ))
         .expect("queue a subsequent command");
-    // The mode-frame was transmitted before the ACK was omitted and the link
-    // ended, so the first command may have reached the device: keep its typed
-    // uncertainty and the link cause. The queued follow-up was never sent.
-    assert_eq!(
-        changed.wait().await,
-        Err(CommandError::Unconfirmed(SessionError::Transport {
-            stage: IoStage::Receive,
-            error: TransportError::Disconnected,
-        }))
-    );
+    assert_eq!(changed.wait().await, Err(CommandError::Disconnected));
     assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
     assert_eq!(
         pilot.close().await,
