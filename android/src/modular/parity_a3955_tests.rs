@@ -31,7 +31,14 @@ use super::{
         OpenCase, RewriteFn, RewriteProvider, catalog_entry, open_case_with, parity_target,
         snapshot_of, string_json, write_setting,
     },
-    types::{ModularCommandFailure, ModularRejection, ModularWriteResult},
+    rfcomm::{
+        AndroidRfcommConnector, AndroidRfcommError, AndroidRfcommLink, ModularRfcommService,
+        ModularRfcommTarget,
+    },
+    types::{
+        ModularCommandFailure, ModularConnection, ModularIoStage, ModularRejection,
+        ModularSessionFailure, ModularTransportFailure, ModularWriteResult,
+    },
 };
 use crate::client::ClientSettingAvailability;
 
@@ -300,13 +307,14 @@ fn an_unacknowledged_action_is_unconfirmed_and_never_retried_automatically() {
     let ModularWriteResult::Failed { failure } = result else {
         panic!("a lost ACK must not be Accepted, Applied or AlreadyInState: {result:?}");
     };
-    assert!(
-        matches!(
-            failure,
-            ModularCommandFailure::ConfirmationInterrupted { .. }
-                | ModularCommandFailure::Unconfirmed
-        ),
-        "a sent write without its confirmation is a typed unconfirmed failure: {failure:?}"
+    assert_eq!(
+        failure,
+        ModularCommandFailure::ConfirmationInterrupted {
+            failure: ModularSessionFailure::Timeout {
+                stage: ModularIoStage::Receive,
+            },
+        },
+        "a sent write whose own ACK is lost is ConfirmationInterrupted with the Receive timeout cause, never the queue-timeout Unconfirmed and never Accepted"
     );
     assert_eq!(
         open.frames.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
@@ -484,13 +492,15 @@ fn a_link_loss_after_the_action_frame_is_typed_and_never_repeats_the_write() {
     let ModularWriteResult::Failed { failure } = result else {
         panic!("a link loss after sending is never Accepted/Applied/AlreadyInState: {result:?}");
     };
-    assert!(
-        matches!(
-            failure,
-            ModularCommandFailure::Disconnected
-                | ModularCommandFailure::ConfirmationInterrupted { .. }
-        ),
-        "a lost link is a typed unconfirmed failure: {failure:?}"
+    assert_eq!(
+        failure,
+        ModularCommandFailure::ConfirmationInterrupted {
+            failure: ModularSessionFailure::Transport {
+                stage: ModularIoStage::Receive,
+                failure: ModularTransportFailure::Closed,
+            },
+        },
+        "a link closed after 12 81 was sent is ConfirmationInterrupted with the exact Closed cause; the old Disconnected-or-interrupted alternative ignored that the write had already reached the transport"
     );
     assert_eq!(
         open.frames.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
@@ -539,4 +549,318 @@ fn explicit_acknowledged_actions_keep_the_existing_queue_order() {
         "every explicit action is sent once in submission order"
     );
     let _ = open.service.close_session();
+}
+
+/// A real-Android-RFCOMM-shaped connector over the virtual P40i.
+///
+/// The session writes go through the platform connector like Kotlin's socket
+/// write does, and the virtual device's replies are queued through the real
+/// [`AndroidRfcommLink`] chunk queue. When the device answers the `12 81` write,
+/// the pump ends the stream instead of queueing the acknowledgement, exactly
+/// as the Android read loop reports `EndOfStream` for a dropped RFCOMM socket.
+struct EofOnImmersiveAckConnector {
+    link: std::sync::Mutex<Option<Arc<AndroidRfcommLink>>>,
+    tx: std::sync::Mutex<Option<Box<dyn LinkTx>>>,
+    writes: std::sync::Mutex<Vec<Vec<u8>>>,
+    push_ack_before_eof: bool,
+}
+
+impl EofOnImmersiveAckConnector {
+    fn new() -> Self {
+        Self::with_mode(false)
+    }
+
+    fn after_ack() -> Self {
+        Self::with_mode(true)
+    }
+
+    fn with_mode(push_ack_before_eof: bool) -> Self {
+        Self {
+            link: std::sync::Mutex::new(None),
+            tx: std::sync::Mutex::new(None),
+            writes: std::sync::Mutex::new(Vec::new()),
+            push_ack_before_eof,
+        }
+    }
+
+    fn bodies(&self, command: [u8; 2]) -> Vec<Vec<u8>> {
+        self.writes
+            .lock()
+            .expect("the write recorder is never poisoned")
+            .iter()
+            .filter(|frame| frame.get(5..7) == Some(command.as_slice()))
+            .map(|frame| frame[9..frame.len() - 1].to_vec())
+            .collect()
+    }
+}
+
+#[async_trait]
+impl AndroidRfcommConnector for EofOnImmersiveAckConnector {
+    async fn open(
+        &self,
+        target: ModularRfcommTarget,
+        link: Arc<AndroidRfcommLink>,
+    ) -> Result<ModularRfcommService, AndroidRfcommError> {
+        let connect = ConnectTarget {
+            mac: openscl4_transport::RedactedMac::from_octets(target.mac_address.0.into_array()),
+            service: Some(target.service_uuid.0.into_bytes()),
+        };
+        let inner = VirtualA3955
+            .connect(&connect)
+            .await
+            .map_err(|_| AndroidRfcommError::ServiceUnavailable)?;
+        let (tx, mut rx) = inner.split();
+        *self.tx.lock().expect("the tx slot is never poisoned") = Some(tx);
+        *self.link.lock().expect("the link slot is never poisoned") = Some(Arc::clone(&link));
+        let push_ack_before_eof = self.push_ack_before_eof;
+        let handle = tokio::runtime::Handle::current();
+        std::thread::spawn(move || {
+            while let Ok(bytes) = handle.block_on(rx.recv()) {
+                let is_immersive_ack = bytes.len() >= 10
+                    && bytes[4] == 1
+                    && bytes.get(5..7) == Some(IMMERSIVE_EXPERIENCE_COMMAND.as_slice());
+                if is_immersive_ack {
+                    if push_ack_before_eof && link.push_chunk(bytes.to_vec()).is_err() {
+                        return;
+                    }
+                    // The socket read loop sees the remote end of the stream
+                    // where the acknowledgement would have arrived (or right
+                    // after queueing it, when the ACK must win the race).
+                    link.read_ended(AndroidRfcommError::EndOfStream);
+                    return;
+                }
+                if link.push_chunk(bytes.to_vec()).is_err() {
+                    return;
+                }
+            }
+            link.read_ended(AndroidRfcommError::EndOfStream);
+        });
+        Ok(ModularRfcommService {
+            mac_address: target.mac_address,
+            service_uuid: target.service_uuid,
+        })
+    }
+
+    async fn write(&self, data: Vec<u8>) -> Result<(), AndroidRfcommError> {
+        self.writes
+            .lock()
+            .expect("the write recorder is never poisoned")
+            .push(data.clone());
+        let mut tx = self
+            .tx
+            .lock()
+            .expect("the tx slot is never poisoned")
+            .take()
+            .ok_or(AndroidRfcommError::Closed)?;
+        let result = tx
+            .send(Bytes::from(data))
+            .await
+            .map_err(|_| AndroidRfcommError::Io);
+        *self.tx.lock().expect("the tx slot is never poisoned") = Some(tx);
+        result
+    }
+
+    fn close_socket(&self) {
+        let _ = self
+            .tx
+            .lock()
+            .expect("the tx slot is never poisoned")
+            .take();
+    }
+}
+
+#[test]
+fn eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted() {
+    let service = super::service::ModularSessionService::new();
+    let connector = Arc::new(EofOnImmersiveAckConnector::new());
+    let target = ModularRfcommTarget {
+        mac_address: crate::serializable::MacAddr6(macaddr::MacAddr6::from([
+            0x10, 0x20, 0x30, 0x40, 0x50, 0x55,
+        ])),
+        service_uuid: crate::serializable::Uuid(
+            uuid::Uuid::parse_str("0cf12d31-fac3-4553-bd80-d6832e703954")
+                .expect("a valid test service UUID"),
+        ),
+        ambiguous_model: false,
+    };
+    service
+        .open_real(target, connector.clone())
+        .expect("the real RFCOMM bridge opens over the virtual P40i");
+    let ready = super::parity_contract::wait_for_ready(&service);
+
+    let result = write_setting(
+        &service,
+        &ready,
+        "immersiveExperience",
+        &string_json("MovieMode"),
+    );
+    let ModularWriteResult::Failed { failure } = result else {
+        panic!("EOF after the sent action is never Accepted/Applied/AlreadyInState: {result:?}");
+    };
+    assert_eq!(
+        failure,
+        ModularCommandFailure::ConfirmationInterrupted {
+            failure: ModularSessionFailure::Transport {
+                stage: ModularIoStage::Receive,
+                failure: ModularTransportFailure::Disconnected,
+            },
+        },
+        "EndOfStream on the real RFCOMM queue after 12 81 was written must preserve the Disconnected cause as a typed unconfirmed failure"
+    );
+    assert_eq!(
+        connector.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
+        vec![vec![0x02]],
+        "the action frame was sent exactly once and there was no read-back"
+    );
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        connector.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
+        vec![vec![0x02]],
+        "the failed RFCOMM session never repeats the action automatically"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection() {
+    let service = super::service::ModularSessionService::new();
+    let connector = Arc::new(EofOnImmersiveAckConnector::after_ack());
+    let target = ModularRfcommTarget {
+        mac_address: crate::serializable::MacAddr6(macaddr::MacAddr6::from([
+            0x10, 0x20, 0x30, 0x40, 0x50, 0x56,
+        ])),
+        service_uuid: crate::serializable::Uuid(
+            uuid::Uuid::parse_str("0cf12d31-fac3-4553-bd80-d6832e703954")
+                .expect("a valid test service UUID"),
+        ),
+        ambiguous_model: false,
+    };
+    service
+        .open_real(target, connector.clone())
+        .expect("the real RFCOMM bridge opens over the virtual P40i");
+    let ready = super::parity_contract::wait_for_ready(&service);
+    let ModularConnection::Ready { snapshot: baseline } = ready.connection.clone() else {
+        unreachable!("wait_for_ready only returns Ready");
+    };
+
+    let result = write_setting(
+        &service,
+        &ready,
+        "immersiveExperience",
+        &string_json("Disabled"),
+    );
+    let ModularWriteResult::Accepted { snapshot } = result else {
+        panic!(
+            "the ACK was delivered before the RFCOMM EOF, so the action is Accepted: {result:?}"
+        );
+    };
+    assert_eq!(
+        snapshot.catalog, baseline.catalog,
+        "the acknowledged action leaves the confirmed catalog unchanged and selects no mode"
+    );
+    assert_eq!(snapshot.model, baseline.model);
+    assert_eq!(snapshot.mode, baseline.mode);
+    assert_eq!(snapshot.equalizer, baseline.equalizer);
+    let failed = super::parity_contract::wait_for(&service, |view| {
+        matches!(view.connection, ModularConnection::Failed { .. })
+    });
+    let ModularConnection::Failed {
+        failure,
+        last_confirmed,
+        ..
+    } = failed.connection
+    else {
+        unreachable!("the predicate only accepts Failed");
+    };
+    assert_eq!(
+        failure,
+        ModularSessionFailure::Transport {
+            stage: ModularIoStage::Receive,
+            failure: ModularTransportFailure::Disconnected,
+        },
+        "after the accepted action the connection independently reports the exact EOF cause"
+    );
+    let last_confirmed = last_confirmed.expect("the failed view keeps the last confirmed snapshot");
+    assert_eq!(
+        last_confirmed.catalog, baseline.catalog,
+        "the confirmed snapshot remains the pre-action state: the ACK-only action selects no mode"
+    );
+    assert_eq!(last_confirmed.model, baseline.model);
+    assert_eq!(last_confirmed.mode, baseline.mode);
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        connector.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
+        vec![vec![0x00]],
+        "the action was sent once and never repeated after the ACK or the link loss"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed() {
+    let rewrite: Arc<RewriteFn> = Arc::new(|bytes| {
+        if bytes.len() >= 10 && bytes.get(5..7) == Some(IMMERSIVE_EXPERIENCE_COMMAND.as_slice()) {
+            // Replace the acknowledgement with an unrelated valid command so
+            // the session keeps waiting for the 12 81 ACK until the close.
+            bytes[5..7].copy_from_slice(&[0x12, 0x82]);
+            let length = usize::from(u16::from_le_bytes([bytes[7], bytes[8]]));
+            let checksum = bytes[..length - 1]
+                .iter()
+                .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+            bytes[length - 1] = checksum;
+        }
+    });
+    let open = open_case_with(
+        RewriteProvider {
+            inner: VirtualA3955,
+            rewrite,
+        },
+        parity_target("A3955"),
+    );
+    let service = Arc::clone(&open.service);
+    let view = open.ready.clone();
+    let writer = std::thread::spawn(move || {
+        write_setting(
+            &service,
+            &view,
+            "immersiveExperience",
+            &string_json("MovieMode"),
+        )
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while open
+        .frames
+        .with_command(IMMERSIVE_EXPERIENCE_COMMAND)
+        .is_empty()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the 12 81 write should reach the transport before the close"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    open.service
+        .close_session()
+        .expect("closing while awaiting the ACK ends cleanly");
+    let result = writer.join().expect("the writer thread joins");
+    assert_eq!(
+        result,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::ConfirmationInterrupted {
+                failure: ModularSessionFailure::Closed,
+            },
+        },
+        "closing the Android session while the sent 12 81 awaits its ACK keeps the exact Closed cause as ConfirmationInterrupted"
+    );
+    assert_eq!(
+        open.frames.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
+        vec![vec![0x02]],
+        "the explicitly submitted action was sent exactly once before the close"
+    );
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        open.frames.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
+        vec![vec![0x02]],
+        "closing the Android session never repeats the action automatically"
+    );
 }
