@@ -139,14 +139,12 @@ data class ModularStoredPresetActionTarget(
 )
 
 /** The identity of one displayed card, or null while the list has no model to apply through. */
-fun ModularStoredPresetsUiState.storedPresetTarget(preset: QuickPreset): ModularStoredPresetActionTarget? =
-    model?.let {
-        ModularStoredPresetActionTarget(it, preset.name, preset.revision, sessionToken, generation)
-    }
+fun ModularStoredPresetsUiState.storedPresetTarget(preset: QuickPreset): ModularStoredPresetActionTarget? = model?.let {
+    ModularStoredPresetActionTarget(it, preset.name, preset.revision, sessionToken, generation)
+}
 
 /** The record one composition displayed under a name, or null while that composition does not show it. */
-internal fun List<QuickPreset>.displayedStoredPreset(name: String): QuickPreset? =
-    firstOrNull { it.name == name }
+internal fun List<QuickPreset>.displayedStoredPreset(name: String): QuickPreset? = firstOrNull { it.name == name }
 
 /**
  * The name-resolving apply callback of one composition.
@@ -156,9 +154,8 @@ internal fun List<QuickPreset>.displayedStoredPreset(name: String): QuickPreset?
  * it is when the click arrives. The device settings screen and the Compose boundary test build the
  * callback with this one function.
  */
-internal fun List<QuickPreset>.displayedStoredPresetAction(
-    apply: (QuickPreset) -> Unit,
-): (String) -> Unit = { name -> displayedStoredPreset(name)?.let(apply) }
+internal fun List<QuickPreset>.displayedStoredPresetAction(apply: (QuickPreset) -> Unit): (String) -> Unit =
+    { name -> displayedStoredPreset(name)?.let(apply) }
 
 /**
  * The apply action of one composition.
@@ -177,9 +174,7 @@ internal fun ModularStoredPresetsUiState.storedPresetApplyAction(
  * The view model and the Compose boundary share this one rule, so a callback of an older card cannot be
  * admitted by a check the production code does not perform itself.
  */
-internal fun ModularStoredPresetsUiState.admitsStoredPresetTarget(
-    target: ModularStoredPresetActionTarget,
-): Boolean {
+internal fun ModularStoredPresetsUiState.admitsStoredPresetTarget(target: ModularStoredPresetActionTarget): Boolean {
     if (model != target.model || sessionToken != target.sessionToken || generation != target.generation) {
         return false
     }
@@ -809,11 +804,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     /** Whether the screen still shows the session and model a stored-preset action was started for. */
-    private fun isCurrentStoredPresetSession(
-        model: String,
-        token: ModularSessionToken,
-        generation: Long,
-    ): Boolean {
+    private fun isCurrentStoredPresetSession(model: String, token: ModularSessionToken, generation: Long): Boolean {
         val state = _modularStoredPresets.value
         return state.model == model && state.sessionToken == token && state.generation == generation
     }

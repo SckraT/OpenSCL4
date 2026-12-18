@@ -1632,5 +1632,4 @@ class OpenSCQ30RootViewModelTest {
         assertTrue("a card of a replaced session is not applied", storedPresets.applied.isEmpty())
         assertNull(viewModel.modularStoredPresets.value.feedback)
     }
-
 }
