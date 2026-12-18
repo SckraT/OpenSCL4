@@ -999,6 +999,11 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
 - **GREEN (B).** `cargo test -p openscl4-session` — 875 passed; `parity_a3955_tests`
   — 10 passed; `openscq30-lib` — все тесты прошли; `fmt --check` и clippy
   `-D warnings` — PASS; Android-модуль после интеграции — см. ниже 217/217.
+  Follow-up `501ae4773` (parent `1c7be6c30`) переименовал reset-тест в
+  `a_reset_ack_then_closed_read_back_send_is_confirmation_interrupted_without_repeat`
+  (ACK получен, затем read-back send `Closed`; без автоматического повтора) и
+  добавил `last_confirmed` assertions в A3955 EOF-тесты; поведение не менялось,
+  ссылка в `docs/evidence/427-android-buttons.md` обновлена.
 
 #### P2 — Kotlin → UniFFI → Rust bridge end-to-end
 

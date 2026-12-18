@@ -113,9 +113,10 @@
 
 - `an_acknowledged_action_is_accepted_and_not_reported_as_applied` (уже в #423):
   `resetButtonsToDefault` → `Accepted`, ровно один пустой кадр `04 82`.
-- `a_lost_reset_ack_is_a_typed_failure_without_an_automatic_repeat`: при обрыве после кадра сброса
-  результат — `Failed`, не `Accepted`/`Applied`; `04 82` отправлен один раз и не повторяется;
-  последний подтверждённый снимок сохраняется.
+- `a_reset_ack_then_closed_read_back_send_is_confirmation_interrupted_without_repeat`: ACK сброса
+  получен, но следующий read-back send завершился `Closed`; результат — `Failed` с
+  `ConfirmationInterrupted { Transport { stage: Send, failure: Closed } }`, не `Accepted`/`Applied`;
+  `04 82` отправлен один раз и не повторяется; последний подтверждённый снимок сохраняется.
 - `ModularCatalogTest.anA3954ButtonActionIsReversibleThroughTheRealBindingsAndResetStaysAccepted`
   проходит реальные привязки UniFFI для обратимого жеста A3954 и `Accepted` сброса.
 - `ModularSettingsWriterTest.aLostResetAcknowledgementIsReportedOnceWithoutAnAutomaticRepeat`
