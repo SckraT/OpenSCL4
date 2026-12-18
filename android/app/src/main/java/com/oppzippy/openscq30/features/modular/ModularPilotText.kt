@@ -126,6 +126,9 @@ internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
 
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
 
+    is ModularPilotCommandFailure.AcknowledgementAmbiguous ->
+        R.string.modular_pilot_write_acknowledgement_ambiguous
+
     is ModularPilotCommandFailure.Rejected -> reason.summaryRes()
 
     is ModularPilotCommandFailure.PresetStopped -> when (reason) {

@@ -204,6 +204,7 @@
     <string name="modular_pilot_write_sleep_audio_partial">Only the enable flag was confirmed</string>
     <string name="modular_pilot_write_sleep_audio_mismatch">The device reports a different sleep-audio choice</string>
     <string name="modular_pilot_write_unconfirmed">The write could not be confirmed</string>
+    <string name="modular_pilot_write_acknowledgement_ambiguous">Not sent: an earlier acknowledgement is ambiguous. Reconnect before writing again.</string>
     <string name="modular_pilot_rejection_not_ready">The session is not ready</string>
     <string name="modular_pilot_rejection_closed">The session is closed</string>
     <string name="modular_pilot_rejection_read_only">The device is read-only</string>

@@ -502,6 +502,13 @@ pub enum ModularCommandFailure {
     },
     /// The device did not confirm the requested value.
     Unconfirmed,
+    /// An earlier acknowledgement for this command is still ambiguous.
+    ///
+    /// The session refused the new write before transmitting its frame: an
+    /// empty acknowledgement carries no request id and may belong to the
+    /// earlier write of the same command. Reconnecting starts a clean
+    /// connection generation without that ambiguity.
+    AcknowledgementAmbiguous,
     /// The session refused the write before transmitting a frame.
     ///
     /// The session re-checks the model and the fresh pre-read after admission;
@@ -585,11 +592,11 @@ impl From<CommandError> for ModularCommandFailure {
             CommandError::Unconfirmed(error) => Self::ConfirmationInterrupted {
                 failure: session_failure(error),
             },
+            CommandError::AcknowledgementAmbiguous { .. } => Self::AcknowledgementAmbiguous,
             CommandError::Session(error) => Self::Session {
                 failure: session_failure(error),
             },
             CommandError::GamingModeMismatch { .. }
-            | CommandError::AcknowledgementAmbiguous { .. }
             | CommandError::ButtonActionMismatch { .. }
             | CommandError::ButtonMismatch { .. }
             | CommandError::AutoPowerOffMismatch { .. }

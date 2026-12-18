@@ -468,6 +468,37 @@ class ClosedModeSystemSurfacesRobolectricTest {
     }
 
     @Test
+    fun theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect() {
+        val english = context.getString(R.string.modular_pilot_write_acknowledgement_ambiguous)
+        assertTrue(
+            "the refusal must say the command was not sent: $english",
+            english.startsWith("Not sent:"),
+        )
+        assertTrue(
+            "the refusal must direct the user to reconnect: $english",
+            english.contains("Reconnect", ignoreCase = true),
+        )
+        assertFalse(
+            "the refusal must not reuse the generic unconfirmed-write text: $english",
+            english.contains("could not be confirmed", ignoreCase = true),
+        )
+        assertFalse(
+            "the refusal must not offer a meaningless retry: $english",
+            english.contains("retry", ignoreCase = true) || english.contains("try again", ignoreCase = true),
+        )
+        val russian = context.createConfigurationContext(
+            android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale("ru"))
+            },
+        ).getString(R.string.modular_pilot_write_acknowledgement_ambiguous)
+        assertTrue("the Russian message says it was not sent: $russian", russian.startsWith("Не отправлено:"))
+        assertTrue(
+            "the Russian message directs reconnect: $russian",
+            russian.contains("Переподключитесь"),
+        )
+    }
+
+    @Test
     fun theNotificationPermissionGateAppliesToBootAndPackageReplacedStarts() {
         val preferences = Preferences(application)
         preferences.autoConnect = true

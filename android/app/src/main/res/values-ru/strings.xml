@@ -150,6 +150,7 @@
     <string name="modular_pilot_write_sleep_audio_partial">Подтверждена только установка флага</string>
     <string name="modular_pilot_write_sleep_audio_mismatch">Устройство сообщает другой выбор звука после засыпания</string>
     <string name="modular_pilot_write_unconfirmed">Не удалось подтвердить запись</string>
+    <string name="modular_pilot_write_acknowledgement_ambiguous">Не отправлено: предыдущее подтверждение неоднозначно. Переподключитесь, прежде чем снова записывать.</string>
     <string name="modular_pilot_rejection_not_ready">Сессия ещё не готова</string>
     <string name="modular_pilot_rejection_closed">Сессия закрыта</string>
     <string name="modular_pilot_rejection_read_only">Устройство доступно только для чтения</string>

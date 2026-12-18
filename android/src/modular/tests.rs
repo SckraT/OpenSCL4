@@ -1675,6 +1675,28 @@ fn the_boundary_values_carry_no_device_identifier_for_logs() {
     let _ = service.close_session();
 }
 
+/// A refused repeat after a lost acknowledgement keeps its own typed boundary failure.
+#[test]
+fn an_ambiguous_acknowledgement_is_not_collapsed_into_unconfirmed() {
+    let error = openscl4_session::CommandError::AcknowledgementAmbiguous {
+        command: [0x12, 0x81],
+    };
+    let mapped = super::types::command_failure_with_readout(
+        error,
+        &openscq30_lib::client::catalog::Readout::default(),
+    );
+    assert_eq!(
+        ModularCommandFailure::AcknowledgementAmbiguous,
+        mapped,
+        "the refused pre-frame repeat names the ambiguous acknowledgement"
+    );
+    assert_ne!(
+        ModularCommandFailure::Unconfirmed,
+        mapped,
+        "the refusal must not collapse into a generic unconfirmed write"
+    );
+}
+
 /// Whether the text contains an `xx:xx:xx:xx:xx:xx` address.
 fn contains_mac_address(text: &str) -> bool {
     text.split(|character: char| !character.is_ascii_hexdigit() && character != ':')

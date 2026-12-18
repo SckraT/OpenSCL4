@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
@@ -25,6 +26,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -247,6 +249,21 @@ class ModularPilotMappingTest {
         assertEquals(
             ModularPilotCommandFailure.Rejected(ModularPilotRejection.INVALID_VALUE),
             failure,
+        )
+    }
+
+    @Test
+    fun acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage() {
+        val failure = ModularCommandFailure.AcknowledgementAmbiguous.toPilotCommandFailure()
+        assertEquals(ModularPilotCommandFailure.AcknowledgementAmbiguous, failure)
+        assertEquals(
+            R.string.modular_pilot_write_acknowledgement_ambiguous,
+            failure.summaryRes(),
+        )
+        assertNotEquals(
+            "an ambiguity refusal is not the generic unconfirmed-write message",
+            R.string.modular_pilot_write_unconfirmed,
+            failure.summaryRes(),
         )
     }
 

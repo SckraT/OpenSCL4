@@ -329,6 +329,9 @@ sealed interface ModularPilotCommandFailure {
 
     data object Unconfirmed : ModularPilotCommandFailure
 
+    /** The session refused this write before sending it because an earlier acknowledgement is ambiguous. */
+    data object AcknowledgementAmbiguous : ModularPilotCommandFailure
+
     data class Rejected(val reason: ModularPilotRejection) : ModularPilotCommandFailure
 
     /** A multi-field quick preset stopped after the carried snapshot's fields were confirmed. */
@@ -662,6 +665,8 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
         ModularPilotCommandFailure.ConfirmationInterrupted(failure.toPilotFailure())
 
     is ModularCommandFailure.Unconfirmed -> ModularPilotCommandFailure.Unconfirmed
+
+    is ModularCommandFailure.AcknowledgementAmbiguous -> ModularPilotCommandFailure.AcknowledgementAmbiguous
 
     is ModularCommandFailure.Rejected -> ModularPilotCommandFailure.Rejected(reason.toPilotRejection())
 
