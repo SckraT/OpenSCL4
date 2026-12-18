@@ -124,6 +124,11 @@ impl CommandToken {
     pub(super) fn generation(&self) -> u64 {
         self.generation
     }
+
+    /// The open attempt this command was admitted for.
+    pub(super) fn epoch(&self) -> u64 {
+        self.epoch
+    }
 }
 
 /// The failure currently shown by the banner.
@@ -301,6 +306,29 @@ impl BannerState {
         false
     }
 
+    /// Invalidates the shown banner of `area` after a newer confirmed value made its command stale. Older
+    /// submissions of that area may no longer show a banner, while a subsequent command gets a fresh id.
+    fn invalidate_area(&mut self, generation: u64, area: RetryArea) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        let slot = area.slot();
+        self.latest_terminal[slot] = Some(
+            self.latest_terminal[slot].map_or(self.next_submission, |latest| {
+                latest.max(self.next_submission)
+            }),
+        );
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.token.action.area() == area)
+        {
+            self.shown = None;
+            return true;
+        }
+        false
+    }
+
     /// The command the shown banner's Retry repeats, while the window still shows its generation.
     ///
     /// Each call is one actual Retry click: it keeps the shown banner's id/action/epoch/generation but takes a
@@ -405,6 +433,14 @@ impl BannerBinding {
     pub(super) fn clear_area(&self, window: &AppWindow, generation: u64, action: RetryAction) {
         let mut state = self.lock();
         if state.clear_area(generation, action.area()) {
+            publish(window, &state);
+        }
+    }
+
+    /// Invalidates a stale mode banner after a newer confirmed sound mode replaced its failed command.
+    pub(super) fn clear_mode(&self, window: &AppWindow, generation: u64) {
+        let mut state = self.lock();
+        if state.invalidate_area(generation, RetryArea::Mode) {
             publish(window, &state);
         }
     }

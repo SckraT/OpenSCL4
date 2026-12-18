@@ -257,6 +257,14 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   failure notice and its retry key (the notice no longer describes the device state). The legacy release controller
   still checks snapshot updates for its own pending tray mode and may settle it or set `ModeUnconfirmed` there; that
   is the legacy path, not this modular W7 panel contract.
+- The main window's Retry belongs to the banner token, not to whichever tray notice currently owns the tray
+  notice slot. A newer successful preset of another area leaves the failed mode's banner active; pressing its
+  Retry repeats the exact `ModeRequest` stored in the token through the same pending tray path, clears the old
+  tray failure, and settles pending, the tray notice and the banner from that command's own typed result. A newer
+  confirmed mode change invalidates the mode area's banner and tray Retry (and records the invalidation so a late
+  result of an older submission cannot restore them); a mode already confirmed, hidden or no longer offered, or
+  a stale connection generation, is dismissed without a frame. A second Retry while the first command is pending
+  sends nothing, and a late result of an older submission cannot replace the newer Retry's confirmation.
 - W7's additive preset detail is drawn only while `notice != 0`: the existing “The device confirmed these settings
   before the application stopped: {}.” and “Settings not applied: {}.” notes plus one reason note chosen by
   `preset-stop`. With a named field: `unavailable` says `Could not change “{}”. {}.` with the localized availability
