@@ -760,8 +760,7 @@ class OpenSCQ30RootViewModelTest {
             presets.map { (name, revision) -> QuickPreset(name, emptyList(), revision) },
         )
 
-    private fun confirmedApply(revision: Long): ModularPilotStoredPresetResult =
-        ModularPilotStoredPresetResult(
+    private fun confirmedApply(revision: Long): ModularPilotStoredPresetResult = ModularPilotStoredPresetResult(
             ModularPilotWriteOutcome.AlreadyInState(readySnapshot("A3954")),
             omittedFields = 0,
             presetRevision = revision,
