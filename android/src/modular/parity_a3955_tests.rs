@@ -359,21 +359,40 @@ fn an_unacknowledged_action_is_unconfirmed_and_never_retried_automatically() {
         "the actual mode remains unknown after an unconfirmed action"
     );
 
-    // The next explicit action is a fresh user write and is accepted normally.
+    // The next explicit action shares the ambiguous `12 81` opcode: because the
+    // first write may still have an acknowledgement in flight, it is refused
+    // before transmitting its write frame. A new connection is needed first.
     let retried = write_setting(
         &open.service,
         &after,
         "immersiveExperience",
         &string_json("GamingMode"),
     );
-    assert!(
-        matches!(retried, ModularWriteResult::Accepted { .. }),
-        "after the miss the next explicit choice is independently accepted: {retried:?}"
+    assert_eq!(
+        retried,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::AcknowledgementAmbiguous,
+        },
+        "after the miss the next explicit 12 81 choice is refused before transmission: {retried:?}"
     );
     assert_eq!(
         open.frames.bodies(IMMERSIVE_EXPERIENCE_COMMAND),
-        vec![vec![0x02], vec![0x01]],
-        "only the two explicit actions reached the transport"
+        vec![vec![0x02]],
+        "the refused repeat sends no second write frame"
+    );
+    let after_refusal = open.service.current_view();
+    assert!(
+        matches!(
+            after_refusal.connection,
+            super::types::ModularConnection::Ready { .. }
+        ),
+        "the attributed refusal leaves the link usable for other commands: {:?}",
+        after_refusal.connection
+    );
+    assert_eq!(
+        snapshot_of(&after_refusal).catalog,
+        baseline.catalog,
+        "the refused repeat keeps the confirmed state without a selected mode"
     );
     let _ = open.service.close_session();
 }
