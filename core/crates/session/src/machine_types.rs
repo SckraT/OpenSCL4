@@ -175,7 +175,9 @@ pub enum Effect {
     Release {
         deadline: Duration,
         /// Typed terminal errors of the in-flight commands that may have
-        /// reached the device, preserved before a reconnect clears their state.
+        /// reached the device for the contracts that preserve them across
+        /// recovery: a partial preset and the A3955 Immersive Experience
+        /// ACK-only write. Other pending replies keep `Disconnected`.
         interrupted_commands: Vec<(CommandId, CommandError)>,
     },
     RetryAt(Duration),
@@ -413,6 +415,17 @@ pub struct ActiveWrite {
 }
 
 impl ActiveWrite {
+    /// Whether a link ending after a possible transmission keeps the typed
+    /// `Unconfirmed` result instead of the established `Disconnected` result.
+    ///
+    /// Only the A3955 Immersive Experience ACK-only action has this contract.
+    /// Other writes, including other acknowledgement-only and read-back
+    /// operations, retain their existing EOF contract until a separate
+    /// decision changes it.
+    pub(crate) fn link_loss_keeps_unconfirmed(&self) -> bool {
+        self.may_have_written && matches!(self.target, WriteTarget::ImmersiveExperience(_))
+    }
+
     /// Whether a timed-out acknowledgement for this write cannot be attributed
     /// to a later write sharing its command on the same connection.
     ///

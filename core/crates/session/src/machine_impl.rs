@@ -1308,13 +1308,20 @@ impl SessionMachine {
     /// The typed failure of an accepted command when the connection ends with
     /// `failure`.
     ///
-    /// Only evidence that the operation may have reached the device turns the
-    /// failure into [`CommandError::Unconfirmed`]. A lost link without that
-    /// evidence keeps [`CommandError::Disconnected`]; other causes keep their
-    /// own typed session or model failure.
+    /// The established EOF contract reports a lost link as
+    /// [`CommandError::Disconnected`], except for the P40i Immersive
+    /// Experience action: its ACK-only write keeps
+    /// [`CommandError::Unconfirmed`] with the exact failure after a possible
+    /// transmission. For failures other than a disconnected transport, only
+    /// evidence that the operation may have reached the device turns the
+    /// failure into `Unconfirmed`; other causes keep their typed session or
+    /// model failure.
     fn command_error_for(&self, id: CommandId, failure: SessionError) -> CommandError {
         let write = self.active.clone().filter(|write| write.id == Some(id));
         let may_have_written = write.as_ref().is_some_and(|write| write.may_have_written);
+        let unconfirmed_link_loss = write
+            .as_ref()
+            .is_some_and(ActiveWrite::link_loss_keeps_unconfirmed);
         let aux = self.active_aux.as_ref().filter(|aux| aux.id == id);
         if let Some(partial) = write.and_then(|write| write.interrupted_preset(failure)) {
             return partial;
@@ -1331,21 +1338,22 @@ impl SessionMachine {
                         if *pending == id
                 )
             });
-        if may_have_written
+        if matches!(
+            failure,
+            SessionError::Transport {
+                error: TransportError::Disconnected,
+                ..
+            }
+        ) && !unconfirmed_link_loss
+        {
+            CommandError::Disconnected
+        } else if may_have_written
             || pending_peer
             || aux.is_some_and(|aux| {
                 aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent)
             })
         {
             CommandError::Unconfirmed(failure)
-        } else if matches!(
-            failure,
-            SessionError::Transport {
-                error: TransportError::Disconnected,
-                ..
-            }
-        ) {
-            CommandError::Disconnected
         } else {
             failure.into()
         }
@@ -1359,30 +1367,27 @@ impl SessionMachine {
         self.command_error_for(id, failure)
     }
 
-    /// The typed terminal errors of the in-flight operations that may have
-    /// reached the device, collected before a reconnect clears their state.
+    /// The typed terminal errors the runner must preserve when internal
+    /// recovery clears in-flight state before completing pending replies.
+    ///
+    /// Only the existing partial-preset contract and the A3955 Immersive
+    /// Experience write contract keep an error other than the runner's
+    /// original `Disconnected` completion. Peer, auxiliary and other write
+    /// operations are still cleared here but complete `Disconnected` as before.
     fn interrupted_commands(&self, error: SessionError) -> Vec<(CommandId, CommandError)> {
-        let mut ids = Vec::new();
-        let mut push = |id: Option<CommandId>| {
-            if let Some(id) = id
-                && !ids.contains(&id)
-            {
-                ids.push(id);
-            }
+        let Some(write) = self.active.as_ref() else {
+            return Vec::new();
         };
-        push(self.active.as_ref().and_then(|write| write.id));
-        push(self.active_aux.as_ref().map(|aux| aux.id));
-        push(self.peer_action.as_ref().map(|action| action.id));
-        if let Some(sync) = &self.peer_sync {
-            match &sync.completion {
-                PeerSyncCompletion::Forget { id, .. }
-                | PeerSyncCompletion::PeerAction { id, .. } => push(Some(*id)),
-                _ => {}
-            }
+        let Some(id) = write.id else {
+            return Vec::new();
+        };
+        if let Some(partial) = write.clone().interrupted_preset(error) {
+            return vec![(id, partial)];
         }
-        ids.into_iter()
-            .map(|id| (id, self.command_error_for(id, error)))
-            .collect()
+        if write.link_loss_keeps_unconfirmed() {
+            return vec![(id, CommandError::Unconfirmed(error))];
+        }
+        Vec::new()
     }
 
     fn fail(&mut self, now: Duration, error: SessionError) -> Effect {

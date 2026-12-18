@@ -785,6 +785,10 @@ impl SessionRunner {
         &mut self,
         interrupted_commands: Vec<(CommandId, CommandError)>,
     ) {
+        // Only the contracts named in `interrupted_commands` (a partial preset
+        // and the A3955 Immersive Experience write) keep a typed terminal
+        // error across an internal reconnect. Every other pending reply keeps
+        // the original Disconnected result.
         let revision = self.machine.view().revision;
         for (id, reply) in std::mem::take(&mut self.replies) {
             let error = interrupted_commands
