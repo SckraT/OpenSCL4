@@ -16004,6 +16004,16 @@ mod tests {
         let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
         let release = ledger.hold_next_reply();
         window.global::<Actions>().invoke_eq_apply(PROFILE.into());
+        // Wait until the profile command actually reaches the held transport reply, so no
+        // frame from that command can land between the before/after comparison below.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while ledger.gate_next_mode_reply.load(SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the profile apply reached its held reply"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let view = tray_panel_view();
         let preset = view
             .presets
