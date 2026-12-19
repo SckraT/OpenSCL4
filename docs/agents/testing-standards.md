@@ -34,6 +34,22 @@ Use controlled virtual time. Hold only the first ACK and continue delivering all
 
 For example, test A3955 `12 81` with MovieMode then GamingMode. A sleep around the entire receiver also stalls the next pre-read and can hide the bug. Do not increase deadlines to make the test pass.
 
+## Shared contracts
+
+When a fix changes shared admission, confirmation, errors or recovery, compare the affected public outcomes with the agreed contract on the base SHA. For a correction within a PR, also compare with the revision before the regression.
+
+- Reproduce the target defect. Select a control operation or model using the same code that must keep its behavior. Check the affected Desktop, Android and CLI paths where they consume the result.
+- For each changed expectation, identify the operation, previous and new outcome, and requirement authorizing the difference. Group equivalent cases. Preserve assertions for unaffected behavior. Raise any proposed expansion of scope separately.
+- For example, an EOF fix for an ACK-only action needs a control for a readable setting interrupted during read-back. Verify each operation's exact error, transmitted frames, last confirmed value and recovery policy.
+
+## Actions across surfaces
+
+When multiple controls share a session, drive the relevant handlers through their common owner. Include the main window and tray on Desktop, or Compose and the affected notification, widget or quick setting on Android.
+
+1. Fail a mode change from the tray. Apply an EQ-only preset successfully. Retry from the surviving window banner. Verify exactly one new attempt for the original mode, its expected outbound sequence and both displayed results.
+2. Repeat with a preset that satisfies the failed request, a capability that disappears or a hidden control. Check which actions remain valid. A stale action must never write to another target or silently consume a click.
+3. Overlap submissions from two surfaces, double-click retry, change the target or reconnect, and deliver an older completion last. Check command identity, pending state, visible feedback and frame counts. Exercise the applicable cases with controlled timing.
+
 ## Client boundaries
 
 - **Android** — Test the bridge in Rust, the generated Kotlin API on the JVM and the visible action in Compose as distinct claims. On branches with real-link injection, open via `ModularSessionService.openReal` using a virtual connector. Take the setting and identity from the returned catalog and call `writeSetting` with its session token and revision. Verify success, refusal and interruption back across UniFFI. Check re-entry, handover, background recovery and surface actions when affected. Report JVM, Robolectric, emulator ABI/API and phone results separately.

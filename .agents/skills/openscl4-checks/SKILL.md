@@ -1,6 +1,6 @@
 ---
 name: openscl4-checks
-description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtures, Android parity, UniFFI, CLI pilots and vendored skills. Use for changes in these areas, before committing, or when CI fails."
+description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtures, Android parity, UniFFI, CLI pilots, Windows tray and vendored skills. Use for changes in these areas, before committing, or when CI fails."
 ---
 
 # OpenSCL4 checks
@@ -26,6 +26,8 @@ python -B scripts/model_parity_android.py --check
 python -B scripts/model_parity_android.py --check --strict
 python -B -m unittest discover -s scripts/tests -p "test_model_parity_android*.py"
 ```
+
+For a shared behavior change, follow [shared contracts](../../../docs/agents/testing-standards.md#shared-contracts). Run the target regression, an unaffected control and the tests for each affected client. Record the old and new results for changed expectations.
 
 ### Android bridge and client
 
@@ -111,7 +113,7 @@ python -m unittest discover -s scripts/tests -v
 cd android; .\gradlew.bat testX86_64DebugUnitTest
 ```
 
-Use `python`, not `python3`, on Windows. The Gradle task needs JDK 21 and the Android SDK; pinned versions are in `.build-tool-versions`, and `rust-toolchain.toml` is selected by rustup automatically. `cargo test` respects `--locked`, so commit `Cargo.lock` changes before running it.
+Use `python`, not `python3`, on Windows. The Gradle task needs JDK 21 and the Android SDK; pinned versions are in `.build-tool-versions`, and `rust-toolchain.toml` is selected by rustup automatically. `--locked` requires an up-to-date `Cargo.lock` on disk. Review intended dependency changes and test them before committing the manifest and lockfile together.
 
 Done when all commands exit 0. If only `openscq30-android` fails on Windows, run that check on Linux or dispatch CI — keep the package in the gate.
 
@@ -172,8 +174,20 @@ Capture cropped: the window is 1600×1072 on a typical display, and a full captu
 
 Done when the capture shows the state you meant to reach, not merely that a command exited 0.
 
+### Windows tray
+
+For commands shared by the tray and main window, use `cargo test --locked -p openscq30-desktop --lib` for a narrow check. A full Desktop package run on the same SHA with the same features already covers these tests. Verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
+
+For Windows shell acceptance, check whether the assigned checkout includes `scripts/tray-panel-check.ps1`. Inspect its parameters and use a build from the reviewed SHA. Run only the requested paths. For example, on a branch with the virtual pilot opener, use a debug build and an isolated evidence directory.
+
+```powershell
+pwsh scripts/tray-panel-check.ps1 -Mode pilot -Language ru -Theme dark -ExePath $exe -OutDir $evidence
+```
+
+Set `$exe` and `$evidence` to the actual paths before running. Record the source SHA, executable hash, mode, locale, theme and observed actions. Separate headless tests, shell input and device evidence. If the script or a Windows session is unavailable, report the missing coverage and run the available backend checks.
+
 ## Traps
 
-- `cargo test --workspace` and `just test` also build the legacy `gui/` and `cli/` targets. Use the explicit release-client packages and test targets for the virtual pilots above.
+- `cargo test --workspace` and `just test` also build the legacy `gui/` client. The CLI uses the modular session. Use the explicit release-client packages and test targets for the virtual pilots above.
 - A green narrow loop does not cover `android/app/`: Kotlin-only changes need the Gradle unit tests, and instrumentation only covers them on a device or emulator.
 - The pinned toolchain (`.build-tool-versions`, `rust-toolchain.toml`) is part of the gate: reproduce CI with it rather than the newest system defaults.
