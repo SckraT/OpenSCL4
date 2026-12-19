@@ -1,0 +1,59 @@
+#276 40-model modular parity: evidence used and what it does not cover
+
+The #276 acceptance criteria say the parity of the remaining models is
+confirmed by the reference data and virtual tests. That parity was accepted
+separately; this acceptance only re-ran the matrix/session checks on the tested
+revision and points at the accepted evidence.
+
+Accepted parity baseline (not produced by this acceptance)
+  docs/model-parity-1.2-acceptance.md — "Приёмка паритета 40 моделей в
+  модульном ядре 1.2.x": 40 of 40 public DeviceModel mapped to the modular
+  registry, 477 coreCoverage entries, 180 confirmedState, 3 acceptedAck, no
+  parityPending entries. Accepted at revision
+  14ceb9a4e5eefecc406f73932116343ca7d8d65c with the CI runs linked there:
+    Linux   https://github.com/SckraT/OpenSCL4/actions/runs/47206556137
+    Windows https://github.com/SckraT/OpenSCL4/actions/runs/47206556161
+    Lint    https://github.com/SckraT/OpenSCL4/actions/runs/47206556152
+  Sources/tickets: issue #203 (задача), #183 (методика), #137 (контракт
+  сессии); matrix docs/model-parity-1.2.json, checked by
+  scripts/tests/test_model_parity.py and scripts/tests/test_parity_vocabulary.py.
+
+Re-run on the tested revision (cab31d94e910eae93be043ef60ad313bd12f5431)
+
+  python -m unittest scripts.tests.test_model_parity `
+      scripts.tests.test_parity_vocabulary -v
+    ran 15 tests in 0.755s
+    OK
+    (includes test_every_public_model_resolves_its_operations,
+     test_a3954_peer_frames, test_d1301_sleep_reference_frames,
+     test_every_documented_value_has_a_definition,
+     test_the_documented_vocabulary_is_exactly_the_used_one)
+
+  cargo test --locked -p openscl4-models -p openscl4-session `
+      -p openscl4-transport-mock
+    1358 tests passed, 0 failed
+    openscl4-models: 144 lib tests plus the family reference suites
+      (a3004_a3005_a3033, a3027_family, a3028_family, a3031, a3035_a3040,
+      a3116, a3931_family, a3933_family, a3944_family, a3947_a3955,
+      a3949_variants, d1202_family, d1301_reference, dual_battery_family,
+      dual_with_peers, separate_identity_family)
+    openscl4-session: 38 lib tests plus the parity/replay/capture suites
+      (a3954_parity 64, a3949_parity 14, a3062_parity 45,
+      a3027_family_replay, a3031_replay, a3062_equalizer_capture,
+      a3949_gaming_mode_capture, a3953_a3957, a3936_a3952_a3968,
+      dual_battery_family, dual_with_peers, separate_identity_family,
+      live_eq_presets, live_eq_generation, read_back_freshness, reconnect,
+      mode_write, lifecycle, diagnostics, unidentified)
+    openscl4-transport-mock: frame_exchange, link_termination,
+      a3062_peer_state suites
+    The suites use the virtual/reference transports only; no physical device
+    identifiers (addresses, serial numbers) appear in the output.
+
+What this evidence does not cover
+  - Physical devices and real firmware behaviour (that is the blocked
+    real-phone part of #276, see 276-android-blocked.txt).
+  - The Android platform transport of the modular bridge: it does not exist on
+    this revision (virtual A3954 only), so no parity claim is made for it.
+  - A new full cross-host CI parity run on cab31d94: the accepted baseline is
+    the 1.2.x run above; the local re-run on cab31d94 is the evidence attached
+    here.
