@@ -21,7 +21,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::{
     AppState, AppWindow, ToastKind,
     app::tray::{TrayBinding, TrayStatus},
-    config::{Accent, AppTheme, Config, ContentScale, Settings, SoundModeView},
+    config::{Accent, AppTheme, Config, ContentScale, Settings, SoundModeView, TrayPlatform},
     logs,
     model::{
         device_art::{EarbudsColor, art_color},
@@ -188,6 +188,7 @@ impl Preferences {
         state.set_tray_modes(settings.tray_items.modes);
         state.set_tray_presets(settings.tray_items.presets);
         state.set_tray_ldac(settings.tray_items.ldac);
+        state.set_app_tray_ldac_available(TrayPlatform::current().offers_ldac());
         // The menu's sections stay with #268: the page does not offer choices the pilot has no menu for.
         state.set_app_tray_items_available(false);
         // The shared Toggle, CheckRow, Segmented option and Swatch controls are part of this window's keyboard
@@ -296,14 +297,10 @@ impl Preferences {
     /// What the notification area's menu shows, one of its four sections.
     ///
     /// The choice is kept with the other saved settings, like the release window keeps it, even though this window's
-    /// menu sections are still `#268`'s deferred work.
+    /// menu sections are still `#268`'s deferred work and the settings list stays hidden until W7 wires them.
     pub(super) fn set_tray_item(&mut self, window: &AppWindow, index: i32, on: bool) {
-        match index {
-            0 => self.config.settings.tray_items.battery = on,
-            1 => self.config.settings.tray_items.modes = on,
-            2 => self.config.settings.tray_items.presets = on,
-            3 => self.config.settings.tray_items.ldac = on,
-            _ => return,
+        if !self.config.settings.tray_items.set(index, on) {
+            return;
         }
         self.config.save();
         self.publish(window);
@@ -472,5 +469,80 @@ mod tests {
                 .collect::<Vec<_>>(),
             "the saved order puts the equalizer before the sound mode"
         );
+    }
+
+    /// The pilot's tray switches are published and saved through the same indices as the release window.
+    /// Until W7 wires the menu sections the list stays hidden; the saved `ldac` value remains intact and the
+    /// settings list knows the platform rule independently of the menu wiring.
+    #[test]
+    fn the_pilot_tray_switches_are_saved_live_and_keep_ldac() {
+        use crate::config::{TrayItems, TrayPlatform};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("openscl4-config.toml");
+        std::fs::write(
+            &path,
+            "language = \"en\"\ntray = true\ncloseToTray = true\n[trayItems]\nbattery = true\nmodes = true\npresets = true\nldac = true\n",
+        )
+        .unwrap();
+        let window = crate::pilot::test_fixtures::headless_window();
+        let mut preferences = Preferences::new(
+            Config::load(path.clone()),
+            TitleBar::default(),
+            TrayBinding::presence(true, true, true),
+            Box::new(|settings| TrayBinding::presence(true, true, settings.close_to_tray)),
+        );
+        preferences.publish(&window);
+        let state = window.global::<AppState>();
+        assert!(
+            !state.get_app_tray_items_available(),
+            "the pilot must not offer tray section switches until W7 wires the sections"
+        );
+        assert_eq!(
+            TrayPlatform::current().offers_ldac(),
+            state.get_app_tray_ldac_available()
+        );
+        assert!(state.get_tray_battery());
+        assert!(state.get_tray_modes());
+        assert!(state.get_tray_presets());
+        assert!(state.get_tray_ldac());
+
+        preferences.set_tray_item(&window, 1, false);
+        assert!(!state.get_tray_modes());
+        assert!(
+            state.get_tray_ldac(),
+            "a neighbour switch never clears saved LDAC"
+        );
+        assert!(state.get_tray_battery() && state.get_tray_presets());
+        let saved = Config::load(path.clone()).settings;
+        assert!(saved.tray && saved.close_to_tray);
+        assert_eq!(
+            TrayItems {
+                modes: false,
+                ..TrayItems::default()
+            },
+            saved.tray_items
+        );
+
+        preferences.set_tray_item(&window, 0, false);
+        preferences.set_tray_item(&window, 2, false);
+        preferences.set_tray_item(&window, 3, false);
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                ldac: false,
+            },
+            Config::load(path.clone()).settings.tray_items
+        );
+        preferences.set_tray_item(&window, 3, true);
+        assert!(state.get_tray_ldac());
+        assert!(Config::load(path.clone()).settings.tray_items.ldac);
+
+        let before = std::fs::read(&path).unwrap();
+        preferences.set_tray_item(&window, 9, true);
+        assert_eq!(before, std::fs::read(&path).unwrap());
+        assert!(state.get_tray_ldac(), "an unknown index changes no switch");
     }
 }

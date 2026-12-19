@@ -212,7 +212,8 @@ component TrayPanel inherits Panel {
             checked: AppState.tray-presets;
             toggled(on) => { Actions.set-tray-item(2, on); }
         }
-        CheckRow {
+        // LDAC stays on the device's own page on every platform; Windows excludes it from the tray settings.
+        if AppState.app-tray-ldac-available: CheckRow {
             text: "LDAC";
             checked: AppState.tray-ldac;
             toggled(on) => { Actions.set-tray-item(3, on); }

@@ -2632,6 +2632,11 @@ mod tests {
         assert!(state.get_tray_modes());
         assert!(!state.get_tray_presets());
         assert!(state.get_tray_ldac());
+        assert_eq!(
+            crate::config::TrayPlatform::current().offers_ldac(),
+            state.get_app_tray_ldac_available(),
+            "the settings list follows the platform rule while the saved LDAC value stays true"
+        );
         // The pilot has no tray-menu sections and no tiles/scale view: it does not offer choices it does not answer.
         assert!(!state.get_app_tray_items_available());
         assert!(!state.get_app_mode_view_applies());

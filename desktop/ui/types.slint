@@ -462,6 +462,8 @@ export global AppState {
     in property <bool> app-close-to-tray;
     // whether this window's notification area has the menu sections those choices drive
     in property <bool> app-tray-items-available;
+    // whether this platform offers the LDAC row in the tray-item settings (never on Windows)
+    in property <bool> app-tray-ldac-available;
     // Whether the shared controls (Toggle, CheckRow, Segmented options, Swatch) take keyboard focus. Both AppWindow
     // entries opt in (#346); the comparison stand is not a page entry and keeps the default, false.
     in property <bool> app-controls-focusable;
@@ -605,4 +607,3 @@ export global Actions {
     callback diagnostic-restart();
     callback diagnostic-note(string);
 }
-
