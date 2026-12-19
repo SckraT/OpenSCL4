@@ -4,6 +4,7 @@ import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.lib.bindings.storedQuickPresetIdentities
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetsJson
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
@@ -47,6 +48,34 @@ enum class StoredQuickPresetFailure {
     UNEXPECTED,
 }
 
+/** One migrated preset name together with the persisted revision of its record. */
+data class StoredQuickPresetIdentity(val name: String, val revision: Long)
+
+/**
+ * The stored record one displayed pilot card was built for.
+ *
+ * The identity is fixed when the card is composed: the model of the library the list was read for, the
+ * record name and its stored revision, and the session and connection generation the list was loaded
+ * for. A callback of an older card keeps this identity, so the screen refuses it instead of applying a
+ * record of another model, another session or another version.
+ */
+data class StoredQuickPresetTarget(
+    val model: String,
+    val name: String,
+    val revision: Long,
+    val sessionToken: ModularSessionToken?,
+    val generation: Long,
+)
+
+/** The migrated quick preset identities of one model, or the typed reason they cannot be read. */
+sealed interface StoredQuickPresetIdentities {
+    /** The stored preset identities, in a stable order. */
+    data class Available(val identities: List<StoredQuickPresetIdentity>) : StoredQuickPresetIdentities
+
+    /** The store exists but cannot be read; callers report the cause instead of treating it as empty. */
+    data class Failed(val failure: StoredQuickPresetFailure) : StoredQuickPresetIdentities
+}
+
 /** The migrated quick presets of one model, or the typed reason they cannot be read. */
 sealed interface StoredQuickPresetNames {
     /** The stored preset names, in a stable order. */
@@ -85,14 +114,23 @@ interface StoredQuickPresetLibrary {
     /** Reads the migrated preset names of one model, or the typed reason they are unavailable. */
     suspend fun names(model: String): StoredQuickPresetNames
 
+    /** Reads the migrated preset names with the persisted revision of each record. */
+    suspend fun identities(model: String): StoredQuickPresetIdentities
+
     /** Reads the migrated quick presets with their stored 1.x fields of one model. */
     suspend fun presets(model: String): StoredQuickPresetsState
 
-    /** Applies one migrated preset through the pilot's modular session. */
+    /**
+     * Applies one migrated preset through the pilot's modular session.
+     *
+     * [presetRevision] is the revision of the stored record the request was built from; the session
+     * refuses the command when the record changed or was recreated since it was read.
+     */
     suspend fun apply(
         service: ModularDeviceService,
         model: String,
         name: String,
+        presetRevision: Long,
         expectedSession: ModularSessionToken?,
         expectedRevision: Long,
     ): ModularPilotStoredPresetResult
@@ -173,6 +211,23 @@ class MigratedStoredQuickPresets internal constructor(
         }
     }
 
+    override suspend fun identities(model: String): StoredQuickPresetIdentities = withContext(dispatcher) {
+        if (migrationState() is LegacyProfileMigrationState.Failed) {
+            return@withContext StoredQuickPresetIdentities.Failed(
+                StoredQuickPresetFailure.MIGRATION_INCOMPLETE,
+            )
+        }
+        try {
+            StoredQuickPresetIdentities.Available(
+                storedQuickPresetIdentities(storePath, model).map { identity ->
+                    StoredQuickPresetIdentity(identity.name, identity.revision.toLong())
+                },
+            )
+        } catch (failure: ModularProfileStoreException) {
+            StoredQuickPresetIdentities.Failed(failure.toStoreFailure())
+        }
+    }
+
     override suspend fun presets(model: String): StoredQuickPresetsState = withContext(dispatcher) {
         if (migrationState() is LegacyProfileMigrationState.Failed) {
             return@withContext StoredQuickPresetsState.Failed(
@@ -195,13 +250,15 @@ class MigratedStoredQuickPresets internal constructor(
         service: ModularDeviceService,
         model: String,
         name: String,
+        presetRevision: Long,
         expectedSession: ModularSessionToken?,
         expectedRevision: Long,
     ): ModularPilotStoredPresetResult = withContext(dispatcher) {
         service.applyStoredQuickPreset(
-            storePath,
-            model,
-            name,
+            store = storePath,
+            model = model,
+            name = name,
+            presetRevision = presetRevision,
             expectedRevision = expectedRevision,
             expectedSession = expectedSession,
         )

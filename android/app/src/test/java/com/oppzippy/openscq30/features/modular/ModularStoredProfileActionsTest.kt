@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -216,12 +217,22 @@ class ModularStoredProfileActionsTest {
                 ready.view.revision.toLong(),
                 token,
             )
-            val applied = library.apply(service, "A3954", "Новый", token, ready.view.revision.toLong())
+            val identity = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
+                .identities.single { it.name == "Новый" }
+            val applied = library.apply(
+                service,
+                "A3954",
+                "Новый",
+                identity.revision,
+                token,
+                ready.view.revision.toLong(),
+            )
             assertTrue(
                 "applying the stored preset is the session's typed outcome: ${applied.outcome}",
                 applied.outcome is ModularPilotWriteOutcome.Applied ||
                     applied.outcome is ModularPilotWriteOutcome.AlreadyInState,
             )
+            assertEquals(identity.revision, applied.presetRevision)
             val afterApply = awaitReady(service, ready.view.revision.toLong())
             val deleted = library.delete(
                 service,
@@ -297,6 +308,217 @@ class ModularStoredProfileActionsTest {
             assertNotNull(ready.token)
         } finally {
             runBlocking { runCatching { reopened.closeSession() } }
+        }
+    }
+
+    @Test
+    fun storedPresetRecordsCarryRevisionsAndRecreatedRecordsNeverReuseThem() = runBlocking {
+        val root = temporaryFolder.newFolder("preset-revisions")
+        val store = File(root, "profiles.json").path
+        val service = serviceWithStore(store)
+        val library = MigratedStoredQuickPresets(store, Dispatchers.IO, emptyFlow())
+        try {
+            service.openSession()
+            val ready = awaitReady(service)
+            val token = requireNotNull(ready.token)
+            val saved = library.save(service, "Поездка", ready.view.revision.toLong(), token)
+            assertTrue("saving the stored preset is applied: $saved", saved is ModularWriteResult.Applied)
+
+            val first = library.identities("A3954") as StoredQuickPresetIdentities.Available
+            assertEquals(library.names("A3954"), StoredQuickPresetNames.Available(listOf("Поездка")))
+            val identity1 = first.identities.single { it.name == "Поездка" }
+            assertNotEquals("a stored record has a non-zero revision", 0L, identity1.revision)
+            val presets = library.presets("A3954") as StoredQuickPresetsState.Available
+            assertEquals(
+                "the JSON preset view exposes the same stored revision as the identity read",
+                identity1.revision,
+                presets.presets.single { it.name == "Поездка" }.revision,
+            )
+
+            val toggled = library.toggleField(
+                service,
+                "A3954",
+                "Поездка",
+                "ambientSoundMode",
+                true,
+                ready.view.revision.toLong(),
+                token,
+            )
+            assertTrue("editing the stored preset is applied: $toggled", toggled is ModularWriteResult.Applied)
+            val identity2 = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
+                .identities.single { it.name == "Поездка" }
+            assertNotEquals("editing the record changes its revision", identity1.revision, identity2.revision)
+
+            val applied = library.apply(
+                service,
+                "A3954",
+                "Поездка",
+                identity2.revision,
+                token,
+                ready.view.revision.toLong(),
+            )
+            assertTrue(
+                "the current revision applies through the real bridge: ${applied.outcome}",
+                applied.outcome is ModularPilotWriteOutcome.Applied ||
+                    applied.outcome is ModularPilotWriteOutcome.AlreadyInState,
+            )
+            assertEquals(identity2.revision, applied.presetRevision)
+            val afterApply = awaitReady(service, ready.view.revision.toLong())
+            val afterApplyToken = requireNotNull(afterApply.token)
+
+            val deleted = library.delete(
+                service,
+                "A3954",
+                "Поездка",
+                afterApply.view.revision.toLong(),
+                afterApplyToken,
+            )
+            assertTrue("deleting the stored preset is applied: $deleted", deleted is ModularWriteResult.Applied)
+            assertTrue(
+                "the deleted record is gone from the typed identities",
+                (library.identities("A3954") as StoredQuickPresetIdentities.Available).identities.isEmpty(),
+            )
+
+            val recreated = library.save(service, "Поездка", afterApply.view.revision.toLong(), afterApplyToken)
+            assertTrue("recreating the name is applied: $recreated", recreated is ModularWriteResult.Applied)
+            val identity3 = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
+                .identities.single { it.name == "Поездка" }
+            assertNotEquals(
+                "a recreated record never reuses the first revision",
+                identity1.revision,
+                identity3.revision,
+            )
+            assertNotEquals(
+                "a recreated record never reuses the edited revision",
+                identity2.revision,
+                identity3.revision,
+            )
+
+            val publishedBeforeStale = service.publishedSession.value.view.revision
+            val stale = library.apply(
+                service,
+                "A3954",
+                "Поездка",
+                identity1.revision,
+                afterApplyToken,
+                afterApply.view.revision.toLong(),
+            )
+            assertEquals(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                stale.outcome,
+            )
+            assertEquals("a refused apply reports no applied version", 0L, stale.presetRevision)
+            assertEquals(0, stale.omittedFields)
+            assertEquals(
+                "a refused apply sends no frame and publishes no new session revision",
+                publishedBeforeStale,
+                service.publishedSession.value.view.revision,
+            )
+
+            val staleRecreated = library.apply(
+                service,
+                "A3954",
+                "Поездка",
+                identity2.revision,
+                afterApplyToken,
+                afterApply.view.revision.toLong(),
+            )
+            assertEquals(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                staleRecreated.outcome,
+            )
+            assertEquals(0L, staleRecreated.presetRevision)
+
+            val appliedRecreated = library.apply(
+                service,
+                "A3954",
+                "Поездка",
+                identity3.revision,
+                afterApplyToken,
+                afterApply.view.revision.toLong(),
+            )
+            assertTrue(
+                "the recreated record applies only with its new revision: ${appliedRecreated.outcome}",
+                appliedRecreated.outcome is ModularPilotWriteOutcome.Applied ||
+                    appliedRecreated.outcome is ModularPilotWriteOutcome.AlreadyInState,
+            )
+            assertEquals(identity3.revision, appliedRecreated.presetRevision)
+        } finally {
+            runBlocking { runCatching { service.closeSession() } }
+        }
+    }
+
+    @Test
+    fun editingAPresetOnOneSurfaceInvalidatesTheRevisionAnotherSurfacePrepared() = runBlocking {
+        val root = temporaryFolder.newFolder("preset-surfaces")
+        val store = File(root, "profiles.json").path
+        val service = serviceWithStore(store)
+        val library = MigratedStoredQuickPresets(store, Dispatchers.IO, emptyFlow())
+        try {
+            service.openSession()
+            val ready = awaitReady(service)
+            val token = requireNotNull(ready.token)
+            val saved = library.save(service, "Гонка", ready.view.revision.toLong(), token)
+            assertTrue("saving the shared preset is applied: $saved", saved is ModularWriteResult.Applied)
+            val surfaceARevision = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
+                .identities.single { it.name == "Гонка" }.revision
+
+            // Surface B edits the record after surface A read it; surface A's queued request still carries
+            // the old version and must be refused as a typed stale record instead of writing its values.
+            val editedBySurfaceB = library.toggleField(
+                service,
+                "A3954",
+                "Гонка",
+                "ambientSoundMode",
+                true,
+                ready.view.revision.toLong(),
+                token,
+            )
+            assertTrue(
+                "surface B's edit is applied: $editedBySurfaceB",
+                editedBySurfaceB is ModularWriteResult.Applied,
+            )
+            val editedRevision = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
+                .identities.single { it.name == "Гонка" }.revision
+            assertNotEquals(surfaceARevision, editedRevision)
+
+            val publishedBefore = service.publishedSession.value.view.revision
+            val staleFromSurfaceA = library.apply(
+                service,
+                "A3954",
+                "Гонка",
+                surfaceARevision,
+                token,
+                ready.view.revision.toLong(),
+            )
+            assertEquals(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                staleFromSurfaceA.outcome,
+            )
+            assertEquals(0L, staleFromSurfaceA.presetRevision)
+            assertEquals(
+                "the refused surface A command did not publish a confirmed write",
+                publishedBefore,
+                service.publishedSession.value.view.revision,
+            )
+
+            // Re-reading the consistent version lets the same surface apply exactly that version.
+            val consistent = library.apply(
+                service,
+                "A3954",
+                "Гонка",
+                editedRevision,
+                token,
+                ready.view.revision.toLong(),
+            )
+            assertTrue(
+                "the refreshed surface applies the consistent version: ${consistent.outcome}",
+                consistent.outcome is ModularPilotWriteOutcome.Applied ||
+                    consistent.outcome is ModularPilotWriteOutcome.AlreadyInState,
+            )
+            assertEquals(editedRevision, consistent.presetRevision)
+        } finally {
+            runBlocking { runCatching { service.closeSession() } }
         }
     }
 

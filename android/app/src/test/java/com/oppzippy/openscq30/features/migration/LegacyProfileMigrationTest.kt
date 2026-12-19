@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.migration
 
+import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
@@ -29,6 +30,12 @@ class LegacyProfileMigrationTest {
         destination = "/app/profiles.json",
         marker = "/app/profiles-migration.json",
     )
+
+    @Test
+    fun anExhaustedRevisionCounterKeepsItsTypedMigrationCause() {
+        val mapped = ModularLegacyMigrationException.StoreRevisionExhausted().toMigrationException()
+        assertEquals(LegacyProfileMigrationFailure.STORE_REVISION_EXHAUSTED, mapped.asMigrationFailure())
+    }
 
     private val migrationCalls = AtomicInteger(0)
     private val markerWrites = AtomicInteger(0)

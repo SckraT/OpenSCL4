@@ -86,8 +86,13 @@ pub fn migrate_legacy_profiles(
 ///
 /// The merged keys follow the same model-code contract as [`migrate_legacy_profiles`]. A retained backup
 /// supplies the snapshot when an earlier attempt was interrupted before the source was copied, or when the
-/// source has since gone. This function performs blocking filesystem and database operations; the caller
-/// serializes concurrent writers.
+/// source has since gone. This function performs blocking filesystem and database operations and must be
+/// called off the UI thread. Concurrent writers of the destination file are serialized by the store itself
+/// within one process: the source and its retained snapshot are read outside that lock, and the merge
+/// re-reads the latest committed library inside the store's serialized read-modify-write instead of
+/// publishing a library read earlier. The publication replaces the file atomically, so a failed write
+/// leaves the committed file as it was; there is no rollback of an earlier step. A second process writing
+/// the same file is outside this contract.
 pub fn merge_legacy_profiles(
     source: &Path,
     backup: &Path,
@@ -97,15 +102,24 @@ pub fn merge_legacy_profiles(
 
     let store = ProfileStore::new(destination);
     // The store is read before the source so a store that cannot be read is reported as its own cause and
-    // neither the source nor a retained copy is touched.
-    let existing = store.load_library()?;
-    let had_store = existing.is_some();
-    let mut merged = existing.unwrap_or_default();
+    // neither the source nor a retained copy is touched. The merge below re-reads the latest committed
+    // library inside the store's serialized read-modify-write instead of relying on this earlier read.
+    store.load_library()?;
+    // The source is read and retained outside the store lock so a slow database copy does not block
+    // clients that change the destination store.
     let legacy = get_or_create_backup(source, backup)?;
-    let imported = merge_missing(&mut merged, legacy);
-    if imported > 0 || !had_store {
-        store.replace_library(&merged)?;
-    }
+    let mut imported = 0;
+    store.update_library(|current| {
+        let mut merged = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        imported = merge_missing(&mut merged, legacy);
+        if imported > 0 || current.is_none() {
+            Some(merged)
+        } else {
+            None
+        }
+    })?;
     Ok(ProfileMergeOutcome { imported })
 }
 

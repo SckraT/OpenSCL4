@@ -359,7 +359,7 @@ class ModularA3909BatteryTest {
             surface = readySurface,
             featuredSettingIds = listOf("batteryLevelLeft", "batteryLevelRight", "batteryLevel"),
             slotNames = listOf(null, null),
-            existingPresetNames = emptySet(),
+            existingPresets = emptyMap(),
         )
         assertEquals(
             "$context: notification keeps the configured featured ids",

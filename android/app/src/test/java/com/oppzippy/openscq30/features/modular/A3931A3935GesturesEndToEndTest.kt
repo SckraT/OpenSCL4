@@ -206,7 +206,7 @@ class A3931A3935GesturesEndToEndTest {
                     surface = surface,
                     featuredSettingIds = listOf("leftDoublePress", "leftSinglePress"),
                     slotNames = listOf(null, null),
-                    existingPresetNames = emptySet(),
+                    existingPresets = emptyMap(),
                 )
                 assertEquals(
                     listOf("leftDoublePress", "leftSinglePress"),

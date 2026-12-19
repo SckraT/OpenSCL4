@@ -207,6 +207,7 @@ class ModularDeviceService internal constructor(
         store: String,
         model: String,
         name: String,
+        presetRevision: Long,
         expectedRevision: Long,
         expectedSession: ModularSessionToken? = null,
     ): ModularStoredPresetApply = withContext(NonCancellable + dispatcher) {
@@ -217,6 +218,7 @@ class ModularDeviceService internal constructor(
             store = store,
             model = model,
             name = name,
+            presetRevision = presetRevision.toULong(),
         )
     }
 

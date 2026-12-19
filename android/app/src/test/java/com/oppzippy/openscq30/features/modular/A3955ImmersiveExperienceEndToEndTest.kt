@@ -561,7 +561,7 @@ class A3955ImmersiveExperienceEndToEndTest {
             surface = ready,
             featuredSettingIds = listOf("immersiveExperience"),
             slotNames = emptyList(),
-            existingPresetNames = emptySet(),
+            existingPresets = emptyMap(),
         )
         assertEquals(listOf("immersiveExperience"), notification.featuredSettingIds)
         assertTrue(notification.quickPresets.isEmpty())

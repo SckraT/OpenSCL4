@@ -86,6 +86,7 @@ import com.oppzippy.openscq30.ui.ModularStoredPresetAction
 import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
 import com.oppzippy.openscq30.ui.PendingSettingWrite
 import com.oppzippy.openscq30.ui.devicesettings.screens.StatusNotificationScreen
+import com.oppzippy.openscq30.ui.displayedStoredPresetAction
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.settings.soundModesViewApplies
 import com.oppzippy.openscq30.ui.sound.BOTH_EARBUDS_SETTING_IDS
@@ -159,7 +160,7 @@ fun ModularDeviceSettingsScreen(
     storedPresetFailure: StoredQuickPresetFailure? = null,
     lastAppliedStoredPreset: String? = null,
     storedPresetFeedback: ModularStoredPresetFeedback? = null,
-    onApplyStoredPreset: (String) -> Unit = {},
+    onApplyStoredPreset: (QuickPreset) -> Unit = {},
     onSaveStoredPreset: (String) -> Unit = {},
     onToggleStoredPresetField: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onDeleteStoredPreset: (String) -> Unit = {},
@@ -177,6 +178,10 @@ fun ModularDeviceSettingsScreen(
         ModularConnectionStateScreen(connection, onBack, onRetry)
         return
     }
+    // The action carries the record this composition displayed: the identity is resolved from the list
+    // the cards were built from, and the view model never looks a revision up by name again.
+    val applyDisplayedStoredPreset: (String) -> Unit =
+        storedPresets.displayedStoredPresetAction(onApplyStoredPreset)
     val content = remember(snapshot) { snapshot.toDeviceSettingsContent() }
     val byCategory = content.byCategory
     val settings = content.settings
@@ -440,7 +445,7 @@ fun ModularDeviceSettingsScreen(
                             macAddress = null,
                             quickPresets = storedPresets.map { it.name },
                             activeQuickPreset = lastAppliedStoredPreset,
-                            onActivateQuickPreset = onApplyStoredPreset,
+                            onActivateQuickPreset = applyDisplayedStoredPreset,
                             onEditLayout = { navController.navigate(MODULAR_OVERVIEW_LAYOUT) },
                             onSound = { navController.navigate(MODULAR_SOUND) },
                             onEqualizer = { navController.navigate(MODULAR_EQUALIZER) },
@@ -508,7 +513,7 @@ fun ModularDeviceSettingsScreen(
                             quickPresets = storedPresets,
                             settings = content.settings,
                             lastAppliedName = lastAppliedStoredPreset,
-                            onActivate = onApplyStoredPreset,
+                            onActivate = applyDisplayedStoredPreset,
                             onCreate = onSaveStoredPreset,
                             onEdit = { name -> navController.navigate("preset/${Uri.encode(name)}") },
                             onDelete = onDeleteStoredPreset,

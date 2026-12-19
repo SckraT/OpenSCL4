@@ -20,7 +20,7 @@ use std::{collections::HashSet, path::Path};
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_profiles::{
     EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
-    ProfileStoreError, QuickPreset, QuickPresetField,
+    ProfileStoreError, QuickPreset, QuickPresetField, VersionedLibrary,
 };
 use openscq30_lib::{
     client::catalog,
@@ -81,6 +81,9 @@ pub enum ModularLegacyMigrationError {
     /// The destination could not be written atomically.
     #[error("the profile store could not be written")]
     StoreIo,
+    /// The destination cannot assign a new record version because its revision counter is exhausted.
+    #[error("the profile store revision counter is exhausted")]
+    StoreRevisionExhausted,
 }
 
 impl From<ProfileMigrationError> for ModularLegacyMigrationError {
@@ -124,6 +127,10 @@ impl From<ProfileStoreError> for ModularProfileStoreError {
             ProfileStoreError::MissingModel
             | ProfileStoreError::DuplicateKey
             | ProfileStoreError::InvalidPresetField => Self::InvalidData,
+            // Every entry point of this vocabulary only reads the store, and a read never assigns
+            // a record version, so exhaustion cannot surface here. The write path reports it as
+            // `ProfileWriteError::RevisionExhausted` instead of losing the cause.
+            ProfileStoreError::RevisionExhausted => Self::Unreadable,
         }
     }
 }
@@ -140,6 +147,7 @@ fn store_error(error: ProfileStoreError) -> ModularLegacyMigrationError {
         ProfileStoreError::MissingModel
         | ProfileStoreError::DuplicateKey
         | ProfileStoreError::InvalidPresetField => ModularLegacyMigrationError::InvalidStoreData,
+        ProfileStoreError::RevisionExhausted => ModularLegacyMigrationError::StoreRevisionExhausted,
     }
 }
 
@@ -197,9 +205,99 @@ pub fn stored_quick_preset_names(
     Ok(names)
 }
 
+/// The name and the version of every stored quick preset of one model.
+///
+/// A surface action is bound to the record it was built from: the version
+/// identifies that record, so an action built from an older version of the
+/// record is refused instead of applying the record the store holds now. Every
+/// name resolves to the record [`stored_quick_preset`] resolves for it.
+#[uniffi::export]
+pub fn stored_quick_preset_identities(
+    store: String,
+    model: String,
+) -> Result<Vec<ModularStoredPresetIdentity>, ModularProfileStoreError> {
+    let Some(versioned) = load_versioned(&store)? else {
+        return Ok(Vec::new());
+    };
+    let snapshot = &versioned.library.snapshot;
+    let mut names = snapshot
+        .quick_presets
+        .iter()
+        .filter(|preset| models_match(&preset.key.model, &model))
+        .map(|preset| preset.key.name.as_str())
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    names.dedup();
+    Ok(names
+        .into_iter()
+        .filter_map(|name| {
+            let resolved = resolve_quick_preset(snapshot, &model, name)?;
+            Some(ModularStoredPresetIdentity {
+                name: name.to_owned(),
+                revision: versioned
+                    .quick_preset_revision(&resolved.key)
+                    .unwrap_or_default(),
+            })
+        })
+        .collect())
+}
+
+/// Resolves one stored quick preset of a snapshot by exact name and model.
+///
+/// The first exact model match wins; a name that only matches under the other
+/// model spelling is used when no exact match exists. Both the read of one
+/// record and the listing of every record resolve through this one rule, so a
+/// listed identity always names the record a read of that name returns.
+fn resolve_quick_preset<'a>(
+    snapshot: &'a ProfileSnapshot,
+    model: &str,
+    name: &str,
+) -> Option<&'a QuickPreset> {
+    let mut matching = snapshot
+        .quick_presets
+        .iter()
+        .filter(|preset| preset.key.name == name);
+    let exact = matching.clone().find(|preset| preset.key.model == model);
+    exact.or_else(|| matching.find(|preset| models_match(&preset.key.model, model)))
+}
+
 /// Loads the active snapshot of a migrated store.
 fn load_snapshot(store: &str) -> Result<Option<ProfileSnapshot>, ModularProfileStoreError> {
     ProfileStore::new(store).load().map_err(Into::into)
+}
+
+/// Loads the active library of a migrated store with the version of every record.
+fn load_versioned(store: &str) -> Result<Option<VersionedLibrary>, ModularProfileStoreError> {
+    let library = ProfileStore::new(store).load_versioned_library()?;
+    // The store may predate the signed limit. Never publish a version that Kotlin
+    // would read differently through the JSON list and the UniFFI identities.
+    if library.as_ref().is_some_and(|versioned| {
+        versioned
+            .quick_preset_revisions
+            .iter()
+            .any(|record| i64::try_from(record.revision).is_err())
+    }) {
+        return Err(ModularProfileStoreError::InvalidData);
+    }
+    Ok(library)
+}
+
+/// One stored quick preset together with the version of its record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredQuickPreset {
+    /// The committed record.
+    pub preset: QuickPreset,
+    /// The version of that record in the committed store.
+    pub revision: u64,
+}
+
+/// The name and the version of one stored quick preset of a model.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularStoredPresetIdentity {
+    /// The stored name.
+    pub name: String,
+    /// The version of that record in the committed store.
+    pub revision: u64,
 }
 
 /// Loads the active snapshot of a store that must already exist.
@@ -254,29 +352,27 @@ pub fn models_match(stored: &str, requested: &str) -> bool {
 
 /// Loads one stored quick preset resolved by model and exact name.
 ///
-/// The first exact model match wins; a name that only matches under the other
-/// model spelling is used when no exact match exists.
+/// The record is resolved by the shared rule of [`resolve_quick_preset`], so a
+/// name listed by [`stored_quick_preset_identities`] reads back the record that
+/// listing names.
 pub fn stored_quick_preset(
     store: &str,
     model: &str,
     name: &str,
-) -> Result<Option<QuickPreset>, ModularProfileStoreError> {
-    let Some(snapshot) = load_snapshot(store)? else {
+) -> Result<Option<StoredQuickPreset>, ModularProfileStoreError> {
+    let Some(versioned) = load_versioned(store)? else {
         return Ok(None);
     };
-    let mut matching = snapshot
-        .quick_presets
-        .iter()
-        .filter(|preset| preset.key.name == name);
-    let exact = matching
-        .clone()
-        .find(|preset| preset.key.model == model)
-        .cloned();
-    Ok(exact.or_else(|| {
-        matching
-            .find(|preset| models_match(&preset.key.model, model))
-            .cloned()
-    }))
+    Ok(
+        resolve_quick_preset(&versioned.library.snapshot, model, name).map(|preset| {
+            StoredQuickPreset {
+                revision: versioned
+                    .quick_preset_revision(&preset.key)
+                    .unwrap_or_default(),
+                preset: preset.clone(),
+            }
+        }),
+    )
 }
 
 /// The session request of a stored quick preset, and how many enabled fields stay in the store.
@@ -299,6 +395,8 @@ pub(super) enum ProfileWriteError {
     InvalidValue,
     /// The profile store could not be read or written.
     StoreUnavailable,
+    /// The store cannot assign a new record version because its revision counter is exhausted.
+    RevisionExhausted,
     /// The requested stored quick preset does not exist.
     PresetNotFound,
 }
@@ -325,17 +423,22 @@ pub(super) fn load_profile_readout(
     Ok(profiles)
 }
 
-fn load_library_for_write(store: &str) -> Result<ProfileLibrary, ProfileWriteError> {
+/// Runs one store mutation against the latest committed library under the store lock.
+fn update_library(
+    store: &str,
+    update: impl FnOnce(Option<&VersionedLibrary>) -> Option<ProfileLibrary>,
+) -> Result<(), ProfileWriteError> {
     ProfileStore::new(store)
-        .load_library()
-        .map(Option::unwrap_or_default)
-        .map_err(|_| ProfileWriteError::StoreUnavailable)
+        .update_library(update)
+        .map_err(write_error)
 }
 
-fn replace_library(store: &str, library: &ProfileLibrary) -> Result<(), ProfileWriteError> {
-    ProfileStore::new(store)
-        .replace_library(library)
-        .map_err(|_| ProfileWriteError::StoreUnavailable)
+/// Keeps the typed cause of a failed store mutation.
+fn write_error(error: ProfileStoreError) -> ProfileWriteError {
+    match error {
+        ProfileStoreError::RevisionExhausted => ProfileWriteError::RevisionExhausted,
+        _ => ProfileWriteError::StoreUnavailable,
+    }
 }
 
 fn clear_profile_deletion(library: &mut ProfileLibrary, model: &str, name: &str) {
@@ -365,25 +468,29 @@ pub(super) fn save_equalizer_profile(
         return Err(ProfileWriteError::InvalidValue);
     }
     let model = state.model.code();
-    let mut library = load_library_for_write(store)?;
-    clear_profile_deletion(&mut library, model, name);
-    if let Some(existing) = library
-        .snapshot
-        .equalizer_profiles
-        .iter_mut()
-        .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
-    {
-        existing.volume_adjustments = curve;
-    } else {
-        library.snapshot.equalizer_profiles.push(EqualizerProfile {
-            key: ProfileKey {
-                model: stored_model_code(model).to_owned(),
-                name: name.to_owned(),
-            },
-            volume_adjustments: curve,
-        });
-    }
-    replace_library(store, &library)
+    update_library(store, |current| {
+        let mut library = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        clear_profile_deletion(&mut library, model, name);
+        if let Some(existing) = library
+            .snapshot
+            .equalizer_profiles
+            .iter_mut()
+            .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+        {
+            existing.volume_adjustments = curve;
+        } else {
+            library.snapshot.equalizer_profiles.push(EqualizerProfile {
+                key: ProfileKey {
+                    model: stored_model_code(model).to_owned(),
+                    name: name.to_owned(),
+                },
+                volume_adjustments: curve,
+            });
+        }
+        Some(library)
+    })
 }
 
 /// Deletes the named saved profile of one model and records its key as deleted.
@@ -398,23 +505,23 @@ pub(super) fn delete_equalizer_profile(
     if name.trim().is_empty() {
         return Err(ProfileWriteError::InvalidValue);
     }
-    let mut library = load_library_for_write(store)?;
-    let mut removed = Vec::new();
-    library.snapshot.equalizer_profiles.retain(|profile| {
-        let matches = models_match(&profile.key.model, model) && profile.key.name == name;
-        if matches {
-            removed.push(profile.key.clone());
+    update_library(store, |current| {
+        let mut library = current?.library.clone();
+        let mut removed = Vec::new();
+        library.snapshot.equalizer_profiles.retain(|profile| {
+            let matches = models_match(&profile.key.model, model) && profile.key.name == name;
+            if matches {
+                removed.push(profile.key.clone());
+            }
+            !matches
+        });
+        if removed.is_empty() {
+            return None;
         }
-        !matches
-    });
-    if removed.is_empty() {
-        return Ok(());
-    }
-    for key in removed {
         clear_profile_deletion(&mut library, model, name);
-        library.deleted_equalizer_profiles.push(key);
-    }
-    replace_library(store, &library)
+        library.deleted_equalizer_profiles.extend(removed);
+        Some(library)
+    })
 }
 
 /// Validates and imports a JSON profile document into the model's library.
@@ -443,45 +550,61 @@ pub(super) fn import_equalizer_profiles(
         validated.push((profile.name.clone(), values));
     }
     let model = state.model.code();
-    let mut library = load_library_for_write(store)?;
-    for (name, values) in validated {
-        clear_profile_deletion(&mut library, model, &name);
-        if let Some(existing) = library
-            .snapshot
-            .equalizer_profiles
-            .iter_mut()
-            .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
-        {
-            existing.volume_adjustments = values;
-        } else {
-            library.snapshot.equalizer_profiles.push(EqualizerProfile {
-                key: ProfileKey {
-                    model: stored_model_code(model).to_owned(),
-                    name,
-                },
-                volume_adjustments: values,
-            });
+    update_library(store, |current| {
+        let mut library = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        for (name, values) in validated {
+            clear_profile_deletion(&mut library, model, &name);
+            if let Some(existing) = library
+                .snapshot
+                .equalizer_profiles
+                .iter_mut()
+                .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+            {
+                existing.volume_adjustments = values;
+            } else {
+                library.snapshot.equalizer_profiles.push(EqualizerProfile {
+                    key: ProfileKey {
+                        model: stored_model_code(model).to_owned(),
+                        name,
+                    },
+                    volume_adjustments: values,
+                });
+            }
         }
-    }
-    replace_library(store, &library)
+        Some(library)
+    })
 }
 
 /// Reads every stored quick preset of one model as JSON for the profile editor.
+///
+/// Every entry carries the version of its record, so the client can bind an
+/// action to the record it displayed instead of to the name alone.
 #[uniffi::export]
 pub fn stored_quick_presets_json(
     store: String,
     model: String,
 ) -> Result<String, ModularProfileStoreError> {
-    let Some(snapshot) = load_snapshot(&store)? else {
+    let Some(versioned) = load_versioned(&store)? else {
         return Ok("[]".to_owned());
     };
-    let mut presets = snapshot
+    let mut presets = versioned
+        .library
+        .snapshot
         .quick_presets
         .iter()
         .filter(|preset| models_match(&preset.key.model, &model))
         .map(|preset| {
-            serde_json::to_value(&preset.fields)
-                .map(|fields| serde_json::json!({ "name": preset.key.name, "fields": fields }))
+            serde_json::to_value(&preset.fields).map(|fields| {
+                serde_json::json!({
+                    "name": preset.key.name,
+                    "fields": fields,
+                    "revision": versioned
+                        .quick_preset_revision(&preset.key)
+                        .unwrap_or_default(),
+                })
+            })
         })
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| ModularProfileStoreError::InvalidData)?;
@@ -544,33 +667,37 @@ pub(super) fn save_quick_preset(
     if name.is_empty() {
         return Err(ProfileWriteError::InvalidValue);
     }
-    let mut library = load_library_for_write(store)?;
-    clear_preset_deletion(&mut library, model, name);
-    let existing_fields = library
-        .snapshot
-        .quick_presets
-        .iter()
-        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
-        .map(|preset| preset.fields.clone());
-    let fields = merge_captured_preset_fields(existing_fields.as_deref(), fields);
-    if let Some(existing) = library
-        .snapshot
-        .quick_presets
-        .iter_mut()
-        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
-    {
-        existing.fields = fields;
-        existing.key.name = name.to_owned();
-    } else {
-        library.snapshot.quick_presets.push(QuickPreset {
-            key: ProfileKey {
-                model: stored_model_code(model).to_owned(),
-                name: name.to_owned(),
-            },
-            fields,
-        });
-    }
-    replace_library(store, &library)
+    update_library(store, |current| {
+        let mut library = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        clear_preset_deletion(&mut library, model, name);
+        let existing_fields = library
+            .snapshot
+            .quick_presets
+            .iter()
+            .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+            .map(|preset| preset.fields.clone());
+        let fields = merge_captured_preset_fields(existing_fields.as_deref(), fields);
+        if let Some(existing) = library
+            .snapshot
+            .quick_presets
+            .iter_mut()
+            .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+        {
+            existing.fields = fields;
+            existing.key.name = name.to_owned();
+        } else {
+            library.snapshot.quick_presets.push(QuickPreset {
+                key: ProfileKey {
+                    model: stored_model_code(model).to_owned(),
+                    name: name.to_owned(),
+                },
+                fields,
+            });
+        }
+        Some(library)
+    })
 }
 
 /// Enables or disables one stored quick-preset field.
@@ -584,17 +711,29 @@ pub(super) fn toggle_quick_preset_field(
     setting_id: &str,
     is_enabled: bool,
 ) -> Result<(), ProfileWriteError> {
-    let mut library = load_library_for_write(store)?;
-    let preset = library
-        .snapshot
-        .quick_presets
-        .iter_mut()
-        .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
-        .ok_or(ProfileWriteError::PresetNotFound)?;
-    if !apply_preset_field_toggle(&mut preset.fields, setting_id, is_enabled) {
-        return Ok(());
+    let mut failure = None;
+    update_library(store, |current| {
+        let mut library = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        let Some(preset) = library
+            .snapshot
+            .quick_presets
+            .iter_mut()
+            .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
+        else {
+            failure = Some(ProfileWriteError::PresetNotFound);
+            return None;
+        };
+        if !apply_preset_field_toggle(&mut preset.fields, setting_id, is_enabled) {
+            return None;
+        }
+        Some(library)
+    })?;
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(()),
     }
-    replace_library(store, &library)
 }
 
 /// Deletes the named stored quick preset and records its key as deleted.
@@ -603,21 +742,23 @@ pub(super) fn delete_quick_preset(
     model: &str,
     name: &str,
 ) -> Result<(), ProfileWriteError> {
-    let mut library = load_library_for_write(store)?;
-    let mut removed = Vec::new();
-    library.snapshot.quick_presets.retain(|preset| {
-        let matches = models_match(&preset.key.model, model) && preset.key.name == name;
-        if matches {
-            removed.push(preset.key.clone());
+    update_library(store, |current| {
+        let mut library = current?.library.clone();
+        let mut removed = Vec::new();
+        library.snapshot.quick_presets.retain(|preset| {
+            let matches = models_match(&preset.key.model, model) && preset.key.name == name;
+            if matches {
+                removed.push(preset.key.clone());
+            }
+            !matches
+        });
+        if removed.is_empty() {
+            return None;
         }
-        !matches
-    });
-    if removed.is_empty() {
-        return Ok(());
-    }
-    clear_preset_deletion(&mut library, model, name);
-    library.deleted_quick_presets.extend(removed);
-    replace_library(store, &library)
+        clear_preset_deletion(&mut library, model, name);
+        library.deleted_quick_presets.extend(removed);
+        Some(library)
+    })
 }
 
 /// Builds one quick preset for the bridge tests.
@@ -829,5 +970,23 @@ mod tests {
             omitted, 3,
             "the Motion+ keeps its mode, strength and legacy curve out of the measured write"
         );
+    }
+
+    #[test]
+    fn an_exhausted_revision_counter_has_a_typed_bridge_error() {
+        let write = write_error(ProfileStoreError::RevisionExhausted);
+        assert!(matches!(write, ProfileWriteError::RevisionExhausted));
+        let unavailable = write_error(ProfileStoreError::MissingModel);
+        assert!(matches!(unavailable, ProfileWriteError::StoreUnavailable));
+        // A read never assigns a record version, so the read vocabulary cannot report exhaustion.
+        let read = ModularProfileStoreError::from(ProfileStoreError::RevisionExhausted);
+        assert!(matches!(read, ModularProfileStoreError::Unreadable));
+        let migration = ModularLegacyMigrationError::from(ProfileMigrationError::Store(
+            ProfileStoreError::RevisionExhausted,
+        ));
+        assert!(matches!(
+            migration,
+            ModularLegacyMigrationError::StoreRevisionExhausted
+        ));
     }
 }

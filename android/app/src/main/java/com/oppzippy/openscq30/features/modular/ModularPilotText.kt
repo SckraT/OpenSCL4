@@ -111,6 +111,8 @@ internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
     ModularPilotRejection.STALE_SESSION -> R.string.modular_pilot_rejection_stale_session
 
     ModularPilotRejection.STALE_REVISION -> R.string.modular_pilot_rejection_stale_revision
+
+    ModularPilotRejection.STALE_STORED_PRESET -> R.string.modular_pilot_rejection_stale_stored_preset
 }
 
 /** Resource of the typed cause of a failed write. */
@@ -193,6 +195,9 @@ internal fun ModularPilotOperationError.summaryRes(): Int = when (this) {
     ModularPilotOperationError.PROFILE_STORE_UNAVAILABLE ->
         R.string.modular_pilot_error_profile_store_unavailable
 
+    ModularPilotOperationError.PROFILE_STORE_REVISION_EXHAUSTED ->
+        R.string.modular_pilot_error_profile_store_revision_exhausted
+
     ModularPilotOperationError.STORED_PRESET_NOT_FOUND ->
         R.string.modular_pilot_error_stored_preset_not_found
 
@@ -269,6 +274,9 @@ internal fun LegacyProfileMigrationFailure.summaryRes(): Int = when (this) {
         R.string.modular_pilot_migration_failure_invalid_store_data
 
     LegacyProfileMigrationFailure.STORE_IO -> R.string.modular_pilot_migration_failure_store_io
+
+    LegacyProfileMigrationFailure.STORE_REVISION_EXHAUSTED ->
+        R.string.modular_pilot_migration_failure_store_revision_exhausted
 
     LegacyProfileMigrationFailure.MIGRATION_MARKER_INVALID ->
         R.string.modular_pilot_migration_failure_marker_invalid

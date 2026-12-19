@@ -213,6 +213,7 @@
     <string name="modular_pilot_rejection_sound_mode">The sound mode cannot be written</string>
     <string name="modular_pilot_rejection_stale_session">The action belongs to a previous session</string>
     <string name="modular_pilot_rejection_stale_revision">The device state changed; read the fresh snapshot</string>
+    <string name="modular_pilot_rejection_stale_stored_preset">The stored preset changed; review it and try again</string>
     <string name="modular_pilot_change_and_restore">Change mode and restore</string>
     <string name="modular_pilot_close_session">Close session</string>
     <string name="modular_pilot_open_session">Open session</string>
@@ -278,6 +279,7 @@
     <string name="modular_pilot_migration_failure_unsupported_store_version">The profile store version is not supported</string>
     <string name="modular_pilot_migration_failure_invalid_store_data">The profile store contains invalid data</string>
     <string name="modular_pilot_migration_failure_store_io">The profile store cannot be written</string>
+    <string name="modular_pilot_migration_failure_store_revision_exhausted">The profile store cannot assign a new record version</string>
     <string name="modular_pilot_migration_failure_marker_invalid">The migration marker is damaged</string>
     <string name="modular_pilot_migration_failure_marker_unsupported">The migration marker version is not supported</string>
     <string name="modular_pilot_migration_failure_marker_io">The migration marker cannot be written</string>
@@ -294,6 +296,7 @@
     <string name="modular_pilot_presets_failure_migration_incomplete">the 1.x import is not complete; retry the migration</string>
     <string name="modular_pilot_presets_failure_unexpected">the profile store could not be read</string>
     <string name="modular_pilot_error_profile_store_unavailable">The migrated profile store cannot be read</string>
+    <string name="modular_pilot_error_profile_store_revision_exhausted">The profile store cannot assign a new record version</string>
     <string name="modular_pilot_error_stored_preset_not_found">The migrated quick preset cannot be found</string>
     <string name="modular_pilot_error_stored_preset_model_mismatch">The migrated quick preset belongs to another model</string>
     <string name="modular_write_applied_confirmed">Applied: confirmed by fresh device state</string>

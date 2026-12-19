@@ -419,6 +419,10 @@ pub enum ModularRejection {
     /// The confirmed state advanced past the revision the write was decided
     /// from; read the fresh snapshot before writing again.
     StaleRevision,
+    /// The stored quick preset record is not the one the request was formed
+    /// from: it was edited, replaced or created again under the same name.
+    /// Read the library again before acting.
+    StaleStoredPreset,
 }
 
 impl From<DispatchError> for ModularRejection {
@@ -743,6 +747,16 @@ pub struct ModularStoredPresetApply {
     pub result: ModularWriteResult,
     /// Enabled 1.x fields outside the pilot projection.
     pub omitted_fields: u32,
+    /// The version of the stored record this result belongs to.
+    ///
+    /// Only a confirmed outcome — [`ModularWriteResult::Applied`] or
+    /// [`ModularWriteResult::AlreadyInState`] — reports the version the
+    /// session applied. Every other outcome, including a typed refusal,
+    /// reports `0`, so a version is never read out of a result that did not
+    /// apply a record. Because a record of a store written before record
+    /// versions existed carries version `0` as well, a caller tells a refusal
+    /// from a confirmed write by the outcome, never by this field alone.
+    pub preset_revision: u64,
 }
 
 /// Both writes of the reversible mode cycle.
@@ -784,6 +798,9 @@ pub enum ModularServiceError {
     /// The migrated profile store cannot be read.
     #[error("the stored profile library cannot be read")]
     ProfileStoreUnavailable,
+    /// The migrated profile store cannot assign a new record version.
+    #[error("the stored profile library cannot assign a new record version")]
+    ProfileStoreRevisionExhausted,
     /// The migrated store holds no quick preset with the requested model and name.
     #[error("the stored quick preset cannot be found")]
     StoredPresetNotFound,

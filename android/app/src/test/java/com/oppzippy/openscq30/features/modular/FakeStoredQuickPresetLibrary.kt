@@ -8,14 +8,26 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 /** A controllable migrated profile store for the pilot screen tests. */
 internal class FakeStoredQuickPresetLibrary(
     var namesResult: StoredQuickPresetNames = StoredQuickPresetNames.Available(emptyList()),
+    var identitiesResult: StoredQuickPresetIdentities? = null,
     var presetsResult: StoredQuickPresetsState = StoredQuickPresetsState.Available(emptyList()),
     var result: ModularPilotStoredPresetResult = ModularPilotStoredPresetResult(
         outcome = ModularPilotWriteOutcome.AlreadyInState(snapshot().toPilotSnapshot()),
         omittedFields = 0,
+        presetRevision = DEFAULT_REVISION,
     ),
 ) : StoredQuickPresetLibrary {
     /** The model and preset name of every application, in order. */
     val applied = mutableListOf<Pair<String, String>>()
+
+    /** The stored record revision every application requested, in order. */
+    val appliedPresetRevisions = mutableListOf<Long>()
+
+    /**
+     * Replaces the immediate result of [apply] with a suspending action; when set it is called after
+     * recording the application, so a test can gate one attempt and release it in any order.
+     */
+    var applyHandler: (suspend (model: String, name: String, presetRevision: Long) -> ModularPilotStoredPresetResult)? =
+        null
     val saved = mutableListOf<String>()
     val toggled = mutableListOf<Triple<String, String, Boolean>>()
     val deleted = mutableListOf<String>()
@@ -39,18 +51,46 @@ internal class FakeStoredQuickPresetLibrary(
         return namesResult
     }
 
-    override suspend fun presets(model: String): StoredQuickPresetsState = presetsResult
+    /**
+     * Replaces the immediate result of [identities] with a suspending action, so a test can gate two
+     * reads of one model and let them finish in either order.
+     */
+    var identitiesHandler: (suspend (model: String) -> StoredQuickPresetIdentities)? = null
+
+    override suspend fun identities(model: String): StoredQuickPresetIdentities {
+        identitiesHandler?.let { return it(model) }
+        identitiesResult?.let { return it }
+        namesFailure?.let { throw it }
+        return when (val names = namesResult) {
+            is StoredQuickPresetNames.Available -> StoredQuickPresetIdentities.Available(
+                names.names.map { name -> StoredQuickPresetIdentity(name, DEFAULT_REVISION) },
+            )
+
+            is StoredQuickPresetNames.Failed -> StoredQuickPresetIdentities.Failed(names.failure)
+        }
+    }
+
+    /**
+     * Replaces the immediate result of [presets] with a suspending action, so a test can gate two
+     * reloads and let them finish in either order.
+     */
+    var presetsHandler: (suspend (model: String) -> StoredQuickPresetsState)? = null
+
+    override suspend fun presets(model: String): StoredQuickPresetsState =
+        presetsHandler?.invoke(model) ?: presetsResult
 
     override suspend fun apply(
         service: ModularDeviceService,
         model: String,
         name: String,
+        presetRevision: Long,
         expectedSession: ModularSessionToken?,
         expectedRevision: Long,
     ): ModularPilotStoredPresetResult {
         applied += model to name
         appliedRevisions += expectedRevision
-        return result
+        appliedPresetRevisions += presetRevision
+        return applyHandler?.invoke(model, name, presetRevision) ?: result
     }
 
     override suspend fun save(
@@ -88,5 +128,9 @@ internal class FakeStoredQuickPresetLibrary(
         writeFailure?.let { throw it }
         deleted += name
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
+    }
+
+    private companion object {
+        const val DEFAULT_REVISION = 1L
     }
 }

@@ -1,6 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
-import com.oppzippy.openscq30.features.soundcoredevice.service.QuickPresetNotificationSlot
+import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ClientSettingControl
@@ -43,12 +43,12 @@ class ModularParitySurfacesTest {
                 surface = surface,
                 featuredSettingIds = featured,
                 slotNames = listOf("Existing", "Missing"),
-                existingPresetNames = setOf("Existing"),
+                existingPresets = mapOf("Existing" to 4L),
             )
             assertEquals("$model notification keeps its own featured ids", featured, content.featuredSettingIds)
             assertEquals(
                 "$model notification resolves only the existing preset slot",
-                listOf(QuickPresetNotificationSlot(0, "Existing")),
+                listOf(VersionedQuickPresetNotificationSlot(0, "Existing", 4L)),
                 content.quickPresets,
             )
 

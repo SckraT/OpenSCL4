@@ -7,6 +7,7 @@ import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotMode
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -107,10 +108,14 @@ class MigratedRoomQuickPresetSlotTest {
                     it.view.connection is ModularConnection.Ready
                 }
             }
+            val presetRevision =
+                (storedPresets.identities(slot.deviceModel) as StoredQuickPresetIdentities.Available)
+                    .identities.single { it.name == slot.name }.revision
             val applied = storedPresets.apply(
                 modularDeviceService,
                 slot.deviceModel,
                 slot.name,
+                presetRevision,
                 requireNotNull(ready.token),
                 ready.view.revision.toLong(),
             )

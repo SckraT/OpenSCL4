@@ -94,6 +94,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             viewRevision: Long,
             model: String,
             presetName: String,
+            presetRevision: Long,
         ): Intent = intent(
             context,
             ModularPilotActionRequest(
@@ -104,6 +105,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 viewRevision = viewRevision,
                 presetModel = model,
                 presetName = presetName,
+                presetRevision = presetRevision,
             ),
         )
 
@@ -148,34 +150,51 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 request.value?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_VALUE, it) }
                 request.presetModel?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, it) }
                 request.presetName?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, it) }
+                putExtra(
+                    ModularPilotActionRequest.EXTRA_PRESET_REVISION,
+                    request.presetRevision ?: ModularPilotActionRequest.NO_SESSION_GENERATION,
+                )
             }
+
+        /**
+         * Parses one received action intent; an unknown action, missing identity or an absent version
+         * sentinel is not a complete request and never reaches the session.
+         */
+        internal fun requestFromIntent(intent: Intent): ModularPilotActionRequest? {
+            val generation = intent.getLongExtra(
+                ModularPilotActionRequest.EXTRA_SESSION_GENERATION,
+                ModularPilotActionRequest.NO_SESSION_GENERATION,
+            )
+            val viewRevision = intent.getLongExtra(
+                ModularPilotActionRequest.EXTRA_VIEW_REVISION,
+                ModularPilotActionRequest.NO_SESSION_GENERATION,
+            ).takeUnless { it == ModularPilotActionRequest.NO_SESSION_GENERATION }
+            val presetRevision = intent.getLongExtra(
+                ModularPilotActionRequest.EXTRA_PRESET_REVISION,
+                ModularPilotActionRequest.NO_SESSION_GENERATION,
+            ).takeUnless { it == ModularPilotActionRequest.NO_SESSION_GENERATION }
+            return ModularPilotActionRequest.fromExtras(
+                action = intent.getStringExtra(ModularPilotActionRequest.EXTRA_ACTION),
+                sequence = intent.getLongExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, Long.MIN_VALUE)
+                    .takeUnless { it == Long.MIN_VALUE },
+                processId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID),
+                sessionGeneration = generation,
+                viewRevision = viewRevision,
+                settingId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_SETTING_ID),
+                value = IntentCompat.getParcelableExtra(
+                    intent,
+                    ModularPilotActionRequest.EXTRA_SETTING_VALUE,
+                    Value::class.java,
+                ),
+                presetModel = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL),
+                presetName = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME),
+                presetRevision = presetRevision,
+            )
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val generation = intent.getLongExtra(
-            ModularPilotActionRequest.EXTRA_SESSION_GENERATION,
-            ModularPilotActionRequest.NO_SESSION_GENERATION,
-        )
-        val viewRevision = intent.getLongExtra(
-            ModularPilotActionRequest.EXTRA_VIEW_REVISION,
-            ModularPilotActionRequest.NO_SESSION_GENERATION,
-        ).takeUnless { it == ModularPilotActionRequest.NO_SESSION_GENERATION }
-        val request = ModularPilotActionRequest.fromExtras(
-            action = intent.getStringExtra(ModularPilotActionRequest.EXTRA_ACTION),
-            sequence = intent.getLongExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, Long.MIN_VALUE)
-                .takeUnless { it == Long.MIN_VALUE },
-            processId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID),
-            sessionGeneration = generation,
-            viewRevision = viewRevision,
-            settingId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_SETTING_ID),
-            value = IntentCompat.getParcelableExtra(
-                intent,
-                ModularPilotActionRequest.EXTRA_SETTING_VALUE,
-                Value::class.java,
-            ),
-            presetModel = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL),
-            presetName = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME),
-        ) ?: return
+        val request = ModularPilotActionReceiver.requestFromIntent(intent) ?: return
         val entryPoint = EntryPointAccessors.fromApplication(
             context.applicationContext,
             ActionEntryPoint::class.java,
@@ -197,18 +216,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
             quickPreset = { action ->
-                val model = action.presetModel ?: return@ModularPilotActionHandler
-                val name = action.presetName ?: return@ModularPilotActionHandler
-                val token = action.sessionGeneration?.let(::ModularSessionToken)
-                    ?: return@ModularPilotActionHandler
-                val revision = action.viewRevision ?: return@ModularPilotActionHandler
-                val result = try {
-                    storedQuickPresets.apply(service, model, name, token, revision)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
-                }
+                val result = applySurfaceQuickPreset(action, storedQuickPresets, service)
                 if (result == null || !result.outcome.isAcceptedBySurface()) {
                     showToast(context, R.string.error_activating_quick_preset)
                 }
@@ -292,6 +300,31 @@ internal suspend fun disconnectSurfaceSession(
         stopClosedModeService()
     }
     return outcome
+}
+
+/**
+ * Applies one quick preset request of a system surface to the stored record version the surface displayed.
+ *
+ * A request missing the stored revision, session, view revision or target is refused before the library
+ * or the session bridge is called, so an old notification cannot apply whatever version is stored now.
+ */
+internal suspend fun applySurfaceQuickPreset(
+    request: ModularPilotActionRequest,
+    storedQuickPresets: StoredQuickPresetLibrary,
+    service: ModularDeviceService,
+): ModularPilotStoredPresetResult? {
+    val model = request.presetModel ?: return null
+    val name = request.presetName ?: return null
+    val token = request.sessionGeneration?.let(::ModularSessionToken) ?: return null
+    val revision = request.viewRevision ?: return null
+    val presetRevision = request.presetRevision ?: return null
+    return try {
+        storedQuickPresets.apply(service, model, name, presetRevision, token, revision)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
+    }
 }
 
 /** Whether a preset write outcome counts as accepted; an accepted ACK still waits for fresh state. */

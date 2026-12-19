@@ -650,3 +650,39 @@ rejected Android exceptions for five technical groups on 2026-12-16, so `--check
 while `--check --strict` is intentionally red with 46 blocking items (27 row gaps + 19 open
 capabilityGaps). The evidence, including the 40-model real-snapshot notification/widget projection
 tests, is recorded in [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+
+## Stored preset versions and late results
+
+The profile store assigns record versions up to Kotlin `Long.MAX_VALUE`. The next change requiring
+a version fails with `RevisionExhausted` before publication. Android rejects an existing out-of-range
+record as `InvalidData` before returning either JSON or UniFFI identities. An exhausted counter alone
+does not prevent reading records with representable versions.
+
+On the standard screen the latest action owns the feedback. Dismissing a card targets its action
+number, so an old callback cannot hide a later identical result. A completed store write still refreshes
+the library and notification. The refreshed list reconciles the applied mark by name and record
+version, so a delayed delete cannot clear a newly applied version with the same name. Leaving Ready
+retires pending applications even if the last confirmed snapshot, token and generation remain visible.
+
+The pilot publishes action results and typed failures only for the displayed model, session token
+and connection generation that started the action. Replacing the connection clears previous results.
+
+## Deferred: the applied mark across surfaces
+
+The standard screen records the last successfully applied stored preset in its own
+`OpenSCQ30RootViewModel` state. An application started from the notification or the modular pilot
+screen runs through the same coordinator and session, but it does not publish that mark to the standard
+screen, so the standard screen keeps showing the record it applied itself until its own next
+application, a change of that record or a change of session.
+
+This is a known gap of state ownership, not of record identity: every surface applies the record
+version it displayed, and the Rust session checks that version before a frame. Closing it needs one
+owner of the mark for all surfaces, which is a separate change of state ownership between the standard
+screen, the pilot screen and the system surfaces. PR #481 keeps one session owner and one UniFFI
+subscription and does not start that change.
+
+Follow-up task (not started): publish the applied record and its stored revision through the existing
+coordinator surface revision, so every surface derives the mark from the shared state instead of from
+its own apply path, and the standard screen reconciles the mark with the published record version
+instead of only with its own attempts. Until then the mark of the standard screen describes its own
+applications only.

@@ -8,12 +8,14 @@
 //! a migrated preset.
 
 use std::{
+    fs,
     path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -22,17 +24,18 @@ use bytes::Bytes;
 use openscl4_profiles::ProfileLibrary;
 use openscl4_profiles::{EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore};
 use openscl4_transport::{
-    ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
+    ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::VirtualSoundcoreDevice;
 use openscq30_lib::settings::Setting;
 use rusqlite::Connection;
 
 use super::{
+    parity_contract::{RecordingProvider, SentFrames},
     profiles::{
         ModularLegacyMergeOutcome, ModularLegacyMigrationError, ModularProfileStoreError,
-        merge_legacy_profile_store, stored_profile_store_summary, stored_quick_preset_names,
-        stored_quick_presets_json,
+        merge_legacy_profile_store, stored_profile_store_summary, stored_quick_preset_identities,
+        stored_quick_preset_names, stored_quick_presets_json,
     },
     service::{ModularSessionService, virtual_a3954_target},
     types::{
@@ -690,6 +693,11 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
             paths.destination.display().to_string(),
             "SoundcoreA3954".to_owned(),
             PRESET.to_owned(),
+            stored_revision(
+                &paths.destination.display().to_string(),
+                "SoundcoreA3954",
+                PRESET,
+            ),
         )
         .expect("the migrated slot applies");
     assert_eq!(
@@ -756,6 +764,7 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
+            stored_revision(&paths.destination.display().to_string(), MODEL, PRESET),
         )
         .expect("the slot resolves to the public model code");
     let ModularWriteResult::Applied { snapshot } = applied.result else {
@@ -794,6 +803,7 @@ fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
             store_path.clone(),
             "A3954".to_owned(),
             PRESET.to_owned(),
+            stored_revision(&store_path.clone(), "A3954", PRESET),
         )
         .expect("the preset applies at the displayed revision");
     let ModularWriteResult::Applied {
@@ -820,9 +830,10 @@ fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
         .apply_stored_quick_preset(
             ready.session_token,
             ready.revision,
-            store_path,
+            store_path.clone(),
             "A3954".to_owned(),
             PRESET.to_owned(),
+            stored_revision(&store_path, "A3954", PRESET),
         )
         .expect("a stale revision is a typed result");
     assert_eq!(stale.omitted_fields, 0);
@@ -845,6 +856,7 @@ fn a_stale_revision_stored_preset_is_rejected_before_any_frame() {
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             PRESET.to_owned(),
+            stored_revision(&paths.destination.display().to_string(), "A3954", PRESET),
         )
         .expect("a stale token is a typed result");
     assert!(matches!(
@@ -938,6 +950,7 @@ fn a_stored_strength_sets_the_shared_scale_position() {
                 paths.destination.display().to_string(),
                 "A3954".to_owned(),
                 name.to_owned(),
+                stored_revision(&paths.destination.display().to_string(), "A3954", name),
             )
             .expect("the stored preset applies");
         let ModularWriteResult::Applied { snapshot } = applied.result else {
@@ -987,6 +1000,11 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
             paths.destination.display().to_string(),
             "SoundcoreA3062".to_owned(),
             PRESET.to_owned(),
+            stored_revision(
+                &paths.destination.display().to_string(),
+                "SoundcoreA3062",
+                PRESET,
+            ),
         )
         .expect_err("another model's slot is refused");
     assert!(matches!(
@@ -1000,6 +1018,7 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "missing".to_owned(),
+            stored_revision(&paths.destination.display().to_string(), MODEL, "missing"),
         )
         .expect_err("a missing slot is refused");
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
@@ -1015,6 +1034,16 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
                 .to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
+            stored_revision(
+                &paths
+                    .directory
+                    .path()
+                    .join("missing.json")
+                    .display()
+                    .to_string(),
+                MODEL,
+                PRESET,
+            ),
         )
         .expect_err("a store that does not exist yet has no slot");
     assert!(matches!(
@@ -1030,6 +1059,7 @@ fn a_slot_of_another_model_or_a_missing_slot_is_refused_before_a_frame() {
             corrupt_store.display().to_string(),
             MODEL.to_owned(),
             PRESET.to_owned(),
+            stored_revision(&corrupt_store.display().to_string(), MODEL, PRESET),
         )
         .expect_err("a corrupt store is refused");
     assert!(matches!(
@@ -1078,9 +1108,18 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "Только детекция".to_owned(),
+            stored_revision(
+                &paths.destination.display().to_string(),
+                MODEL,
+                "Только детекция",
+            ),
         )
         .expect("the refusal is a typed result");
     assert_eq!(refused.omitted_fields, 1);
+    assert_eq!(
+        refused.preset_revision, 0,
+        "a refusal that applied no field reports no applied record version"
+    );
     assert!(matches!(
         refused.result,
         ModularWriteResult::Rejected {
@@ -1094,6 +1133,24 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
 
     subscription.unsubscribe();
     let _ = service.close_session();
+}
+
+/// The version of a stored record, read the way a client reads it before it
+/// forms an action. A record the store does not hold reports `0`; the service
+/// refuses such a request because the record itself is missing. A store that
+/// cannot be read forms no version at all and reports `0` as well: the service
+/// refuses that request with its own typed cause instead.
+fn stored_revision(store: &str, model: &str, name: &str) -> u64 {
+    let identities = match stored_quick_preset_identities(store.to_owned(), model.to_owned()) {
+        Ok(identities) => identities,
+        Err(ModularProfileStoreError::Unreadable) => return 0,
+        Err(other) => panic!("the stored presets are readable: {other}"),
+    };
+    identities
+        .into_iter()
+        .find(|identity| identity.name == name)
+        .map(|identity| identity.revision)
+        .unwrap_or_default()
 }
 
 fn quick_preset(model: &str, name: &str) -> openscl4_profiles::QuickPreset {
@@ -1236,6 +1293,11 @@ fn a_strength_without_its_mode_is_a_typed_refusal() {
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Только сила".to_owned(),
+            stored_revision(
+                &paths.destination.display().to_string(),
+                "A3954",
+                "Только сила",
+            ),
         )
         .expect("the refusal is a typed result");
     assert_eq!(
@@ -1299,6 +1361,11 @@ fn a_strength_of_another_mode_is_counted_as_omitted() {
             paths.destination.display().to_string(),
             "A3954".to_owned(),
             "Нормальный с чужой силой".to_owned(),
+            stored_revision(
+                &paths.destination.display().to_string(),
+                "A3954",
+                "Нормальный с чужой силой",
+            ),
         )
         .expect("the stored mode applies");
     assert_eq!(applied.omitted_fields, 1);
@@ -1931,6 +1998,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             MODEL.to_owned(),
             "Новый".to_owned(),
+            stored_revision(&store.clone(), MODEL, "Новый"),
         )
         .expect("the stored preset applies");
     let ModularWriteResult::Applied { snapshot } = applied.result else {
@@ -2241,8 +2309,13 @@ fn a_partial_preset_reports_confirmed_fields_and_its_stop_reason() {
             paths.destination.display().to_string(),
             MODEL.to_owned(),
             "Стоп".to_owned(),
+            stored_revision(&paths.destination.display().to_string(), MODEL, "Стоп"),
         )
         .expect("the interrupted preset returns its typed result");
+    assert_eq!(
+        applied.preset_revision, 0,
+        "an interrupted application reports no applied record version"
+    );
     let ModularWriteResult::Failed {
         failure: ModularCommandFailure::PresetStopped { confirmed, reason },
     } = applied.result
@@ -2474,6 +2547,1639 @@ fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
             .count(),
         1
     );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// A request formed from an older version of the record must not apply the
+/// version the store holds now.
+///
+/// The surface action carries the session token and the confirmed device
+/// revision, and editing a stored preset changes neither: the record is local
+/// storage. The held action is therefore refused before any frame leaves, the
+/// confirmed device state stays as it was, and the session queue keeps working
+/// for a request formed from the current version of the record.
+#[test]
+fn a_request_formed_before_a_local_edit_is_refused_before_any_frame() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET)],
+        })
+        .expect("the store is published");
+    let store_path = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    let frames = SentFrames::default();
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: frames.clone(),
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let token = ready.session_token;
+    let revision = ready.revision;
+    let before = ready_snapshot(&ready);
+
+    // The action is formed from the version of the record the store holds now.
+    let held_revision = stored_revision(&store_path, MODEL, PRESET);
+
+    // The record is edited while the action formed from the older version is
+    // still held; a local edit publishes no device revision.
+    let edited = service
+        .toggle_stored_quick_preset_field(
+            store_path.clone(),
+            token,
+            revision,
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            "ambientSoundMode".to_owned(),
+            false,
+        )
+        .expect("editing the stored preset is a typed result");
+    assert!(matches!(edited, ModularWriteResult::Applied { .. }));
+    assert_eq!(
+        service.current_view().revision,
+        revision,
+        "a local edit of a stored preset publishes no device revision"
+    );
+    assert_ne!(
+        held_revision,
+        stored_revision(&store_path, MODEL, PRESET),
+        "editing the record publishes a new version of it"
+    );
+
+    let sent_before = frames.count();
+    let stale = service
+        .apply_stored_quick_preset(
+            token,
+            revision,
+            store_path.clone(),
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            held_revision,
+        )
+        .expect("a request for an older record version is a typed result");
+    assert!(
+        matches!(
+            stale.result,
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleStoredPreset,
+            }
+        ),
+        "an older version of the record must be refused: {:?}",
+        stale.result
+    );
+    assert_eq!(stale.omitted_fields, 0, "a refused request omits nothing");
+    assert_eq!(
+        stale.preset_revision, 0,
+        "a refused request reports no applied record version"
+    );
+    assert_eq!(
+        frames.count(),
+        sent_before,
+        "a refused request sends no frame"
+    );
+    assert_eq!(
+        service.current_view().revision,
+        revision,
+        "a refused request publishes no revision"
+    );
+    let after = ready_snapshot(&service.current_view());
+    assert_eq!(after.mode, before.mode, "the confirmed mode is unchanged");
+    assert_eq!(
+        after.equalizer, before.equalizer,
+        "the confirmed curve is unchanged"
+    );
+
+    // The session queue keeps working for a request formed from the current
+    // version of the record.
+    let current_revision = stored_revision(&store_path, MODEL, PRESET);
+    let fresh = service
+        .apply_stored_quick_preset(
+            token,
+            revision,
+            store_path,
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            current_revision,
+        )
+        .expect("a request for the current record version is a typed result");
+    assert!(
+        matches!(fresh.result, ModularWriteResult::Applied { .. }),
+        "the current version of the record still applies: {:?}",
+        fresh.result
+    );
+    assert_eq!(
+        fresh.preset_revision, current_revision,
+        "an accepted request reports the version it applied"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+// ---------------------------------------------------------------------------
+// A surface action is bound to the version of the stored record it was formed
+// from.
+//
+// Every refusal below is checked against the frames the session actually sent,
+// so a refusal that still wrote to the device cannot pass.
+// ---------------------------------------------------------------------------
+
+/// Runs [body] against a virtual A3954 session that records every frame it sends.
+fn with_recording_session<T>(
+    target: ConnectTarget,
+    frames: SentFrames,
+    body: impl FnOnce(&ModularSessionService, &SentFrames, &mpsc::Receiver<ModularSessionView>) -> T,
+) -> T {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: frames.clone(),
+            },
+            target,
+        )
+        .expect("the virtual A3954 session opens");
+    let result = body(&service, &frames, &updates);
+    subscription.unsubscribe();
+    let _ = service.close_session();
+    result
+}
+
+/// The stored fields of one record the tests edit.
+fn edited_fields(gains: [i16; 10]) -> Vec<openscl4_profiles::QuickPresetField> {
+    vec![
+        super::profiles::test_preset_field(
+            "ambientSoundMode",
+            PresetValue::String("Normal".to_owned()),
+            true,
+        ),
+        super::profiles::test_preset_field(
+            "volumeAdjustments",
+            PresetValue::I16Vec(gains.to_vec()),
+            true,
+        ),
+    ]
+}
+
+/// Replaces the committed fields of one stored record, the way an edit any
+/// client publishes changes the record the store holds.
+fn edit_record(
+    store: &ProfileStore,
+    model: &str,
+    name: &str,
+    fields: Vec<openscl4_profiles::QuickPresetField>,
+) {
+    let mut library = store.load_library().expect("readable").expect("exists");
+    let preset = library
+        .snapshot
+        .quick_presets
+        .iter_mut()
+        .find(|preset| preset.key.name == name && preset.key.model == model)
+        .expect("the record exists");
+    preset.fields = fields;
+    store
+        .replace_library(&library)
+        .expect("the edit is published");
+}
+
+/// Adds one stored record to the committed store.
+fn add_record(store: &ProfileStore, preset: openscl4_profiles::QuickPreset) {
+    let mut library = store.load_library().expect("readable").expect("exists");
+    library.snapshot.quick_presets.push(preset);
+    store
+        .replace_library(&library)
+        .expect("the record is published");
+}
+
+/// Publishes a store that holds one record of the virtual A3954.
+fn store_with_one_record(store: &ProfileStore) {
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET)],
+        })
+        .expect("the store is published");
+}
+
+/// R01: the current version of the record applies and the result reports it.
+#[test]
+fn an_unchanged_record_applies_and_reports_the_version_it_validated() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let version = stored_revision(&store_path, MODEL, PRESET);
+            let sent_before = frames.count();
+            let applied = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    version,
+                )
+                .expect("an unchanged record applies");
+            assert!(
+                matches!(applied.result, ModularWriteResult::Applied { .. }),
+                "the current version of the record applies: {:?}",
+                applied.result
+            );
+            assert_eq!(
+                applied.preset_revision, version,
+                "the result reports the version it applied"
+            );
+            assert_eq!(applied.omitted_fields, 0);
+            assert!(
+                frames.count() > sent_before,
+                "an applied preset sends its write frames"
+            );
+        },
+    );
+}
+
+/// R02: the record gains a field before the held action executes.
+#[test]
+fn a_record_that_gained_a_field_is_refused_before_any_frame() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let before = ready_snapshot(&ready);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            let mut fields = edited_fields(PRESET_GAINS);
+            fields.push(super::profiles::test_preset_field(
+                "wearingDetection",
+                PresetValue::Bool(true),
+                false,
+            ));
+            edit_record(&store, "A3954", PRESET, fields);
+            assert_ne!(
+                held,
+                stored_revision(&store_path, MODEL, PRESET),
+                "the edit publishes a new version of the record"
+            );
+
+            let sent_before = frames.count();
+            let stale = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held,
+                )
+                .expect("a request for an older record version is a typed result");
+            assert!(
+                matches!(
+                    stale.result,
+                    ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleStoredPreset,
+                    }
+                ),
+                "the held action is refused: {:?}",
+                stale.result
+            );
+            assert_eq!(stale.omitted_fields, 0);
+            assert_eq!(stale.preset_revision, 0);
+            assert_eq!(
+                frames.count(),
+                sent_before,
+                "a refused request sends no frame"
+            );
+            assert_eq!(
+                ready_snapshot(&service.current_view()),
+                before,
+                "the confirmed state is unchanged"
+            );
+        },
+    );
+}
+
+/// R03: the value of an enabled field changes before the held action executes.
+#[test]
+fn a_record_whose_value_changed_is_refused_before_any_frame() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let before = ready_snapshot(&ready);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            edit_record(
+                &store,
+                "A3954",
+                PRESET,
+                edited_fields([60, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            );
+            assert_ne!(
+                held,
+                stored_revision(&store_path, MODEL, PRESET),
+                "the edit publishes a new version of the record"
+            );
+
+            let sent_before = frames.count();
+            let stale = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held,
+                )
+                .expect("a request for an older record version is a typed result");
+            assert!(
+                matches!(
+                    stale.result,
+                    ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleStoredPreset,
+                    }
+                ),
+                "the held action is refused: {:?}",
+                stale.result
+            );
+            assert_eq!(
+                frames.count(),
+                sent_before,
+                "a refused request sends no frame"
+            );
+            assert_eq!(
+                ready_snapshot(&service.current_view()),
+                before,
+                "the confirmed state is unchanged"
+            );
+        },
+    );
+}
+
+/// R04: the record is deleted before the held action executes.
+#[test]
+fn a_deleted_record_is_refused_without_any_fallback() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let before = ready_snapshot(&ready);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            let deleted = service
+                .delete_stored_quick_preset(
+                    store_path.clone(),
+                    ready.session_token,
+                    ready.revision,
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                )
+                .expect("the delete is a typed result");
+            assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
+
+            let sent_before = frames.count();
+            let refused = service.apply_stored_quick_preset(
+                ready.session_token,
+                ready.revision,
+                store_path.clone(),
+                MODEL.to_owned(),
+                PRESET.to_owned(),
+                held,
+            );
+            assert!(
+                matches!(refused, Err(ModularServiceError::StoredPresetNotFound)),
+                "a deleted record has no version to apply and no fallback"
+            );
+            assert_eq!(
+                frames.count(),
+                sent_before,
+                "a refused request sends no frame"
+            );
+            assert_eq!(
+                ready_snapshot(&service.current_view()),
+                before,
+                "the confirmed state is unchanged"
+            );
+        },
+    );
+}
+
+/// R05: the record is deleted and created again with other content.
+#[test]
+fn a_record_created_again_with_other_content_is_refused_for_the_held_action() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            let deleted = service
+                .delete_stored_quick_preset(
+                    store_path.clone(),
+                    ready.session_token,
+                    ready.revision,
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                )
+                .expect("the delete is a typed result");
+            assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
+            let saved = service
+                .save_stored_quick_preset(
+                    store_path.clone(),
+                    ready.session_token,
+                    ready.revision,
+                    PRESET.to_owned(),
+                )
+                .expect("the save is a typed result");
+            assert!(matches!(saved, ModularWriteResult::Applied { .. }));
+            assert_ne!(
+                held,
+                stored_revision(&store_path, MODEL, PRESET),
+                "a record created again never reuses an earlier version"
+            );
+
+            let sent_before = frames.count();
+            let stale = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held,
+                )
+                .expect("a request for an older record version is a typed result");
+            assert!(
+                matches!(
+                    stale.result,
+                    ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleStoredPreset,
+                    }
+                ),
+                "the held action is refused: {:?}",
+                stale.result
+            );
+            assert_eq!(
+                frames.count(),
+                sent_before,
+                "a refused request sends no frame"
+            );
+        },
+    );
+}
+
+/// R06: the record is deleted and created again with identical content.
+#[test]
+fn a_record_created_again_with_identical_content_is_refused_for_the_held_action() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+    let original = quick_preset("A3954", PRESET);
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            let deleted = service
+                .delete_stored_quick_preset(
+                    store_path.clone(),
+                    ready.session_token,
+                    ready.revision,
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                )
+                .expect("the delete is a typed result");
+            assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
+            add_record(&store, original.clone());
+            let library = store.load_library().expect("readable").expect("exists");
+            assert!(
+                library.snapshot.quick_presets.contains(&original),
+                "the record created again carries the earlier content"
+            );
+            assert_ne!(
+                held,
+                stored_revision(&store_path, MODEL, PRESET),
+                "identical content never restores an earlier version"
+            );
+
+            let sent_before = frames.count();
+            let stale = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held,
+                )
+                .expect("a request for an older record version is a typed result");
+            assert!(
+                matches!(
+                    stale.result,
+                    ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleStoredPreset,
+                    }
+                ),
+                "the held action is refused: {:?}",
+                stale.result
+            );
+            assert_eq!(
+                frames.count(),
+                sent_before,
+                "a refused request sends no frame"
+            );
+        },
+    );
+}
+
+/// R07: the record changes and returns to its earlier content.
+#[test]
+fn a_record_that_returned_to_its_earlier_content_is_refused_for_the_first_version() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            edit_record(
+                &store,
+                "A3954",
+                PRESET,
+                edited_fields([60, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            );
+            let second = stored_revision(&store_path, MODEL, PRESET);
+            edit_record(&store, "A3954", PRESET, edited_fields(PRESET_GAINS));
+            let third = stored_revision(&store_path, MODEL, PRESET);
+            assert_ne!(held, second, "the first edit publishes a new version");
+            assert_ne!(
+                held, third,
+                "returning to the earlier content still publishes a new version"
+            );
+            assert_ne!(second, third);
+
+            let sent_before = frames.count();
+            let stale = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held,
+                )
+                .expect("a request for an older record version is a typed result");
+            assert!(
+                matches!(
+                    stale.result,
+                    ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleStoredPreset,
+                    }
+                ),
+                "the request of the first version is refused: {:?}",
+                stale.result
+            );
+            assert_eq!(
+                frames.count(),
+                sent_before,
+                "a refused request sends no frame"
+            );
+        },
+    );
+}
+
+/// R08: an unrelated record changes while the action for X is held.
+#[test]
+fn an_edit_of_another_record_leaves_the_held_action_valid() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    let other = "Дом";
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET), quick_preset("A3954", other)],
+        })
+        .expect("the store is published");
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, frames, updates| {
+            let ready = wait_for_ready(updates);
+            let held = stored_revision(&store_path, MODEL, PRESET);
+
+            edit_record(
+                &store,
+                "A3954",
+                other,
+                edited_fields([60, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            );
+            assert_eq!(
+                held,
+                stored_revision(&store_path, MODEL, PRESET),
+                "editing another record keeps the version of X"
+            );
+
+            let sent_before = frames.count();
+            let applied = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held,
+                )
+                .expect("the current version of X applies");
+            assert!(
+                matches!(applied.result, ModularWriteResult::Applied { .. }),
+                "the held action for X still applies: {:?}",
+                applied.result
+            );
+            assert_eq!(applied.preset_revision, held);
+            assert!(
+                frames.count() > sent_before,
+                "an applied preset sends its frames"
+            );
+        },
+    );
+}
+
+/// R09: the device of the same model is replaced before the held action executes.
+#[test]
+fn an_action_of_a_replaced_device_is_refused_without_a_frame_to_the_new_one() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+
+    let first_frames = SentFrames::default();
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: first_frames.clone(),
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the first session opens");
+    let first = wait_for_ready(&updates);
+    let held = stored_revision(&store_path, MODEL, PRESET);
+    subscription.unsubscribe();
+    service.close_session().expect("the first session closes");
+
+    // Closing releases the registration, so the re-entered session is observed
+    // through a fresh subscription.
+    let (second_recorder, second_updates) = Recorder::new();
+    let second_subscription = service.subscribe(second_recorder);
+    let second_frames = SentFrames::default();
+    let mut other_target = virtual_a3954_target();
+    other_target.mac = RedactedMac::from_octets([1; 6]);
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: second_frames.clone(),
+            },
+            other_target,
+        )
+        .expect("the second session opens");
+    let second = wait_for_ready(&second_updates);
+    assert_ne!(
+        first.session_token, second.session_token,
+        "the replaced device owns a new session"
+    );
+
+    let sent_before = second_frames.count();
+    let stale = service
+        .apply_stored_quick_preset(
+            first.session_token,
+            first.revision,
+            store_path.clone(),
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            held,
+        )
+        .expect("a request of a replaced session is a typed result");
+    assert!(
+        matches!(
+            stale.result,
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            }
+        ),
+        "the action of the replaced device is refused: {:?}",
+        stale.result
+    );
+    assert_eq!(
+        second_frames.count(),
+        sent_before,
+        "the refused action sends no frame to the new device"
+    );
+
+    second_subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// R10: the session reconnects to the same device.
+#[test]
+fn a_reconnected_session_does_not_replay_the_held_action() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    let frames = SentFrames::default();
+
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: frames.clone(),
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the first session opens");
+    let first = wait_for_ready(&updates);
+    let held = stored_revision(&store_path, MODEL, PRESET);
+    subscription.unsubscribe();
+    service.close_session().expect("the first session closes");
+
+    // Closing releases the registration, so the re-entered session is observed
+    // through a fresh subscription.
+    let (second_recorder, second_updates) = Recorder::new();
+    let second_subscription = service.subscribe(second_recorder);
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: frames.clone(),
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the reconnected session opens");
+    let second = wait_for_ready(&second_updates);
+    assert_ne!(first.session_token, second.session_token);
+
+    let sent_before = frames.count();
+    let stale = service
+        .apply_stored_quick_preset(
+            first.session_token,
+            first.revision,
+            store_path.clone(),
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            held,
+        )
+        .expect("a request of a replaced session is a typed result");
+    assert!(
+        matches!(
+            stale.result,
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            }
+        ),
+        "the held action is not replayed: {:?}",
+        stale.result
+    );
+    assert_eq!(
+        frames.count(),
+        sent_before,
+        "the reconnected session replays nothing on its own"
+    );
+
+    let fresh = service
+        .apply_stored_quick_preset(
+            second.session_token,
+            second.revision,
+            store_path.clone(),
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            stored_revision(&store_path, MODEL, PRESET),
+        )
+        .expect("a request of the current session is a typed result");
+    assert!(
+        matches!(fresh.result, ModularWriteResult::Applied { .. }),
+        "an explicit request of the current session applies: {:?}",
+        fresh.result
+    );
+
+    second_subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// R20: reading the store again reports the same versions.
+#[test]
+fn a_reopened_store_reports_the_same_versions() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+
+    let first = stored_revision(&store_path, MODEL, PRESET);
+    let reopened = ProfileStore::new(&paths.destination);
+    let versioned = reopened
+        .load_versioned_library()
+        .expect("readable")
+        .expect("exists");
+    let key = ProfileKey {
+        model: "A3954".to_owned(),
+        name: PRESET.to_owned(),
+    };
+    assert_eq!(
+        versioned.quick_preset_revision(&key),
+        Some(first),
+        "a second read of one committed file reports the same version"
+    );
+    assert_eq!(stored_revision(&store_path, MODEL, PRESET), first);
+
+    // A replacement that does not change the record keeps its version.
+    let library = reopened.load_library().expect("readable").expect("exists");
+    reopened
+        .replace_library(&library)
+        .expect("the unchanged library is published again");
+    assert_eq!(
+        stored_revision(&store_path, MODEL, PRESET),
+        first,
+        "an unchanged record keeps its version"
+    );
+}
+
+/// R21: two models hold a record of the same name.
+#[test]
+fn a_record_of_another_model_keeps_its_own_version() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", PRESET), quick_preset("A3062", PRESET)],
+        })
+        .expect("the store is published");
+    let store_path = paths.destination.display().to_string();
+    let frames = SentFrames::default();
+
+    with_recording_session(
+        virtual_a3954_target(),
+        frames,
+        |service, _frames, updates| {
+            let ready = wait_for_ready(updates);
+            let held_a = stored_revision(&store_path, "A3954", PRESET);
+            let held_b = stored_revision(&store_path, "A3062", PRESET);
+            let before = ready_snapshot(&ready);
+
+            let applied = service
+                .apply_stored_quick_preset(
+                    ready.session_token,
+                    ready.revision,
+                    store_path.clone(),
+                    MODEL.to_owned(),
+                    PRESET.to_owned(),
+                    held_a,
+                )
+                .expect("the record of the connected model applies");
+            assert!(
+                matches!(applied.result, ModularWriteResult::Applied { .. }),
+                "the record of the connected model applies: {:?}",
+                applied.result
+            );
+            assert_eq!(
+                stored_revision(&store_path, "A3062", PRESET),
+                held_b,
+                "the record of the other model keeps its own version"
+            );
+            let library = store.load_library().expect("readable").expect("exists");
+            assert!(
+                library
+                    .snapshot
+                    .quick_presets
+                    .iter()
+                    .any(|preset| preset.key.model == "A3062" && preset.key.name == PRESET),
+                "the record of the other model is untouched"
+            );
+            assert_ne!(before, ready_snapshot(&service.current_view()));
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------
+// R22: a concurrent edit of the record while one command is in flight.
+// ---------------------------------------------------------------------------
+
+/// The curve a concurrent edit publishes, in tenths of a decibel.
+const OTHER_GAINS: [i16; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// Holds the first frame a session sends after the gate is armed, so a test
+/// can publish a newer version of the record while one command is in flight.
+struct WriteGate {
+    armed: AtomicBool,
+    reached: Mutex<Option<mpsc::Sender<()>>>,
+    release: tokio::sync::Semaphore,
+}
+
+impl WriteGate {
+    fn new() -> (Arc<Self>, mpsc::Receiver<()>) {
+        let (reached, receiver) = mpsc::channel();
+        (
+            Arc::new(Self {
+                armed: AtomicBool::new(false),
+                reached: Mutex::new(Some(reached)),
+                release: tokio::sync::Semaphore::new(0),
+            }),
+            receiver,
+        )
+    }
+
+    /// Arms the gate: the next frame the session sends waits on it.
+    fn arm(&self) {
+        self.armed.store(true, Ordering::SeqCst);
+    }
+
+    /// Reports that the armed frame reached the transport.
+    fn open(&self) {
+        let reached = self
+            .reached
+            .lock()
+            .expect("the gate is never poisoned")
+            .take();
+        if let Some(reached) = reached {
+            let _ = reached.send(());
+        }
+    }
+
+    /// Lets the armed frame continue.
+    fn release(&self) {
+        self.release.add_permits(1);
+    }
+}
+
+struct GatedProvider {
+    inner: VirtualSoundcoreDevice,
+    frames: SentFrames,
+    gate: Arc<WriteGate>,
+}
+
+#[async_trait]
+impl TransportProvider for GatedProvider {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = self.inner.connect(target).await?;
+        Ok(Box::new(GatedLink {
+            inner: link,
+            frames: self.frames.clone(),
+            gate: Arc::clone(&self.gate),
+        }))
+    }
+}
+
+struct GatedLink {
+    inner: Box<dyn TransportLink>,
+    frames: SentFrames,
+    gate: Arc<WriteGate>,
+}
+
+impl TransportLink for GatedLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            Box::new(GatedTx {
+                inner: tx,
+                frames: self.frames,
+                gate: self.gate,
+            }),
+            rx,
+        )
+    }
+}
+
+struct GatedTx {
+    inner: Box<dyn LinkTx>,
+    frames: SentFrames,
+    gate: Arc<WriteGate>,
+}
+
+#[async_trait]
+impl LinkTx for GatedTx {
+    async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+        self.frames.push(&data);
+        if self.gate.armed.swap(false, Ordering::SeqCst) {
+            self.gate.open();
+            let _permit = self
+                .gate
+                .release
+                .acquire()
+                .await
+                .expect("the gate is never closed");
+        }
+        self.inner.send(data).await
+    }
+
+    async fn close(&mut self) {
+        self.inner.close().await;
+    }
+}
+
+/// R22: another client surface edits the record while one command is in flight.
+///
+/// The command was validated against one version of the record before its first
+/// frame left, so a newer version published while it writes can neither change
+/// what the device receives nor be reported as applied. A request formed from
+/// the newer version still applies afterwards.
+#[test]
+fn an_in_flight_command_applies_the_version_it_validated() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let service = Arc::new(ModularSessionService::new());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    let frames = SentFrames::default();
+    let (gate, reached) = WriteGate::new();
+
+    service
+        .open_with(
+            GatedProvider {
+                inner: VirtualSoundcoreDevice,
+                frames: frames.clone(),
+                gate: Arc::clone(&gate),
+            },
+            virtual_a3954_target(),
+        )
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let held = stored_revision(&store_path, MODEL, PRESET);
+    let sent_before = frames.count();
+    gate.arm();
+
+    let applying_service = Arc::clone(&service);
+    let applying_store = store_path.clone();
+    let token = ready.session_token;
+    let revision = ready.revision;
+    let applying = std::thread::spawn(move || {
+        applying_service.apply_stored_quick_preset(
+            token,
+            revision,
+            applying_store,
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            held,
+        )
+    });
+
+    reached
+        .recv_timeout(READY_TIMEOUT)
+        .expect("the command reaches its first frame");
+    assert!(
+        frames.count() > sent_before,
+        "the in-flight command sent its first frame"
+    );
+
+    // Another client surface publishes a newer version of the record while the
+    // command is in flight.
+    edit_record(&store, "A3954", PRESET, edited_fields(OTHER_GAINS));
+    let current = stored_revision(&store_path, MODEL, PRESET);
+    assert!(
+        current > held,
+        "the concurrent edit publishes a newer version of the record"
+    );
+
+    gate.release();
+    let applied = applying
+        .join()
+        .expect("the applying thread finishes")
+        .expect("the in-flight command is a typed result");
+    assert_eq!(
+        applied.preset_revision, held,
+        "the command reports the version it validated"
+    );
+    let ModularWriteResult::Applied { snapshot } = applied.result else {
+        panic!(
+            "the command that validated its version applies: {:?}",
+            applied.result
+        );
+    };
+    assert_eq!(
+        snapshot
+            .equalizer
+            .expect("the A3954 reports its confirmed curve")
+            .gains_tenths,
+        PRESET_GAINS.map(i32::from).to_vec(),
+        "the device holds the values of the version the command validated"
+    );
+
+    // A request formed from the newer version still applies afterwards.
+    let settled = settled_view(&service, ready.revision);
+    let fresh = service
+        .apply_stored_quick_preset(
+            settled.session_token,
+            settled.revision,
+            store_path.clone(),
+            MODEL.to_owned(),
+            PRESET.to_owned(),
+            current,
+        )
+        .expect("a request for the newer version is a typed result");
+    assert_eq!(
+        fresh.preset_revision, current,
+        "the newer request reports the version it applied"
+    );
+    let ModularWriteResult::Applied { snapshot: newer } = fresh.result else {
+        panic!("the newer version applies: {:?}", fresh.result);
+    };
+    assert_eq!(
+        newer
+            .equalizer
+            .expect("the A3954 reports its confirmed curve")
+            .gains_tenths,
+        OTHER_GAINS.map(i32::from).to_vec(),
+        "the newer version writes its own values"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// R24: live equalizer and a stored quick preset in both orders.
+///
+/// Binding a surface action to the version of the record must not change how
+/// the two surfaces order their commands: the live position is admitted
+/// against the displayed revision, the stored preset still applies the version
+/// it validated, and each command is confirmed in the order it was accepted.
+#[test]
+fn a_live_equalizer_and_a_stored_preset_keep_their_order_in_both_sequences() {
+    // The shared catalog reports the A3954 `volumeAdjustments` curve with eight
+    // bands; the confirmed snapshot reports the ten bands the device measures.
+    let curve = r#"{"type":"i16Vec","value":[20,0,0,0,0,0,0,0]}"#;
+
+    // The live position first, then the stored preset.
+    {
+        let paths = Paths::new();
+        let store = ProfileStore::new(&paths.destination);
+        store_with_one_record(&store);
+        let store_path = paths.destination.display().to_string();
+        let frames = SentFrames::default();
+
+        with_recording_session(
+            virtual_a3954_target(),
+            frames,
+            |service, frames, updates| {
+                let ready = wait_for_ready(updates);
+                assert_eq!(
+                    service
+                        .set_equalizer_live(ready.session_token, ready.revision, curve.to_owned(),)
+                        .expect("a live equalizer publication is a typed outcome"),
+                    super::types::ModularLiveEqualizerOutcome::Queued,
+                    "the displayed revision admits the live position"
+                );
+                let settled = settled_view(service, ready.revision);
+                let held = stored_revision(&store_path, MODEL, PRESET);
+                let sent_before = frames.count();
+                let applied = service
+                    .apply_stored_quick_preset(
+                        settled.session_token,
+                        settled.revision,
+                        store_path.clone(),
+                        MODEL.to_owned(),
+                        PRESET.to_owned(),
+                        held,
+                    )
+                    .expect("the stored preset is a typed result");
+                assert_eq!(
+                    applied.preset_revision, held,
+                    "the preset reports the version it validated"
+                );
+                let ModularWriteResult::Applied { snapshot } = applied.result else {
+                    panic!(
+                        "the stored preset applies after a live position: {:?}",
+                        applied.result
+                    );
+                };
+                assert_eq!(
+                    snapshot
+                        .equalizer
+                        .expect("the A3954 reports its confirmed curve")
+                        .gains_tenths,
+                    PRESET_GAINS.map(i32::from).to_vec(),
+                    "the accepted preset command is ordered after the live position"
+                );
+                assert!(frames.count() > sent_before, "the preset sends its frames");
+            },
+        );
+    }
+
+    // The stored preset first, then the live position.
+    {
+        let paths = Paths::new();
+        let store = ProfileStore::new(&paths.destination);
+        store_with_one_record(&store);
+        let store_path = paths.destination.display().to_string();
+        let frames = SentFrames::default();
+
+        with_recording_session(
+            virtual_a3954_target(),
+            frames,
+            |service, _frames, updates| {
+                let ready = wait_for_ready(updates);
+                let held = stored_revision(&store_path, MODEL, PRESET);
+                let applied = service
+                    .apply_stored_quick_preset(
+                        ready.session_token,
+                        ready.revision,
+                        store_path.clone(),
+                        MODEL.to_owned(),
+                        PRESET.to_owned(),
+                        held,
+                    )
+                    .expect("the stored preset is a typed result");
+                assert_eq!(
+                    applied.preset_revision, held,
+                    "the preset reports the version it validated"
+                );
+                let ModularWriteResult::Applied { snapshot } = applied.result else {
+                    panic!("the stored preset applies: {:?}", applied.result);
+                };
+                assert_eq!(
+                    snapshot
+                        .equalizer
+                        .expect("the A3954 reports its confirmed curve")
+                        .gains_tenths,
+                    PRESET_GAINS.map(i32::from).to_vec(),
+                    "the preset confirms its own curve"
+                );
+
+                let settled = settled_view(service, ready.revision);
+                assert_eq!(
+                    service
+                        .set_equalizer_live(
+                            settled.session_token,
+                            settled.revision,
+                            curve.to_owned(),
+                        )
+                        .expect("a live equalizer publication is a typed outcome"),
+                    super::types::ModularLiveEqualizerOutcome::Queued,
+                    "the revision the preset confirmed admits the live position"
+                );
+                let after = settled_view(service, settled.revision);
+                assert_eq!(
+                    ready_snapshot(&after)
+                        .equalizer
+                        .expect("the A3954 reports its confirmed curve")
+                        .gains_tenths,
+                    vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    "the live position is confirmed after the accepted preset command"
+                );
+            },
+        );
+    }
+}
+
+/// R20: a reopened store keeps a deleted record deleted and never reuses a
+/// version.
+///
+/// A restart reads the same committed file again: a record that was deleted
+/// stays deleted, and a record created again afterwards gets a version newer
+/// than the one the deleted record held, so no held action can match it.
+#[test]
+fn a_reopened_store_keeps_a_deleted_record_deleted_and_never_reuses_a_version() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let first = stored_revision(&store_path, MODEL, PRESET);
+    assert!(first > 0, "the published record has a version");
+
+    // The record is deleted the way a client deletes it.
+    let mut library = store.load_library().expect("readable").expect("exists");
+    library.snapshot.quick_presets.clear();
+    store
+        .replace_library(&library)
+        .expect("the deletion is published");
+    assert_eq!(
+        stored_revision(&store_path, MODEL, PRESET),
+        0,
+        "a deleted record reports no version"
+    );
+
+    // A restart reads the committed file again.
+    let reopened = ProfileStore::new(&paths.destination);
+    let reopened_library = reopened.load_library().expect("readable").expect("exists");
+    assert!(
+        reopened_library.snapshot.quick_presets.is_empty(),
+        "a restart does not restore a deleted record"
+    );
+    assert_eq!(
+        stored_revision(&store_path, MODEL, PRESET),
+        0,
+        "the deleted record stays deleted"
+    );
+
+    // A record created again after the restart never reuses the version the
+    // deleted record held.
+    add_record(&reopened, quick_preset("A3954", PRESET));
+    let recreated = stored_revision(&store_path, MODEL, PRESET);
+    assert!(
+        recreated > first,
+        "a recreated record gets a version newer than the deleted one: {recreated} <= {first}"
+    );
+}
+
+/// R19: a save that is not committed keeps the readable version the record had.
+///
+/// The store validates before it publishes and publishes atomically, so a save
+/// that cannot be committed leaves the record exactly as it was: the same
+/// fields, the same version, and no version consumed for the change that was
+/// not saved.
+#[test]
+fn a_save_that_is_not_committed_keeps_the_readable_version_and_consumes_no_version() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let store_path = paths.destination.display().to_string();
+    let before = stored_revision(&store_path, MODEL, PRESET);
+
+    // An edited record the store refuses to publish.
+    let mut library = store.load_library().expect("readable").expect("exists");
+    library.snapshot.quick_presets[0]
+        .fields
+        .push(super::profiles::test_preset_field(
+            "volumeAdjustments",
+            PresetValue::F32(f32::NAN),
+            true,
+        ));
+    let refused = store.replace_library(&library);
+    assert!(
+        refused.is_err(),
+        "a record the store refuses is not published: {refused:?}"
+    );
+
+    assert_eq!(
+        stored_revision(&store_path, MODEL, PRESET),
+        before,
+        "the refused save keeps the version of the record"
+    );
+    let readable = store.load_library().expect("readable").expect("exists");
+    let record = readable
+        .snapshot
+        .quick_presets
+        .iter()
+        .find(|preset| preset.key.name == PRESET)
+        .expect("the record is still readable");
+    assert_eq!(
+        record.fields.len(),
+        2,
+        "the refused save published no field"
+    );
+    assert!(
+        record.fields.iter().any(|field| matches!(
+            &field.value,
+            PresetValue::I16Vec(gains) if gains == &PRESET_GAINS.to_vec()
+        )),
+        "the previous readable version of the record is intact"
+    );
+}
+
+/// Waits until the merge staged its copy of the source database.
+///
+/// The staged file appears after the merge read the destination store and before it opens the source,
+/// so its appearance pins the interleaving: the merge read the destination before the bridge delete
+/// ran. The wait observes that event, so no assertion depends on how long it takes.
+fn await_staged_backup(backup: &Path) {
+    let directory = backup.parent().expect("the backup has a directory");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let staged = fs::read_dir(directory)
+            .expect("the backup directory is readable")
+            .filter_map(Result::ok)
+            .any(|entry| entry.path() != backup);
+        if staged {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the merge staged its copy of the source before reading it"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_bridge_delete_during_migration_is_not_overwritten_by_the_merge() {
+    let paths = Paths::new();
+    let backup_dir = paths.directory.path().join("backup");
+    fs::create_dir(&backup_dir).expect("the backup directory is created");
+    let backup = backup_dir.join("legacy-profiles.sqlite");
+    let store = ProfileStore::new(&paths.destination);
+    let key = ProfileKey {
+        model: "A3954".into(),
+        name: "X".into(),
+    };
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset("A3954", "X")],
+        })
+        .expect("the destination store is seeded");
+
+    let source = paths.source.display().to_string();
+    let backup_string = backup.display().to_string();
+    let destination = paths.destination.display().to_string();
+    let connection = legacy_fixture(&paths.source);
+    connection
+        .execute_batch("PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE")
+        .expect("the source transaction is held");
+    let worker =
+        thread::spawn(move || merge_legacy_profile_store(source, backup_string, destination));
+    // The merge read the destination store before the bridge delete ran, and the EXCLUSIVE source
+    // transaction keeps it out of its store transaction until COMMIT, so the bridge delete commits
+    // first and the merge transaction observes it.
+    await_staged_backup(&backup);
+    assert!(
+        store
+            .load_library()
+            .expect("readable")
+            .expect("exists")
+            .snapshot
+            .quick_preset("A3954", "X")
+            .is_some(),
+        "the merge has not committed before the bridge delete"
+    );
+    super::profiles::delete_quick_preset(&paths.destination.display().to_string(), MODEL, "X")
+        .expect("the bridge delete is stored");
+    assert_eq!(
+        store
+            .load_library()
+            .expect("readable")
+            .expect("exists")
+            .deleted_quick_presets,
+        vec![key.clone()]
+    );
+    connection
+        .execute_batch("COMMIT")
+        .expect("the source transaction is released");
+    let outcome = worker.join().unwrap().expect("the merge succeeds");
+    assert_eq!(
+        outcome.imported, 4,
+        "all four legacy records are imported into the store"
+    );
+    let after = store.load_library().expect("readable").expect("exists");
+    assert!(
+        after.snapshot.quick_preset("A3954", "X").is_none(),
+        "the record deleted through the bridge is not resurrected"
+    );
+    assert_eq!(after.deleted_quick_presets, vec![key]);
+    assert!(after.snapshot.quick_preset("A3954", PRESET).is_some());
+}
+
+#[test]
+fn stored_preset_revisions_must_fit_the_android_long_contract() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("profiles.json");
+    let store = path.to_str().unwrap();
+    let key = serde_json::json!({"model": MODEL, "name": "Preset"});
+    let limit = i64::MAX.unsigned_abs();
+    for revision in [limit, limit + 1] {
+        let contents = serde_json::json!({
+            "schema_version": 2,
+            "snapshot": {
+                "equalizerProfiles": [],
+                "quickPresets": [{"key": key, "fields": []}],
+            },
+            "quick_preset_revisions": [{"key": key, "revision": revision}],
+            "revision_clock": u64::MAX,
+        });
+        fs::write(&path, serde_json::to_vec(&contents).unwrap()).unwrap();
+        let identities = stored_quick_preset_identities(store.to_owned(), MODEL.to_owned());
+        let json = stored_quick_presets_json(store.to_owned(), MODEL.to_owned());
+        if revision == limit {
+            assert_eq!(identities.unwrap()[0].revision, limit);
+            let records: serde_json::Value = serde_json::from_str(&json.unwrap()).unwrap();
+            assert_eq!(records[0]["revision"].as_i64(), Some(i64::MAX));
+        } else {
+            assert!(matches!(
+                identities,
+                Err(ModularProfileStoreError::InvalidData)
+            ));
+            assert!(matches!(json, Err(ModularProfileStoreError::InvalidData)));
+        }
+    }
+}
+
+#[test]
+fn an_exhausted_revision_counter_surfaces_a_typed_bridge_error_on_a_write() {
+    let paths = Paths::new();
+    let store = paths.destination.display().to_string();
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service
+        .open_demo()
+        .expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+
+    // The store exists with an exhausted revision clock: no record can receive a new version.
+    ProfileStore::new(&paths.destination)
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: Vec::new(),
+        })
+        .expect("the initial store is published");
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&fs::read(&paths.destination).expect("the store is readable"))
+            .expect("the store is JSON");
+    stored["revision_clock"] = serde_json::json!(u64::MAX);
+    fs::write(
+        &paths.destination,
+        serde_json::to_vec(&stored).expect("the store serializes"),
+    )
+    .expect("the exhausted clock is stored");
+    let before = fs::read(&paths.destination).expect("the store is readable");
+
+    let refused = service
+        .save_stored_quick_preset(
+            store,
+            ready.session_token,
+            ready.revision,
+            "Новый".to_owned(),
+        )
+        .expect_err("an exhausted revision counter refuses the write");
+    assert!(
+        matches!(refused, ModularServiceError::ProfileStoreRevisionExhausted),
+        "the typed cause reaches the client instead of a generic store failure: {refused:?}"
+    );
+    assert_eq!(
+        fs::read(&paths.destination).expect("the store is readable"),
+        before,
+        "the refused write leaves the store untouched"
+    );
+
     subscription.unsubscribe();
     let _ = service.close_session();
 }

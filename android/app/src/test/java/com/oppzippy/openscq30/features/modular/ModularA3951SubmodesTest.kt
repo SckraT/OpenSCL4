@@ -306,7 +306,7 @@ class ModularA3951SubmodesTest {
                     surface = noiseCancelingSurface,
                     featuredSettingIds = listOf("noiseCancelingMode", "customNoiseCanceling"),
                     slotNames = emptyList(),
-                    existingPresetNames = emptySet(),
+                    existingPresets = emptyMap(),
                 ).featuredSettingIds,
             )
 

@@ -54,6 +54,7 @@ internal data class StoredPresetApplyCall(
     val store: String,
     val model: String,
     val name: String,
+    val presetRevision: ULong,
 )
 
 /**
@@ -117,8 +118,17 @@ internal class FakeModularSessionBridge(
     /** Result the next live equalizer publication returns. */
     var nextLiveEqualizerResult: ModularLiveEqualizerOutcome = ModularLiveEqualizerOutcome.Queued
 
-    /** Stored presets applied by model and name, in order. */
+    /** Stored presets that passed the revision checks and would send frames, in order. */
     val storedPresetApplies = mutableListOf<Pair<String, String>>()
+
+    /**
+     * Current stored record revisions by model and name, for emulating the Rust version check.
+     *
+     * A key present here rejects an application carrying another preset revision with
+     * [ModularRejection.STALE_STORED_PRESET] before any frame is recorded; an absent key keeps the
+     * permissive default for tests that only exercise the session revision contract.
+     */
+    val storedPresetRevisions = mutableMapOf<Pair<String, String>, ULong>()
     val storedPresetSaves = mutableListOf<Pair<ULong, String>>()
     val storedPresetToggles = mutableListOf<Triple<String, String, Boolean>>()
     val storedPresetDeletes = mutableListOf<Pair<String, String>>()
@@ -303,18 +313,36 @@ internal class FakeModularSessionBridge(
         store: String,
         model: String,
         name: String,
+        presetRevision: ULong,
     ): ModularStoredPresetApply {
-        storedPresetApplyCalls += StoredPresetApplyCall(sessionToken, revision, store, model, name)
+        storedPresetApplyCalls += StoredPresetApplyCall(
+            sessionToken,
+            revision,
+            store,
+            model,
+            name,
+            presetRevision,
+        )
         if (revision != current.revision) {
             return ModularStoredPresetApply(
                 result = ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
                 omittedFields = 0u,
+                presetRevision = 0uL,
             )
         }
         if (sessionToken != current.sessionToken) {
             return ModularStoredPresetApply(
                 result = ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
                 omittedFields = 0u,
+                presetRevision = 0uL,
+            )
+        }
+        val expectedPresetRevision = storedPresetRevisions[model to name]
+        if (expectedPresetRevision != null && expectedPresetRevision != presetRevision) {
+            return ModularStoredPresetApply(
+                result = ModularWriteResult.Rejected(ModularRejection.STALE_STORED_PRESET),
+                omittedFields = 0u,
+                presetRevision = 0uL,
             )
         }
         storedPresetApplies += model to name
@@ -322,6 +350,7 @@ internal class FakeModularSessionBridge(
         return nextStoredPresetResult ?: ModularStoredPresetApply(
             result = nextWriteResult ?: confirmedWrite(readyMode(), readyPosition()),
             omittedFields = 0u,
+            presetRevision = presetRevision,
         )
     }
 

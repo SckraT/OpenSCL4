@@ -159,6 +159,7 @@
     <string name="modular_pilot_rejection_sound_mode">Режим звука нельзя изменить</string>
     <string name="modular_pilot_rejection_stale_session">Действие относится к предыдущей сессии</string>
     <string name="modular_pilot_rejection_stale_revision">Состояние устройства изменилось; обновите снимок</string>
+    <string name="modular_pilot_rejection_stale_stored_preset">Быстрый пресет изменился; проверьте его и повторите</string>
     <string name="modular_pilot_error_not_open">Сессия не открыта</string>
     <string name="modular_pilot_error_already_open">Сессия уже открыта</string>
     <string name="modular_pilot_error_not_ready">Сессия не готова</string>
@@ -167,6 +168,8 @@
     <string name="modular_pilot_error_sound_mode_unavailable">Устройство не сообщает доступный для записи режим</string>
     <string name="modular_pilot_error_sound_mode_unsupported">Сообщённый режим нельзя изменить</string>
     <string name="modular_pilot_error_profile_store_unavailable">Не удалось прочитать хранилище перенесённых профилей</string>
+    <string name="modular_pilot_error_profile_store_revision_exhausted">Хранилище профилей не может назначить новую версию записи</string>
+    <string name="modular_pilot_migration_failure_store_revision_exhausted">Хранилище профилей не может назначить новую версию записи</string>
     <string name="modular_pilot_error_stored_preset_not_found">Перенесённый быстрый пресет не найден</string>
     <string name="modular_pilot_error_stored_preset_model_mismatch">Перенесённый быстрый пресет относится к другой модели</string>
     <string name="modular_write_applied_confirmed">Применено: подтверждено новым состоянием устройства</string>

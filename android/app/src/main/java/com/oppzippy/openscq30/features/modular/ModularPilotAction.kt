@@ -31,9 +31,10 @@ data class ModularPilotActionRequest(
     /** The setting and value of a widget write action. */
     val settingId: String? = null,
     val value: Value? = null,
-    /** The model and name of a notification quick preset action. */
+    /** The model, name and stored revision of a notification quick preset action. */
     val presetModel: String? = null,
     val presetName: String? = null,
+    val presetRevision: Long? = null,
 ) {
     /**
      * The identity of the intent that carries this request.
@@ -50,13 +51,15 @@ data class ModularPilotActionRequest(
         if (presetName != null) {
             append("/preset/${URLEncoder.encode(presetModel.orEmpty(), "UTF-8")}/")
             append(URLEncoder.encode(presetName, "UTF-8"))
+            append("/${presetRevision ?: "none"}")
         }
     }
 
     /** A request missing the fields its action needs cannot be executed. */
     fun isComplete(): Boolean = when (action) {
         ModularPilotAction.QUICK_PRESET ->
-            sessionGeneration != null && viewRevision != null && presetModel != null && presetName != null
+            sessionGeneration != null && viewRevision != null && presetModel != null &&
+                presetName != null && presetRevision != null
 
         ModularPilotAction.SET_SETTING ->
             sessionGeneration != null && viewRevision != null && settingId != null && value != null
@@ -76,6 +79,7 @@ data class ModularPilotActionRequest(
         const val EXTRA_SETTING_VALUE = "com.oppzippy.openscq30.modular.extra.SETTING_VALUE"
         const val EXTRA_PRESET_MODEL = "com.oppzippy.openscq30.modular.extra.PRESET_MODEL"
         const val EXTRA_PRESET_NAME = "com.oppzippy.openscq30.modular.extra.PRESET_NAME"
+        const val EXTRA_PRESET_REVISION = "com.oppzippy.openscq30.modular.extra.PRESET_REVISION"
 
         const val ACTION_DISCONNECT_NAME = "DISCONNECT"
         const val ACTION_RETRY_NAME = "RETRY"
@@ -96,6 +100,7 @@ data class ModularPilotActionRequest(
             value: Value? = null,
             presetModel: String? = null,
             presetName: String? = null,
+            presetRevision: Long? = null,
         ): ModularPilotActionRequest? {
             val parsed = when (action) {
                 ACTION_DISCONNECT_NAME -> ModularPilotAction.DISCONNECT
@@ -114,6 +119,7 @@ data class ModularPilotActionRequest(
                 value = value,
                 presetModel = presetModel,
                 presetName = presetName,
+                presetRevision = presetRevision?.takeUnless { it == NO_SESSION_GENERATION },
             )
             return request.takeIf { it.isComplete() }
         }

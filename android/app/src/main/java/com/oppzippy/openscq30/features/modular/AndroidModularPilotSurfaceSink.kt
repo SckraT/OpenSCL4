@@ -25,8 +25,9 @@ import kotlinx.coroutines.withContext
  * The user's configured notification slots are read for the public model code of the displayed snapshot
  * (`legacyDeviceModelKey` resolves the helper's legacy spelling): featured setting ids are rendered from
  * the shared catalog of the same revision, and quick preset buttons apply the stored preset through the
- * modular action receiver with the surface revision, session token and session revision. Only slots that
- * still resolve to an existing preset are offered.
+ * modular action receiver with the surface revision, session token, session revision and the stored
+ * record revision read while building this surface. Only slots that still resolve to an existing preset
+ * are offered.
  *
  * Each surface revision is ordered by the coordinator's monotonic sequence. Only the public model code and
  * confirmed setting values enter the projection; a widget state never carries a Bluetooth address or serial
@@ -82,12 +83,15 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
             return ModularDeviceNotification.Content(featuredSettingIds = featuredSettingIds)
         }
         val slotNames = quickPresetSlotDao.allNames(slotModel).first()
-        val existing = (storedQuickPresets.names(model) as? StoredQuickPresetNames.Available)?.names?.toSet()
+        val existingPresets =
+            (storedQuickPresets.identities(model) as? StoredQuickPresetIdentities.Available)
+                ?.identities
+                ?.associate { identity -> identity.name to identity.revision }
         return modularNotificationContent(
             surface = surface,
             featuredSettingIds = featuredSettingIds,
             slotNames = slotNames,
-            existingPresetNames = existing,
+            existingPresets = existingPresets,
         )
     }
 }
