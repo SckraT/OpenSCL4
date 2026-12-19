@@ -31,6 +31,19 @@ fn main() {
     for path in tray_dependencies {
         println!("cargo:rerun-if-changed={}", path.display());
     }
+    // The tray panel is a separate root component with its own Theme and translations, so it compiles as its own
+    // unit like the tray menu. W7 embeds the same slint file into the window it places, or sets this unit's globals.
+    let tray_panel_output =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("tray_panel.rs");
+    let tray_panel_dependencies = slint_build::compile_with_output_path(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/ui/tray_panel.slint"),
+        tray_panel_output,
+        config.clone(),
+    )
+    .expect("the tray panel should compile");
+    for path in tray_panel_dependencies {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
     slint_build::compile_with_config("ui/app.slint", config.clone())
         .expect("the UI should compile");
     // The closed pilot window is a compilation unit of its own, so its two globals stay separate from the release

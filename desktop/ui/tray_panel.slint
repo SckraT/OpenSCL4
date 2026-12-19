@@ -1,0 +1,706 @@
+// The compact Windows tray panel (#441). It renders the tray view contract — the application name, the device art,
+// identity, connection state, batteries, sound modes, quick presets, a command notice and the footer — and asks for
+// every action through its own callbacks. The session, transport and command routing live in Rust; this file never
+// reads AppState or Actions. Theme, content scale and the language are the globals of the root component compiled
+// with it (the build compiles this file as its own Slint unit), so the panel follows the application's appearance.
+//
+// The names and fields below are the contract agreed with the tray view model (W1); W7 maps them in Rust and places
+// the component in the window W2 owns.
+import "fonts/onest.ttf";
+import { Theme, PaletteChoice } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Strings } from "strings.slint";
+import { Icon, Button, ButtonKind, Banner } from "components/basics.slint";
+import { ScrollArea } from "components/scrollarea.slint";
+
+// The window that places the panel (or its own compiled unit) sets the same theme values as the main window.
+export { Theme, PaletteChoice }
+
+export enum TrayPanelConnection { no-device, connecting, ready, recovering, disconnected, failed }
+
+// slot: 0 left, 1 right, 2 case, 3 the whole device. percent is 0…100 only when known; known == false is an unknown
+// battery, which is not a real 0 %.
+export struct TrayPanelBattery {
+    slot: int,
+    percent: int,
+    known: bool,
+}
+
+export struct TrayPanelMode {
+    key: string,
+    label: string,
+    enabled: bool,
+}
+
+// state: 0 not applied, 1 matches current settings, 2 applied last and still in effect.
+export struct TrayPanelPreset {
+    key: string,
+    name: string,
+    state: int,
+    enabled: bool,
+}
+
+// The words and small mappings the panel draws itself. Everything user-visible goes through `@tr`; a language
+// selected before the component is created is already the panel's own bundled translation.
+global TrayPanelText {
+    public pure function connection(connection: TrayPanelConnection) -> string {
+        if connection == TrayPanelConnection.connecting { return @tr("Connecting…"); }
+        if connection == TrayPanelConnection.ready { return @tr("Connected"); }
+        if connection == TrayPanelConnection.recovering { return @tr("Reconnecting…"); }
+        if connection == TrayPanelConnection.disconnected { return @tr("Disconnected"); }
+        if connection == TrayPanelConnection.failed { return @tr("Could not connect"); }
+        return @tr("No devices");
+    }
+
+    public pure function battery-label(slot: int) -> string {
+        if slot == 0 { return Strings.left-battery; }
+        if slot == 1 { return Strings.right-battery; }
+        if slot == 2 { return Strings.case-battery; }
+        return Strings.device-battery;
+    }
+
+    // The same protocol-code mapping the window's mode tiles use (ModeText.icon); the fallback is the headphones
+    // icon for a key this panel does not know.
+    public pure function mode-icon(key: string) -> image {
+        if key == "NoiseCanceling" { return Icons.noise; }
+        if key == "Transparency" { return Icons.ear; }
+        if key == "AirplaneMode" { return Icons.plane; }
+        return Icons.headphones;
+    }
+
+    // State 1 matches the current settings but was not necessarily applied last; state 2 was applied last and is
+    // still in effect. Both words already exist in the window's catalogue and its translations.
+    public pure function preset-description(state: int) -> string {
+        if state == 2 { return @tr("Applied"); }
+        if state == 1 { return @tr("Matches current settings"); }
+        return "";
+    }
+
+    public pure function notice(notice: int) -> string {
+        if notice == 2 {
+            return @tr("The preset was not applied in full: the device did not confirm every setting.");
+        }
+        return @tr("The command could not be applied. Try again.");
+    }
+}
+
+// One battery in the device card. A single whole-device level has no separate caption, as in the mockup; the sides,
+// the case and a lone earbud keep their label. A known 0 % draws an empty bar and says “0 %”; an unknown one says
+// “Unknown”. Only the entries the model passes are drawn, so an unavailable side or case leaves no trace.
+component TrayBatteryLine inherits Rectangle {
+    in property <TrayPanelBattery> battery;
+    private property <int> percent: max(0, min(100, root.battery.percent));
+    private property <string> label: TrayPanelText.battery-label(root.battery.slot);
+    private property <string> value-text: root.battery.known ? root.percent + " %" : @tr("Unknown");
+    private property <bool> named: root.battery.slot != 3;
+    accessible-role: text;
+    accessible-label: root.label + ": " + root.value-text;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        cross-axis-alignment: center;
+        if root.named: Text {
+            text: root.label;
+            color: Theme.on-primary-container;
+            font-family: "Onest";
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 6px * Theme.content-scale;
+            border-radius: 3px * Theme.content-scale;
+            background: Theme.on-primary-container.transparentize(82%);
+            clip: true;
+            if root.battery.known: Rectangle {
+                width: parent.width * (root.percent * 1.0 / 100.0);
+                height: parent.height;
+                border-radius: 3px * Theme.content-scale;
+                background: Theme.primary;
+            }
+        }
+        Text {
+            text: root.value-text;
+            color: Theme.on-primary-container;
+            font-family: "Onest";
+            font-size: Theme.font-small;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            min-width: 36px * Theme.content-scale;
+            accessible-role: none;
+        }
+    }
+}
+
+// One sound mode. The confirmed selection (`selected`, i.e. the mode-index the device reported) is the filled
+// primary tile and the checked state. A pending key is a border and a pending mark, never a checked tile. A disabled
+// tile is dimmed, left out of the Tab chain and its accessible default action does nothing.
+component TrayModeButton inherits Rectangle {
+    in property <TrayPanelMode> mode;
+    in property <bool> selected;
+    in property <bool> pending;
+    in property <bool> enabled;
+    callback picked();
+
+    private property <color> ink: root.selected ? Theme.on-primary : Theme.text;
+    border-radius: Theme.radius-control;
+    min-height: 64px * Theme.content-scale;
+    background: root.selected ? Theme.primary
+        : root.pending ? Theme.high
+        : touch.has-hover && root.enabled ? Theme.primary-container
+        : Theme.high;
+    // A pending tile keeps the confirmed selection's fill, so its border and mark use that fill's own ink; the
+    // shared StatusIcon's muted glyph would disappear on the primary fill in both themes.
+    border-width: root.pending ? 2px : 0px;
+    border-color: root.selected ? Theme.on-primary : Theme.primary;
+    opacity: root.enabled || root.pending ? 1 : 0.55;
+
+    accessible-role: button;
+    accessible-label: root.mode.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-description: root.pending ? @tr("Waiting for confirmation") : "";
+    accessible-action-default => { if root.enabled { root.picked(); } }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        // Include the outward 3 px keyboard ring so a Flickable scrolls the complete ring into view as well.
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                if root.enabled { root.picked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: root.selected ? Theme.on-primary : Theme.primary;
+    }
+    VerticalLayout {
+        padding-top: Theme.space-2;
+        padding-bottom: Theme.space-2;
+        padding-left: Theme.space-1;
+        padding-right: Theme.space-1;
+        spacing: Theme.space-1;
+        alignment: center;
+        if root.pending: HorizontalLayout {
+            alignment: center;
+            Text {
+                text: "…";
+                color: root.ink;
+                font-family: "Onest";
+                font-size: Theme.font-title;
+                font-weight: 700;
+                width: 22px * Theme.content-scale;
+                height: 22px * Theme.content-scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: @tr("Pending");
+            }
+        }
+        if !root.pending: HorizontalLayout {
+            alignment: center;
+            Icon {
+                source: TrayPanelText.mode-icon(root.mode.key);
+                tint: root.ink;
+                width: 22px * Theme.content-scale;
+                height: 22px * Theme.content-scale;
+                accessible-role: none;
+            }
+        }
+        Text {
+            text: root.mode.label;
+            color: root.ink;
+            font-family: "Onest";
+            font-size: Theme.font-small;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// One quick preset. `state == 1` matches the current settings and keeps an outlined accent tile; `state == 2` was
+// applied last and is still in effect, so it gets the filled primary tile. Both announce the matching state as
+// checked (`accessible-checked`) and their description names which of the two it is. The pending key shows a
+// pending mark and stays unchecked when no confirmed state exists. Every preset is an action button, not a toggle
+// that writes on its own.
+component TrayPresetButton inherits Rectangle {
+    in property <TrayPanelPreset> preset;
+    in property <bool> pending;
+    in property <bool> enabled;
+    callback picked();
+
+    private property <bool> matched: root.preset.state == 1 || root.preset.state == 2;
+    private property <bool> applied: root.preset.state == 2;
+    private property <color> ink: root.applied ? Theme.on-primary
+        : root.matched ? Theme.on-primary-container : Theme.text;
+    // The mockup's quick-preset pill; the panel radius still reads as a pill on one line and keeps its corners on
+    // a wrapped, taller label.
+    border-radius: Theme.radius-panel;
+    background: root.applied ? Theme.primary
+        : root.matched ? Theme.primary-container
+        : touch.has-hover && root.enabled ? Theme.hover
+        : Theme.high;
+    // Pending is announced on the confirmed/applied tile by the same 2 px ring in that tile's own ink; a matched
+    // state 1 tile keeps its 1 px accent outline when it is not pending.
+    border-width: root.pending ? 2px : (root.matched && !root.applied ? 1px : 0px);
+    border-color: root.applied ? Theme.on-primary : Theme.primary;
+    opacity: root.enabled || root.pending ? 1 : 0.55;
+
+    accessible-role: button;
+    accessible-label: root.preset.name;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.matched;
+    accessible-description: root.pending ? @tr("Waiting for confirmation") : TrayPanelText.preset-description(root.preset.state);
+    accessible-action-default => { if root.enabled { root.picked(); } }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        width: root.width;
+        height: root.height;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                if root.enabled { root.picked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: root.applied ? Theme.on-primary : Theme.primary;
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        padding-top: Theme.space-2;
+        padding-bottom: Theme.space-2;
+        spacing: Theme.space-1;
+        alignment: center;
+        cross-axis-alignment: center;
+        if root.pending: HorizontalLayout {
+            alignment: center;
+            Text {
+                text: "…";
+                color: root.ink;
+                font-family: "Onest";
+                font-size: Theme.font-body;
+                font-weight: 700;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: @tr("Pending");
+            }
+        }
+        if !root.pending: Icon {
+            source: root.matched ? Icons.check : Icons.bolt;
+            tint: root.ink;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            accessible-role: none;
+        }
+        Text {
+            text: root.preset.name;
+            color: root.ink;
+            font-family: "Onest";
+            font-size: Theme.font-body;
+            font-weight: 500;
+            wrap: word-wrap;
+            // The width is explicit, not stretched: a flexbox row measures the child before the horizontal
+            // layout would give a stretched text its final width, and a wrapped label then overlapped the next
+            // row. A definite width lets the label take its real two-line height.
+            width: max(0px, root.width - 2 * Theme.space-2 - Theme.icon-small - Theme.space-1);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// The device card: application art, safe model name, connection state, the available batteries and the connection
+// actions the model offers. When there is no model name yet the title falls back to the connection word (“No
+// devices” / “Connecting…”), and the status line is only drawn beside a real device name. A hidden or empty battery
+// list leaves no row and no gap. The card is one region named by its title.
+component TrayDeviceCard inherits Rectangle {
+    in property <string> device-name;
+    in property <image> device-art;
+    in property <TrayPanelConnection> connection: TrayPanelConnection.no-device;
+    in property <[TrayPanelBattery]> batteries;
+    in property <bool> show-battery: true;
+    in property <bool> can-connect: false;
+    in property <bool> can-retry: false;
+    in property <bool> busy: false;
+    callback connect();
+    callback retry();
+
+    private property <string> title: root.device-name != "" ? root.device-name : TrayPanelText.connection(root.connection);
+    private property <bool> waits: root.connection == TrayPanelConnection.connecting || root.connection == TrayPanelConnection.recovering;
+    private property <bool> show-connect: root.can-connect && !root.waits && root.connection != TrayPanelConnection.ready;
+    private property <bool> show-retry: root.can-retry && !root.waits && root.connection != TrayPanelConnection.ready;
+    private property <color> dot-color: root.connection == TrayPanelConnection.ready ? Theme.green
+        : root.connection == TrayPanelConnection.failed ? Theme.error
+        : root.waits ? Theme.primary : Theme.muted;
+
+    background: Theme.primary-container;
+    border-radius: Theme.radius-card;
+    accessible-role: region;
+    accessible-label: root.title;
+
+    VerticalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-4;
+        padding-top: Theme.space-3;
+        padding-bottom: Theme.space-3;
+        spacing: Theme.space-2;
+        HorizontalLayout {
+            spacing: Theme.space-3;
+            cross-axis-alignment: center;
+            if root.device-art.width > 0: Image {
+                source: root.device-art;
+                width: 80px * Theme.content-scale;
+                height: 80px * Theme.content-scale;
+                image-fit: contain;
+                accessible-role: none;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.space-2;
+                alignment: center;
+                Text {
+                    text: root.title;
+                    color: Theme.on-primary-container;
+                    font-family: "Onest";
+                    font-size: Theme.font-title;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                if root.device-name != "": HorizontalLayout {
+                    spacing: Theme.space-2;
+                    cross-axis-alignment: center;
+                    Rectangle {
+                        width: 7px * Theme.content-scale;
+                        height: 7px * Theme.content-scale;
+                        border-radius: 4px * Theme.content-scale;
+                        background: root.dot-color;
+                        accessible-role: none;
+                    }
+                    Text {
+                        text: TrayPanelText.connection(root.connection);
+                        color: Theme.on-primary-container;
+                        font-family: "Onest";
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                if root.show-battery && root.batteries.length > 0: VerticalLayout {
+                    spacing: Theme.space-2;
+                    for battery in root.batteries: TrayBatteryLine {
+                        battery: battery;
+                    }
+                }
+            }
+        }
+        if root.show-connect || root.show-retry: HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            if root.show-connect: Button {
+                text: @tr("Connect");
+                kind: ButtonKind.primary;
+                has-icon: true;
+                icon: Icons.bluetooth;
+                enabled: !root.busy;
+                clicked => { root.connect(); }
+            }
+            if root.show-retry: Button {
+                text: @tr("Retry");
+                kind: root.show-connect ? ButtonKind.normal : ButtonKind.primary;
+                has-icon: true;
+                icon: Icons.refresh;
+                enabled: !root.busy;
+                clicked => { root.retry(); }
+            }
+        }
+    }
+}
+
+// The sound-mode section. Its children flow in at most three equal columns and wrap to the next row when there are
+// more modes than that, so every mode is reachable; a tile takes its height from its wrapped label. The whole
+// section disappears when there is nothing to show, leaving no heading or gap. The group is labelled by its heading.
+component TrayModesSection inherits Rectangle {
+    in property <[TrayPanelMode]> modes;
+    in property <int> mode-index: -1;
+    in property <string> pending-mode;
+    in property <bool> enabled: false;
+    callback choose-mode(string);
+
+    private property <int> columns: min(3, max(1, root.modes.length));
+    private property <length> gap: Theme.space-1;
+    accessible-role: groupbox;
+    accessible-label: @tr("Sound mode");
+    VerticalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: @tr("Sound mode");
+            color: Theme.text;
+            font-family: "Onest";
+            font-size: Theme.font-section;
+            font-weight: 600;
+            accessible-role: none;
+        }
+        tiles := FlexboxLayout {
+            spacing: root.gap;
+            for mode[i] in root.modes: TrayModeButton {
+                mode: mode;
+                selected: i == root.mode-index;
+                pending: root.pending-mode != "" && mode.key == root.pending-mode;
+                enabled: root.enabled && mode.enabled;
+                width: (tiles.width - (root.columns - 1) * root.gap) / root.columns;
+                picked => { root.choose-mode(mode.key); }
+            }
+        }
+    }
+}
+
+// The quick-preset section. Like the modes it uses at most three equal columns and wraps additional or long entries
+// instead of eliding them. With no presets the heading and the list are absent.
+component TrayPresetsSection inherits Rectangle {
+    in property <[TrayPanelPreset]> presets;
+    in property <string> pending-preset;
+    in property <bool> enabled: false;
+    callback apply-preset(string);
+
+    private property <int> columns: min(3, max(1, root.presets.length));
+    private property <length> gap: Theme.space-1;
+    accessible-role: groupbox;
+    accessible-label: @tr("Quick presets");
+    VerticalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: @tr("Quick presets");
+            color: Theme.text;
+            font-family: "Onest";
+            font-size: Theme.font-section;
+            font-weight: 600;
+            accessible-role: none;
+        }
+        tiles := FlexboxLayout {
+            spacing: root.gap;
+            for preset[i] in root.presets: TrayPresetButton {
+                preset: preset;
+                pending: root.pending-preset != "" && preset.key == root.pending-preset;
+                enabled: root.enabled && preset.enabled;
+                width: (tiles.width - (root.columns - 1) * root.gap) / root.columns;
+                picked => { root.apply-preset(preset.key); }
+            }
+        }
+    }
+}
+
+// The tray panel itself. Default width is 376 logical px at 100 % content scale; the height comes from the sections
+// that are actually present. W7 may override the width and height when it places the component in its window.
+export component TrayPanel inherits Rectangle {
+    in property <string> device-name;
+    in property <image> device-art;
+    in property <TrayPanelConnection> connection: TrayPanelConnection.no-device;
+    in property <[TrayPanelBattery]> batteries;
+    in property <[TrayPanelMode]> modes;
+    // The confirmed current sound mode only; -1 is unknown. A pending choice is never passed here.
+    in property <int> mode-index: -1;
+    in property <[TrayPanelPreset]> presets;
+    // The key of the mode waiting for confirmation; it is not a confirmed selection.
+    in property <string> pending-mode: "";
+    // The key of the preset being applied right now.
+    in property <string> pending-preset: "";
+    // True while pending-mode or pending-preset is non-empty, or another operation is in progress.
+    in property <bool> busy: false;
+    // 0 none, 1 command failed, 2 partial preset; the handlers may extend the values additively.
+    in property <int> notice: 0;
+    in property <bool> can-connect: false;
+    in property <bool> can-retry: false;
+    in property <bool> show-battery: true;
+    in property <bool> show-modes: true;
+    in property <bool> show-presets: true;
+    // 0 is the natural height of the sections present. A positive available-height caps the panel and scrolls its
+    // content (the scrollbar appears inside the right edge); W7 passes the height the work area allows. The default
+    // keeps the previous behaviour for every existing placement.
+    in property <length> available-height: 0px;
+
+    callback choose-mode(string);
+    callback apply-preset(string);
+    callback connect();
+    callback retry();
+    callback open();
+    callback quit();
+
+    width: 376px * Theme.content-scale;
+    height: root.available-height > 0px ? min(content.preferred-height, root.available-height) : content.preferred-height;
+    background: Theme.surface;
+    border-radius: Theme.radius-panel;
+    // Clip the scrolling content and its bar to the panel's rounded outline, not to a rectangle.
+    clip: true;
+    accessible-role: region;
+    accessible-label: @tr("Quick controls");
+
+    // Actions on the device only make sense on a freshly confirmed ready link and while nothing is in flight.
+    private property <bool> can-act: root.connection == TrayPanelConnection.ready && !root.busy;
+    // A failed command is retried in its notice when the link is ready; otherwise the device card carries Retry.
+    private property <bool> notice-retry: root.notice != 0 && root.can-retry && root.connection == TrayPanelConnection.ready && !root.busy;
+
+    private property <length> scrollbar-width: 8px;
+
+    scroll := ScrollArea {
+        width: root.width;
+        height: root.height;
+        bar-width: root.scrollbar-width;
+        bar-overlay: true;
+        bar-inset: Theme.radius-panel;
+        // The bar overlays the content's right edge without a reserved gutter, and is inset by the panel radius so
+        // it stays in the straight part of the edge. The panel's own paddings keep the mockup's margins and the
+        // divider keeps the full width at every content scale, with or without a visible bar.
+        content := VerticalLayout {
+            width: scroll.visible-width;
+            // Keep the scrolled layout at least its full preferred height even while the viewport is capped;
+            // otherwise the viewport's height would be handed to the layout and its rows would be compressed before
+            // scrolling. A minimum (rather than an exact height) also lets the Flickable account for the whole
+            // content, including the footer's bottom padding, when it scrolls a focused control into view.
+            min-height: content.preferred-height;
+            spacing: 0px;
+            // The application name, with the app icon of the catalog. There is no panel-local theme switch: the panel
+            // follows Theme like the rest of the window.
+            HorizontalLayout {
+            padding-left: Theme.space-5;
+            padding-right: Theme.space-4;
+            padding-top: Theme.space-3;
+            padding-bottom: Theme.space-2;
+            spacing: Theme.space-2;
+            cross-axis-alignment: center;
+            Image {
+                source: @image-url("icons/app.svg");
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                image-fit: contain;
+                accessible-role: none;
+            }
+            Text {
+                text: "OpenSCL4";
+                color: Theme.text;
+                font-family: "Onest";
+                font-size: Theme.font-section;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            }
+            VerticalLayout {
+            padding-left: Theme.space-4;
+            padding-right: Theme.space-4;
+            padding-bottom: Theme.space-4;
+            spacing: Theme.space-4;
+            TrayDeviceCard {
+                device-name: root.device-name;
+                device-art: root.device-art;
+                connection: root.connection;
+                batteries: root.batteries;
+                show-battery: root.show-battery;
+                can-connect: root.can-connect;
+                can-retry: root.can-retry;
+                busy: root.busy;
+                connect => { root.connect(); }
+                retry => { root.retry(); }
+            }
+            if root.show-modes && root.modes.length > 0: TrayModesSection {
+                modes: root.modes;
+                mode-index: root.mode-index;
+                pending-mode: root.pending-mode;
+                enabled: root.can-act;
+                choose-mode(key) => { root.choose-mode(key); }
+            }
+            if root.show-presets && root.presets.length > 0: TrayPresetsSection {
+                presets: root.presets;
+                pending-preset: root.pending-preset;
+                enabled: root.can-act;
+                apply-preset(key) => { root.apply-preset(key); }
+            }
+            if root.notice != 0: Banner {
+                error: true;
+                icon: Icons.warning;
+                text: TrayPanelText.notice(root.notice);
+                if root.notice-retry: Button {
+                    text: @tr("Retry");
+                    kind: ButtonKind.normal;
+                    has-icon: true;
+                    icon: Icons.refresh;
+                    clicked => { root.retry(); }
+                }
+            }
+            }
+            Rectangle {
+            height: 1px;
+            background: Theme.line;
+            }
+            HorizontalLayout {
+            padding-left: Theme.space-1;
+            padding-right: Theme.space-1;
+            padding-top: Theme.space-2;
+            padding-bottom: Theme.space-2;
+            spacing: Theme.space-1;
+            Button {
+                text: @tr("Open OpenSCL4");
+                kind: ButtonKind.ghost;
+                has-icon: true;
+                icon: Icons.external;
+                text-weight: 600;
+                clicked => { root.open(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: @tr("Quit");
+                kind: ButtonKind.ghost;
+                quiet: true;
+                has-icon: true;
+                icon: Icons.power;
+                text-weight: 400;
+                clicked => { root.quit(); }
+            }
+            }
+        }
+    }
+}

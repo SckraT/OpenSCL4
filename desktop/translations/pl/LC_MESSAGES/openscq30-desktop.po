@@ -1480,3 +1480,20 @@ msgstr "Nie udało się zapisać archiwum."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "Archiwum zawiera manifest i wszystkie ramki przechwycone, gdy ta strona była otwarta. Może nie zawierać żadnych ramek."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Szybkie sterowanie"
+
+msgid "Reconnecting…"
+msgstr "Ponowne łączenie…"
+
+msgid "Unknown"
+msgstr "Nieznany"
+
+msgid "Waiting for confirmation"
+msgstr "Oczekiwanie na potwierdzenie"
+
+msgid "The command could not be applied. Try again."
+msgstr "Nie udało się wykonać polecenia. Spróbuj ponownie."
