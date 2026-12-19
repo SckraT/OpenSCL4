@@ -197,7 +197,9 @@ for colour, type, spacing, radius and the content scale. The host window keeps t
   “<caption>: <value>” label (for example “Left: 97 %”, “Battery: 0 %”, “Right: Unknown”). A hidden or empty
   battery block leaves no row or gap. With no model name the card's title is the connection word.
 - The optional **Airplane Mode** tray switch (Settings → Desktop and quick access, `trayItems.airplaneMode`,
-  default on) is applied to the W7 tray view for the panel and the native menu in both launch paths. Turning it off
+  default on) is applied to the W7 tray view for the Windows pilot panel/menu and the release window's tray menu.
+  The modular pilot keeps its previous Linux behaviour: no optional tray menu sections or composition switches are
+  published there (saved settings stay intact). Turning it off
   removes the `AirplaneMode` mode key from the panel and menu, remaps the confirmed `mode-index` by key (to `-1` when
   the confirmed mode was the hidden one) and refuses a stale hidden-key request before admission. A pending hidden
   mode stays in `pending-mode` and keeps the view busy (every other action disabled) until its own accepted command

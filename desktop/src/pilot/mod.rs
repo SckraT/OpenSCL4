@@ -101,6 +101,9 @@ enum Event {
         epoch: u64,
         token: banner::CommandToken,
         tone: Option<banner::FailureTone>,
+        /// The confirmed state revision the command completed on; a watcher snapshot older
+        /// than this revision is stale and must not roll back the confirmed display.
+        revision: u64,
     },
     /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
     /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
@@ -109,6 +112,8 @@ enum Event {
         epoch: u64,
         generation: u64,
         key: String,
+        /// The confirmed state revision the command completed on; see [`Self::ModeFinished`].
+        revision: u64,
     },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },

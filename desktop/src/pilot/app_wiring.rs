@@ -451,6 +451,7 @@ fn start(
         hidden_to_tray: false,
         tray_connection: TrayPanelConnection::NoDevice,
         generation: 0,
+        view_revision: 0,
         tray_panel: None,
         tray_menu_modes: Vec::new(),
         #[cfg(test)]
@@ -859,6 +860,9 @@ struct Backend {
     tray_menu_presets: Vec<TrayMenuPresetSnapshot>,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
+    /// The revision of the newest session state this window accepted (from a displayed snapshot or
+    /// a typed completion). Older watcher snapshots are stale even when the generation is unchanged.
+    view_revision: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
     /// The attempt's session identified another model than the selected record, so the record is blocked and the
@@ -2735,14 +2739,17 @@ mod tests {
         assert!(state.get_tray_modes());
         assert!(!state.get_tray_presets());
         assert!(state.get_tray_ldac());
+        let windows_pilot =
+            crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows;
         assert_eq!(
-            crate::config::TrayPlatform::current().offers_ldac(),
+            windows_pilot && crate::config::TrayPlatform::current().offers_ldac(),
             state.get_app_tray_ldac_available(),
-            "the settings list follows the platform rule while the saved LDAC value stays true"
+            "only the Windows pilot menu wiring offers its tray switches; Linux keeps the previous hidden choices"
         );
-        // W7 wires the tray menu's sections to the session, so the page offers their switches; the tiles/scale
-        // choice still has no effect on this window.
-        assert!(state.get_app_tray_items_available());
+        // W7 wires the Windows pilot tray menu's sections to the session; Linux keeps its previous
+        // behaviour without optional menu composition switches. The tiles/scale choice still has no
+        // effect on this window.
+        assert_eq!(windows_pilot, state.get_app_tray_items_available());
         assert!(!state.get_app_mode_view_applies());
         assert!(
             state.get_one_earbud_badge_applies(),
@@ -3977,9 +3984,10 @@ mod tests {
             crate::model::languages::LANGUAGES.len() + 1,
             state.get_language_names().row_count()
         );
-        assert!(
+        assert_eq!(
+            crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows,
             state.get_app_tray_items_available(),
-            "W7 wires the tray menu sections, so the page offers their choice checkboxes"
+            "the page offers the W7 tray composition switches only in the Windows pilot"
         );
         assert!(
             !state.get_app_mode_view_applies(),
@@ -12682,10 +12690,37 @@ mod tests {
         // A real host report is followed by render_tray; the test delivers it directly and triggers that render.
         window.global::<Actions>().invoke_set_tray_item(0, true);
         let state = window.global::<AppState>();
-        assert!(
+        let windows_pilot =
+            crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows;
+        assert_eq!(
+            windows_pilot,
             state.get_app_tray_items_available(),
-            "W7 wires the menu sections, so the settings page offers their switches"
+            "the settings page offers the W7 tray switches only in the Windows pilot"
         );
+        if !windows_pilot {
+            assert!(
+                backend_value(|backend| backend.tray_menu_modes.is_empty()),
+                "the Linux pilot keeps no newly wired native menu mode section"
+            );
+            let view = tray_panel_view();
+            let visibility = backend_value(|backend| {
+                backend
+                    .preferences
+                    .tray_visibility(crate::app::tray::tray_menu_capabilities(&view, true))
+            });
+            assert_eq!(
+                crate::config::TrayVisibility::default(),
+                visibility,
+                "the Linux pilot menu keeps its previous hidden optional sections"
+            );
+            with_backend(|backend| backend.tray_menu_choose_mode(0));
+            assert!(
+                tray_panel_view().pending_mode.is_none(),
+                "a native menu action cannot select a mode when the Linux menu has no wired modes"
+            );
+            super::stop();
+            return;
+        }
         let initial = tray_panel_view();
         let expected: Vec<String> = initial
             .modes
@@ -12843,6 +12878,29 @@ mod tests {
             });
         });
         actions.invoke_set_tray_item(0, true);
+        if crate::config::TrayPlatform::current() != crate::config::TrayPlatform::Windows {
+            let view = tray_panel_view();
+            let visibility = backend_value(|backend| {
+                backend
+                    .preferences
+                    .tray_visibility(crate::app::tray::tray_menu_capabilities(&view, true))
+            });
+            assert_eq!(
+                crate::config::TrayVisibility::default(),
+                visibility,
+                "the Linux pilot native menu keeps its previous hidden optional sections"
+            );
+            assert!(
+                !window.global::<AppState>().get_app_tray_items_available(),
+                "the Linux pilot does not offer the Windows tray composition switches"
+            );
+            assert!(
+                backend_value(|backend| backend.tray_menu_modes.is_empty()),
+                "the Linux pilot native menu has no newly wired optional mode section"
+            );
+            super::stop();
+            return;
+        }
 
         actions.invoke_preset_create("Work".into(), false);
         wait(&window, &events, "the created preset is listed", |_| {
@@ -15300,6 +15358,7 @@ mod tests {
             epoch: current_epoch(),
             token: older,
             tone: Some(banner::FailureTone::Unconfirmed),
+            revision: 0,
         });
         assert!(
             window
@@ -15899,5 +15958,130 @@ mod tests {
         assert_eq!(2, ledger.mode_frames().len());
         assert_eq!(1, opener.opens());
         super::stop();
+    }
+
+    #[test]
+    fn review_463_retry_busy() {
+        let (_directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        ledger.swallow_next_mode_write.store(true, SeqCst);
+        window.global::<Actions>().invoke_retry();
+        wait_until("retry reaches transport", || {
+            ledger.mode_frames().len() == 2
+        });
+        window.global::<Actions>().invoke_retry();
+        window.global::<Actions>().invoke_dismiss_error();
+        wait(&window, &events, "second failure settled", |_| {
+            let view = tray_panel_view();
+            view.pending_preset.is_none() && view.preset_result.is_some()
+        });
+        let has_action = backend_value(|b| {
+            matches!(
+                b.banner.retry_action(b.generation),
+                Some(RetryAction::Preset(_))
+            )
+        });
+        let has_text = !window
+            .global::<AppState>()
+            .get_error_message()
+            .key
+            .is_empty();
+        super::stop();
+        assert!(
+            has_action && has_text,
+            "missing preset Retry after failed retry: has_action={has_action} has_text={has_text}"
+        );
+    }
+
+    #[test]
+    fn review_463_profile_busy() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        drop(crate::pilot::migration::fixture::legacy_database(&source));
+        let library = crate::pilot::open_library(directory.path());
+        let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
+        backend_value(|backend| backend.install_test_tray_panel());
+        let release = ledger.hold_next_reply();
+        window.global::<Actions>().invoke_eq_apply(PROFILE.into());
+        // Wait until the profile command actually reaches the held transport reply, so no
+        // frame from that command can land between the before/after comparison below.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while ledger.gate_next_mode_reply.load(SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the profile apply reached its held reply"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let view = tray_panel_view();
+        let preset = view
+            .presets
+            .iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the saved quick preset remains listed while the profile is applied");
+        assert!(
+            !preset.enabled && !view.accepts(&TrayPanelAction::ApplyPreset(preset.key.clone())),
+            "the tray must not offer a quick preset it cannot admit while the profile apply is in flight"
+        );
+        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the test tray panel host is installed");
+        let rendered = host.panel().get_presets();
+        let rendered_preset = (0..rendered.row_count())
+            .filter_map(|index| rendered.row_data(index))
+            .find(|preset| preset.name.as_str() == PRESET)
+            .expect("the rendered panel lists the quick preset");
+        assert!(
+            !rendered_preset.enabled,
+            "an already rendered tray panel must disable presets immediately when the profile apply starts"
+        );
+        let frames_before = ledger.frames().len();
+        let admitted = tray_apply_preset(PRESET);
+        assert_eq!(
+            frames_before,
+            ledger.frames().len(),
+            "a disabled preset click sends no application frame"
+        );
+        let _ = release.send(());
+        super::stop();
+        assert!(
+            !admitted,
+            "the busy library refuses the disabled preset action"
+        );
+    }
+
+    #[test]
+    fn review_463_older_snapshot() {
+        let (_directory, window, events, _opener, _ledger) = recording_tray_window(test_library());
+        window.global::<Actions>().invoke_set_scale(1);
+        let older = loop {
+            let event = events.recv_timeout(Duration::from_secs(8)).unwrap();
+            if matches!(&event, Event::ViewChanged { view, .. } if view.last_confirmed.and_then(|s| s.sound_mode) == Some(SoundMode::Transparency))
+            {
+                break event;
+            }
+        };
+        assert!(choose_tray_mode("Normal"));
+        loop {
+            let event = events.recv_timeout(Duration::from_secs(8)).unwrap();
+            if matches!(&event, Event::TrayModeFinished { .. }) {
+                dispatch(event);
+                break;
+            }
+        }
+        let mode = || {
+            let view = tray_panel_view();
+            view.modes[view.mode_index.unwrap()].key.clone()
+        };
+        assert_eq!(mode(), "Normal");
+        dispatch(older);
+        let shown = mode();
+        let scale = window.global::<AppState>().get_scale_position();
+        super::stop();
+        assert_eq!(
+            shown, "Normal",
+            "confirmed tray mode regressed, main scale={scale}"
+        );
     }
 }

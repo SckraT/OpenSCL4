@@ -304,6 +304,13 @@ impl LibraryBinding {
             && self.connection_ready
     }
 
+    /// Whether the shown library Retry can actually start an application now. A click the
+    /// binding would refuse for a missing session, model or busy command must not spend a fresh
+    /// banner submission: the shown failure keeps its Retry until the command can be attempted.
+    pub(super) fn retry_ready(&self) -> bool {
+        self.write_ready() && self.model.is_some()
+    }
+
     /// The confirmed mode and curve, as a new profile or preset saves them.
     fn current(&self) -> Current {
         Current {
@@ -354,7 +361,7 @@ impl LibraryBinding {
                     key: name.clone(),
                     name,
                     state,
-                    enabled: self.connection_ready && writes_something,
+                    enabled: self.write_ready() && writes_something,
                     revision,
                 }
             })
@@ -663,6 +670,9 @@ impl LibraryBinding {
             }
             LibraryRequest::Profile(name) => {
                 let Some(values) = self.library.profile_values(model, name) else {
+                    if let Some(token) = &retry {
+                        self.banner.dismiss_token(window, token);
+                    }
                     return false;
                 };
                 (Area::Profiles, name.clone(), values, 0)

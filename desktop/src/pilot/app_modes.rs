@@ -1348,10 +1348,16 @@ impl ModesBinding {
                             epoch: tray_pending.epoch,
                             generation: tray_pending.generation,
                             key: tray_pending.key.clone(),
+                            revision,
                         });
                     }
                     if !stale_for_newer {
-                        dispatch(Event::ModeFinished { epoch, token, tone });
+                        dispatch(Event::ModeFinished {
+                            epoch,
+                            token,
+                            tone,
+                            revision,
+                        });
                     }
                 });
                 true
