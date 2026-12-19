@@ -155,9 +155,7 @@ class ModularPilotViewModel @Inject constructor(
                             sessionToken = state.sessionToken,
                             sequence = state.sequence,
                         )
-                        replaced = updated.snapshot?.model != current.snapshot?.model ||
-                            updated.sessionToken != current.sessionToken ||
-                            updated.view.generation != current.view.generation
+                        replaced = !updated.sameConnectionAs(current)
                         if (replaced) {
                             // Another model, device or connection is another library: a card of the
                             // previous session must not act on the new one, so the list is cleared until
@@ -165,6 +163,11 @@ class ModularPilotViewModel @Inject constructor(
                             // published in one update, so no observer sees the new session with the list
                             // of the previous one.
                             updated.copy(
+                                operationError = null,
+                                cycle = null,
+                                lastWrite = null,
+                                equalizerCycle = null,
+                                quickPresetResult = null,
                                 storedPresets = emptyList(),
                                 storedPresetRevisions = emptyMap(),
                                 storedPresetsFailure = null,
@@ -323,8 +326,6 @@ class ModularPilotViewModel @Inject constructor(
             return
         }
         // A null token stays a typed refusal of the action itself, so it is passed on to runAction.
-        val token = state.sessionToken
-        val generation = state.view.generation
         val name = target.name
         val presetRevision = target.revision
         val revision = state.view.revision
@@ -333,23 +334,13 @@ class ModularPilotViewModel @Inject constructor(
                 storedPresets.apply(service, model, name, presetRevision, session, revision)
             },
             store = { current, result ->
-                if (current.snapshot?.model != model ||
-                    current.sessionToken != token ||
-                    current.view.generation != generation
-                ) {
-                    // A result of a replaced model, session or connection belongs to a state the screen
-                    // no longer shows: it must touch neither the list nor the feedback of the current one.
-                    current
-                } else {
-                    val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
-                    if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
-                        // The displayed record version is behind the store: read the identities again so
-                        // the next attempt is formed from the version the store holds now.
-                        storedPresetsModel = null
-                        loadStoredPresets(model)
-                    }
-                    current.copy(storedPresetResult = result)
+                val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
+                if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
+                    // Reload the displayed identities before the next attempt.
+                    storedPresetsModel = null
+                    loadStoredPresets(model)
                 }
+                current.copy(storedPresetResult = result)
             },
         )
     }
@@ -460,7 +451,8 @@ class ModularPilotViewModel @Inject constructor(
         }
         // The token is the one carried by the displayed snapshot; every write of the action is bound to it,
         // so a write decided from snapshot A is refused instead of reaching session B that replaced it.
-        val token = _uiState.value.sessionToken
+        val displayed = _uiState.value
+        val token = displayed.sessionToken
         if (token == null) {
             // No session owns the displayed snapshot: a typed refusal, not a write to whatever is open now.
             _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
@@ -478,25 +470,32 @@ class ModularPilotViewModel @Inject constructor(
                     storedPresetResult = null,
                 )
             }
-            val result = try {
-                perform(token)
+            fun publish(update: (ModularPilotUiState) -> ModularPilotUiState) {
+                _uiState.update { current ->
+                    if (current.sameConnectionAs(displayed)) update(current) else current
+                }
+            }
+
+            try {
+                val result = perform(token)
+                if (service.activeSessionToken == token) {
+                    publish { store(it, result) }
+                }
             } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
+                publish { it.copy(operationError = failure.toPilotOperationError()) }
             } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
+                publish { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
             } catch (_: ModularSessionReplacedException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
+                publish { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
-            if (result != null && service.activeSessionToken == token) {
-                _uiState.update { state -> store(state, result) }
-            }
         }
     }
+
+    private fun ModularPilotUiState.sameConnectionAs(other: ModularPilotUiState): Boolean =
+        sessionToken == other.sessionToken && view.generation == other.view.generation &&
+            snapshot?.model == other.snapshot?.model
 
     /** One changed curve within the confirmed range: the first band moves by one decibel when it can. */
     private fun changedCurve(equalizer: ModularPilotEqualizer): ModularPilotEqualizerCurve {

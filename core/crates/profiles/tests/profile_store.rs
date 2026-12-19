@@ -834,7 +834,39 @@ mod tests {
     }
 
     #[test]
+    fn the_last_signed_record_version_is_still_assignable() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = ProfileStore::new(&path);
+        let last = i64::MAX.unsigned_abs();
+        let contents = serde_json::json!({
+            "schema_version": 2,
+            "snapshot": {"equalizerProfiles": [], "quickPresets": []},
+            "revision_clock": last - 1,
+        });
+        fs::write(&path, serde_json::to_vec(&contents).unwrap()).unwrap();
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: Vec::new(),
+                quick_presets: vec![quick_preset("A3954", "Last", true)],
+            })
+            .unwrap();
+        let committed = store.load_versioned_library().unwrap().unwrap();
+        assert_eq!(committed.revision_clock, last);
+        assert_eq!(
+            committed.quick_preset_revision(&key("A3954", "Last")),
+            Some(last)
+        );
+    }
+
+    #[test]
     fn an_exhausted_revision_counter_is_a_typed_refusal() {
+        for limit in [i64::MAX.unsigned_abs(), u64::MAX] {
+            assert_exhausted_counter(limit);
+        }
+    }
+
+    fn assert_exhausted_counter(limit: u64) {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("profiles.json");
         let record_key = key("A3954", "Старый");
@@ -844,8 +876,8 @@ mod tests {
                 "equalizerProfiles": [],
                 "quickPresets": [{"key": record_key.clone(), "fields": []}],
             },
-            "quick_preset_revisions": [{"key": record_key.clone(), "revision": u64::MAX}],
-            "revision_clock": u64::MAX,
+            "quick_preset_revisions": [{"key": record_key.clone(), "revision": limit}],
+            "revision_clock": limit,
         });
         fs::write(&path, serde_json::to_vec(&exhausted).unwrap()).unwrap();
         let store = ProfileStore::new(&path);
@@ -854,8 +886,8 @@ mod tests {
         store
             .update_library(|current| {
                 let current = current.expect("the store exists");
-                assert_eq!(current.revision_clock, u64::MAX);
-                assert_eq!(current.quick_preset_revision(&record_key), Some(u64::MAX));
+                assert_eq!(current.revision_clock, limit);
+                assert_eq!(current.quick_preset_revision(&record_key), Some(limit));
                 Some(current.library.clone())
             })
             .unwrap();

@@ -651,6 +651,21 @@ while `--check --strict` is intentionally red with 46 blocking items (27 row gap
 capabilityGaps). The evidence, including the 40-model real-snapshot notification/widget projection
 tests, is recorded in [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
 
+## Stored preset versions and late results
+
+The profile store assigns record versions up to Kotlin `Long.MAX_VALUE`. The next change requiring
+a version fails with `RevisionExhausted` before publication. Android rejects an existing out-of-range
+record as `InvalidData` before returning either JSON or UniFFI identities. An exhausted counter alone
+does not prevent reading records with representable versions.
+
+On the standard screen the latest action owns the feedback. A completed store write still refreshes
+the library and notification. The refreshed list reconciles the applied mark by name and record
+version, so a delayed delete cannot clear a newly applied version with the same name. Leaving Ready
+retires pending applications even if the last confirmed snapshot, token and generation remain visible.
+
+The pilot publishes action results and typed failures only for the displayed model, session token
+and connection generation that started the action. Replacing the connection clears previous results.
+
 ## Deferred: the applied mark across surfaces
 
 The standard screen records the last successfully applied stored preset in its own
@@ -670,11 +685,3 @@ coordinator surface revision, so every surface derives the mark from the shared 
 its own apply path, and the standard screen reconciles the mark with the published record version
 instead of only with its own attempts. Until then the mark of the standard screen describes its own
 applications only.
-
-A related gap of the same class stays open in the pilot's generic action path: `runAction` keeps the
-typed `operationError` of a failure that arrives after the connection generation changed, so a late
-failure of a replaced connection can be shown on the screen of the current one. The stored-preset path
-of the pilot filters a returned result by model, session token and connection generation, but it shares
-`runAction`: a `ModularServiceException.NotReady` or a `ModularSessionReplacedException` thrown after
-the connection was replaced still reaches the screen of the current one, and the generic setting writes
-filter neither a result nor a thrown failure.

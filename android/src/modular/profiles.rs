@@ -268,9 +268,18 @@ fn load_snapshot(store: &str) -> Result<Option<ProfileSnapshot>, ModularProfileS
 
 /// Loads the active library of a migrated store with the version of every record.
 fn load_versioned(store: &str) -> Result<Option<VersionedLibrary>, ModularProfileStoreError> {
-    ProfileStore::new(store)
-        .load_versioned_library()
-        .map_err(Into::into)
+    let library = ProfileStore::new(store).load_versioned_library()?;
+    // The store may predate the signed limit. Never publish a version that Kotlin
+    // would read differently through the JSON list and the UniFFI identities.
+    if library.as_ref().is_some_and(|versioned| {
+        versioned
+            .quick_preset_revisions
+            .iter()
+            .any(|record| i64::try_from(record.revision).is_err())
+    }) {
+        return Err(ModularProfileStoreError::InvalidData);
+    }
+    Ok(library)
 }
 
 /// One stored quick preset together with the version of its record.

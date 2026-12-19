@@ -236,6 +236,10 @@ class OpenSCQ30RootViewModel @Inject constructor(
      */
     private var presetApplyAttempt = 0L
 
+    // All preset actions share one feedback area. A newer store action supersedes
+    // feedback, but only a newer apply can supersede an in-flight device confirmation.
+    private var presetFeedbackAttempt = 0L
+
     /**
      * Every apply attempt that has not reported yet.
      *
@@ -582,22 +586,22 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 val token = screen?.pilotState?.sessionToken
                 val generation = screen?.pilotState?.view?.generation
                 val current = _modularStoredPresets.value
-                if (model != current.model) {
-                    // Another model is another library: an application still in flight for the
-                    // previous model must neither mark nor keep the new one waiting.
-                    presetApplyAttempt += 1
+                val replaced = model != current.model || token != current.sessionToken ||
+                    generation != current.generation
+                // Keep observing the link while a library read suspends. A failed link
+                // can retain its last confirmed snapshot, token and generation.
+                // Retire its attempts even if no record had been marked yet.
+                if (replaced || connection !is ModularPilotConnection.Ready) {
                     pendingPresetApplyAttempts.clear()
+                }
+                if (model != current.model) {
                     _modularStoredPresets.value = ModularStoredPresetsUiState(
                         model = model,
                         sessionToken = token,
                         generation = generation,
                     )
-                    if (model != null) reloadStoredPresets(model)
-                } else if (token != current.sessionToken || generation != current.generation) {
-                    // A new device or connection of the same model is a new session: the previous
-                    // device's applied mark and result must not carry over.
-                    presetApplyAttempt += 1
-                    pendingPresetApplyAttempts.clear()
+                    if (model != null) launch { reloadStoredPresets(model) }
+                } else if (replaced) {
                     _modularStoredPresets.update {
                         it.copy(
                             sessionToken = token,
@@ -609,7 +613,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     }
                     // The new connection reads its own list: a read of the previous connection must not
                     // publish the list it read into this state.
-                    if (model != null) reloadStoredPresets(model)
+                    if (model != null) launch { reloadStoredPresets(model) }
                 } else if (connection !is ModularPilotConnection.Ready &&
                     (current.lastApplied != null || current.lastAppliedRevision != null)
                 ) {
@@ -681,7 +685,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
         if (!_modularStoredPresets.value.admitsStoredPresetTarget(target)) return
         val name = target.name
         val requestedPresetRevision = target.revision
-        val attempt = ++presetApplyAttempt
+        val attempt = ++presetFeedbackAttempt
+        presetApplyAttempt = attempt
         pendingPresetApplyAttempts += attempt
         viewModelScope.launch {
             try {
@@ -697,10 +702,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     _modularStoredPresets.update { state ->
                         val confirmed = result.outcome is ModularPilotWriteOutcome.Applied ||
                             result.outcome is ModularPilotWriteOutcome.AlreadyInState
-                        val sessionIsCurrent = state.model == model &&
-                            state.sessionToken == token &&
-                            state.generation == generation
-                        if (!sessionIsCurrent) {
+                        if (!isPendingOnReadyConnection(attempt, target)) {
                             state
                         } else if (attempt != presetApplyAttempt) {
                             // A displaced attempt: a newer attempt already reported. A confirmed result of
@@ -741,17 +743,17 @@ class OpenSCQ30RootViewModel @Inject constructor(
                             state.copy(
                                 lastApplied = nextLastApplied,
                                 lastAppliedRevision = nextLastAppliedRevision,
-                                feedback = ModularStoredPresetFeedback.Result(
-                                    name,
-                                    ModularStoredPresetAction.APPLY,
-                                    result,
-                                ),
+                                feedback = if (attempt == presetFeedbackAttempt) {
+                                    ModularStoredPresetFeedback.Result(name, ModularStoredPresetAction.APPLY, result)
+                                } else {
+                                    state.feedback
+                                },
                             )
                         }
                     }
                     val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
                     if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET &&
-                        isCurrentPresetAttempt(attempt, model, token, generation)
+                        isCurrentPresetAttempt(attempt, target)
                     ) {
                         // The displayed list is behind the store: read it again so the next attempt is
                         // formed from the version the store holds now. A result of a replaced attempt,
@@ -768,10 +770,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     presetOperationFailure(name, ModularStoredPresetAction.APPLY, failure)
                 }
                 _modularStoredPresets.update { state ->
-                    if (attempt == presetApplyAttempt &&
-                        state.model == model &&
-                        state.sessionToken == token &&
-                        state.generation == generation
+                    if (attempt == presetFeedbackAttempt &&
+                        isCurrentPresetAttempt(attempt, target)
                     ) {
                         state.copy(feedback = feedback)
                     } else {
@@ -784,13 +784,17 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
     }
 
-    /** Whether a result still belongs to the attempt, session and model the screen shows now. */
-    private fun isCurrentPresetAttempt(
-        attempt: Long,
-        model: String,
-        token: ModularSessionToken,
-        generation: Long,
-    ): Boolean = attempt == presetApplyAttempt && isCurrentStoredPresetSession(model, token, generation)
+    private fun isPendingOnReadyConnection(attempt: Long, target: ModularStoredPresetActionTarget): Boolean {
+        if (attempt !in pendingPresetApplyAttempts) return false
+        val (screen, model) = readyModularScreen() ?: return false
+        val token = screen.pilotState.sessionToken ?: return false
+        val generation = screen.pilotState.view.generation
+        return model == target.model && token == target.sessionToken && generation == target.generation &&
+            isCurrentStoredPresetSession(model, token, generation)
+    }
+
+    private fun isCurrentPresetAttempt(attempt: Long, target: ModularStoredPresetActionTarget): Boolean =
+        attempt == presetApplyAttempt && isPendingOnReadyConnection(attempt, target)
 
     /**
      * Whether the screen still shows the session a store write was started for.
@@ -847,6 +851,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
 
     fun dismissModularPresetFeedback() {
+        presetFeedbackAttempt += 1
         _modularStoredPresets.update { it.copy(feedback = null) }
     }
 
@@ -859,14 +864,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
         val (screen, model) = readyModularScreen() ?: return
         val token = screen.pilotState.sessionToken ?: return
         val generation = screen.pilotState.view.generation
+        val attempt = ++presetFeedbackAttempt
         viewModelScope.launch {
-            var deletedInStore = false
             val feedback = try {
                 val result = write(screen, model, token)
                 var cleanupFailed = false
                 if (result is ModularWriteResult.Applied) {
                     if (delete) {
-                        deletedInStore = true
                         try {
                             clearQuickPresetSlots(quickPresetSlotDao, model, name)
                         } catch (cancellation: CancellationException) {
@@ -904,18 +908,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 presetOperationFailure(name, action, failure)
             }
             _modularStoredPresets.update { state ->
-                if (state.model != model ||
-                    state.sessionToken != token ||
-                    state.generation != generation
-                ) {
-                    state
+                // Only the versioned reload reconciles the mark. A deleted name may already
+                // have been saved and applied again while cleanup or the read was pending.
+                if (attempt == presetFeedbackAttempt && isCurrentStoredPresetSession(model, token, generation)) {
+                    state.copy(feedback = feedback)
                 } else {
-                    val clearsApplied = deletedInStore && state.lastApplied == name
-                    state.copy(
-                        lastApplied = if (clearsApplied) null else state.lastApplied,
-                        lastAppliedRevision = if (clearsApplied) null else state.lastAppliedRevision,
-                        feedback = feedback,
-                    )
+                    state
                 }
             }
         }

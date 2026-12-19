@@ -4099,6 +4099,40 @@ fn a_bridge_delete_during_migration_is_not_overwritten_by_the_merge() {
 }
 
 #[test]
+fn stored_preset_revisions_must_fit_the_android_long_contract() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("profiles.json");
+    let store = path.to_str().unwrap();
+    let key = serde_json::json!({"model": MODEL, "name": "Preset"});
+    let limit = i64::MAX.unsigned_abs();
+    for revision in [limit, limit + 1] {
+        let contents = serde_json::json!({
+            "schema_version": 2,
+            "snapshot": {
+                "equalizerProfiles": [],
+                "quickPresets": [{"key": key, "fields": []}],
+            },
+            "quick_preset_revisions": [{"key": key, "revision": revision}],
+            "revision_clock": u64::MAX,
+        });
+        fs::write(&path, serde_json::to_vec(&contents).unwrap()).unwrap();
+        let identities = stored_quick_preset_identities(store.to_owned(), MODEL.to_owned());
+        let json = stored_quick_presets_json(store.to_owned(), MODEL.to_owned());
+        if revision == limit {
+            assert_eq!(identities.unwrap()[0].revision, limit);
+            let records: serde_json::Value = serde_json::from_str(&json.unwrap()).unwrap();
+            assert_eq!(records[0]["revision"].as_i64(), Some(i64::MAX));
+        } else {
+            assert!(matches!(
+                identities,
+                Err(ModularProfileStoreError::InvalidData)
+            ));
+            assert!(matches!(json, Err(ModularProfileStoreError::InvalidData)));
+        }
+    }
+}
+
+#[test]
 fn an_exhausted_revision_counter_surfaces_a_typed_bridge_error_on_a_write() {
     let paths = Paths::new();
     let store = paths.destination.display().to_string();

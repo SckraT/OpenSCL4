@@ -497,8 +497,10 @@ fn next_revisions(
                 .and_then(|versioned| versioned.quick_preset_revision(&preset.key))
                 .unwrap_or(0),
             _ => {
+                // Android reads the same record identity as a signed Long, including in JSON.
                 clock = clock
                     .checked_add(1)
+                    .filter(|&revision| i64::try_from(revision).is_ok())
                     .ok_or(ProfileStoreError::RevisionExhausted)?;
                 clock
             }

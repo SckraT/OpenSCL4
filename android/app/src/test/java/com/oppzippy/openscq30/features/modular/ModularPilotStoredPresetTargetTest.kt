@@ -271,6 +271,49 @@ class ModularPilotStoredPresetTargetTest {
         assertTrue("no card is offered without a connection", viewModel.uiState.value.storedPresetTargets.isEmpty())
     }
 
+    @Test
+    fun aLatePresetExceptionCannotSetAnErrorOnTheNextConnection() = runBlocking {
+        rig = StoredPresetRig(models = listOf("A3954", "A3954"))
+        val delayed = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val presets = FakeStoredQuickPresetLibrary()
+        presets.identitiesHandler = {
+            StoredQuickPresetIdentities.Available(listOf(StoredQuickPresetIdentity("X", 1L)))
+        }
+        val library = object : StoredQuickPresetLibrary by presets {
+            override suspend fun apply(
+                service: ModularDeviceService,
+                model: String,
+                name: String,
+                presetRevision: Long,
+                expectedSession: ModularSessionToken?,
+                expectedRevision: Long,
+            ): ModularPilotStoredPresetResult {
+                started.complete(Unit)
+                delayed.await()
+                return service.applyStoredQuickPreset(
+                    "unused.json",
+                    model,
+                    name,
+                    presetRevision,
+                    expectedRevision,
+                    expectedSession,
+                ).toPilotStoredPresetResult()
+            }
+        }
+        val vm = rig.viewModel(library)
+        rig.awaitReady(vm)
+        val card = awaitState(vm) { it.storedPresetTargets.isNotEmpty() }.storedPresetTargets.single()
+        vm.applyStoredPreset(card)
+        started.await()
+        rig.replaceSession(expectedBridges = 2)
+        awaitState(vm) { it.sessionToken != card.sessionToken && it.storedPresetTargets.isNotEmpty() }
+        assertNull(vm.uiState.value.operationError)
+        delayed.complete(Unit)
+        val state = awaitState(vm) { !it.busy }
+        assertNull(state.operationError)
+    }
+
     private suspend fun awaitState(
         viewModel: ModularPilotViewModel,
         predicate: (ModularPilotUiState) -> Boolean,

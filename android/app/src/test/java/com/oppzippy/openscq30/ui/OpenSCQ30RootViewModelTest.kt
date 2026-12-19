@@ -1632,4 +1632,80 @@ class OpenSCQ30RootViewModelTest {
         assertTrue("a card of a replaced session is not applied", storedPresets.applied.isEmpty())
         assertNull(viewModel.modularStoredPresets.value.feedback)
     }
+
+    @Test
+    fun aLateDeleteDoesNotClearANewAppliedVersion() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val delayed = CompletableDeferred<StoredQuickPresetsState>()
+        var reads = 0
+        storedPresets.presetsHandler = {
+            if (reads++ == 0) delayed.await() else presetsOf("A" to 2L)
+        }
+        viewModel.deleteModularStoredPreset("A")
+        assertEquals(1, reads)
+        viewModel.saveModularStoredPreset("A")
+        storedPresets.result = confirmedApply(2L)
+        clickDisplayed("A")
+        assertEquals(2L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        delayed.complete(presetsOf())
+        val after = viewModel.modularStoredPresets.value
+        assertEquals(2L, after.presets.single().revision)
+        assertEquals(2L, after.lastAppliedRevision)
+        assertEquals("A", after.lastApplied)
+        assertEquals(ModularStoredPresetAction.APPLY, (after.feedback as ModularStoredPresetFeedback.Result).action)
+    }
+
+    @Test
+    fun aLateSuccessAfterLinkLossCannotRestoreTheAppliedMark() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("A")
+        loseLinkWithLastConfirmedSnapshot()
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        delayed.complete(confirmedApply(1L))
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aRetiredAttemptCannotBlockOrClearANewMarkAfterRecovery() = runBlocking {
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        showModularReady()
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("A")
+        loseLinkWithLastConfirmedSnapshot()
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        storedPresets.applyHandler = { _, _, _ -> confirmedApply(2L) }
+        clickDisplayed("B")
+        val recovered = viewModel.modularStoredPresets.value
+        assertEquals("B", recovered.lastApplied)
+        assertEquals(2L, recovered.lastAppliedRevision)
+        delayed.complete(confirmedApply(1L))
+        assertEquals(recovered, viewModel.modularStoredPresets.value)
+    }
+
+    private fun loseLinkWithLastConfirmedSnapshot() {
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 2,
+            connection = ModularPilotConnection.Failed(
+                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                    stage = ModularPilotIoStage.RECEIVE,
+                    failure = ModularPilotTransportFailure.DISCONNECTED,
+                ),
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+            generation = 1,
+        )
+        assertTrue(viewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Failed)
+    }
 }
