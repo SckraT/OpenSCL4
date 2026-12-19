@@ -1639,7 +1639,7 @@ class OpenSCQ30RootViewModelTest {
         storedPresets.result = confirmedApply(1L)
         showModularReady()
         clickDisplayed("A")
-        val displayed = requireNotNull(viewModel.modularStoredPresets.value.feedback)
+        val displayed = requireNotNull(viewModel.modularStoredPresets.value.feedbackAttempt)
         val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
         storedPresets.applyHandler = { _, _, _ -> delayed.await() }
         clickDisplayed("B")
@@ -1655,6 +1655,25 @@ class OpenSCQ30RootViewModelTest {
         assertEquals(expected, viewModel.modularStoredPresets.value.feedback)
         viewModel.dismissModularPresetFeedback(displayed)
         assertEquals(expected, viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aDismissalOfTheFirstRefusalCannotHideAnIdenticalSecondRefusal() = runBlocking {
+        showModularWithPresets("A", 1L)
+        storedPresets.result = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        clickDisplayed("A")
+        val first = viewModel.modularStoredPresets.value
+        clickDisplayed("A")
+        val second = viewModel.modularStoredPresets.value
+        assertEquals(first.feedback, second.feedback)
+        viewModel.dismissModularPresetFeedback(requireNotNull(first.feedbackAttempt))
+        assertEquals(second.feedback, viewModel.modularStoredPresets.value.feedback)
+        viewModel.dismissModularPresetFeedback(requireNotNull(second.feedbackAttempt))
+        assertNull(viewModel.modularStoredPresets.value.feedback)
     }
 
     @Test

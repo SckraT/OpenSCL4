@@ -658,7 +658,8 @@ a version fails with `RevisionExhausted` before publication. Android rejects an 
 record as `InvalidData` before returning either JSON or UniFFI identities. An exhausted counter alone
 does not prevent reading records with representable versions.
 
-On the standard screen the latest action owns the feedback. A completed store write still refreshes
+On the standard screen the latest action owns the feedback. Dismissing a card targets its action
+number, so an old callback cannot hide a later identical result. A completed store write still refreshes
 the library and notification. The refreshed list reconciles the applied mark by name and record
 version, so a delayed delete cannot clear a newly applied version with the same name. Leaving Ready
 retires pending applications even if the last confirmed snapshot, token and generation remain visible.

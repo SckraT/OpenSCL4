@@ -307,7 +307,7 @@ private fun DeviceScreen(
                 },
                 onDeleteStoredPreset = { viewModel.deleteModularStoredPreset(it) },
                 onDismissStoredPresetFeedback = {
-                    displayedStoredPresets.feedback?.let(viewModel::dismissModularPresetFeedback)
+                    displayedStoredPresets.feedbackAttempt?.let(viewModel::dismissModularPresetFeedback)
                 },
                 legacyEqualizerProfiles = modularLegacyProfiles,
                 onPeerAction = { displayed, peer, action ->

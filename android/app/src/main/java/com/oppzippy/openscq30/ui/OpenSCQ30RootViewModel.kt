@@ -99,6 +99,8 @@ data class ModularStoredPresetsUiState(
     /** The stored revision of [lastApplied]; null when no preset is marked. */
     val lastAppliedRevision: Long? = null,
     val feedback: ModularStoredPresetFeedback? = null,
+    /** Distinguishes successive equal results in StateFlow and in the card's dismiss callback. */
+    val feedbackAttempt: Long? = null,
 )
 
 /**
@@ -609,6 +611,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                             lastApplied = null,
                             lastAppliedRevision = null,
                             feedback = null,
+                            feedbackAttempt = null,
                         )
                     }
                     // The new connection reads its own list: a read of the previous connection must not
@@ -743,11 +746,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
                             state.copy(
                                 lastApplied = nextLastApplied,
                                 lastAppliedRevision = nextLastAppliedRevision,
-                                feedback = if (attempt == presetFeedbackAttempt) {
-                                    ModularStoredPresetFeedback.Result(name, ModularStoredPresetAction.APPLY, result)
-                                } else {
-                                    state.feedback
-                                },
+                            ).withLatestFeedback(
+                                attempt,
+                                ModularStoredPresetFeedback.Result(name, ModularStoredPresetAction.APPLY, result),
                             )
                         }
                     }
@@ -770,10 +771,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     presetOperationFailure(name, ModularStoredPresetAction.APPLY, failure)
                 }
                 _modularStoredPresets.update { state ->
-                    if (attempt == presetFeedbackAttempt &&
-                        isCurrentPresetAttempt(attempt, target)
-                    ) {
-                        state.copy(feedback = feedback)
+                    if (isCurrentPresetAttempt(attempt, target)) {
+                        state.withLatestFeedback(attempt, feedback)
                     } else {
                         state
                     }
@@ -850,10 +849,23 @@ class OpenSCQ30RootViewModel @Inject constructor(
             )
         }
 
-    fun dismissModularPresetFeedback(displayed: ModularStoredPresetFeedback) {
+    private fun ModularStoredPresetsUiState.withLatestFeedback(
+        attempt: Long,
+        result: ModularStoredPresetFeedback,
+    ): ModularStoredPresetsUiState = if (attempt == presetFeedbackAttempt) {
+        copy(feedback = result, feedbackAttempt = attempt)
+    } else {
+        this
+    }
+
+    fun dismissModularPresetFeedback(displayedAttempt: Long) {
         // Closing a card only dismisses that publication. Another action may already be pending.
         _modularStoredPresets.update { state ->
-            if (state.feedback === displayed) state.copy(feedback = null) else state
+            if (state.feedbackAttempt == displayedAttempt) {
+                state.copy(feedback = null, feedbackAttempt = null)
+            } else {
+                state
+            }
         }
     }
 
@@ -912,8 +924,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
             _modularStoredPresets.update { state ->
                 // Only the versioned reload reconciles the mark. A deleted name may already
                 // have been saved and applied again while cleanup or the read was pending.
-                if (attempt == presetFeedbackAttempt && isCurrentStoredPresetSession(model, token, generation)) {
-                    state.copy(feedback = feedback)
+                if (isCurrentStoredPresetSession(model, token, generation)) {
+                    state.withLatestFeedback(attempt, feedback)
                 } else {
                     state
                 }
