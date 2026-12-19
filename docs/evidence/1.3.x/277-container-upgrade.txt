@@ -1,0 +1,63 @@
+Контейнер Ubuntu 24.04.5: установка .deb 1.0.2, обновление на собранный .deb 2.14.0,
+сохранение данных и первый запуск закрытого Desktop-пилота. Это контейнерная проверка
+(Xvfb, программный рендеринг), а не сессия GNOME/KDE. Адреса устройств замаскированы.
+
+===== installed before =====
+openscl4 1.0.2
+===== upgrade =====
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be upgraded:
+  openscl4
+1 upgraded, 0 newly installed, 0 to remove and 33 not upgraded.
+Need to get 0 B/16.7 MB of archives.
+After this operation, 0 B of additional disk space will be used.
+Get:1 /root/openscl4-current.deb openscl4 amd64 2.14.0 [16.7 MB]
+debconf: delaying package configuration, since apt-utils is not installed
+Preparing to unpack /root/openscl4-current.deb ...
+Unpacking openscl4 (2.14.0) over (1.0.2) ...
+Setting up openscl4 (2.14.0) ...
+Processing triggers for hicolor-icon-theme (0.17-2) ...
+openscl4 2.14.0
+openscl4 2.14.0
+===== user data after the upgrade =====
+0584816e93bb2f7b09af078df5d12e4d6b6eba29cdb54464621bd22a16b546e0  database.sqlite
+c075f95265121af20593dddde32dcafec69b91acdec06f7da7d2ed4bf3a3e349  openscl4-config.toml
+586775fc5d76c01cca2c181a6ed389cc1cef59444f2c59e753fff1c2055853e8  config.toml
+DATA HASHES UNCHANGED
+paired_device: 1
+  ['xx:xx:xx:xx:xx:xx', 'SoundcoreA3954', '1', '1796683063']
+equalizer_profile: 1
+  ['SoundcoreA3954', 'Studio', '[1, 2, 3, 4, 5, 6, 7, 8]', '1796683063']
+quick_preset: 1
+  ['SoundcoreA3954', 'Evening', "b'\\xcb\\xe6\\xccH\\x97settingId\\xc7\\x10ambientSoundModeWvalue\\x", '1796683063']
+DATA ROWS UNCHANGED
+===== the release window starts with the saved presentation =====
+release window opened and closed
+===== the closed Desktop pilot starts and imports the 1.x library =====
+pilot window opened and closed
+===== the pilot library after the import =====
+total 100
+drwxr-xr-x 3 root root  4096 Dec  7 22:50 .
+drwx------ 1 root root  4096 Dec  7 22:50 ..
+-rw-r--r-- 1 root root    77 Dec  7 22:37 config.toml
+-rw-r--r-- 1 root root 36864 Dec  7 22:37 database.sqlite
+-rw------- 1 root root 36864 Dec  7 22:50 legacy-profiles.sqlite
+drwxr-xr-x 2 root root  4096 Dec  7 22:37 logs
+-rw-r--r-- 1 root root   327 Dec  7 22:50 openscl4-config.toml
+-rw------- 1 root root    20 Dec  7 22:50 profiles-migration.json
+-rw------- 1 root root   489 Dec  7 22:50 profiles.json
+store schema_version: 1
+profiles: [('A3954', 'Studio', [1, 2, 3, 4, 5, 6, 7, 8])]
+presets: [('A3954', 'Evening', 3)]
+migration marker: {'schema_version': 1}
+paired_device after the import: [('xx:xx:xx:xx:xx:xx', 'SoundcoreA3954', 1)]
+===== the user data is still what it was =====
+0584816e93bb2f7b09af078df5d12e4d6b6eba29cdb54464621bd22a16b546e0  database.sqlite
+c075f95265121af20593dddde32dcafec69b91acdec06f7da7d2ed4bf3a3e349  openscl4-config.toml
+586775fc5d76c01cca2c181a6ed389cc1cef59444f2c59e753fff1c2055853e8  config.toml
+DATA HASHES STILL UNCHANGED
+===== command line of the installed package =====
+openscl4 --version: openscl4 2.14.0
+list-models --json и paired-devices list отработали на установленном пакете

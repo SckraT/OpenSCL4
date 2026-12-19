@@ -1,0 +1,114 @@
+Виртуальная проверка паритета на проверяемой ревизии.
+Ревизия кода — cab31d94e910eae93be043ef60ad313bd12f5431; локальный HEAD содержит только docs/ и код не меняет.
+Команда: cargo test --locked -p openscl4-models -p openscl4-session (Windows).
+Те же наборы выполняет Linux CI в test.yml; полная матрица 40 моделей принята в #203
+(docs/model-parity-1.2-acceptance.md).
+
+Итог: 54 тестовых набора, 1350 тестов, 0 провалов.
+
+Running unittests src\lib.rs (target\debug\deps\openscl4_models-18df5e433d064f49.exe)
+  test result: ok. 144 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\a3004_a3005_a3033.rs (target\debug\deps\a3004_a3005_a3033-6889174aa328c736.exe)
+  test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3027_family.rs (target\debug\deps\a3027_family-e8ecf01d79656a76.exe)
+  test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3028_family.rs (target\debug\deps\a3028_family-21e707c819fc94be.exe)
+  test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3031.rs (target\debug\deps\a3031-20893537620869d9.exe)
+  test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3035_a3040.rs (target\debug\deps\a3035_a3040-ae20c002488d0fe5.exe)
+  test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3116.rs (target\debug\deps\a3116-a3e62112176bb014.exe)
+  test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3931_family.rs (target\debug\deps\a3931_family-fc2d07b653091dac.exe)
+  test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3933_family.rs (target\debug\deps\a3933_family-3444db092af10861.exe)
+  test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3944_family.rs (target\debug\deps\a3944_family-196105ab1342c488.exe)
+  test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3947_a3955.rs (target\debug\deps\a3947_a3955-d35c280194a4a040.exe)
+  test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3949_variants.rs (target\debug\deps\a3949_variants-4bffbf76b9e4080f.exe)
+  test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\d1202_family.rs (target\debug\deps\d1202_family-5e8c11574d1bfffa.exe)
+  test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\d1301_reference.rs (target\debug\deps\d1301_reference-d48a488c0e3c7ea3.exe)
+  test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\dual_battery_family.rs (target\debug\deps\dual_battery_family-c3d5d00d9905030d.exe)
+  test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\dual_with_peers.rs (target\debug\deps\dual_with_peers-c07f7e49562611da.exe)
+  test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\separate_identity_family.rs (target\debug\deps\separate_identity_family-886b6a8bd152fd0a.exe)
+  test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running unittests src\lib.rs (target\debug\deps\openscl4_session-e0092a6bdde14584.exe)
+  test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3004_a3005_a3033.rs (target\debug\deps\a3004_a3005_a3033-08d1501af1fc2252.exe)
+  test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests\a3005_a3035_a3040_peers.rs (target\debug\deps\a3005_a3035_a3040_peers-2a044382b9e01f85.exe)
+  test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Running tests\a3027_family.rs (target\debug\deps\a3027_family-ce9a2c19e1e8a64a.exe)
+  test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3027_family_replay.rs (target\debug\deps\a3027_family_replay-14dcdb0a4517dae1.exe)
+  test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3028_family.rs (target\debug\deps\a3028_family-fcbbacb059006317.exe)
+  test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3031.rs (target\debug\deps\a3031-ca9f7782de654edf.exe)
+  test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3031_replay.rs (target\debug\deps\a3031_replay-9a17fd50b18af354.exe)
+  test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3035_a3040.rs (target\debug\deps\a3035_a3040-5586f231fec416e8.exe)
+  test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+Running tests\a3062_equalizer_capture.rs (target\debug\deps\a3062_equalizer_capture-a4f08074a2d77f2a.exe)
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3062_parity.rs (target\debug\deps\a3062_parity-25903645bf4ffbc2.exe)
+  test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests\a3116.rs (target\debug\deps\a3116-d113bb4b65bb8555.exe)
+  test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3931_family.rs (target\debug\deps\a3931_family-6b942be379d16fed.exe)
+  test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\a3933_family.rs (target\debug\deps\a3933_family-91a4293a61af6b95.exe)
+  test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3936_a3952_a3968.rs (target\debug\deps\a3936_a3952_a3968-21ebdb1a4e007995.exe)
+  test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\a3944_family.rs (target\debug\deps\a3944_family-3219026c966c6d87.exe)
+  test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\a3947_a3955.rs (target\debug\deps\a3947_a3955-18cae125cd2515f6.exe)
+  test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\a3949_gaming_mode_capture.rs (target\debug\deps\a3949_gaming_mode_capture-915fdacbc1ea45e2.exe)
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\a3949_parity.rs (target\debug\deps\a3949_parity-9213d951d1a7286b.exe)
+  test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\a3953_a3957.rs (target\debug\deps\a3953_a3957-32ea617ef6b9720a.exe)
+  test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests\a3954_parity.rs (target\debug\deps\a3954_parity-cf43e4dc26cb5288.exe)
+  test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\d1202_family.rs (target\debug\deps\d1202_family-54ab17df03e6bc40.exe)
+Running tests\d1301_remaining.rs (target\debug\deps\d1301_remaining-36a242d20793371d.exe)
+  test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+  test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\d1301_sleep.rs (target\debug\deps\d1301_sleep-be5913f5c40f0abe.exe)
+  test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\diagnostics.rs (target\debug\deps\diagnostics-67332111c08602d3.exe)
+  test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.31s
+Running tests\dual_battery_family.rs (target\debug\deps\dual_battery_family-f5dea9970109df14.exe)
+  test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\dual_with_peers.rs (target\debug\deps\dual_with_peers-9928b7e21442101a.exe)
+  test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\lifecycle.rs (target\debug\deps\lifecycle-890872c86f34e7a0.exe)
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests\live_eq_generation.rs (target\debug\deps\live_eq_generation-52bdf040e8d362fa.exe)
+  test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\live_eq_presets.rs (target\debug\deps\live_eq_presets-350fe7ba03ca5761.exe)
+  test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests\mode_write.rs (target\debug\deps\mode_write-28864871c57b277d.exe)
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\read_back_freshness.rs (target\debug\deps\read_back_freshness-267f2ab475ce8c5b.exe)
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests\reconnect.rs (target\debug\deps\reconnect-50a9dd37194d0db1.exe)
+  test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\separate_identity_family.rs (target\debug\deps\separate_identity_family-af3ac2973a043974.exe)
+  test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Running tests\unidentified.rs (target\debug\deps\unidentified-f4593aa3894c1d6d.exe)
+  test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
