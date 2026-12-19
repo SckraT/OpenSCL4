@@ -1,143 +1,143 @@
 scenario: mode=pilot device=A3954 language=en theme=light contentScale=100 endWith=menu
 exe: openscl4.exe
 launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
-main window: hwnd=0x1006F2 1618x1072 at 96,96
+main window: hwnd=0x6E012B0 1618x1072 at 224,224
 main window tree after start:
-  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(120,156,385,223)
-  Image name='' enabled=True focusable=False rect=(131,167,173,209)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(185,170,278,190)
-  Text name='Connected' enabled=True focusable=False rect=(198,194,278,210)
-  TabItem name='Overview' enabled=True focusable=True rect=(120,241,385,283)
-  Image name='' enabled=True focusable=False rect=(133,250,156,273)
-  Text name='Overview' enabled=True focusable=False rect=(170,241,242,283)
-  Text name='SOUND' enabled=True focusable=False rect=(120,287,385,322)
-  TabItem name='Sound mode' enabled=True focusable=True rect=(120,326,385,368)
-  Image name='' enabled=True focusable=False rect=(133,335,156,358)
-  Text name='Sound mode' enabled=True focusable=False rect=(170,326,266,368)
-  TabItem name='Equalizer' enabled=True focusable=True rect=(120,372,385,414)
-  Image name='' enabled=True focusable=False rect=(133,382,156,405)
-  Text name='Equalizer' enabled=True focusable=False rect=(170,372,240,414)
-  TabItem name='Sound and effects' enabled=True focusable=True rect=(120,419,385,461)
-  Image name='' enabled=True focusable=False rect=(133,428,156,451)
-  Text name='Sound and effects' enabled=True focusable=False rect=(170,419,311,461)
-  TabItem name='Quick presets' enabled=True focusable=True rect=(120,465,385,507)
-  Image name='' enabled=True focusable=False rect=(133,474,156,497)
-  Text name='Quick presets' enabled=True focusable=False rect=(170,465,275,507)
-  Text name='DEVICE' enabled=True focusable=False rect=(120,511,385,546)
-  TabItem name='Controls' enabled=True focusable=True rect=(120,550,385,592)
-  Image name='' enabled=True focusable=False rect=(133,559,156,582)
-  Text name='Controls' enabled=True focusable=False rect=(170,550,235,592)
-  TabItem name='Comfort' enabled=True focusable=True rect=(120,596,385,638)
-  Image name='' enabled=True focusable=False rect=(133,605,156,628)
-  Text name='Comfort' enabled=True focusable=False rect=(170,596,232,638)
-  TabItem name='Power and prompts' enabled=True focusable=True rect=(120,642,385,684)
-  Image name='' enabled=True focusable=False rect=(133,652,156,675)
-  Text name='Power and prompts' enabled=True focusable=False rect=(170,642,320,684)
-  TabItem name='Connections' enabled=True focusable=True rect=(120,689,385,731)
-  Image name='' enabled=True focusable=False rect=(133,698,156,721)
-  Text name='Connections' enabled=True focusable=False rect=(170,689,266,731)
-  TabItem name='Case' enabled=True focusable=True rect=(120,735,385,777)
-  Image name='' enabled=True focusable=False rect=(133,744,156,767)
-  Text name='Case' enabled=True focusable=False rect=(170,735,208,777)
-  TabItem name='About the device' enabled=True focusable=True rect=(120,781,385,823)
-  Image name='' enabled=True focusable=False rect=(133,790,156,813)
-  Text name='About the device' enabled=True focusable=False rect=(170,781,300,823)
-  TabItem name='My devices' enabled=True focusable=True rect=(120,1009,385,1051)
-  Image name='' enabled=True focusable=False rect=(133,1018,156,1041)
-  Text name='My devices' enabled=True focusable=False rect=(170,1009,258,1051)
-  TabItem name='Diagnostics' enabled=True focusable=True rect=(120,1055,385,1097)
-  Image name='' enabled=True focusable=False rect=(133,1064,156,1087)
-  Text name='Diagnostics' enabled=True focusable=False rect=(170,1055,258,1097)
-  TabItem name='Settings' enabled=True focusable=True rect=(120,1101,385,1143)
-  Image name='' enabled=True focusable=False rect=(133,1110,156,1133)
-  Text name='Settings' enabled=True focusable=False rect=(170,1101,233,1143)
-  Text name='My devices' enabled=True focusable=False rect=(442,164,1488,189)
-  Text name='Your devices.' enabled=True focusable=False rect=(442,189,1488,237)
-  Text name='All your familiar headphones in one place.' enabled=True focusable=False rect=(442,237,1488,258)
-  Button name='Add device' enabled=True focusable=True rect=(1511,212,1662,258)
-  Image name='' enabled=True focusable=False rect=(1528,225,1548,245)
-  Text name='Add device' enabled=True focusable=False rect=(1558,212,1644,258)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(442,284,833,734)
-  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(467,309,808,325)
-  Image name='' enabled=True focusable=False rect=(467,337,808,512)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(467,525,808,557)
-  Text name='04.29 / 04.29 / 01.58' enabled=True focusable=False rect=(467,570,808,588)
-  Text name='Connected' enabled=True focusable=False rect=(467,601,808,619)
-  Button name='Open' enabled=True focusable=True rect=(467,662,808,708)
-  Image name='' enabled=True focusable=False rect=(602,675,622,695)
-  Text name='Open' enabled=True focusable=False rect=(632,662,674,708)
-  Group name='Liberty 4 Pro · test' enabled=True focusable=False rect=(856,284,1247,734)
-  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(881,309,1182,349)
-  Button name='Forget device' enabled=True focusable=True rect=(1183,309,1223,349)
-  Image name='' enabled=True focusable=False rect=(1192,317,1214,339)
-  Image name='' enabled=True focusable=False rect=(881,361,1222,536)
-  Text name='Liberty 4 Pro · test' enabled=True focusable=False rect=(881,549,1222,581)
-  Text name='Saved device · Not connected' enabled=True focusable=False rect=(881,594,1222,612)
-  Button name='Connect' enabled=True focusable=True rect=(881,662,1222,708)
-  Image name='' enabled=True focusable=False rect=(1004,675,1024,695)
-  Text name='Connect' enabled=True focusable=False rect=(1034,662,1100,708)
-  Group name='Space One Pro · test' enabled=True focusable=False rect=(1270,284,1661,734)
-  Text name='SOUNDCORE · A3062' enabled=True focusable=False rect=(1295,309,1596,349)
-  Button name='Forget device' enabled=True focusable=True rect=(1597,309,1637,349)
-  Image name='' enabled=True focusable=False rect=(1606,317,1628,339)
-  Image name='' enabled=True focusable=False rect=(1295,361,1636,536)
-  Text name='Space One Pro · test' enabled=True focusable=False rect=(1295,549,1636,581)
-  Text name='Saved device · Not connected' enabled=True focusable=False rect=(1295,594,1636,612)
-  Button name='Connect' enabled=True focusable=True rect=(1295,662,1636,708)
-  Image name='' enabled=True focusable=False rect=(1418,675,1438,695)
-  Text name='Connect' enabled=True focusable=False rect=(1448,662,1514,708)
-  Group name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(442,756,833,1206)
-  Text name='SOUNDCORE · A3949' enabled=True focusable=False rect=(467,781,768,821)
-  Button name='Forget device' enabled=True focusable=True rect=(769,781,809,821)
-  Image name='' enabled=True focusable=False rect=(777,790,799,812)
-  Image name='' enabled=True focusable=False rect=(467,834,808,1009)
-  Text name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(467,1021,808,1053)
-  Text name='Saved device · Not connected' enabled=True focusable=False rect=(467,1066,808,1084)
-  Button name='Add device' enabled=True focusable=True rect=(856,756,1247,1206)
-  Image name='' enabled=True focusable=False rect=(1033,930,1070,967)
-  Text name='Add device' enabled=True focusable=False rect=(856,980,1247,1001)
-  Text name='A model, then its paired device' enabled=True focusable=False rect=(856,1014,1247,1032)
-  Text name='Connected to Liberty 4 Pro' enabled=True focusable=False rect=(437,1122,613,1158)
+  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(248,284,513,351)
+  Image name='' enabled=True focusable=False rect=(259,295,301,337)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(313,298,406,318)
+  Text name='Connected' enabled=True focusable=False rect=(326,322,406,338)
+  TabItem name='Overview' enabled=True focusable=True rect=(248,369,513,411)
+  Image name='' enabled=True focusable=False rect=(261,378,284,401)
+  Text name='Overview' enabled=True focusable=False rect=(298,369,370,411)
+  Text name='SOUND' enabled=True focusable=False rect=(248,415,513,450)
+  TabItem name='Sound mode' enabled=True focusable=True rect=(248,454,513,496)
+  Image name='' enabled=True focusable=False rect=(261,463,284,486)
+  Text name='Sound mode' enabled=True focusable=False rect=(298,454,394,496)
+  TabItem name='Equalizer' enabled=True focusable=True rect=(248,500,513,542)
+  Image name='' enabled=True focusable=False rect=(261,510,284,533)
+  Text name='Equalizer' enabled=True focusable=False rect=(298,500,368,542)
+  TabItem name='Sound and effects' enabled=True focusable=True rect=(248,547,513,589)
+  Image name='' enabled=True focusable=False rect=(261,556,284,579)
+  Text name='Sound and effects' enabled=True focusable=False rect=(298,547,439,589)
+  TabItem name='Quick presets' enabled=True focusable=True rect=(248,593,513,635)
+  Image name='' enabled=True focusable=False rect=(261,602,284,625)
+  Text name='Quick presets' enabled=True focusable=False rect=(298,593,403,635)
+  Text name='DEVICE' enabled=True focusable=False rect=(248,639,513,674)
+  TabItem name='Controls' enabled=True focusable=True rect=(248,678,513,720)
+  Image name='' enabled=True focusable=False rect=(261,687,284,710)
+  Text name='Controls' enabled=True focusable=False rect=(298,678,363,720)
+  TabItem name='Comfort' enabled=True focusable=True rect=(248,724,513,766)
+  Image name='' enabled=True focusable=False rect=(261,733,284,756)
+  Text name='Comfort' enabled=True focusable=False rect=(298,724,360,766)
+  TabItem name='Power and prompts' enabled=True focusable=True rect=(248,770,513,812)
+  Image name='' enabled=True focusable=False rect=(261,780,284,803)
+  Text name='Power and prompts' enabled=True focusable=False rect=(298,770,448,812)
+  TabItem name='Connections' enabled=True focusable=True rect=(248,817,513,859)
+  Image name='' enabled=True focusable=False rect=(261,826,284,849)
+  Text name='Connections' enabled=True focusable=False rect=(298,817,394,859)
+  TabItem name='Case' enabled=True focusable=True rect=(248,863,513,905)
+  Image name='' enabled=True focusable=False rect=(261,872,284,895)
+  Text name='Case' enabled=True focusable=False rect=(298,863,336,905)
+  TabItem name='About the device' enabled=True focusable=True rect=(248,909,513,951)
+  Image name='' enabled=True focusable=False rect=(261,918,284,941)
+  Text name='About the device' enabled=True focusable=False rect=(298,909,428,951)
+  TabItem name='My devices' enabled=True focusable=True rect=(248,1137,513,1179)
+  Image name='' enabled=True focusable=False rect=(261,1146,284,1169)
+  Text name='My devices' enabled=True focusable=False rect=(298,1137,386,1179)
+  TabItem name='Diagnostics' enabled=True focusable=True rect=(248,1183,513,1225)
+  Image name='' enabled=True focusable=False rect=(261,1192,284,1215)
+  Text name='Diagnostics' enabled=True focusable=False rect=(298,1183,386,1225)
+  TabItem name='Settings' enabled=True focusable=True rect=(248,1229,513,1271)
+  Image name='' enabled=True focusable=False rect=(261,1238,284,1261)
+  Text name='Settings' enabled=True focusable=False rect=(298,1229,361,1271)
+  Text name='My devices' enabled=True focusable=False rect=(570,292,1616,317)
+  Text name='Your devices.' enabled=True focusable=False rect=(570,317,1616,365)
+  Text name='All your familiar headphones in one place.' enabled=True focusable=False rect=(570,365,1616,386)
+  Button name='Add device' enabled=True focusable=True rect=(1639,340,1790,386)
+  Image name='' enabled=True focusable=False rect=(1656,353,1676,373)
+  Text name='Add device' enabled=True focusable=False rect=(1686,340,1772,386)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(570,412,961,862)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(595,437,936,453)
+  Image name='' enabled=True focusable=False rect=(595,465,936,640)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(595,653,936,685)
+  Text name='04.29 / 04.29 / 01.58' enabled=True focusable=False rect=(595,698,936,716)
+  Text name='Connected' enabled=True focusable=False rect=(595,729,936,747)
+  Button name='Open' enabled=True focusable=True rect=(595,790,936,836)
+  Image name='' enabled=True focusable=False rect=(730,803,750,823)
+  Text name='Open' enabled=True focusable=False rect=(760,790,802,836)
+  Group name='Liberty 4 Pro · test' enabled=True focusable=False rect=(984,412,1375,862)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(1009,437,1310,477)
+  Button name='Forget device' enabled=True focusable=True rect=(1311,437,1351,477)
+  Image name='' enabled=True focusable=False rect=(1320,445,1342,467)
+  Image name='' enabled=True focusable=False rect=(1009,489,1350,664)
+  Text name='Liberty 4 Pro · test' enabled=True focusable=False rect=(1009,677,1350,709)
+  Text name='Saved device · Not connected' enabled=True focusable=False rect=(1009,722,1350,740)
+  Button name='Connect' enabled=True focusable=True rect=(1009,790,1350,836)
+  Image name='' enabled=True focusable=False rect=(1132,803,1152,823)
+  Text name='Connect' enabled=True focusable=False rect=(1162,790,1228,836)
+  Group name='Space One Pro · test' enabled=True focusable=False rect=(1398,412,1789,862)
+  Text name='SOUNDCORE · A3062' enabled=True focusable=False rect=(1423,437,1724,477)
+  Button name='Forget device' enabled=True focusable=True rect=(1725,437,1765,477)
+  Image name='' enabled=True focusable=False rect=(1734,445,1756,467)
+  Image name='' enabled=True focusable=False rect=(1423,489,1764,664)
+  Text name='Space One Pro · test' enabled=True focusable=False rect=(1423,677,1764,709)
+  Text name='Saved device · Not connected' enabled=True focusable=False rect=(1423,722,1764,740)
+  Button name='Connect' enabled=True focusable=True rect=(1423,790,1764,836)
+  Image name='' enabled=True focusable=False rect=(1546,803,1566,823)
+  Text name='Connect' enabled=True focusable=False rect=(1576,790,1642,836)
+  Group name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(570,884,961,1334)
+  Text name='SOUNDCORE · A3949' enabled=True focusable=False rect=(595,909,896,949)
+  Button name='Forget device' enabled=True focusable=True rect=(897,909,937,949)
+  Image name='' enabled=True focusable=False rect=(905,918,927,940)
+  Image name='' enabled=True focusable=False rect=(595,962,936,1137)
+  Text name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(595,1149,936,1181)
+  Text name='Saved device · Not connected' enabled=True focusable=False rect=(595,1194,936,1212)
+  Button name='Add device' enabled=True focusable=True rect=(984,884,1375,1334)
+  Image name='' enabled=True focusable=False rect=(1161,1058,1198,1095)
+  Text name='Add device' enabled=True focusable=False rect=(984,1108,1375,1129)
+  Text name='A model, then its paired device' enabled=True focusable=False rect=(984,1142,1375,1160)
+  Text name='Connected to Liberty 4 Pro' enabled=True focusable=False rect=(565,1250,741,1286)
 pilot session events after startup: opened
 preset editor opened=True checkboxes present=True sound mode field found=True
 preset editor tree:
-  CheckBox name='Ambient Sound Mode' enabled=True focusable=True rect=(570,564,1240,629) toggle=On
-  CheckBox name='Manual Noise Canceling' enabled=True focusable=True rect=(570,631,1240,696) toggle=On
-  CheckBox name='Volume Adjustments' enabled=True focusable=True rect=(570,734,1240,799) toggle=On
+  CheckBox name='Ambient Sound Mode' enabled=True focusable=True rect=(698,692,1368,757) toggle=On
+  CheckBox name='Manual Noise Canceling' enabled=True focusable=True rect=(698,759,1368,824) toggle=On
+  CheckBox name='Volume Adjustments' enabled=True focusable=True rect=(698,862,1368,927) toggle=On
 sound mode field initial toggle=On
 preset editor closed=True
 saved 446-tray-pilot-en-light-preset-created.png (1618x1072 PrintWindow capture of the app's own window)
 confirmed Overview slider before hiding: 11
 === hide main window into notification area ===
 === first real left click on the tray icon ===
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
-panel first show: rect=(1789,761,2259,1365) size=470x604 exstyle=0x190
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel first show: rect=(1759,761,2229,1365) size=470x604 exstyle=0x190
 work area=(0,0,2560,1380) taskbar=(0,1380,2560,1440) dpi=120 expectedWidth=470
 panel accessibility tree on first show:
-  Group name='Quick controls' enabled=True focusable=False rect=(1789,761,2259,1364)
-  Text name='OpenSCL4' enabled=True focusable=False rect=(1849,776,2239,801)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1809,811,2239,1036)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1934,847,2219,874)
-  Text name='Connected' enabled=True focusable=False rect=(1952,884,2218,904)
-  Text name='Left: 96 %' enabled=True focusable=False rect=(1819,936,1947,1021)
-  Text name='Right: 98 %' enabled=True focusable=False rect=(1954,936,2082,1021)
-  Text name='Case: 100 %' enabled=True focusable=False rect=(2090,936,2218,1021)
-  Group name='Sound mode' enabled=True focusable=False rect=(1809,1056,2239,1171)
-  Button name='Normal' enabled=True focusable=True rect=(1809,1091,1949,1171) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(1865,1104,1892,1131)
-  Button name='Noise Canceling' enabled=True focusable=True rect=(1954,1091,2094,1171) toggle=On
-  Custom name='' enabled=True focusable=False rect=(2010,1104,2037,1131)
-  Button name='Transparency' enabled=True focusable=True rect=(2099,1091,2239,1171) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(2155,1104,2182,1131)
-  Group name='Quick presets' enabled=True focusable=False rect=(1809,1191,2239,1267)
-  Button name='Tray 446' enabled=True focusable=True rect=(1809,1226,2239,1267) toggle=On
-  Custom name='' enabled=True focusable=False rect=(1819,1236,1839,1256)
-  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1809,1303,2004,1349)
-  Image name='' enabled=True focusable=False rect=(1826,1316,1846,1336)
-  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1856,1303,1986,1349)
-  Button name='Quit' enabled=True focusable=True rect=(2141,1303,2238,1349)
-  Image name='' enabled=True focusable=False rect=(2159,1316,2179,1336)
-  Text name='Quit' enabled=True focusable=False rect=(2189,1303,2221,1349)
+  Group name='Quick controls' enabled=True focusable=False rect=(1759,761,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,776,2209,801)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,811,2209,1036)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,847,2189,874)
+  Text name='Connected' enabled=True focusable=False rect=(1922,884,2188,904)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1789,936,1917,1021)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1924,936,2052,1021)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(2060,936,2188,1021)
+  Group name='Sound mode' enabled=True focusable=False rect=(1779,1056,2209,1171)
+  Button name='Normal' enabled=True focusable=True rect=(1779,1091,1919,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1835,1104,1862,1131)
+  Button name='Noise Canceling' enabled=True focusable=True rect=(1924,1091,2064,1171) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1980,1104,2007,1131)
+  Button name='Transparency' enabled=True focusable=True rect=(2069,1091,2209,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2125,1104,2152,1131)
+  Group name='Quick presets' enabled=True focusable=False rect=(1779,1191,2209,1267)
+  Button name='Tray 446' enabled=True focusable=True rect=(1779,1226,2209,1267) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1789,1236,1809,1256)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1779,1303,1974,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1826,1303,1956,1349)
+  Button name='Quit' enabled=True focusable=True rect=(2111,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2129,1316,2149,1336)
+  Text name='Quit' enabled=True focusable=False rect=(2159,1303,2191,1349)
 shell tooltip popups overlapping the panel before the panel-open capture: 0
 saved 446-tray-pilot-en-light-panel-open.png (470x604 physical crop of the app's own window)
 panel content fit on first show: fits=True window=470x604
@@ -145,22 +145,22 @@ panel tree evaluation:
   HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasMacOrDrivePath=False
 === Escape closes only the panel ===
 === repeated left click on the tray icon hides the panel ===
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel reopened for interactive checks:
-  rect=(1789,761,2259,1365) size=470x604 foreground=51127300
+  rect=(1759,761,2229,1365) size=470x604 foreground=64688096
 saved 446-tray-pilot-en-light-panel-reopened.png (470x604 physical crop of the app's own window)
 === keyboard Tab walk over the panel ===
 focusable panel buttons: Normal, Noise Canceling, Transparency, Tray 446, Open OpenSCL4, Quit
-tab 1 focus: Button 'Normal' pid=29472
+tab 1 focus: Button 'Normal' pid=32416
 saved 446-tray-pilot-en-light-panel-focus.png (470x604 physical crop of the app's own window)
-tab 2 focus: Button 'Noise Canceling' pid=29472
-tab 3 focus: Button 'Transparency' pid=29472
-tab 4 focus: Button 'Tray 446' pid=29472
-tab 5 focus: Button 'Open OpenSCL4' pid=29472
-tab 6 focus: Button 'Quit' pid=29472
-tab 7 focus: Button 'Normal' pid=29472
-tab 8 focus: Button 'Noise Canceling' pid=29472
+tab 2 focus: Button 'Noise Canceling' pid=32416
+tab 3 focus: Button 'Transparency' pid=32416
+tab 4 focus: Button 'Tray 446' pid=32416
+tab 5 focus: Button 'Open OpenSCL4' pid=32416
+tab 6 focus: Button 'Quit' pid=32416
+tab 7 focus: Button 'Normal' pid=32416
+tab 8 focus: Button 'Noise Canceling' pid=32416
 === panel mode selection by keyboard and real mouse click ===
 saved 446-tray-pilot-en-light-panel-mode-switched.png (470x604 physical crop of the app's own window)
 saved 446-tray-pilot-en-light-panel-preset-applied.png (470x604 physical crop of the app's own window)
@@ -173,11 +173,11 @@ Overview LDAC quick toggle for A3954: present=True enabled=True toggle=On
 Sound and effects page LDAC control for A3954: invoked=True pageNote=True present=True enabled=True toggle=On
 saved 446-tray-pilot-en-light-ldac-page.png (1618x1072 PrintWindow capture of the app's own window)
 === outside click closes only the panel ===
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
-outside click target: main window title bar at 635,114 (away from the window buttons)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+outside click target: main window title bar at 763,242 (away from the window buttons)
 === second launch restores the hidden main window ===
 === native right-click menu ===
-native menu window: hwnd=0x1001D00 rect=(2230,1226,2560,1410) foreground=590040
+native menu window: hwnd=0x4A00F9A rect=(2229,1226,2559,1410) foreground=54857664
 native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=0 depth=0 enabled=False submenu=False id=0x100 title='Liberty 4 Pro · Connected' rect=True
   i=1 depth=0 enabled=False submenu=False id=0x101 title='Left 96% · Right 98% · Case 100%' rect=True
@@ -191,7 +191,7 @@ native menu entries read with MN_GETHMENU/GetMenuStringW:
   i=5 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
   i=6 depth=0 enabled=True submenu=False id=0x106 title='Open OpenSCL4' rect=True
   i=7 depth=0 enabled=True submenu=False id=0x107 title='Quit' rect=True
-UIA view of native menu popup: process=29472 class=#32768 type=ControlType.Pane descendants=0
+UIA view of native menu popup: process=32416 class=#32768 type=ControlType.Pane descendants=0
 native menu evaluation: ItemCount=12 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-pilot-en-light-menu.png (330x184 physical crop of the app's own window)
 === native menu Open item restores the hidden main window ===
@@ -199,32 +199,32 @@ saved 446-tray-pilot-en-light-main-after-menu-open.png (1618x1072 PrintWindow ca
 === tray-item settings hide sections without restarting the app ===
 saved 446-tray-pilot-en-light-settings-tray-choices.png (1618x1072 PrintWindow capture of the app's own window)
 === turning the optional Airplane Mode tray item off and on without restarting the app ===
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel tree with the Airplane Mode tray choice off:
-  Group name='Quick controls' enabled=True focusable=False rect=(1789,761,2259,1364)
-  Text name='OpenSCL4' enabled=True focusable=False rect=(1849,776,2239,801)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1809,811,2239,1036)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1934,847,2219,874)
-  Text name='Connected' enabled=True focusable=False rect=(1952,884,2218,904)
-  Text name='Left: 96 %' enabled=True focusable=False rect=(1819,936,1947,1021)
-  Text name='Right: 98 %' enabled=True focusable=False rect=(1954,936,2082,1021)
-  Text name='Case: 100 %' enabled=True focusable=False rect=(2090,936,2218,1021)
-  Group name='Sound mode' enabled=True focusable=False rect=(1809,1056,2239,1171)
-  Button name='Normal' enabled=True focusable=True rect=(1809,1091,1949,1171) toggle=On
-  Custom name='' enabled=True focusable=False rect=(1865,1104,1892,1131)
-  Button name='Noise Canceling' enabled=True focusable=True rect=(1954,1091,2094,1171) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(2010,1104,2037,1131)
-  Button name='Transparency' enabled=True focusable=True rect=(2099,1091,2239,1171) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(2155,1104,2182,1131)
-  Group name='Quick presets' enabled=True focusable=False rect=(1809,1191,2239,1267)
-  Button name='Tray 446' enabled=True focusable=True rect=(1809,1226,2239,1267) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(1819,1236,1839,1256)
-  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1809,1303,2004,1349)
-  Image name='' enabled=True focusable=False rect=(1826,1316,1846,1336)
-  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1856,1303,1986,1349)
-  Button name='Quit' enabled=True focusable=True rect=(2141,1303,2238,1349)
-  Image name='' enabled=True focusable=False rect=(2159,1316,2179,1336)
-  Text name='Quit' enabled=True focusable=False rect=(2189,1303,2221,1349)
+  Group name='Quick controls' enabled=True focusable=False rect=(1759,761,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,776,2209,801)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,811,2209,1036)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,847,2189,874)
+  Text name='Connected' enabled=True focusable=False rect=(1922,884,2188,904)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1789,936,1917,1021)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1924,936,2052,1021)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(2060,936,2188,1021)
+  Group name='Sound mode' enabled=True focusable=False rect=(1779,1056,2209,1171)
+  Button name='Normal' enabled=True focusable=True rect=(1779,1091,1919,1171) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1835,1104,1862,1131)
+  Button name='Noise Canceling' enabled=True focusable=True rect=(1924,1091,2064,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1980,1104,2007,1131)
+  Button name='Transparency' enabled=True focusable=True rect=(2069,1091,2209,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2125,1104,2152,1131)
+  Group name='Quick presets' enabled=True focusable=False rect=(1779,1191,2209,1267)
+  Button name='Tray 446' enabled=True focusable=True rect=(1779,1226,2209,1267) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1789,1236,1809,1256)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1779,1303,1974,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1826,1303,1956,1349)
+  Button name='Quit' enabled=True focusable=True rect=(2111,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2129,1316,2149,1336)
+  Text name='Quit' enabled=True focusable=False rect=(2159,1303,2191,1349)
 saved 446-tray-pilot-en-light-panel-airplane-hidden.png (470x604 physical crop of the app's own window)
 panel with Airplane Mode off: HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasMacOrDrivePath=False
 native menu entries with the Airplane Mode tray choice off:
@@ -242,33 +242,33 @@ native menu entries with the Airplane Mode tray choice off:
   enabled=True submenu=False title='Quit'
 native menu with Airplane Mode off: ItemCount=12 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
 saved 446-tray-pilot-en-light-menu-airplane-hidden.png (330x184 physical crop of the app's own window)
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel tree after enabling the Airplane Mode tray choice again:
-  Group name='Quick controls' enabled=True focusable=False rect=(1789,761,2259,1364)
-  Text name='OpenSCL4' enabled=True focusable=False rect=(1849,776,2239,801)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1809,811,2239,1036)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1934,847,2219,874)
-  Text name='Connected' enabled=True focusable=False rect=(1952,884,2218,904)
-  Text name='Left: 96 %' enabled=True focusable=False rect=(1819,936,1947,1021)
-  Text name='Right: 98 %' enabled=True focusable=False rect=(1954,936,2082,1021)
-  Text name='Case: 100 %' enabled=True focusable=False rect=(2090,936,2218,1021)
-  Group name='Sound mode' enabled=True focusable=False rect=(1809,1056,2239,1171)
-  Button name='Normal' enabled=True focusable=True rect=(1809,1091,1949,1171) toggle=On
-  Custom name='' enabled=True focusable=False rect=(1865,1104,1892,1131)
-  Button name='Noise Canceling' enabled=True focusable=True rect=(1954,1091,2094,1171) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(2010,1104,2037,1131)
-  Button name='Transparency' enabled=True focusable=True rect=(2099,1091,2239,1171) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(2155,1104,2182,1131)
-  Group name='Quick presets' enabled=True focusable=False rect=(1809,1191,2239,1267)
-  Button name='Tray 446' enabled=True focusable=True rect=(1809,1226,2239,1267) toggle=Off
-  Custom name='' enabled=True focusable=False rect=(1819,1236,1839,1256)
-  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1809,1303,2004,1349)
-  Image name='' enabled=True focusable=False rect=(1826,1316,1846,1336)
-  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1856,1303,1986,1349)
-  Button name='Quit' enabled=True focusable=True rect=(2141,1303,2238,1349)
-  Image name='' enabled=True focusable=False rect=(2159,1316,2179,1336)
-  Text name='Quit' enabled=True focusable=False rect=(2189,1303,2221,1349)
+  Group name='Quick controls' enabled=True focusable=False rect=(1759,761,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,776,2209,801)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,811,2209,1036)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,847,2189,874)
+  Text name='Connected' enabled=True focusable=False rect=(1922,884,2188,904)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1789,936,1917,1021)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1924,936,2052,1021)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(2060,936,2188,1021)
+  Group name='Sound mode' enabled=True focusable=False rect=(1779,1056,2209,1171)
+  Button name='Normal' enabled=True focusable=True rect=(1779,1091,1919,1171) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1835,1104,1862,1131)
+  Button name='Noise Canceling' enabled=True focusable=True rect=(1924,1091,2064,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1980,1104,2007,1131)
+  Button name='Transparency' enabled=True focusable=True rect=(2069,1091,2209,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2125,1104,2152,1131)
+  Group name='Quick presets' enabled=True focusable=False rect=(1779,1191,2209,1267)
+  Button name='Tray 446' enabled=True focusable=True rect=(1779,1226,2209,1267) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1789,1236,1809,1256)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1779,1303,1974,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1826,1303,1956,1349)
+  Button name='Quit' enabled=True focusable=True rect=(2111,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2129,1316,2149,1336)
+  Text name='Quit' enabled=True focusable=False rect=(2159,1303,2191,1349)
 saved 446-tray-pilot-en-light-panel-airplane-restored.png (470x604 physical crop of the app's own window)
 native menu after enabling the Airplane Mode tray choice again:
   enabled=False submenu=False title='Liberty 4 Pro · Connected'
@@ -284,23 +284,23 @@ native menu after enabling the Airplane Mode tray choice again:
   enabled=True submenu=False title='Open OpenSCL4'
   enabled=True submenu=False title='Quit'
 saved 446-tray-pilot-en-light-menu-airplane-restored.png (330x184 physical crop of the app's own window)
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
 tray item Battery saved off=True
 tray item Sound mode saved off=True
 tray item Quick presets saved off=True
-tray icon: place=taskbar rect=(2244,1380,2274,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
 panel tree with every tray section disabled:
-  Group name='Quick controls' enabled=True focusable=False rect=(1789,1087,2259,1364)
-  Text name='OpenSCL4' enabled=True focusable=False rect=(1849,1102,2239,1127)
-  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1809,1137,2239,1267)
-  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1934,1173,2219,1200)
-  Text name='Connected' enabled=True focusable=False rect=(1952,1210,2218,1230)
-  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1809,1303,2004,1349)
-  Image name='' enabled=True focusable=False rect=(1826,1316,1846,1336)
-  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1856,1303,1986,1349)
-  Button name='Quit' enabled=True focusable=True rect=(2141,1303,2238,1349)
-  Image name='' enabled=True focusable=False rect=(2159,1316,2179,1336)
-  Text name='Quit' enabled=True focusable=False rect=(2189,1303,2221,1349)
+  Group name='Quick controls' enabled=True focusable=False rect=(1759,1087,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,1102,2209,1127)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,1137,2209,1267)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,1173,2189,1200)
+  Text name='Connected' enabled=True focusable=False rect=(1922,1210,2188,1230)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1779,1303,1974,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1826,1303,1956,1349)
+  Button name='Quit' enabled=True focusable=True rect=(2111,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2129,1316,2149,1336)
+  Text name='Quit' enabled=True focusable=False rect=(2159,1303,2191,1349)
 saved 446-tray-pilot-en-light-panel-sections-disabled.png (470x278 physical crop of the app's own window)
 native menu entries with sections disabled:
   enabled=False submenu=False title='Liberty 4 Pro · Connected'
@@ -312,8 +312,8 @@ saved 446-tray-pilot-en-light-menu-sections-disabled.png (278x95 physical crop o
 === application log ===
 log file: logs/openscl4.log (4 lines)
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-18T12:40:57.750707Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-19T03:40:52.161009Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
   OpenSCL4 2.14.0 (windows, x86_64)
-  2026-12-18T12:41:52.227022Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-19T03:41:45.318356Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
 session events: opened,closed
 recovered from clipped first show: False
