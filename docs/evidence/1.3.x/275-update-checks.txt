@@ -1,0 +1,39 @@
+PASS the packaged closed build opens the window on the prepared 1.x configuration
+PASS the saved 1.x device is offered as a saved card
+PASS the saved card names the Liberty 4 Pro
+PASS the virtual A3954 session confirms its firmware
+PASS the saved card offers the Connect action
+PASS the Open action can be focused with the keyboard
+PASS the Overview of the virtual device opens
+PASS the saved quick-preset card is shown by its saved layout
+PASS the saved equalizer order keeps the equalizer card visible
+PASS the migrated quick preset is listed in the confirmed library
+PASS the migrated equalizer profile reached the overview
+PASS the saved card order starts with the quick-preset card
+PASS the saved card order keeps the sound mode after the equalizer
+PASS the saved dark theme reaches the window
+PASS the Equalizer entry can be focused with the keyboard
+PASS the Equalizer page opens on the saved library
+PASS the migrated 1.x equalizer profile is listed
+PASS the first packaged start over 1.x data closes with WM_CLOSE and exits
+PASS the first packaged start over 1.x data exits with code 0
+PASS the 1.x database is byte-identical after the import
+PASS the saved platform configuration is not rewritten by the import
+PASS the retained 1.x snapshot is written for recovery
+PASS the versioned profile store is published
+PASS the completed import is marked
+PASS the imported equalizer profiles of both 1.x models are in the versioned store
+PASS the imported quick preset is in the versioned store
+PASS the migration marker is the completed schema version 1
+PASS the log records one completed 1.x profile import
+PASS the app log has no import failure
+PASS the packaged build starts again on the migrated data
+PASS the second packaged start closes with WM_CLOSE and exits
+PASS the second packaged start exits with code 0
+PASS the second start leaves the versioned store unchanged
+PASS the second start leaves the import marker unchanged
+PASS the second start leaves the 1.x database unchanged
+PASS the second start imports nothing a second time
+PASS the saved content scale is applied to the window layout
+PASS the packaged start at the saved 100 % scale closes with WM_CLOSE and exits
+PASS the packaged start at the saved 100 % scale exits with code 0

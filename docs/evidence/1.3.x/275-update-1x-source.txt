@@ -1,0 +1,24 @@
+OpenSCL4 1.x update source data provenance (#275)
+
+The 1.x source database used for the fixture-based update check was produced by the real v1.0.2 Windows client,
+started with an isolated OPENSCL4_CONFIG_DIR (no owner data):
+artifact: openscl4-1.0.2-windows-x86_64.exe (sha256 9BCC716722860CF3313D24C664C1E0FA3E41067596AB336B6A5268A30E9CD726)
+client log first line: OpenSCL4 1.0.2 (windows, x86_64)
+
+database.sqlite created by that client:
+user_version: 1
+tables: equalizer_profile, paired_device, quick_preset
+rows[equalizer_profile]: 0
+rows[paired_device]: 0
+rows[quick_preset]: 0
+sha256 of the empty 1.x database: 69B2002E7057A60ECB4861FE2295EF1EB2BA49BBFA0462A5DC5FFB949AC0E640
+
+Afterwards the repository 1.x fixture records (#273) were written into a copy of this database through the
+project's own storage layer (openscq30_lib storage: one saved Liberty 4 Pro, equalizer profiles for A3954 and
+A3062, one quick preset for A3954). The packaged 2.14.0 portable then ran on that prepared directory; the import
+result, the untouched source hash and the repeated-start behaviour are in 275-update-checks.txt and
+275-update-uia.txt. This is fixture data, not a real user profile upgrade.
+
+Note: the v1.0.2 process above was ended by the harness after the database and log appeared; the 1.x client does
+not need a clean exit to create its data files, and no owner data was read or written.
+

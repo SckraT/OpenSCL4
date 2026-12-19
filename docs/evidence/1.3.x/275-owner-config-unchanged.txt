@@ -1,0 +1,19 @@
+owner configuration directory: %APPDATA%/openscl4
+before: exists=True files=4 bytes=185231 manifestSha256=8666098F30C206CC96DE9D8D296606152DCB82BF0C12FEE98F5C52C4840CF574
+  before database.sqlite size=36864
+  before desktop-preferences.json size=284
+  before logs/openscl4.log size=147834
+  before openscl4-config.toml size=249
+isolated launch: window=True closed=True exit=0
+PASS the isolated launch opens the window and exits with code 0
+after: exists=True files=4 bytes=185231 manifestSha256=8666098F30C206CC96DE9D8D296606152DCB82BF0C12FEE98F5C52C4840CF574
+  after database.sqlite size=36864
+  after desktop-preferences.json size=284
+  after logs/openscl4.log size=147834
+  after openscl4-config.toml size=249
+PASS the owner configuration directory has the same files, sizes and hashes after the run
+result: owner configuration directory unchanged: True
+isolated configuration received the app data: files=3 bytes=36948
+  isolated database.sqlite size=36864
+  isolated logs/openscl4.log size=34
+  isolated openscl4-config.toml size=50

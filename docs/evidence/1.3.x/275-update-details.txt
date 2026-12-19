@@ -1,0 +1,4 @@
+sidebar width at the saved 125 % scale: 338 physical px
+window background at the saved 125 % scale: rgb(35,31,41)
+sidebar width at the saved 100 % scale: 265 physical px
+saved content scale 125 vs 100 widens the sidebar by a factor of 1.275
