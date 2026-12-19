@@ -1634,6 +1634,30 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
+    fun dismissingAnOlderCardCannotSuppressTheNextResult() = runBlocking {
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        storedPresets.result = confirmedApply(1L)
+        showModularReady()
+        clickDisplayed("A")
+        val displayed = requireNotNull(viewModel.modularStoredPresets.value.feedback)
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("B")
+        viewModel.dismissModularPresetFeedback(displayed)
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+        val refusal = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        delayed.complete(refusal)
+        val expected = ModularStoredPresetFeedback.Result("B", ModularStoredPresetAction.APPLY, refusal)
+        assertEquals(expected, viewModel.modularStoredPresets.value.feedback)
+        viewModel.dismissModularPresetFeedback(displayed)
+        assertEquals(expected, viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
     fun aLateDeleteDoesNotClearANewAppliedVersion() = runBlocking {
         showModularWithPresets("A", 1L)
         val delayed = CompletableDeferred<StoredQuickPresetsState>()

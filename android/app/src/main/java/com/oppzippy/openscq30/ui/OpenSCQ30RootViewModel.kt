@@ -850,9 +850,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
             )
         }
 
-    fun dismissModularPresetFeedback() {
-        presetFeedbackAttempt += 1
-        _modularStoredPresets.update { it.copy(feedback = null) }
+    fun dismissModularPresetFeedback(displayed: ModularStoredPresetFeedback) {
+        // Closing a card only dismisses that publication. Another action may already be pending.
+        _modularStoredPresets.update { state ->
+            if (state.feedback === displayed) state.copy(feedback = null) else state
+        }
     }
 
     private fun runPresetWrite(
