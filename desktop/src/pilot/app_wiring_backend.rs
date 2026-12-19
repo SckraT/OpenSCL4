@@ -865,16 +865,24 @@ impl Backend {
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
             RetryAction::FactoryPreset(setting) => self.eq.retry_factory(&window, setting, token),
             RetryAction::Setting(request) => self.settings.retry(&window, request, token),
-            RetryAction::Preset(name) => self.library.retry(
-                &window,
-                super::app_library::LibraryRequest::Preset(name),
-                token,
-            ),
-            RetryAction::Profile(name) => self.library.retry(
-                &window,
-                super::app_library::LibraryRequest::Profile(name),
-                token,
-            ),
+            RetryAction::Preset(name) => {
+                self.library.retry(
+                    &window,
+                    super::app_library::LibraryRequest::Preset(name),
+                    token,
+                );
+                // A retried application makes the library busy immediately; republish the tray
+                // panel/menu now so its preset controls show the disabled state concurrently.
+                self.render_tray();
+            }
+            RetryAction::Profile(name) => {
+                self.library.retry(
+                    &window,
+                    super::app_library::LibraryRequest::Profile(name),
+                    token,
+                );
+                self.render_tray();
+            }
         }
     }
 
@@ -1970,6 +1978,9 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().apply_profile(&window, name.as_str());
             }
+            // The library is busy while the profile applies; an already shown tray panel/menu
+            // must stop offering quick presets immediately, not only after the next session event.
+            backend.render_tray();
         });
     });
 

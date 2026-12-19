@@ -16002,6 +16002,7 @@ mod tests {
         drop(crate::pilot::migration::fixture::legacy_database(&source));
         let library = crate::pilot::open_library(directory.path());
         let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
+        backend_value(|backend| backend.install_test_tray_panel());
         let release = ledger.hold_next_reply();
         window.global::<Actions>().invoke_eq_apply(PROFILE.into());
         // Wait until the profile command actually reaches the held transport reply, so no
@@ -16023,6 +16024,17 @@ mod tests {
         assert!(
             !preset.enabled && !view.accepts(&TrayPanelAction::ApplyPreset(preset.key.clone())),
             "the tray must not offer a quick preset it cannot admit while the profile apply is in flight"
+        );
+        let host = backend_value(|backend| backend.tray_panel_host_for_test())
+            .expect("the test tray panel host is installed");
+        let rendered = host.panel().get_presets();
+        let rendered_preset = (0..rendered.row_count())
+            .filter_map(|index| rendered.row_data(index))
+            .find(|preset| preset.name.as_str() == PRESET)
+            .expect("the rendered panel lists the quick preset");
+        assert!(
+            !rendered_preset.enabled,
+            "an already rendered tray panel must disable presets immediately when the profile apply starts"
         );
         let frames_before = ledger.frames().len();
         let admitted = tray_apply_preset(PRESET);
