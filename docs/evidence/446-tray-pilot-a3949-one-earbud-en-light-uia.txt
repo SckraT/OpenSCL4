@@ -1,0 +1,186 @@
+scenario: mode=pilot device=A3949 language=en theme=light contentScale=100 endWith=panel
+exe: openscl4.exe
+launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=virtual-one-earbud)
+main window: hwnd=0x3BA12B6 1618x1072 at 64,64
+main window tree after start:
+  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(88,124,353,191)
+  Image name='' enabled=True focusable=False rect=(99,135,141,177)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(153,138,246,158)
+  Text name='Connected' enabled=True focusable=False rect=(166,162,246,178)
+  TabItem name='Overview' enabled=True focusable=True rect=(88,209,353,251)
+  Image name='' enabled=True focusable=False rect=(101,218,124,241)
+  Text name='Overview' enabled=True focusable=False rect=(138,209,210,251)
+  Text name='SOUND' enabled=True focusable=False rect=(88,255,353,290)
+  TabItem name='Sound mode' enabled=True focusable=True rect=(88,294,353,336)
+  Image name='' enabled=True focusable=False rect=(101,303,124,326)
+  Text name='Sound mode' enabled=True focusable=False rect=(138,294,234,336)
+  TabItem name='Equalizer' enabled=True focusable=True rect=(88,340,353,382)
+  Image name='' enabled=True focusable=False rect=(101,350,124,373)
+  Text name='Equalizer' enabled=True focusable=False rect=(138,340,208,382)
+  TabItem name='Sound and effects' enabled=True focusable=True rect=(88,387,353,429)
+  Image name='' enabled=True focusable=False rect=(101,396,124,419)
+  Text name='Sound and effects' enabled=True focusable=False rect=(138,387,279,429)
+  TabItem name='Quick presets' enabled=True focusable=True rect=(88,433,353,475)
+  Image name='' enabled=True focusable=False rect=(101,442,124,465)
+  Text name='Quick presets' enabled=True focusable=False rect=(138,433,243,475)
+  Text name='DEVICE' enabled=True focusable=False rect=(88,479,353,514)
+  TabItem name='Controls' enabled=True focusable=True rect=(88,518,353,560)
+  Image name='' enabled=True focusable=False rect=(101,527,124,550)
+  Text name='Controls' enabled=True focusable=False rect=(138,518,203,560)
+  TabItem name='Comfort' enabled=True focusable=True rect=(88,564,353,606)
+  Image name='' enabled=True focusable=False rect=(101,573,124,596)
+  Text name='Comfort' enabled=True focusable=False rect=(138,564,200,606)
+  TabItem name='Power and prompts' enabled=True focusable=True rect=(88,610,353,652)
+  Image name='' enabled=True focusable=False rect=(101,620,124,643)
+  Text name='Power and prompts' enabled=True focusable=False rect=(138,610,288,652)
+  TabItem name='Connections' enabled=True focusable=True rect=(88,657,353,699)
+  Image name='' enabled=True focusable=False rect=(101,666,124,689)
+  Text name='Connections' enabled=True focusable=False rect=(138,657,234,699)
+  TabItem name='Case' enabled=True focusable=True rect=(88,703,353,745)
+  Image name='' enabled=True focusable=False rect=(101,712,124,735)
+  Text name='Case' enabled=True focusable=False rect=(138,703,176,745)
+  TabItem name='About the device' enabled=True focusable=True rect=(88,749,353,791)
+  Image name='' enabled=True focusable=False rect=(101,758,124,781)
+  Text name='About the device' enabled=True focusable=False rect=(138,749,268,791)
+  TabItem name='My devices' enabled=True focusable=True rect=(88,977,353,1019)
+  Image name='' enabled=True focusable=False rect=(101,986,124,1009)
+  Text name='My devices' enabled=True focusable=False rect=(138,977,226,1019)
+  TabItem name='Diagnostics' enabled=True focusable=True rect=(88,1023,353,1065)
+  Image name='' enabled=True focusable=False rect=(101,1032,124,1055)
+  Text name='Diagnostics' enabled=True focusable=False rect=(138,1023,226,1065)
+  TabItem name='Settings' enabled=True focusable=True rect=(88,1069,353,1111)
+  Image name='' enabled=True focusable=False rect=(101,1078,124,1101)
+  Text name='Settings' enabled=True focusable=False rect=(138,1069,201,1111)
+  Text name='My devices' enabled=True focusable=False rect=(410,132,1456,157)
+  Text name='Your devices.' enabled=True focusable=False rect=(410,157,1456,205)
+  Text name='All your familiar headphones in one place.' enabled=True focusable=False rect=(410,205,1456,226)
+  Button name='Add device' enabled=True focusable=True rect=(1479,180,1630,226)
+  Image name='' enabled=True focusable=False rect=(1496,193,1516,213)
+  Text name='Add device' enabled=True focusable=False rect=(1526,180,1612,226)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(410,252,801,702)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(435,277,776,293)
+  Image name='' enabled=True focusable=False rect=(435,305,776,480)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(435,493,776,525)
+  Text name='04.29 / 04.29 / 01.58' enabled=True focusable=False rect=(435,538,776,556)
+  Text name='Connected' enabled=True focusable=False rect=(435,569,776,587)
+  Button name='Open' enabled=True focusable=True rect=(435,630,776,676)
+  Image name='' enabled=True focusable=False rect=(570,643,590,663)
+  Text name='Open' enabled=True focusable=False rect=(600,630,642,676)
+  Group name='Liberty 4 Pro · test' enabled=True focusable=False rect=(824,252,1215,702)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(849,277,1150,317)
+  Button name='Forget device' enabled=True focusable=True rect=(1151,277,1191,317)
+  Image name='' enabled=True focusable=False rect=(1160,285,1182,307)
+  Image name='' enabled=True focusable=False rect=(849,329,1190,504)
+  Text name='Liberty 4 Pro · test' enabled=True focusable=False rect=(849,517,1190,549)
+  Text name='Saved device · Not connected' enabled=True focusable=False rect=(849,562,1190,580)
+  Button name='Connect' enabled=True focusable=True rect=(849,630,1190,676)
+  Image name='' enabled=True focusable=False rect=(972,643,992,663)
+  Text name='Connect' enabled=True focusable=False rect=(1002,630,1068,676)
+  Group name='Space One Pro · test' enabled=True focusable=False rect=(1238,252,1629,702)
+  Text name='SOUNDCORE · A3062' enabled=True focusable=False rect=(1263,277,1564,317)
+  Button name='Forget device' enabled=True focusable=True rect=(1565,277,1605,317)
+  Image name='' enabled=True focusable=False rect=(1574,285,1596,307)
+  Image name='' enabled=True focusable=False rect=(1263,329,1604,504)
+  Text name='Space One Pro · test' enabled=True focusable=False rect=(1263,517,1604,549)
+  Text name='Saved device · Not connected' enabled=True focusable=False rect=(1263,562,1604,580)
+  Button name='Connect' enabled=True focusable=True rect=(1263,630,1604,676)
+  Image name='' enabled=True focusable=False rect=(1386,643,1406,663)
+  Text name='Connect' enabled=True focusable=False rect=(1416,630,1482,676)
+  Group name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(410,724,801,1174)
+  Text name='SOUNDCORE · A3949' enabled=True focusable=False rect=(435,749,736,789)
+  Button name='Forget device' enabled=True focusable=True rect=(737,749,777,789)
+  Image name='' enabled=True focusable=False rect=(745,758,767,780)
+  Image name='' enabled=True focusable=False rect=(435,802,776,977)
+  Text name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(435,989,776,1021)
+  Text name='Saved device · Not connected' enabled=True focusable=False rect=(435,1034,776,1052)
+  Button name='Add device' enabled=True focusable=True rect=(824,724,1215,1174)
+  Image name='' enabled=True focusable=False rect=(1001,898,1038,935)
+  Text name='Add device' enabled=True focusable=False rect=(824,948,1215,969)
+  Text name='A model, then its paired device' enabled=True focusable=False rect=(824,982,1215,1000)
+  Text name='Connected to Liberty 4 Pro' enabled=True focusable=False rect=(405,1090,581,1126)
+pilot session events after startup: opened
+pilot session events after target switch: opened,closed,opened
+main window Overview tree for the one-earbud A3949 target:
+  Text name='Connected' enabled=True focusable=False rect=(166,162,279,178)
+  Text name='Connected' enabled=True focusable=False rect=(600,340,672,358)
+  Text name='1 earbud' enabled=True focusable=False rect=(703,340,758,358)
+  Text name='Left: 100%' enabled=True focusable=False rect=(1363,253,1478,338)
+  Text name='Left' enabled=True focusable=False rect=(1373,263,1468,284)
+  Text name='Right: —' enabled=True focusable=False rect=(1485,253,1600,338)
+  Text name='Right' enabled=True focusable=False rect=(1495,263,1590,284)
+  Text name='—' enabled=True focusable=False rect=(1495,287,1590,322)
+  Text name='Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.' enabled=True focusable=False rect=(465,542,1615,564)
+  Text name='Available when both earbuds are connected' enabled=True focusable=False rect=(435,670,1605,690)
+  Text name='Connected to P20i / P25i / R50i' enabled=True focusable=False rect=(405,1090,612,1126)
+saved 446-tray-pilot-a3949-one-earbud-en-light-one-earbud-main.png (1618x1072 PrintWindow capture of the app's own window)
+=== hide main window into notification area ===
+=== first real left click on the tray icon ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel first show: rect=(1759,992,2229,1365) size=470x373 exstyle=0x190
+work area=(0,0,2560,1380) taskbar=(0,1380,2560,1440) dpi=120 expectedWidth=470
+panel accessibility tree on first show:
+  Group name='Quick controls' enabled=True focusable=False rect=(1759,992,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,1007,2209,1032)
+  Group name='P20i / P25i / R50i' enabled=True focusable=False rect=(1779,1042,2209,1267)
+  Text name='P20i / P25i / R50i' enabled=True focusable=False rect=(1904,1078,2189,1105)
+  Text name='Connected' enabled=True focusable=False rect=(1922,1115,2188,1135)
+  Text name='Left: 100 %' enabled=True focusable=False rect=(1789,1167,1975,1252)
+  Text name='Right: Unknown' enabled=True focusable=False rect=(1983,1167,2188,1252)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1779,1303,1974,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1826,1303,1956,1349)
+  Button name='Quit' enabled=True focusable=True rect=(2111,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2129,1316,2149,1336)
+  Text name='Quit' enabled=True focusable=False rect=(2159,1303,2191,1349)
+shell tooltip popups overlapping the panel before the panel-open capture: 0
+saved 446-tray-pilot-a3949-one-earbud-en-light-panel-open.png (470x373 physical crop of the app's own window)
+panel content fit on first show: fits=True window=470x373
+panel tree evaluation:
+  HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasMacOrDrivePath=False
+=== Escape closes only the panel ===
+=== repeated left click on the tray icon hides the panel ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel reopened for interactive checks:
+  rect=(1759,992,2229,1365) size=470x373 foreground=71044962
+saved 446-tray-pilot-a3949-one-earbud-en-light-panel-reopened.png (470x373 physical crop of the app's own window)
+=== keyboard Tab walk over the panel ===
+focusable panel buttons: Open OpenSCL4, Quit
+tab 1 focus: Button 'Open OpenSCL4' pid=24808
+saved 446-tray-pilot-a3949-one-earbud-en-light-panel-focus.png (470x373 physical crop of the app's own window)
+tab 2 focus: Button 'Quit' pid=24808
+tab 3 focus: Button 'Open OpenSCL4' pid=24808
+tab 4 focus: Button 'Quit' pid=24808
+=== panel Open button restores the main window ===
+saved 446-tray-pilot-a3949-one-earbud-en-light-main-after-open.png (1618x1072 PrintWindow capture of the app's own window)
+=== outside click closes only the panel ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+outside click target: main window title bar at 603,82 (away from the window buttons)
+=== second launch restores the hidden main window ===
+=== native right-click menu ===
+native menu window: hwnd=0x23118BE rect=(2229,1263,2537,1410) foreground=28836424
+native menu entries read with MN_GETHMENU/GetMenuStringW:
+  i=0 depth=0 enabled=False submenu=False id=0x100 title='P20i / P25i / R50i · Connected' rect=True
+  i=1 depth=0 enabled=False submenu=False id=0x101 title='Left 100% · Right —' rect=True
+  i=2 depth=0 enabled=True submenu=True id=0xFFFFFFFF title='Quick presets' rect=True
+    i=0 depth=1 enabled=False submenu=False id=0x102 title='No presets yet' rect=False
+  i=3 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
+  i=4 depth=0 enabled=True submenu=False id=0x103 title='Open OpenSCL4' rect=True
+  i=5 depth=0 enabled=True submenu=False id=0x104 title='Quit' rect=True
+UIA view of native menu popup: process=24808 class=#32768 type=ControlType.Pane descendants=0
+native menu evaluation: ItemCount=7 DeviceStatus=True BatteryLine=True ModesMenu=False ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
+saved 446-tray-pilot-a3949-one-earbud-en-light-menu.png (308x147 physical crop of the app's own window)
+=== native menu Open item restores the hidden main window ===
+saved 446-tray-pilot-a3949-one-earbud-en-light-main-after-menu-open.png (1618x1072 PrintWindow capture of the app's own window)
+=== explicit Quit via panel ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+=== application log ===
+log file: logs/openscl4.log (6 lines)
+  OpenSCL4 2.14.0 (windows, x86_64)
+  2026-12-19T03:43:28.494617Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-19T03:43:29.487179Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+  2026-12-19T03:43:29.487473Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  OpenSCL4 2.14.0 (windows, x86_64)
+  2026-12-19T03:43:48.394104Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+session events: opened,closed,opened,closed
+recovered from clipped first show: False

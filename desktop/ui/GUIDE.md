@@ -236,6 +236,46 @@ it also catches a missing `accessible-*` binding. Both entries share one sidebar
 SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
 with `-ReleaseWindow`, in the release window, and the two runs must agree.
 
+5. **Windows tray panel acceptance** (`scripts/tray-panel-check.ps1`): drives the real notification-area icon with
+   Win32 mouse input, reads the panel through UI Automation and its native right-click menu through the `#32768`
+   popup's Win32 menu (the popup exposes no UIA menu items on Windows), and checks the first-show size, modes,
+   presets, Open, Quit, repeated click, Escape, outside click, second launch and pilot session log. It starts either
+   the release path with `OPENSCQ30_DEMO=A3954` (`-Mode release`) or `--desktop-pilot` with the virtual responder
+   (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954` (`-Mode release` or `pilot`),
+   `-Device A3062|A3949` only with `-Mode pilot` (their saved virtual records), `-ContentScale 100|110|125` (the
+   application content scale), `-EndWith panel|menu` and the debug pilot opener selector
+   `-PilotOpener virtual|virtual-one-earbud|virtual-fault`. `virtual-one-earbud` (`-Mode pilot -Device A3949`) uses
+   the debug `VirtualA3949OneEarbud` responder: the main window shows `1 earbud`, the left battery and a dash for
+   the missing right earbud with the unavailable-equalizer/LDAC note, while the panel shows `Left: 100 %` and
+   `Right: Unknown`; it is never selected by a release build. `-Scenario fault -PilotOpener virtual-fault` runs the
+   focused A3954 link-loss/recovery acceptance: `OPENSCL4_PILOT_TEST_FAULT_DIR` names a directory (default: system
+   temp `openscl4-pilot-fault`); writing `drop` makes the debug `ControllableVirtualSoundcoreDevice` drop the link
+   and refuse connects while `recover` is absent, and writing `recover` lets the same session retry and confirm
+   Ready. Both files are consumed by the app's watcher; the info logs use target `openscq30_desktop::pilot_fault`.
+   The scenario checks Reconnecting with disabled mode tiles, refuses a real click on the disabled Normal tile,
+   checks the held recovery state opens no new session, then writes `recover` and checks the same session returns to
+   Connected without replaying the refused command (the pre-fault slider stays 11 before an intentional post-recovery
+   Normal click moves it to 6). `-Mode release` reads the W7 legacy lifecycle debug lines (target
+   `openscq30_desktop::lifecycle`: `release session opened`, `release transport released`, `release session closed`)
+   with `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug`, and checks one
+   installed transport and that exact opened/released/closed order after the natural Quit. A pilot target switch from
+   the initial A3954 session to a saved A3062/A3949 record is checked in its log (`opened,closed,opened`) and in the
+   new panel and native menu, which must carry no previous A3954 name or case battery. Evidence is named
+   `docs/evidence/<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
+   `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
+   accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
+   the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, the
+   optional `Airplane Mode`/`Режим полёта` CheckRow (checked by default; saving `airplaneMode = false` removes only
+   the `AirplaneMode` tile/menu item of the release A3954, whose four modes become Noise Canceling, Transparency,
+   Normal; the pilot A3954 keeps its three confirmed modes, and re-enabling saves true and restores the release
+   tile), and the new `TrayBatteryTile` readings stay addressable by their full `<caption>: <value>` labels
+   (`Left: 0 %`, `Right: Unknown`, ...). The A3954 runs record `settings-tray-choices`, `panel-airplane-hidden`,
+   `menu-airplane-hidden`, `panel-airplane-restored` and `menu-airplane-restored` beside the usual screenshots, and
+   that no shell tooltip overlaps the panel when a panel screenshot is taken. The reference Windows host has one
+   display at 125 % (120 DPI); that is a property of the host, not a fixed assumption of the scenario, which reads
+   the window DPI, work area and taskbar it finds. Other display scales and multi-monitor geometry stay with the
+   W2 table tests unless a host provides them.
+
 **Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
 `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same
 `-EvidenceSet`. The UIA log names the screenshots and substitutes the worktree, configuration, output and
