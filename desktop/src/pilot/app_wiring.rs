@@ -16004,14 +16004,29 @@ mod tests {
         let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
         let release = ledger.hold_next_reply();
         window.global::<Actions>().invoke_eq_apply(PROFILE.into());
-        let offered = tray_panel_view()
+        let view = tray_panel_view();
+        let preset = view
             .presets
             .iter()
-            .any(|p| p.name == PRESET && p.enabled);
+            .find(|preset| preset.name == PRESET)
+            .expect("the saved quick preset remains listed while the profile is applied");
+        assert!(
+            !preset.enabled && !view.accepts(&TrayPanelAction::ApplyPreset(preset.key.clone())),
+            "the tray must not offer a quick preset it cannot admit while the profile apply is in flight"
+        );
+        let frames_before = ledger.frames().len();
         let admitted = tray_apply_preset(PRESET);
+        assert_eq!(
+            frames_before,
+            ledger.frames().len(),
+            "a disabled preset click sends no application frame"
+        );
         let _ = release.send(());
         super::stop();
-        assert_eq!(offered, admitted, "tray advertises a preset it will refuse");
+        assert!(
+            !admitted,
+            "the busy library refuses the disabled preset action"
+        );
     }
 
     #[test]
