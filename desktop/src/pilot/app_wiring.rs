@@ -15610,6 +15610,10 @@ mod tests {
         assert_eq!(1, ledger.mode_frames().len());
         ledger.swallow_next_mode_write.store(true, SeqCst);
         assert!(tray_apply_preset(PRESET));
+        wait_until(
+            "the preset's swallowed mode write reaches the transport",
+            || ledger.mode_frames().len() == 2,
+        );
         assert_eq!(
             Some(PRESET),
             tray_panel_view().pending_preset.as_deref(),
