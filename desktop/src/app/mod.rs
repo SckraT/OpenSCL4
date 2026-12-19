@@ -26,6 +26,7 @@ mod equalizer;
 mod presets;
 mod settings;
 pub mod tray;
+pub mod tray_panel;
 
 pub use tray::show_from_elsewhere;
 
@@ -157,6 +158,10 @@ pub struct App {
     tray: Option<crate::Tray>,
     tray_host: bool,
     tray_registered: bool,
+    /// The last confirmed snapshot of the current target, kept only for a stale tray view after link loss.
+    tray_last_confirmed: Option<DeviceSnapshot>,
+    /// Changes whenever the target or connection phase changes; stamps the tray panel view for action admission.
+    tray_epoch: u64,
 }
 
 thread_local! {
@@ -218,6 +223,8 @@ fn start_with_dispatch(
         tray: None,
         tray_host: !cfg!(target_os = "linux"),
         tray_registered: false,
+        tray_last_confirmed: None,
+        tray_epoch: 0,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     install_actions(window);
@@ -439,6 +446,7 @@ impl App {
                 });
             }
             Event::PairedDevices(paired) => {
+                let previous = self.current;
                 self.paired = paired;
                 if !self
                     .current
@@ -453,6 +461,10 @@ impl App {
                     self.current = featured_device(&self.paired, None, last).map(|p| p.mac_address);
                     self.connection = Connection::Off;
                     self.pending_write = None;
+                }
+                if self.current != previous {
+                    self.tray_last_confirmed = None;
+                    self.tray_epoch = self.tray_epoch.wrapping_add(1);
                 }
                 // open the device used last when the app starts
                 if !self.started {
@@ -504,13 +516,24 @@ impl App {
                 }
             }
             Event::Connecting(mac) => {
-                self.current = Some(mac);
-                self.connection = Connection::Connecting;
-                self.pending_write = None;
+                if self.current == Some(mac) {
+                    self.connection = Connection::Connecting;
+                    self.pending_write = None;
+                    self.tray_last_confirmed = None;
+                    self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                }
             }
             Event::Connected(snapshot) | Event::Changed(snapshot) => {
                 if self.current == Some(snapshot.mac_address) {
                     self.equalizer_changed(&snapshot);
+                    if !matches!(
+                        self.connection,
+                        Connection::Connected(_) | Connection::Recovering(_, _)
+                    ) || snapshot_of(&self.connection)
+                        .is_some_and(|previous| previous.mac_address != snapshot.mac_address)
+                    {
+                        self.tray_epoch = self.tray_epoch.wrapping_add(1);
+                    }
                     self.connection = Connection::Connected(snapshot);
                     // the snapshot is newer than any write cut off by the reconnect it followed
                     self.pending_write = None;
@@ -525,6 +548,8 @@ impl App {
                     self.editing_preset = None;
                     self.connection = Connection::Off;
                     self.pending_write = None;
+                    self.tray_last_confirmed = None;
+                    self.tray_epoch = self.tray_epoch.wrapping_add(1);
                 }
             }
             Event::Recovering {
@@ -542,6 +567,7 @@ impl App {
                         }
                     };
                     self.connection = Connection::Recovering(snapshot, reason);
+                    self.tray_epoch = self.tray_epoch.wrapping_add(1);
                 }
             }
             Event::ConnectionLost {
@@ -549,6 +575,12 @@ impl App {
                 reason,
             } => {
                 if self.current == Some(mac_address) {
+                    if let Some(snapshot) = snapshot_of(&self.connection)
+                        .filter(|snapshot| snapshot.mac_address == mac_address)
+                    {
+                        self.tray_last_confirmed = Some(snapshot.clone());
+                    }
+                    self.tray_epoch = self.tray_epoch.wrapping_add(1);
                     self.equalizer_disconnected();
                     self.editing_preset = None;
                     self.connection = Connection::Lost(reason);
@@ -567,6 +599,8 @@ impl App {
                     self.open_on_connect = false;
                     self.connection = Connection::Failed(failure);
                     self.pending_write = None;
+                    self.tray_last_confirmed = None;
+                    self.tray_epoch = self.tray_epoch.wrapping_add(1);
                 }
             }
             Event::CommandFailed { command, failure } => match command {
@@ -740,6 +774,9 @@ impl App {
     }
 
     fn connect(&mut self, mac: MacAddr6, open: bool) {
+        self.tray_last_confirmed = None;
+        self.tray_epoch = self.tray_epoch.wrapping_add(1);
+        self.connection = Connection::Connecting;
         self.current = Some(mac);
         self.open_on_connect = open;
         self.failed_command = None;
@@ -2152,6 +2189,385 @@ mod tests {
                 changed[4],
                 "Tab reaches the one-earbud badge Toggle and Space changes it"
             );
+        });
+    }
+
+    fn tray_information(value: &str, translated: &str) -> Setting {
+        Setting::Information {
+            value: value.to_owned(),
+            translated_value: translated.to_owned(),
+        }
+    }
+
+    fn tray_ambient_mode(value: &str) -> Setting {
+        Setting::Select {
+            setting: openscq30_lib::settings::Select {
+                options: ["NoiseCanceling", "Transparency", "Normal"]
+                    .iter()
+                    .map(|option| (*option).into())
+                    .collect(),
+                localized_options: ["Noise canceling", "Transparency", "Normal"]
+                    .iter()
+                    .map(|label| (*label).to_owned())
+                    .collect(),
+            },
+            value: value.to_owned().into(),
+        }
+    }
+
+    fn tray_settings(ambient: Option<&str>) -> SettingMap {
+        let mut settings = SettingMap::from([
+            (
+                SettingId::BatteryLevelLeft,
+                tray_information("99/100", "99%"),
+            ),
+            (
+                SettingId::BatteryLevelRight,
+                tray_information("100/100", "100%"),
+            ),
+            (
+                SettingId::CaseBatteryLevel,
+                tray_information("10/10", "100%"),
+            ),
+            (
+                SettingId::TwsStatus,
+                tray_information("Connected", "Connected"),
+            ),
+            (SettingId::Ldac, Setting::Toggle { value: true }),
+        ]);
+        if let Some(ambient) = ambient {
+            settings.insert(SettingId::AmbientSoundMode, tray_ambient_mode(ambient));
+        }
+        settings
+    }
+
+    fn tray_snapshot(
+        mac_address: MacAddr6,
+        model: DeviceModel,
+        settings: SettingMap,
+    ) -> Box<DeviceSnapshot> {
+        Box::new(DeviceSnapshot {
+            mac_address,
+            model,
+            is_demo: true,
+            categories: Vec::new(),
+            settings,
+            presets: Vec::new(),
+            last_applied_preset: None,
+        })
+    }
+
+    #[test]
+    fn the_release_tray_panel_follows_the_connection_and_keeps_confirmed_data_stale_through_loss() {
+        use crate::app::tray::{
+            TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelConnection,
+            TrayPresetState,
+        };
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                assert_eq!(
+                    TrayPanelConnection::NoDevice,
+                    app.tray_panel_view().connection
+                );
+
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let off = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Disconnected, off.connection);
+                assert!(off.can_connect);
+                assert!(off.accepts(&TrayPanelAction::Connect));
+                assert!(off.batteries.is_empty());
+
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::Ldac,
+                        value: Value::Bool(true),
+                        is_enabled: true,
+                    }],
+                });
+                snapshot.last_applied_preset = Some("Work".into());
+                app.on_event(Event::Connected(snapshot.clone()));
+                let ready = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Ready, ready.connection);
+                assert_eq!(crate::view::model_name(model), ready.device_name);
+                assert_eq!(crate::view::model_art(model), ready.art);
+                assert_eq!(
+                    vec![
+                        TrayPanelBattery {
+                            slot: TrayBatterySlot::Left,
+                            percent: Some(99),
+                        },
+                        TrayPanelBattery {
+                            slot: TrayBatterySlot::Right,
+                            percent: Some(100),
+                        },
+                        TrayPanelBattery {
+                            slot: TrayBatterySlot::Case,
+                            percent: Some(100),
+                        },
+                    ],
+                    ready.batteries
+                );
+                assert_eq!(
+                    vec!["NoiseCanceling", "Transparency", "Normal"],
+                    ready
+                        .modes
+                        .iter()
+                        .map(|mode| mode.key.as_str())
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(Some(0), ready.mode_index);
+                assert!(ready.modes.iter().all(|mode| mode.enabled));
+                assert_eq!(TrayPresetState::AppliedLast, ready.presets[0].state);
+                assert!(ready.presets[0].enabled);
+                assert!(!ready.can_connect && !ready.can_retry);
+                assert!(ready.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+                assert!(ready.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+                assert!(!ready.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+
+                app.on_event(Event::Recovering {
+                    mac_address: mac,
+                    reason: SessionFailureReason::TransportLost,
+                });
+                let recovering = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Recovering, recovering.connection);
+                assert_eq!(ready.batteries, recovering.batteries);
+                assert_eq!(Some(0), recovering.mode_index);
+                assert!(recovering.modes.iter().all(|mode| !mode.enabled));
+                assert_eq!(
+                    TrayPresetState::MatchesCurrent,
+                    recovering.presets[0].state,
+                    "the stale applied mark is not the last applied mark of a live connection"
+                );
+                assert!(!recovering.presets[0].enabled);
+                assert!(
+                    !recovering.accepts(&TrayPanelAction::ChooseMode("Normal".into())),
+                    "writes are closed while the link recovers"
+                );
+
+                app.on_event(Event::ConnectionLost {
+                    mac_address: mac,
+                    reason: SessionFailureReason::TransportLost,
+                });
+                let lost = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Disconnected, lost.connection);
+                assert_eq!(
+                    ready.batteries, lost.batteries,
+                    "the last confirmed values stay visible as stale"
+                );
+                assert_eq!(Some(0), lost.mode_index);
+                assert!(lost.can_connect);
+                assert!(lost.accepts(&TrayPanelAction::Connect));
+                assert!(!lost.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+                assert!(lost.modes.iter().all(|mode| !mode.enabled));
+                assert!(!lost.presets[0].enabled);
+                assert_eq!(TrayPresetState::MatchesCurrent, lost.presets[0].state);
+
+                app.on_event(Event::ConnectFailed {
+                    mac_address: mac,
+                    failure: Failure::NotFound,
+                });
+                let failed = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Failed, failed.connection);
+                assert!(failed.batteries.is_empty());
+                assert!(failed.modes.is_empty());
+                assert!(failed.can_retry);
+                assert!(failed.accepts(&TrayPanelAction::Retry));
+                assert!(!failed.accepts(&TrayPanelAction::Connect));
+                assert_eq!(crate::view::model_name(model), failed.device_name);
+
+                app.on_event(Event::Connecting(mac));
+                let connecting = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Connecting, connecting.connection);
+                assert!(connecting.batteries.is_empty());
+                assert!(!connecting.can_connect && !connecting.can_retry);
+                assert!(!connecting.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+
+                app.on_event(Event::Connected(snapshot));
+                let again = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Ready, again.connection);
+                assert_eq!(ready.batteries, again.batteries);
+                assert_eq!(TrayPresetState::AppliedLast, again.presets[0].state);
+            });
+        });
+    }
+
+    #[test]
+    fn switching_the_release_tray_target_clears_data_and_rejects_previous_target_events() {
+        use crate::app::tray::{
+            TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelConnection,
+        };
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac_a = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let mac_b = MacAddr6::new(0, 0, 0, 0, 0, 2);
+                let model = DeviceModel::SoundcoreA3954;
+                for mac in [mac_a, mac_b] {
+                    app.paired.push(PairedDevice {
+                        mac_address: mac,
+                        model,
+                        is_demo: true,
+                    });
+                }
+                app.current = Some(mac_a);
+                let mut snapshot_a =
+                    tray_snapshot(mac_a, model, tray_settings(Some("NoiseCanceling")));
+                snapshot_a.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::Ldac,
+                        value: Value::Bool(true),
+                        is_enabled: true,
+                    }],
+                });
+                snapshot_a.last_applied_preset = Some("Work".into());
+                app.on_event(Event::Connected(snapshot_a.clone()));
+                let before = app.tray_panel_view();
+                assert_eq!(1, before.presets.len());
+                let request = before
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits the mode");
+
+                // The production connect path selects the second record of the same model; its snapshot has not
+                // arrived yet. Without the path's cleanup/epoch the old view would still be shown.
+                app.connect(mac_b, false);
+                assert_eq!(Some(mac_b), app.current);
+                let switching = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Connecting, switching.connection);
+                assert_ne!(
+                    before.stamp, switching.stamp,
+                    "connect opens a new tray action generation"
+                );
+                assert!(switching.batteries.is_empty());
+                assert!(switching.modes.is_empty());
+                assert!(switching.presets.is_empty());
+                assert!(
+                    !switching.still_admits(&request),
+                    "an action admitted for the previous record is stale after connect"
+                );
+                assert_eq!(None, switching.mode_index);
+                assert_eq!(crate::view::model_name(model), switching.device_name);
+                assert_eq!(crate::view::model_art(model), switching.art);
+                assert!(!switching.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+
+                // A late snapshot of the previous record (same model code) must not repopulate the view.
+                app.on_event(Event::Connected(snapshot_a.clone()));
+                let late_snapshot = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Connecting, late_snapshot.connection);
+                assert!(late_snapshot.batteries.is_empty());
+
+                // A late Connecting event of the old target must not select it again.
+                app.on_event(Event::Connecting(mac_a));
+                assert_eq!(Some(mac_b), app.current);
+                assert_eq!(
+                    TrayPanelConnection::Connecting,
+                    app.tray_panel_view().connection
+                );
+
+                let settings_b = SettingMap::from([
+                    (
+                        SettingId::BatteryLevelLeft,
+                        tray_information("50/100", "50%"),
+                    ),
+                    (
+                        SettingId::TwsStatus,
+                        tray_information("Disconnected", "Disconnected"),
+                    ),
+                    (SettingId::AmbientSoundMode, tray_ambient_mode("Normal")),
+                ]);
+                let snapshot_b = tray_snapshot(mac_b, model, settings_b);
+                app.on_event(Event::Connected(snapshot_b));
+                let ready_b = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Ready, ready_b.connection);
+                assert_eq!(
+                    vec![
+                        TrayPanelBattery {
+                            slot: TrayBatterySlot::Left,
+                            percent: Some(50),
+                        },
+                        TrayPanelBattery {
+                            slot: TrayBatterySlot::Right,
+                            percent: None,
+                        },
+                    ],
+                    ready_b.batteries,
+                    "the new record's own state, not the previous record's"
+                );
+                assert_ne!(before.stamp, ready_b.stamp);
+                assert!(
+                    !ready_b.still_admits(&request),
+                    "an action admitted for the previous target is stale after a same-model switch"
+                );
+                assert!(ready_b.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+            });
+        });
+    }
+
+    #[test]
+    fn the_release_tray_view_does_not_depend_on_the_main_window_being_visible() {
+        use crate::app::tray::TrayPanelConnection;
+
+        with_headless_window(|window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                window.hide().expect("the headless window hides");
+                let snapshot = tray_snapshot(mac, model, tray_settings(Some("Normal")));
+                app.on_event(Event::Connected(snapshot));
+                app.render();
+                let hidden = app.tray_panel_view();
+                assert_eq!(
+                    TrayPanelConnection::Ready,
+                    hidden.connection,
+                    "a hidden main window still receives the confirmed tray state"
+                );
+                assert_eq!(Some(2), hidden.mode_index);
+                assert!(hidden.is_current());
+                assert_eq!(3, hidden.batteries.len());
+            });
+        });
+    }
+
+    #[test]
+    fn the_release_tray_view_and_its_debug_carry_no_device_identifiers() {
+        use crate::app::tray::TrayPanelConnection;
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let snapshot = tray_snapshot(mac, model, tray_settings(Some("Normal")));
+                app.on_event(Event::Connected(snapshot));
+                let panel = app.tray_panel_view();
+                assert_eq!(TrayPanelConnection::Ready, panel.connection);
+                let debug = format!("{panel:?}");
+                assert!(!debug.contains("AA:BB"));
+                assert!(!debug.contains("aa:bb"));
+                assert!(!debug.contains("170.187"));
+                assert_eq!("TrayPanelStamp(..)", format!("{:?}", panel.stamp));
+            });
         });
     }
 }

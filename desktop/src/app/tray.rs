@@ -22,6 +22,8 @@ use crate::{
     rows::{self, Edit},
 };
 
+pub use super::tray_panel::*;
+
 fn native_battery_value(value: &str) -> String {
     value.replace(['\u{2068}', '\u{2069}'], "")
 }
@@ -308,6 +310,68 @@ pub(super) fn tray_report(previous: TrayPresence, current: TrayPresence) -> Tray
 }
 
 impl App {
+    /// The common tray-panel view of the release window's current connection.
+    ///
+    /// It reads only the state the window already has and never opens a connection, a subscription or a poll. A
+    /// snapshot of another target is not this target's state: after a target switch the view is `Connecting` with
+    /// no data until the new target's own snapshot arrives, even when both devices share the model code. A lost link
+    /// keeps the last confirmed snapshot as stale (`Disconnected`, all writes closed).
+    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn tray_panel_view(&self) -> TrayPanelView {
+        let stamp = TrayPanelStamp::new(self.tray_epoch, 0);
+        let Some(target) = self
+            .current
+            .and_then(|mac| self.paired.iter().find(|paired| paired.mac_address == mac))
+        else {
+            return TrayPanelView {
+                stamp,
+                ..TrayPanelView::default()
+            };
+        };
+        let (connection, snapshot) = match &self.connection {
+            Connection::Connected(snapshot) if snapshot.mac_address == target.mac_address => {
+                (TrayPanelConnection::Ready, Some(snapshot.as_ref()))
+            }
+            Connection::Recovering(snapshot, _) if snapshot.mac_address == target.mac_address => {
+                (TrayPanelConnection::Recovering, Some(snapshot.as_ref()))
+            }
+            Connection::Lost(_) => (
+                TrayPanelConnection::Disconnected,
+                self.tray_last_confirmed
+                    .as_ref()
+                    .filter(|snapshot| snapshot.mac_address == target.mac_address),
+            ),
+            Connection::Off => (TrayPanelConnection::Disconnected, None),
+            Connection::Failed(_) => (TrayPanelConnection::Failed, None),
+            Connection::Connecting | Connection::Connected(_) | Connection::Recovering(_, _) => {
+                (TrayPanelConnection::Connecting, None)
+            }
+        };
+        let model = snapshot.map_or(target.model, |snapshot| snapshot.model);
+        let mut view = TrayPanelView {
+            device_name: crate::view::model_name(model),
+            art: crate::view::model_art(model),
+            connection,
+            can_connect: connection == TrayPanelConnection::Disconnected,
+            can_retry: connection == TrayPanelConnection::Failed,
+            stamp,
+            ..TrayPanelView::default()
+        };
+        if let Some(snapshot) = snapshot {
+            let live = connection == TrayPanelConnection::Ready;
+            view.batteries = super::tray_panel::batteries_from_snapshot(snapshot);
+            let scale_preferred =
+                self.config.settings.sound_mode_view == crate::config::SoundModeView::Scale;
+            let (modes, mode_index) =
+                super::tray_panel::modes_from_snapshot(snapshot, scale_preferred, live);
+            view.modes = modes;
+            view.mode_index = mode_index;
+            view.presets = super::tray_panel::presets_from_snapshot(snapshot, live);
+        }
+        view
+    }
+
     /// Shows or takes away the tray icon, as the settings say.
     pub(super) fn sync_tray(&mut self) {
         match (

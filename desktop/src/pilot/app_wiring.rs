@@ -103,7 +103,7 @@ use crate::{
     AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, DeviceCard,
     DeviceUnavailable, FailureKind, LayoutBlock, LocalizedText, OverviewBlockData, OverviewRow,
     Page, QuickToggle, SettingsPanel,
-    app::tray::{TrayBinding, TrayHandlers},
+    app::tray::{TrayBinding, TrayHandlers, TrayPanelConnection},
     config::Config,
     equalizer::Numbers,
     model::{device_art::EarbudsColor, overview::OverviewBlock},
@@ -400,6 +400,7 @@ fn start(
         present,
         exiting: false,
         hidden_to_tray: false,
+        tray_connection: TrayPanelConnection::NoDevice,
         generation: 0,
         epoch: 0,
         attempt_rejected: false,
@@ -765,6 +766,9 @@ struct Backend {
     exiting: bool,
     /// Whether the window is off screen because the user closed it while a notification-area host showed the icon.
     hidden_to_tray: bool,
+    /// The tray panel's connection stage of the active target; the confirmed data comes from
+    /// [`AppDevices::confirmed`] and the presets from the library.
+    tray_connection: TrayPanelConnection,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
@@ -1016,7 +1020,7 @@ pub(super) fn firmware_text(state: &DeviceState) -> String {
 /// registry gave the driver rather than a second table. An unknown code maps to no storage model instead of
 /// panicking; the card then falls back to the driver's own code.
 pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
-    format!("Soundcore{}", driver.code()).parse().ok()
+    crate::app::tray_panel::device_model(driver)
 }
 
 /// Publishes a session snapshot's connection state into the existing `AppState`.
@@ -1375,6 +1379,9 @@ mod tests {
     use crate::LocalizedText;
     use crate::PilotText;
     use crate::TransferNote;
+    use crate::app::tray::{
+        TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelView, TrayPresetState,
+    };
     use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
@@ -6232,6 +6239,590 @@ mod tests {
                 "leaving the app released its session"
             );
         }
+    }
+
+    /// The tray panel view of the running backend. `with_backend` is a callback runner that returns no value; tests
+    /// that inspect the published view read the same thread-local backend directly.
+    fn tray_panel_view() -> TrayPanelView {
+        BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .tray_panel_view()
+        })
+    }
+
+    /// The connection generation of the running backend's shown snapshot.
+    fn tray_generation() -> u64 {
+        BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .generation
+        })
+    }
+
+    #[test]
+    fn the_pilot_tray_panel_publishes_the_confirmed_snapshot_without_a_new_connection() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+
+        let panel = tray_panel_view();
+        let state = a3954_state();
+        assert_eq!(TrayPanelConnection::Ready, panel.connection);
+        assert_eq!("Liberty 4 Pro", panel.device_name);
+        assert_eq!(
+            crate::view::model_art(storage_model(ModelDriver::A3954).expect("the storage model")),
+            panel.art
+        );
+        assert_eq!(
+            vec![
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Left,
+                    percent: Some(96),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Right,
+                    percent: Some(98),
+                },
+                TrayPanelBattery {
+                    slot: TrayBatterySlot::Case,
+                    percent: Some(100),
+                },
+            ],
+            panel.batteries
+        );
+        let current = state.sound_mode.expect("the fixture reports a mode").code();
+        assert_eq!(
+            Some(current),
+            panel
+                .mode_index
+                .map(|index| panel.modes[index].key.as_str())
+        );
+        assert!(panel.modes.len() >= 3);
+        assert!(panel.modes.iter().all(|mode| mode.enabled));
+        assert!(
+            panel.presets.is_empty(),
+            "the empty test library offers no presets"
+        );
+        assert!(panel.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert!(!panel.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert_eq!(1, opener.opens(), "reading the view opened no connection");
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_panel_keeps_confirmed_data_stale_and_closes_writes_after_loss() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let before = tray_panel_view();
+        let confirmed = a3954_state();
+        let generation = tray_generation();
+        let epoch = current_epoch();
+
+        let recovering = SessionView {
+            revision: 5,
+            generation: generation + 1,
+            connection: ConnectionState::Reconnecting {
+                last_confirmed: confirmed,
+                reason: SessionError::Closed,
+            },
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(recovering),
+            });
+        });
+        let stale = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Recovering, stale.connection);
+        assert_eq!(before.batteries, stale.batteries);
+        assert_eq!(before.mode_index, stale.mode_index);
+        assert!(stale.modes.iter().all(|mode| !mode.enabled));
+        assert!(!stale.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+
+        let closed = SessionView {
+            revision: 6,
+            generation: generation + 2,
+            connection: ConnectionState::Closed,
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(closed),
+            });
+        });
+        let disconnected = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Disconnected, disconnected.connection);
+        assert_eq!(before.batteries, disconnected.batteries);
+        assert!(disconnected.can_connect);
+        assert!(disconnected.accepts(&TrayPanelAction::Connect));
+        assert!(disconnected.modes.iter().all(|mode| !mode.enabled));
+        assert!(
+            !disconnected.accepts(&TrayPanelAction::ChooseMode("Normal".into())),
+            "a disconnected link admits no write"
+        );
+
+        let failed = SessionView {
+            revision: 7,
+            generation: generation + 3,
+            connection: ConnectionState::Failed(SessionError::Closed),
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(failed),
+            });
+        });
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Failed, view.connection);
+        assert!(view.can_retry);
+        assert!(view.accepts(&TrayPanelAction::Retry));
+        assert!(!view.accepts(&TrayPanelAction::Connect));
+        assert_eq!(before.batteries, view.batteries);
+        assert!(!view.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_panel_is_updated_while_the_main_window_is_hidden_without_a_second_session() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            seams.setup(
+                TrayBinding::presence(true, true, true),
+                test_config(),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let visible = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, visible.connection);
+
+        with_backend(Backend::close_requested);
+        assert_eq!(0, seams.end_requests(), "a hosted tray keeps the app");
+        assert_eq!(1, opener.opens());
+        let hidden = tray_panel_view();
+        assert_eq!(
+            visible, hidden,
+            "hiding the window keeps the confirmed tray view"
+        );
+
+        let epoch = current_epoch();
+        let mut refreshed = a3954_state();
+        refreshed.battery.left = Some(42);
+        let generation = tray_generation() + 1;
+        let refreshed_view = SessionView {
+            revision: 9,
+            generation,
+            connection: ConnectionState::Ready(refreshed),
+            last_confirmed: Some(refreshed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(refreshed_view),
+            });
+        });
+        let updated = tray_panel_view();
+        assert_eq!(Some(42), updated.batteries[0].percent);
+        assert_eq!(TrayPanelConnection::Ready, updated.connection);
+        assert_eq!(
+            1,
+            opener.opens(),
+            "an update while hidden opens no second session"
+        );
+
+        with_backend(Backend::show_window);
+        assert_eq!(1, seams.presentations());
+        assert_eq!(updated, tray_panel_view());
+        assert_eq!(0, seams.end_requests());
+        super::stop();
+    }
+
+    #[test]
+    fn switching_between_two_records_of_one_model_clears_the_tray_view_and_rejects_the_old_epoch() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let first = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, first.connection);
+        let request = first
+            .admit(TrayPanelAction::ChooseMode("Normal".into()))
+            .expect("the ready view admits the mode");
+        let previous_epoch = current_epoch();
+
+        // The saved record has the same model code as the virtual Liberty 4 Pro already shown.
+        window.global::<Actions>().invoke_connect("1".into());
+        let switching = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Connecting, switching.connection);
+        assert!(switching.batteries.is_empty());
+        assert!(switching.modes.is_empty());
+        assert_eq!(None, switching.mode_index);
+        assert_ne!(first.stamp, switching.stamp);
+        assert!(
+            !switching.still_admits(&request),
+            "the action belongs to the previous record of the same model"
+        );
+
+        wait(
+            &window,
+            &events,
+            "the second record of the same model",
+            |window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+                    && card(window, 1).current
+            },
+        );
+        let second = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, second.connection);
+        assert_eq!("Liberty 4 Pro", second.device_name);
+        let debug = format!("{second:?}");
+        assert!(
+            !debug.contains("saved"),
+            "the record's label is not the safe model name"
+        );
+        assert!(
+            !debug.contains("00:00"),
+            "no address in the view or its Debug"
+        );
+        assert_eq!(2, opener.opens(), "one open per record");
+
+        // A late snapshot of the previous attempt, even with the same model code, cannot change the shown record.
+        let mut late = a3954_state();
+        late.battery.left = Some(42);
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch: previous_epoch,
+                view: Arc::new(SessionView {
+                    revision: 99,
+                    generation: 1,
+                    connection: ConnectionState::Ready(late),
+                    last_confirmed: Some(late),
+                    peers: None,
+                }),
+            });
+        });
+        assert_eq!(second, tray_panel_view());
+        super::stop();
+    }
+
+    #[test]
+    fn a_stale_pilot_connection_generation_is_ignored_by_the_tray_view() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        let epoch = current_epoch();
+        let generation = tray_generation();
+
+        let mut fresh = a3954_state();
+        fresh.battery.left = Some(42);
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(SessionView {
+                    revision: 5,
+                    generation: generation + 1,
+                    connection: ConnectionState::Ready(fresh),
+                    last_confirmed: Some(fresh),
+                    peers: None,
+                }),
+            });
+        });
+        assert_eq!(Some(42), tray_panel_view().batteries[0].percent);
+
+        let mut old = a3954_state();
+        old.battery.left = Some(55);
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(SessionView {
+                    revision: 6,
+                    generation,
+                    connection: ConnectionState::Ready(old),
+                    last_confirmed: Some(old),
+                    peers: None,
+                }),
+            });
+        });
+        let after = tray_panel_view();
+        assert_eq!(
+            Some(42),
+            after.batteries[0].percent,
+            "the older connection generation cannot repopulate the tray"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_presets_share_the_applied_and_matching_states_and_clear_on_loss() {
+        use crate::pilot::migration::fixture::PRESET;
+
+        let (_directory, window, events, opener) = migrated_window();
+        let initial = tray_panel_view();
+        let preset = initial
+            .presets
+            .iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the migrated preset is offered by the tray");
+        assert!(preset.enabled);
+        assert_ne!(TrayPresetState::AppliedLast, preset.state);
+        assert_eq!(1, opener.opens());
+
+        window
+            .global::<Actions>()
+            .invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the tray preset applied", |_window| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET && preset.state == TrayPresetState::AppliedLast)
+        });
+        assert_eq!(
+            1,
+            opener.opens(),
+            "applying a preset opens no second session"
+        );
+
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state after the preset")
+        });
+        let generation = tray_generation();
+        let epoch = current_epoch();
+        let recovering = SessionView {
+            revision: 9,
+            generation: generation + 1,
+            connection: ConnectionState::Reconnecting {
+                last_confirmed: confirmed,
+                reason: SessionError::Closed,
+            },
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(recovering),
+            });
+        });
+        let stale = tray_panel_view();
+        let stale_preset = stale
+            .presets
+            .iter()
+            .find(|preset| preset.name == PRESET)
+            .expect("the saved preset stays listed");
+        assert_eq!(
+            TrayPresetState::MatchesCurrent,
+            stale_preset.state,
+            "the applied mark clears with the lost connection while the matching mark stays"
+        );
+        assert!(
+            !stale_preset.enabled,
+            "a recovering link offers no preset write"
+        );
+        assert!(!stale.accepts(&TrayPanelAction::ApplyPreset(PRESET.to_owned())));
+
+        let ready_again = SessionView {
+            revision: 10,
+            generation: generation + 2,
+            connection: ConnectionState::Ready(confirmed),
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(ready_again),
+            });
+        });
+        let restored = tray_panel_view();
+        assert!(
+            restored.presets.iter().any(|preset| {
+                preset.name == PRESET
+                    && preset.state == TrayPresetState::AppliedLast
+                    && preset.enabled
+            }),
+            "the applied mark returns only with a confirmed ready state"
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn a_rejected_model_mismatch_leaves_the_pilot_tray_without_a_target() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        opener.answer_as(2, ModelDriver::A3954);
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("2".into());
+        wait(&window, &events, "the blocked saved record", |window| {
+            card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        assert_eq!(
+            ConnectionView::Failed,
+            window.global::<AppState>().get_connection()
+        );
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelConnection::NoDevice, view.connection);
+        assert_eq!("", view.device_name);
+        assert!(view.art.is_none());
+        assert!(view.batteries.is_empty());
+        assert!(view.modes.is_empty());
+        assert!(view.presets.is_empty());
+        assert!(!view.can_connect);
+        assert!(!view.can_retry);
+        assert!(!view.accepts(&TrayPanelAction::Retry));
+        super::stop();
+    }
+
+    #[test]
+    fn a_connecting_view_with_a_retained_snapshot_shows_no_old_batteries_modes_or_presets() {
+        use crate::pilot::migration::fixture::PRESET;
+
+        let (_directory, _window, _events, opener) = migrated_window();
+        assert!(
+            !tray_panel_view().presets.is_empty(),
+            "the migrated preset is offered while the device is ready"
+        );
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state before the reconnect")
+        });
+        let generation = tray_generation();
+        let epoch = current_epoch();
+        let connecting = SessionView {
+            revision: 11,
+            generation: generation + 1,
+            connection: ConnectionState::Connecting,
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(connecting),
+            });
+        });
+        let view = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Connecting, view.connection);
+        assert_eq!("Liberty 4 Pro", view.device_name);
+        assert!(view.batteries.is_empty());
+        assert!(view.modes.is_empty());
+        assert!(view.presets.is_empty());
+        assert_eq!(None, view.mode_index);
+        assert!(!view.accepts(&TrayPanelAction::ApplyPreset(PRESET.to_owned())));
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_tray_enables_presets_only_when_the_preset_writes_something() {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
+            QuickPresetField as StoredField,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let store = ProfileStore::new(directory.path().join("profiles.json"));
+        let field = |setting_id: &str, value: PresetValue| StoredField {
+            setting_id: setting_id.to_owned(),
+            value,
+            is_enabled: true,
+        };
+        let preset = |name: &str, fields: Vec<StoredField>| StoredPreset {
+            key: ProfileKey {
+                model: "A3954".to_owned(),
+                name: name.to_owned(),
+            },
+            fields,
+        };
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: Vec::new(),
+                quick_presets: vec![
+                    preset(
+                        "ActionOnly",
+                        vec![field("resetButtonsToDefault", PresetValue::Bool(true))],
+                    ),
+                    preset(
+                        "Duplicate",
+                        vec![
+                            field("ambientSoundMode", PresetValue::String("Normal".to_owned())),
+                            field(
+                                "ambientSoundMode",
+                                PresetValue::String("NoiseCanceling".to_owned()),
+                            ),
+                        ],
+                    ),
+                ],
+            })
+            .expect("the test profile store writes");
+        let library = crate::pilot::profiles::Store::open(store);
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let view = tray_panel_view();
+        let action_only = view
+            .presets
+            .iter()
+            .find(|preset| preset.name == "ActionOnly")
+            .expect("the action-only preset is listed");
+        assert!(
+            !action_only.enabled,
+            "a preset with no field the modular path writes offers no tray action"
+        );
+        let duplicate = view
+            .presets
+            .iter()
+            .find(|preset| preset.name == "Duplicate")
+            .expect("the duplicate preset is listed");
+        assert!(
+            duplicate.enabled,
+            "a duplicate enabled field still leaves one written field"
+        );
+        super::stop();
     }
 
     /// The row of a published panel page, after navigating there.

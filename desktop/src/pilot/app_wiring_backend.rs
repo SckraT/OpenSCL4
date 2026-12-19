@@ -27,7 +27,7 @@ use crate::pilot::{
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
     LocalizedText, Page, QuickToggle,
-    app::tray::TraySession,
+    app::tray::{TrayPanelConnection, TrayPanelView, TraySession},
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
 };
@@ -58,6 +58,7 @@ impl Backend {
             return;
         };
         self.devices.opening(entry.id);
+        self.tray_connection = TrayPanelConnection::Connecting;
         // The attempt's views are reset once by `reset_attempt_views`, before this point.
         window
             .global::<AppState>()
@@ -76,6 +77,7 @@ impl Backend {
                     && let Some(window) = self.window()
                 {
                     self.devices.opening(entry.id);
+                    self.tray_connection = TrayPanelConnection::Connecting;
                     self.devices.publish(&window, self.preferences.color());
                     self.publish_overview();
                 }
@@ -110,13 +112,14 @@ impl Backend {
                 let speaker = storage_model(entry.model).is_some_and(crate::view::is_speaker);
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
+                self.tray_connection = TrayPanelConnection::Failed;
                 let kind = failure_kind_for_open(error);
                 state.set_failure_message(failure_message(kind, speaker));
                 self.publish_overview();
                 self.publish_panels();
             }
             Event::ViewChanged { epoch, view } => {
-                if epoch == self.epoch {
+                if epoch == self.epoch && view.generation >= self.generation {
                     self.publish(&view);
                 }
             }
@@ -242,6 +245,7 @@ impl Backend {
             return;
         }
         self.generation = view.generation;
+        self.tray_connection = tray_connection(&view.connection);
         self.devices.confirmed = view.last_confirmed;
         let profile_ready = matches!(
             &view.connection,
@@ -293,6 +297,10 @@ impl Backend {
             return;
         };
         self.attempt_rejected = true;
+        // The blocked record is no active target (`devices.block` clears active and confirmed), so the tray shows
+        // NoDevice rather than an unreachable Failed. The window keeps the blocked card and its own Connect action
+        // for retrying that record.
+        self.tray_connection = TrayPanelConnection::NoDevice;
         let expected = self.devices.active_model();
         if let (Some(id), Some(expected)) = (self.devices.active, expected) {
             tracing::warn!(
@@ -894,6 +902,7 @@ impl Backend {
         self.epoch += 1;
         self.generation = 0;
         self.attempt_rejected = false;
+        self.tray_connection = TrayPanelConnection::NoDevice;
         self.session.clear();
         self.devices.confirmed = None;
         let Some(window) = self.window() else {
@@ -910,6 +919,11 @@ impl Backend {
     /// Clears every view of the active attempt; the worker is asked separately to let go of its session.
     fn clear_session_view(&mut self) {
         self.reset_attempt_views();
+        self.tray_connection = if self.devices.active_entry().is_some() {
+            TrayPanelConnection::Disconnected
+        } else {
+            TrayPanelConnection::NoDevice
+        };
         let Some(window) = self.window() else {
             return;
         };
@@ -1164,6 +1178,52 @@ impl Backend {
         self.preferences.tray_mut().show_session(session);
     }
 
+    /// The shared tray-panel view of the active target, built from the session's confirmed snapshot, the library and
+    /// the current attempt stage. It reads only the state the window already has: no subscription, poll or
+    /// connection is started. The stamp carries the attempt epoch and session generation, so an action admitted
+    /// before a target switch or a new connection generation is rejected even for two devices of one model.
+    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn tray_panel_view(&self) -> TrayPanelView {
+        let stamp = crate::app::tray::TrayPanelStamp::new(self.epoch, self.generation);
+        let Some(entry) = self.devices.active_entry() else {
+            return TrayPanelView {
+                stamp,
+                ..TrayPanelView::default()
+            };
+        };
+        let model = storage_model(entry.model);
+        let mut view = TrayPanelView {
+            device_name: model
+                .map_or_else(|| entry.model.code().to_owned(), crate::view::model_name),
+            art: model.and_then(crate::view::model_art),
+            connection: self.tray_connection,
+            can_connect: self.tray_connection == TrayPanelConnection::Disconnected,
+            can_retry: self.tray_connection == TrayPanelConnection::Failed,
+            stamp,
+            ..TrayPanelView::default()
+        };
+        let live = self.tray_connection == TrayPanelConnection::Ready;
+        if !matches!(
+            self.tray_connection,
+            TrayPanelConnection::Connecting | TrayPanelConnection::NoDevice
+        ) && let Some(confirmed) = self
+            .devices
+            .confirmed
+            .filter(|state| state.model == entry.model)
+        {
+            let (name, art) = crate::app::tray_panel::state_name_art(&confirmed);
+            view.device_name = name;
+            view.art = art;
+            view.batteries = crate::app::tray_panel::batteries_from_state(&confirmed);
+            let (modes, mode_index) = crate::app::tray_panel::modes_from_state(&confirmed, live);
+            view.modes = modes;
+            view.mode_index = mode_index;
+            view.presets = self.library.tray_presets(entry.model);
+        }
+        view
+    }
+
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
     /// closes the session and waits for the transport to be released. An explicit quit is not a hide into the
     /// notification area, so a late tray report cannot bring the window back.
@@ -1388,4 +1448,24 @@ pub(super) fn install_actions(window: &AppWindow) {
             }
         });
     });
+}
+
+/// The tray panel's connection stage for a session view. A session that lost its link keeps its last confirmed
+/// snapshot, which the panel shows as stale; only a `Ready` state admits writes.
+fn tray_connection(state: &ConnectionState) -> TrayPanelConnection {
+    match state {
+        ConnectionState::Connecting
+        | ConnectionState::ProbingIdentity
+        | ConnectionState::ProbingState(_)
+        | ConnectionState::SyncingLdac(_)
+        | ConnectionState::SyncingState(_) => TrayPanelConnection::Connecting,
+        ConnectionState::Ready(_) => TrayPanelConnection::Ready,
+        ConnectionState::Reconnecting { .. } => TrayPanelConnection::Recovering,
+        ConnectionState::PoweringOff | ConnectionState::PoweredOff | ConnectionState::Closed => {
+            TrayPanelConnection::Disconnected
+        }
+        ConnectionState::Unidentified(_) | ConnectionState::Failed(_) => {
+            TrayPanelConnection::Failed
+        }
+    }
 }

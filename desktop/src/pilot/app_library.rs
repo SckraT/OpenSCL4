@@ -30,7 +30,10 @@ use openscq30_i18n::Translate;
 use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::{AppState, AppWindow, EqProfile, PresetCard, PresetItem, ToastKind, TransferNote};
+use crate::{
+    AppState, AppWindow, EqProfile, PresetCard, PresetItem, ToastKind, TransferNote,
+    app::tray::{TrayPanelPreset, TrayPresetState},
+};
 
 use super::{
     Dispatch, Event,
@@ -249,6 +252,51 @@ impl LibraryBinding {
         }
     }
 
+    /// The shared state of a saved preset against the confirmed settings: applied last and still matching, matching
+    /// without being the last applied one, or not matching. The applied mark belongs to the shown connection and is
+    /// reported only while it is ready and the device still has the preset's enabled values.
+    fn preset_state(&self, name: &str, matches: bool) -> TrayPresetState {
+        if self.connection_ready && self.last_applied.as_deref() == Some(name) && matches {
+            TrayPresetState::AppliedLast
+        } else if matches {
+            TrayPresetState::MatchesCurrent
+        } else {
+            TrayPresetState::NotApplied
+        }
+    }
+
+    /// The saved quick presets as the tray panel's view sees them: the same list, order, shared match rule and
+    /// last-applied mark as the release window's preset cards. Only the library and confirmed state are read; no
+    /// command, subscription or connection is started. A library showing another model offers no presets.
+    pub(super) fn tray_presets(&self, model: ModelDriver) -> Vec<TrayPanelPreset> {
+        if self.model != Some(model) {
+            return Vec::new();
+        }
+        let current = self.current();
+        self.library
+            .presets(model)
+            .into_iter()
+            .map(|preset| {
+                let name = preset.key.name.clone();
+                let matches = self.library.preset_matches(model, &name, current);
+                let state = self.preset_state(&name, matches);
+                // The effective-field rule: only fields the modular apply path actually writes count. An action-only
+                // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
+                // `preset_summary` effective fields do for the release window), so the tray offers no write for it.
+                let writes_something = self
+                    .library
+                    .preset_apply(model, &name)
+                    .is_some_and(|(values, _)| preset_writes_something(&values));
+                TrayPanelPreset {
+                    key: name.clone(),
+                    name,
+                    state,
+                    enabled: self.connection_ready && writes_something,
+                }
+            })
+            .collect()
+    }
+
     /// Publishes the saved profiles onto the Equalizer page and the saved presets onto the presets page and the
     /// overview's preset block.
     pub(super) fn publish(&mut self, window: &AppWindow) {
@@ -317,8 +365,6 @@ impl LibraryBinding {
             .confirmed
             .is_some_and(|state| state.tws_connected == Some(false));
         state.set_presets_need_both_earbuds(one_earbud);
-        let applied_now =
-            |name: &str| self.connection_ready && self.last_applied.as_deref() == Some(name);
         let cards: Vec<PresetCard> = self
             .library
             .presets(model)
@@ -340,15 +386,13 @@ impl LibraryBinding {
                 // "Applied" is the preset the user applied last **and** the confirmed settings still have its
                 // values. Once any of its settings changes, the device no longer matches it and only the
                 // "matches the current settings" mark can remain (for a preset that does match).
-                let applied = applied_now(&preset.key.name) && matches;
+                let status = self.preset_state(&preset.key.name, matches);
                 PresetCard {
                     name: preset.key.name.clone().into(),
-                    status: if applied {
-                        2
-                    } else if matches {
-                        1
-                    } else {
-                        0
+                    status: match status {
+                        TrayPresetState::NotApplied => 0,
+                        TrayPresetState::MatchesCurrent => 1,
+                        TrayPresetState::AppliedLast => 2,
                     },
                     fields: ModelRc::new(VecModel::from(labels)),
                     more: i32::try_from(enabled.len().saturating_sub(3)).unwrap_or_default(),
@@ -1082,6 +1126,13 @@ fn preset_curve(fields: &[openscl4_profiles::QuickPresetField]) -> slint::Shared
         }
     }
     slint::SharedString::default()
+}
+
+/// Whether the modular preset path would send at least one field: the pilot counterpart of the effective-field
+/// count of the shared `preset_summary`. Duplicate fields collapse to one written value in the conversion, and an
+/// action-only or unsupported field leaves every value empty.
+fn preset_writes_something(values: &QuickPresetValues) -> bool {
+    values.sound_mode.is_some() || values.ambient_sound_mode.is_some() || values.equalizer.is_some()
 }
 
 /// Whether the saved gains are the confirmed curve, padded to the stored band count.
